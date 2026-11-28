@@ -1,5 +1,27 @@
 @import 'tailwindcss';
 
+.segmented-options {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--contrast-border-color);
+  border-radius: 9px;
+}
+.segmented-options button {
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.segmented-options button[aria-pressed='true'] {
+  color: var(--bg-color);
+  background: var(--contrast-main-color);
+}
+.segmented-options button:focus-visible {
+  outline: 2px solid var(--contrast-main-color);
+  outline-offset: 2px;
+}
+
 :root {
   --border-radius: 8px;
   --yes-color: #008800;

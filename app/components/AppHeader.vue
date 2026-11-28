@@ -3,7 +3,6 @@ import { useAuth } from '~/composables/useAuth';
 import { useIsMobileDevice } from '~/composables/useIsMobileDevice';
 import { useUiStore } from '~/stores/ui';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { navigateTo } from '~/utils/navigation';
 import { RouterLink } from 'vue-router';
 import BookAddModal from '~/components/Books/BookAddModal.vue';
 
@@ -54,49 +53,63 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
 
     <!-- Right: actions -->
     <div class="flex gap-3 items-center p-4 justify-self-end app-header-right">
-      <Icon
+      <button
         v-if="!isMobileDevice || !mobileSearchButton"
         v-tooltip="'Open global search'"
-        name="lucide:search"
+        type="button"
+        aria-label="Open global search"
         class="text-(--contrast-main-color) cursor-pointer text-xl header-icon"
         @click="uiStore.setGlobalSearchVisible(!uiStore.globalSearchVisible)"
-      />
-      <Icon
+      >
+        <Icon name="lucide:search" />
+      </button>
+      <button
         v-tooltip="'Open command palette'"
-        name="lucide:command"
+        type="button"
+        aria-label="Open command palette"
         class="text-(--contrast-main-color) cursor-pointer text-xl header-icon"
         @click="
           uiStore.setCommandPaletteVisible(!uiStore.commandPaletteVisible)
         "
-      />
-      <Icon
+      >
+        <Icon name="lucide:command" />
+      </button>
+      <RouterLink
         v-tooltip="'Open Settings'"
-        name="lucide:settings"
+        aria-label="Open Settings"
         class="text-(--contrast-main-color) cursor-pointer text-xl header-icon"
-        @click="navigateTo('/settings')"
-      />
+        to="/settings"
+      >
+        <Icon name="lucide:settings" />
+      </RouterLink>
     </div>
     <BookAddModal
       v-if="canEditCatalog"
       @book-uploaded="emit('book-uploaded')"
     />
 
-    <!-- Mobile: Search button at bottom right of scren -->
-    <div
+    <!-- Mobile: Search button at bottom right of screen -->
+    <button
       v-if="isMobileDevice && mobileSearchButton"
-      class="absolute bottom-[calc(1.75rem+env(safe-area-inset-bottom))] right-7 p-4 bg-(--sub-alt-color)/80 border border-(--contrast-border-color) z-1000 rounded-full flex items-center justify-center"
+      v-tooltip="'Open global search'"
+      type="button"
+      aria-label="Open global search"
+      class="absolute bottom-[calc(1.75rem+env(safe-area-inset-bottom))] right-7 p-4 bg-(--sub-alt-color)/80 border border-(--contrast-border-color) z-1000 rounded-full flex cursor-pointer items-center justify-center"
       @click="uiStore.setGlobalSearchVisible(!uiStore.globalSearchVisible)"
     >
       <Icon
-        v-tooltip="'Open global search'"
         name="lucide:search"
-        class="text-(--contrast-main-color) cursor-pointer text-2xl"
+        class="text-(--contrast-main-color) text-2xl"
       />
-    </div>
+    </button>
   </div>
 </template>
 
 <style scoped>
+.app-header :is(a, button):focus-visible {
+  outline: 2px solid var(--contrast-main-color);
+  outline-offset: 2px;
+}
 .logo {
   font-family: Poppins, sans-serif;
 }

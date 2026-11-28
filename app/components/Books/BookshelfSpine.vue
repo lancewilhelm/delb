@@ -23,15 +23,16 @@ const props = defineProps<{
   horizontal: boolean;
   dimmed?: boolean;
 }>();
+// White text stays above 4.5:1 even under the lightest spine gloss.
 const colors = [
   '#425d49',
-  '#a16855',
-  '#a67d45',
-  '#657b82',
-  '#9b604c',
-  '#6c765b',
+  '#7c5041',
+  '#735630',
+  '#4d5d63',
+  '#7f4f3e',
+  '#555d48',
   '#455d72',
-  '#83715f',
+  '#66584a',
 ];
 const color = computed(() => {
   let hash = 0;
@@ -46,7 +47,9 @@ const spineSrc = computed(() =>
 );
 const imgEl = ref<HTMLImageElement | null>(null);
 const failed = ref(false);
-const loaded = ref(Boolean(spineSrc.value && loadedSpineSrcs.has(spineSrc.value)));
+const loaded = ref(
+  Boolean(spineSrc.value && loadedSpineSrcs.has(spineSrc.value)),
+);
 
 function onSpineLoad() {
   if (spineSrc.value) rememberLoadedSpine(spineSrc.value);

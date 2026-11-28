@@ -341,7 +341,7 @@ function handleSortChange(target: string) {
             ><small>Choose the finish for your shelves.</small></span
           >
           <div
-            class="bookshelf-texture-options"
+            class="segmented-options"
             role="group"
             aria-label="Bookshelf texture"
           >
@@ -392,11 +392,7 @@ function handleSortChange(target: string) {
               spines.</small
             ></span
           >
-          <div
-            class="bookshelf-texture-options"
-            role="group"
-            aria-label="Library art"
-          >
+          <div class="segmented-options" role="group" aria-label="Library art">
             <button
               type="button"
               :aria-pressed="dashboardLibraryArt === 'wall'"
@@ -435,7 +431,7 @@ function handleSortChange(target: string) {
             ></span
           >
           <div
-            class="bookshelf-texture-options flex-wrap"
+            class="segmented-options flex-wrap"
             role="group"
             aria-label="Pile size"
           >
@@ -474,7 +470,7 @@ function handleSortChange(target: string) {
             ></span
           >
           <div
-            class="bookshelf-texture-options flex-wrap"
+            class="segmented-options flex-wrap"
             role="group"
             aria-label="Pile pour"
           >
@@ -508,11 +504,7 @@ function handleSortChange(target: string) {
               motion.</small
             ></span
           >
-          <div
-            class="bookshelf-texture-options"
-            role="group"
-            aria-label="Wall motion"
-          >
+          <div class="segmented-options" role="group" aria-label="Wall motion">
             <button
               type="button"
               :aria-pressed="dashboardWallMotion === 'off'"
@@ -548,7 +540,7 @@ function handleSortChange(target: string) {
             ></span
           >
           <div
-            class="bookshelf-texture-options flex-wrap"
+            class="segmented-options flex-wrap"
             role="group"
             aria-label="Default card art"
           >
@@ -887,25 +879,12 @@ function handleSortChange(target: string) {
   cursor: pointer;
   background: var(--bg-color);
 }
-.bookshelf-texture-options {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--contrast-border-color);
-  border-radius: 9px;
-}
-.bookshelf-texture-options button,
 .bookshelf-reset {
   padding: 7px 10px;
   border-radius: 6px;
   font-size: 12px;
   cursor: pointer;
 }
-.bookshelf-texture-options button[aria-pressed='true'] {
-  color: var(--bg-color);
-  background: var(--contrast-main-color);
-}
-.bookshelf-texture-options button:focus-visible,
 .bookshelf-color-choice input:focus-visible,
 .bookshelf-reset:focus-visible {
   outline: 2px solid var(--contrast-main-color);
