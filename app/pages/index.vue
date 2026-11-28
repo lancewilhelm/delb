@@ -10,8 +10,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
-import DashboardContinueCard from '~/components/Dashboard/DashboardContinueCard.vue';
-import DashboardLibraryCard from '~/components/Dashboard/DashboardLibraryCard.vue';
+import DashboardCover from '~/components/Dashboard/DashboardCover.vue';
+import DashboardHero from '~/components/Dashboard/DashboardHero.vue';
 import DashboardListTile from '~/components/Dashboard/DashboardListTile.vue';
 import { primeBookPreviews } from '~/utils/bookPreviewCache';
 import type { BookStatusChange } from '~/utils/bookReadingStatus';
@@ -25,6 +25,7 @@ import {
 import {
   STATUS_LABELS,
   STATUS_ORDER,
+  type DashboardView,
   holdPile,
   pileSampleSize,
   resolveCardArt,
@@ -32,6 +33,7 @@ import {
   type HeldPile,
   type LibraryArtStyle,
 } from '~/utils/dashboardArt';
+import { relativeDayLabel } from '~/utils/dashboardSummary';
 import type {
   DashboardBook,
   DashboardListKey,
@@ -41,7 +43,6 @@ useHead({ title: 'Dashboard' });
 
 const userSettingsStore = useUserSettingsStore();
 const { user } = useAuth();
-const displayName = computed(() => user.value?.name?.trim() || 'there');
 
 const overview = ref<DashboardOverview | null>(
   readDashboardCache(user.value?.id),
@@ -121,6 +122,13 @@ function setArt(listKey: string, style: CardArtStyle | null) {
 
 function setLibraryArt(style: LibraryArtStyle) {
   void userSettingsStore.updateSettingAtPath('dashboard.libraryArt', style);
+}
+
+// ---- Library or Reading: the reader's last choice leads --------------------
+const view = computed(() => dashboardSettings.value.view);
+function setView(next: DashboardView) {
+  if (next === view.value) return;
+  void userSettingsStore.updateSettingAtPath('dashboard.view', next);
 }
 
 // ---- Piles: a random sample per list, held for the page's lifetime ---------
@@ -281,7 +289,11 @@ function readDate(value: string) {
   }).format(new Date(`${value}T12:00:00Z`));
 }
 
-function statusLine(key: DashboardListKey, books: DashboardBook[]) {
+/** The status cards below the hero. DNF and No status live in Books. */
+const CARD_STATUSES = ['reading', 'to_be_read', 'finished'] as const;
+type CardStatus = (typeof CARD_STATUSES)[number];
+
+function statusLine(key: CardStatus, books: DashboardBook[]) {
   const first = books[0];
   switch (key) {
     case 'reading':
@@ -291,49 +303,52 @@ function statusLine(key: DashboardListKey, books: DashboardBook[]) {
     case 'finished':
       if (!first) return 'None yet';
       return first.finishedDate
-        ? `Latest ${readDate(first.finishedDate)}`
+        ? `Latest: ${readDate(first.finishedDate)}`
         : `Latest: ${first.title}`;
-    case 'dnf':
-      return first ? 'Set aside' : 'Nothing set aside';
-    case 'none':
-      return first ? 'Needs a status' : 'All sorted';
   }
 }
 
 const statusTiles = computed(() =>
-  STATUS_ORDER.map((key) => {
-    const books = overview.value?.lists[key] ?? [];
-    return {
-      key,
-      title: STATUS_LABELS[key],
-      count: overview.value?.counts[key] ?? 0,
-      books,
-      line: overview.value ? statusLine(key, books) : '',
-      pileBooks: piles.value[key]?.books,
-      to: key === 'to_be_read' ? '/to-be-read' : `/books?status=${key}`,
-      tone: `var(--dash-s-${key})`,
-    };
-  }),
+  CARD_STATUSES
+    // The Reading view's hero already shows the books in progress.
+    .filter((key) => !(key === 'reading' && view.value === 'reading'))
+    .map((key) => {
+      const books = overview.value?.lists[key] ?? [];
+      return {
+        key,
+        title: STATUS_LABELS[key],
+        count: overview.value?.counts[key] ?? 0,
+        books,
+        line: overview.value ? statusLine(key, books) : '',
+        pileBooks: piles.value[key]?.books,
+        to: key === 'to_be_read' ? '/to-be-read' : `/books?status=${key}`,
+        tone: `var(--dash-s-${key})`,
+      };
+    }),
 );
 
+/** One row of shelves; the rest are a click away. */
+const SHELF_ROW = 3;
 const shelfTiles = computed(() =>
-  (shelves.value ?? []).map((shelf) => ({
+  (shelves.value ?? []).slice(0, SHELF_ROW).map((shelf) => ({
     key: `shelf:${shelf.id}`,
     title: shelf.name,
     count: shelf.count,
     // Shelf previews don't say whether a cover exists; the cover falls back on error.
     books: shelf.previews,
     pileBooks: piles.value[`shelf:${shelf.id}`]?.books,
-    line: 'Personal shelf',
     to: `/shelves/${encodeURIComponent(shelf.id)}`,
   })),
 );
+const shelfCount = computed(() => shelves.value?.length ?? 0);
 
-const continueReading = computed(
-  () => overview.value?.lists.reading.slice(0, 3) ?? [],
+const readingBooks = computed(() => overview.value?.lists.reading ?? []);
+const upNext = computed(() => overview.value?.lists.to_be_read ?? []);
+const recentlyAdded = computed(() =>
+  (overview.value?.recent ?? []).slice(0, 8),
 );
 
-/** A status change from a Continue reading cover moves the book between lists. */
+/** A status change from a book in progress moves the book between lists. */
 function onStatusChange(change: BookStatusChange) {
   const current = overview.value?.lists.reading.find(
     (book) => book.id === change.bookId,
@@ -361,14 +376,17 @@ onBeforeUnmount(() => {
         <ViewSelectorDropdown class="justify-center" />
       </div>
     </div>
-    <div class="flex-1 min-h-0 overflow-auto">
+    <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
       <main class="dashboard" :aria-busy="loading">
-        <header class="dashboard-greeting">
-          <h1>Hello, {{ displayName }}.</h1>
-        </header>
+        <h1 class="sr-only">Dashboard</h1>
 
-        <DashboardLibraryCard
+        <DashboardHero
+          :view="view"
           :counts="overview?.counts ?? null"
+          :facts="overview?.facts"
+          :year="overview?.year"
+          :reading="readingBooks"
+          :up-next="upNext"
           :recent="wallBooks"
           :initial-cover-count="overview?.recent.length ?? 0"
           :pile-books="piles.all?.books ?? []"
@@ -376,12 +394,13 @@ onBeforeUnmount(() => {
           :shelf-books="shelfBooks"
           :shelf-complete="shelfComplete"
           :shelf-spines-only="dashboardSettings.shelfSpinesOnly"
-          :show-status-bar="dashboardSettings.showStatusBar"
           :library-art="dashboardSettings.libraryArt"
           :wall-motion="dashboardSettings.wallMotion"
           :wall-drift-speed="dashboardSettings.wallDriftSpeed"
+          @set-view="setView"
           @set-art="setLibraryArt"
           @need-more="loadMoreRecent"
+          @status-change="onStatusChange"
         />
 
         <p v-if="loading" class="dashboard-message" role="status">Loading…</p>
@@ -392,28 +411,60 @@ onBeforeUnmount(() => {
 
         <template v-if="overview && overview.counts.total > 0">
           <section
-            v-if="continueReading.length"
-            aria-labelledby="dash-continue"
+            v-if="view === 'library' && recentlyAdded.length"
+            aria-labelledby="dash-recent"
           >
             <div class="dashboard-section-head">
-              <h2 id="dash-continue">Continue reading</h2>
-              <RouterLink to="/books?status=reading">View all</RouterLink>
+              <h2 id="dash-recent">Recently added</h2>
+              <RouterLink to="/books">View all</RouterLink>
             </div>
-            <div class="dashboard-continue">
-              <DashboardContinueCard
-                v-for="book in continueReading"
-                :key="book.id"
-                :book="book"
-                @status-change="onStatusChange"
-              />
+            <ol class="dashboard-recent">
+              <li v-for="book in recentlyAdded" :key="book.id">
+                <RouterLink :to="`/books/${encodeURIComponent(book.id)}`">
+                  <DashboardCover :book="book" />
+                  <span class="dashboard-book-title">{{ book.title }}</span>
+                  <span v-if="book.addedAt" class="dashboard-book-meta">{{
+                    relativeDayLabel(book.addedAt)
+                  }}</span>
+                </RouterLink>
+              </li>
+            </ol>
+          </section>
+
+          <section
+            v-if="view === 'reading' && upNext.length"
+            aria-labelledby="dash-next"
+          >
+            <div class="dashboard-section-head">
+              <h2 id="dash-next">Up next</h2>
+              <RouterLink to="/to-be-read">Open queue</RouterLink>
             </div>
+            <ol class="dashboard-next">
+              <li v-for="(book, i) in upNext.slice(0, 5)" :key="book.id">
+                <RouterLink :to="`/books/${encodeURIComponent(book.id)}`">
+                  <span class="dashboard-next-rank">{{ i + 1 }}</span>
+                  <DashboardCover :book="book" />
+                  <span class="dashboard-next-text">
+                    <span class="dashboard-book-title">{{ book.title }}</span>
+                    <span
+                      v-if="book.authorNames?.length"
+                      class="dashboard-book-meta"
+                      >{{ book.authorNames.join(', ') }}</span
+                    >
+                  </span>
+                </RouterLink>
+              </li>
+            </ol>
           </section>
 
           <section aria-labelledby="dash-status">
             <div class="dashboard-section-head">
-              <h2 id="dash-status">Reading status</h2>
+              <h2 id="dash-status">Your reading</h2>
             </div>
-            <div class="dashboard-tiles">
+            <div
+              class="dashboard-tiles is-status"
+              :style="{ '--status-cols': statusTiles.length }"
+            >
               <DashboardListTile
                 v-for="tile in statusTiles"
                 :key="tile.key"
@@ -425,8 +476,6 @@ onBeforeUnmount(() => {
                 :pile-books="tile.pileBooks"
                 :to="tile.to"
                 :tone="tile.tone"
-                tag="Status"
-                :dimmed="tile.key === 'dnf'"
                 :art-style="artFor(tile.key, tile.key)"
                 :overridden="isOverridden(tile.key)"
                 show-art-menu
@@ -439,7 +488,11 @@ onBeforeUnmount(() => {
         <section v-if="shelves || shelvesFailed" aria-labelledby="dash-shelves">
           <div class="dashboard-section-head">
             <h2 id="dash-shelves">Your shelves</h2>
-            <RouterLink to="/shelves">Manage shelves</RouterLink>
+            <RouterLink to="/shelves">{{
+              shelfCount > SHELF_ROW
+                ? `Show all ${shelfCount} shelves`
+                : 'Manage shelves'
+            }}</RouterLink>
           </div>
           <div
             v-if="shelvesFailed && !shelves"
@@ -456,12 +509,10 @@ onBeforeUnmount(() => {
               :list-key="tile.key"
               :title="tile.title"
               :count="tile.count"
-              :line="tile.line"
               :books="tile.books"
               :pile-books="tile.pileBooks"
               :to="tile.to"
               tone="var(--dash-s-shelf)"
-              tag="Shelf"
               :art-style="artFor(tile.key, 'shelf')"
               :overridden="isOverridden(tile.key)"
               show-art-menu
@@ -472,9 +523,6 @@ onBeforeUnmount(() => {
                 ><Icon name="lucide:plus"
               /></span>
               <span class="dashboard-new-shelf-name">New shelf</span>
-              <span class="dashboard-new-shelf-line"
-                >Collect books across your library</span
-              >
             </RouterLink>
           </div>
         </section>
@@ -497,83 +545,161 @@ onBeforeUnmount(() => {
     var(--contrast-main-color) 30%,
     var(--contrast-sub-color)
   );
-  --dash-s-dnf: var(--contrast-error-color);
-  --dash-s-none: color-mix(
-    in srgb,
-    var(--contrast-sub-color) 45%,
-    var(--bg-color)
-  );
   --dash-s-shelf: var(--contrast-main-color);
   --dash-tile-bg: color-mix(in srgb, var(--sub-alt-color) 70%, var(--bg-color));
+  /* Secondary text: a mix toward the text color keeps it readable in every
+     theme, where the theme's sub color alone can fall far below 4.5:1. */
+  --dash-muted: color-mix(
+    in srgb,
+    var(--contrast-text-color) 70%,
+    var(--bg-color)
+  );
   box-sizing: border-box;
-  width: min(100%, 1120px);
+  width: min(100%, 1200px);
   margin: auto;
-  padding: 40px 32px 56px;
+  padding: 24px 32px 64px;
   color: var(--contrast-text-color);
-}
-.dashboard-greeting {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 22px;
-}
-.dashboard-greeting h1 {
-  margin: 0;
-  font:
-    300 32px/1.2 Georgia,
-    'Times New Roman',
-    serif;
-  letter-spacing: -1px;
 }
 .dashboard-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin: 30px 0 12px;
+  margin: 44px 0 14px;
 }
 .dashboard-section-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .dashboard-section-head a {
-  font-size: 12px;
-  color: var(--contrast-sub-color);
+  font-size: 14px;
+  color: var(--dash-muted);
   text-decoration: none;
 }
 .dashboard-section-head a:hover {
+  color: var(--contrast-text-color);
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.dashboard-continue {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px;
+/* Recently added: a row of covers, newest first. */
+.dashboard-recent,
+.dashboard-next {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
+.dashboard-recent {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 18px;
+}
+.dashboard-recent a,
+.dashboard-next a {
+  display: flex;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 6px;
+}
+.dashboard-recent a {
+  flex-direction: column;
+}
+.dashboard-recent :deep(.dash-cover) {
+  font-size: 11px;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dashboard-book-title {
+  overflow: hidden;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dashboard-book-meta {
+  overflow: hidden;
+  margin-top: 1px;
+  font-size: 13px;
+  color: var(--dash-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Up next: the top of the ranked queue. */
+.dashboard-next {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 20px;
+}
+.dashboard-next a {
+  align-items: center;
+  gap: 12px;
+}
+.dashboard-next-rank {
+  flex: none;
+  width: 1.2em;
+  font-size: 15px;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--dash-muted);
+}
+.dashboard-next :deep(.dash-cover) {
+  flex: none;
+  width: 64px;
+  font-size: 7px;
+}
+.dashboard-next-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dashboard-next .dashboard-book-title {
+  margin-top: 0;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
 .dashboard-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 22px 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 26px 20px;
+}
+/* The status cards share the row between them, in wider windows. Both card
+   rows use one window height there, so the rows line up. */
+.dashboard-tiles.is-status {
+  grid-template-columns: repeat(var(--status-cols), minmax(0, 1fr));
+}
+@media (min-width: 701px) {
+  .dashboard-tiles :deep(.dash-tile-window),
+  .dashboard-new-shelf .dashboard-new-shelf-window {
+    aspect-ratio: auto;
+    height: 220px;
+  }
 }
 .dashboard-new-shelf {
   display: block;
   color: inherit;
   text-decoration: none;
+  border-radius: 14px;
 }
 .dashboard-new-shelf-window {
   display: grid;
   place-items: center;
   aspect-ratio: 1 / 1;
   border-radius: 14px;
-  border: 1.5px dashed color-mix(in srgb, var(--sub-color) 60%, transparent);
-  color: var(--contrast-sub-color);
+  border: 1.5px dashed
+    color-mix(in srgb, var(--contrast-text-color) 22%, transparent);
+  color: var(--dash-muted);
   font-size: 26px;
 }
 .dashboard-new-shelf:hover .dashboard-new-shelf-window {
-  border-color: var(--contrast-sub-color);
+  border-color: var(--dash-muted);
+  color: var(--contrast-text-color);
 }
 .dashboard-new-shelf-name {
   display: block;
@@ -581,21 +707,15 @@ onBeforeUnmount(() => {
   font-size: 14px;
   font-weight: 600;
 }
-.dashboard-new-shelf-line {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--contrast-sub-color);
-}
 
 .dashboard-message {
-  font-size: 13px;
-  opacity: 0.75;
+  font-size: 14px;
+  color: var(--dash-muted);
   margin: 20px 0 0;
 }
 .dashboard-error {
   color: var(--contrast-error-color);
-  font-size: 13px;
+  font-size: 14px;
   margin-top: 16px;
 }
 .dashboard-error button {
@@ -607,23 +727,50 @@ onBeforeUnmount(() => {
 }
 .dashboard a:focus-visible,
 .dashboard button:focus-visible {
-  outline: 2px solid var(--main-color);
+  outline: 2px solid var(--contrast-main-color);
   outline-offset: 4px;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dashboard-recent a:hover :deep(.dash-cover) {
+    transform: translateY(-3px);
+  }
+}
+@media (max-width: 900px) {
+  .dashboard-next {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 20px;
+  }
 }
 @media (max-width: 700px) {
   .dashboard {
-    padding: 24px 14px 40px;
+    padding: 16px 16px 48px;
   }
-  .dashboard-greeting {
-    display: block;
-    margin-bottom: 16px;
+  .dashboard-section-head {
+    margin-top: 36px;
   }
-  .dashboard-greeting h1 {
-    font-size: 26px;
+  /* Recently added scrolls sideways on phones rather than shrinking covers. */
+  .dashboard-recent {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 112px;
+    gap: 14px;
+    overflow-x: auto;
+    margin: 0 -16px;
+    padding: 0 16px 4px;
+    scrollbar-width: none;
   }
-  .dashboard-tiles {
+  .dashboard-next {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .dashboard-next :deep(.dash-cover) {
+    width: 48px;
+  }
+
+  .dashboard-tiles,
+  .dashboard-tiles.is-status {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px 12px;
+    gap: 20px 14px;
   }
 }
 </style>

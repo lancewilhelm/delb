@@ -82,19 +82,19 @@ See [book view design record](../../archive/book-view-settings.md), [system arch
 
 ## Dashboard
 
-`dashboard.showStatusBar` defaults to `true`. **Status bar** in **Appearance → Dashboard** shows or hides the color-coded reading-status bar on the dashboard's All books card. The status links below it remain either way.
+`dashboard.view` is `library` or `reading` and defaults to `library`. The **Library | Reading** toggle at the top of the dashboard sets it, so the dashboard opens on the reader's last choice. Unknown values fall back to `library`. Older settings may still hold `dashboard.showStatusBar`; normalization drops it, because the dashboard no longer has a status bar.
 
-`dashboard.libraryArt` is `wall`, `pile`, or `shelf` and defaults to `wall`. **All books art** in **Appearance → Dashboard**, or the All books card's **⋯** menu, sets it. Unknown values fall back to `wall`.
+`dashboard.libraryArt` is `pile`, `wall`, or `shelf` and defaults to `pile`. **Library art** in **Appearance → Dashboard**, or the **⋯** menu in the dashboard's Library view, sets it. Unknown values fall back to `pile`.
 
-`dashboard.shelfSpinesOnly` defaults to `false`. **Spine art only** in **Appearance → Dashboard**, shown while All books art is Shelf, limits the All books shelf to books with spine artwork. Non-boolean values fall back to `false`.
+`dashboard.shelfSpinesOnly` defaults to `false`. **Spine art only** in **Appearance → Dashboard**, shown while Library art is Shelf, limits the Library view's shelf to books with spine artwork. Non-boolean values fall back to `false`.
 
-`dashboard.pileSize` is `auto` or a whole number from 1 to 250, and defaults to `auto`. **Pile size** in **Appearance → Dashboard** sets it: **Auto**, or **Custom** with the **Books per pile** slider. It sets how many books every pile holds, on the All books card and on Pile tiles; `auto` keeps 24 on All books (20 on narrow cards) and 10 on a tile. Numbers are rounded and clamped; other values fall back to `auto`.
+`dashboard.pileSize` is `auto` or a whole number from 1 to 250, and defaults to `auto`. **Pile size** in **Appearance → Dashboard** sets it: **Auto**, or **Custom** with the **Books per pile** slider. It sets how many books every pile holds, in the Library view and on Pile tiles; `auto` keeps 24 in the Library view (20 on narrow screens) and 10 on a tile. Numbers are rounded and clamped; other values fall back to `auto`.
 
-`dashboard.pilePourMode` is `staggered`, `together`, or `none` and defaults to `staggered`. **Pile pour** in **Appearance → Dashboard** sets it for the All books card and Pile tiles. The system's reduced-motion preference skips the drop in every mode.
+`dashboard.pilePourMode` is `staggered`, `together`, or `none` and defaults to `staggered`. **Pile pour** in **Appearance → Dashboard** sets it for the Library view and Pile tiles. The system's reduced-motion preference skips the drop in every mode.
 
 `dashboard.pourSpeed` is a whole number from 1 to 10 and defaults to 5. **Pour speed** in **Appearance → Dashboard** sets it while **Staggered** is selected. Delb saves the speed when another mode is selected. The default pours a pile in at most 2.5 seconds; each level scales that time by 5 ÷ level, so 10 takes half as long and 1 five times as long. Other values are rounded and clamped; non-numbers fall back to 5.
 
-`dashboard.wallMotion` is `off` or `up` and defaults to `off`. **Wall motion** in **Appearance → Dashboard** and the command palette's **dashboard › wall drift up** toggle set it; the card's **⋯** menu does not. With `up`, the All books wall drifts slowly upward unless the system asks for reduced motion. Unknown values fall back to `off`, which leaves room for more directions later.
+`dashboard.wallMotion` is `off` or `up` and defaults to `off`. **Wall motion** in **Appearance → Dashboard** and the command palette's **dashboard › wall drift up** toggle set it; the Library view's **⋯** menu does not. With `up`, the Library view's wall drifts slowly upward unless the system asks for reduced motion. Unknown values fall back to `off`, which leaves room for more directions later.
 
 `dashboard.wallDriftSpeed` is a whole number from 1 to 10 and defaults to 3. Each level adds 3 CSS pixels per second, so the default drifts at 9. **Drift speed** in **Appearance → Dashboard** (shown while Wall motion is Drift up) and the command palette's **dashboard › wall drift speed** slider set it. Other values are rounded and clamped; non-numbers fall back to 3.
 

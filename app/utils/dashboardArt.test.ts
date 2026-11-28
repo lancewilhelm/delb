@@ -83,7 +83,7 @@ test('dashboard settings drop invalid and reset overrides', () => {
     defaultDashboardSettings(),
   );
   const normalized = normalizeDashboardSettings({
-    showStatusBar: false,
+    view: 'shelves',
     cardArt: {
       default: 'topple',
       overrides: {
@@ -94,15 +94,20 @@ test('dashboard settings drop invalid and reset overrides', () => {
       },
     },
   });
-  assert.equal(normalized.showStatusBar, false);
+  assert.equal(
+    normalized.view,
+    'library',
+    'unknown views fall back to Library',
+  );
+  assert.equal(normalizeDashboardSettings({ view: 'reading' }).view, 'reading');
   assert.equal(
     normalized.libraryArt,
-    'wall',
-    'unknown library art falls back to Wall',
+    'pile',
+    'unknown library art falls back to Pile',
   );
   assert.equal(
-    normalizeDashboardSettings({ libraryArt: 'pile' }).libraryArt,
-    'pile',
+    normalizeDashboardSettings({ libraryArt: 'wall' }).libraryArt,
+    'wall',
   );
   const shelf = normalizeDashboardSettings({
     libraryArt: 'shelf',

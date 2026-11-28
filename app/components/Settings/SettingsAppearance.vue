@@ -64,9 +64,6 @@ const bookshelfTexture = userSettingsStore.settingRef<BookshelfTexture>(
 // ------------------------------
 // Dashboard
 // ------------------------------
-const dashboardStatusBar = userSettingsStore.settingRef<boolean>(
-  'dashboard.showStatusBar',
-);
 const dashboardLibraryArt = userSettingsStore.settingRef<LibraryArtStyle>(
   'dashboard.libraryArt',
 );
@@ -385,24 +382,20 @@ function handleSortChange(target: string) {
       icon="lucide:layout-dashboard"
       description="choose how the dashboard summarizes your library"
     >
-      <SettingsUIToggle
-        v-model="dashboardStatusBar"
-        title="Status bar"
-        description="Show a color-coded bar of reading statuses on the All books card."
-      />
       <div class="bookshelf-appearance">
         <div class="bookshelf-texture-choice">
           <span
-            ><strong>All books art</strong
+            ><strong>Library art</strong
             ><small
-              >A tilted wall of recent covers, a pile you can pick up and toss,
-              or a bookcase of spines.</small
+              >The art in the dashboard's Library view: a pile you can pick up
+              and toss, a tilted wall of recent covers, or a row of
+              spines.</small
             ></span
           >
           <div
             class="bookshelf-texture-options"
             role="group"
-            aria-label="All books art"
+            aria-label="Library art"
           >
             <button
               type="button"
@@ -431,14 +424,14 @@ function handleSortChange(target: string) {
           v-if="dashboardLibraryArt === 'shelf'"
           v-model="dashboardShelfSpinesOnly"
           title="Spine art only"
-          description="Fill the All books shelf with only the books that have spine art."
+          description="Fill the Library view's shelf with only the books that have spine art."
         />
         <div class="bookshelf-texture-choice">
           <span
             ><strong>Pile size</strong
             ><small
-              >How many books each pile holds, on the All books card and on Pile
-              cards. Auto uses 24 on All books and 10 on a card.</small
+              >How many books each pile holds, in the Library view and on Pile
+              cards. Auto uses 24 in the Library view and 10 on a card.</small
             ></span
           >
           <div
@@ -510,8 +503,8 @@ function handleSortChange(target: string) {
           <span
             ><strong>Wall motion</strong
             ><small
-              >Let the All books wall drift slowly upward, bringing in more of
-              your covers as it goes. Off when your system reduces
+              >Let the Library view's wall drift slowly upward, bringing in more
+              of your covers as it goes. Off when your system reduces
               motion.</small
             ></span
           >

@@ -99,9 +99,14 @@ export function wallDriftPxPerSecond(level: number): number {
   );
 }
 
+/** Which view leads the dashboard. */
+export const DASHBOARD_VIEWS = ['library', 'reading'] as const;
+export type DashboardView = (typeof DASHBOARD_VIEWS)[number];
+
 export type DashboardSettings = {
-  showStatusBar: boolean;
-  /** All books card art. */
+  /** The view the reader last chose with the dashboard's toggle. */
+  view: DashboardView;
+  /** Library view art. */
   libraryArt: LibraryArtStyle;
   /** Whether the All books wall slowly drifts, and which way. */
   wallMotion: WallMotion;
@@ -125,8 +130,8 @@ const MAX_CARD_ART_OVERRIDES = 200;
 
 export function defaultDashboardSettings(): DashboardSettings {
   return {
-    showStatusBar: true,
-    libraryArt: 'wall',
+    view: 'library',
+    libraryArt: 'pile',
     wallMotion: 'off',
     wallDriftSpeed: DEFAULT_WALL_DRIFT_SPEED,
     pileSize: 'auto',
@@ -168,10 +173,7 @@ export function normalizeDashboardSettings(value: unknown): DashboardSettings {
     }
   }
   return {
-    showStatusBar:
-      typeof source.showStatusBar === 'boolean'
-        ? source.showStatusBar
-        : defaults.showStatusBar,
+    view: DASHBOARD_VIEWS.find((view) => view === source.view) ?? defaults.view,
     libraryArt: (LIBRARY_ART_STYLES as readonly unknown[]).includes(
       source.libraryArt,
     )
