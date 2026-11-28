@@ -9,31 +9,35 @@ import { createPersistedState } from 'pinia-plugin-persistedstate';
 import * as vue from 'vue';
 
 const StubNull = { render: () => null };
-const libraryCards = [];
-const LibraryStub = {
-  props: ['libraryArt', 'showStatusBar', 'wallMotion', 'recent', 'pileBooks'],
-  emits: ['set-art', 'need-more'],
+const heroes = [];
+const HeroStub = {
+  props: [
+    'view',
+    'libraryArt',
+    'wallMotion',
+    'recent',
+    'pileBooks',
+    'reading',
+    'upNext',
+    'facts',
+    'year',
+  ],
+  emits: ['set-view', 'set-art', 'need-more', 'status-change'],
   setup(props, { emit }) {
-    libraryCards.push({
+    heroes.push({
       props,
+      setView: (view) => emit('set-view', view),
       setArt: (style) => emit('set-art', style),
       needMore: () => emit('need-more'),
-    });
-    return () => null;
-  },
-};
-const continueCards = [];
-const ContinueStub = {
-  props: ['book'],
-  emits: ['status-change'],
-  setup(props, { emit }) {
-    continueCards.push({
-      props,
-      change: (status) =>
-        emit('status-change', { bookId: props.book.id, status }),
+      change: (bookId, status) => emit('status-change', { bookId, status }),
     });
     return () =>
-      vue.h('span', `${props.book.title} ${props.book.progress?.toFixed(1)}%`);
+      vue.h(
+        'span',
+        (props.reading ?? [])
+          .map((b) => `${b.title} ${Math.round(b.progress ?? 0)}%`)
+          .join(' '),
+      );
   },
 };
 
@@ -75,6 +79,7 @@ function evaluate(source, globals = {}, linkCapture = null) {
           writeShelvesCache: () => undefined,
         };
       if (name === '~/utils/dashboardArt') return dashboardArt;
+      if (name === '~/utils/dashboardSummary') return dashboardSummary;
       if (name === '~/composables/useAuth') return { useAuth: globals.useAuth };
       if (name === '~/composables/useHead')
         return { useHead: globals.useHead ?? (() => undefined) };
@@ -84,10 +89,8 @@ function evaluate(source, globals = {}, linkCapture = null) {
         return { useUiStore: globals.useUiStore ?? (() => ({})) };
       if (name === '~/stores/userSettings')
         return { useUserSettingsStore: globals.useUserSettingsStore };
-      if (name === '~/components/Dashboard/DashboardContinueCard.vue')
-        return { __esModule: true, default: ContinueStub };
-      if (name === '~/components/Dashboard/DashboardLibraryCard.vue')
-        return { __esModule: true, default: LibraryStub };
+      if (name === '~/components/Dashboard/DashboardHero.vue')
+        return { __esModule: true, default: HeroStub };
       if (name === '~/components/Dashboard/DashboardListTile.vue')
         return { __esModule: true, default: globals.TileStub ?? StubNull };
       if (name.startsWith('~/components/'))
@@ -104,6 +107,12 @@ function evaluate(source, globals = {}, linkCapture = null) {
 const dashboardArt = evaluate(
   readFileSync(
     new URL('../app/utils/dashboardArt.ts', import.meta.url),
+    'utf8',
+  ),
+);
+const dashboardSummary = evaluate(
+  readFileSync(
+    new URL('../app/utils/dashboardSummary.ts', import.meta.url),
     'utf8',
   ),
 );
@@ -149,15 +158,31 @@ const book = (id, extra = {}) => ({
   ...extra,
 });
 
-/** Server-renders the All books card with persisted browsing state. */
-async function libraryCard() {
+const facts = {
+  authors: 12,
+  series: 3,
+  genres: 0,
+  physicalCopies: 4,
+  formats: { epub: 18, pdf: 2 },
+};
+const year = { year: 2026, finished: 7, pages: 2140 };
+
+/** Server-renders the dashboard hero with persisted browsing state. */
+async function libraryCard(extraProps = {}) {
   const links = [];
   let card = null;
   const cardProps = {
+    view: 'library',
     counts,
+    facts,
+    year,
+    reading: [book('Now reading', { progress: 42, hasFile: true })],
+    upNext: [book('Queued')],
     recent: Array.from({ length: 20 }, (_, i) => book(`recent-${i}`)),
     initialCoverCount: 20,
-    showStatusBar: true,
+    libraryArt: 'wall',
+    wallMotion: 'off',
+    ...extraProps,
   };
   const values = new Map();
   const storage = {
@@ -185,7 +210,7 @@ async function libraryCard() {
   const initialUi = JSON.stringify(ui.$state);
 
   card = compile(
-    '../app/components/Dashboard/DashboardLibraryCard.vue',
+    '../app/components/Dashboard/DashboardHero.vue',
     {
       useBooksIndexFiltersStore: () => filters,
       useUiStore: () => ui,
@@ -206,13 +231,17 @@ async function libraryCard() {
   };
 }
 
-test('All books clears every persisted filter and preserves browsing preferences', async () => {
+test('Browse all books clears every persisted filter and preserves browsing preferences', async () => {
   const view = await libraryCard();
   const allBooks = view.links.find((link) => link.to === '/books');
-  assert.ok(allBooks, 'the All books card links to the Books view');
+  assert.ok(allBooks, 'the Library view links to the Books view');
   await allBooks.onClick?.();
 
-  assert.equal(view.filters.isApplied, false, 'All books clears filters');
+  assert.equal(
+    view.filters.isApplied,
+    false,
+    'Browse all books clears filters',
+  );
   assert.equal(view.filters.addedStart, '');
   assert.equal(view.filters.addedEnd, '');
   assert.deepEqual(view.filters.selectedStatuses, []);
@@ -231,21 +260,58 @@ test('All books clears every persisted filter and preserves browsing preferences
   );
 });
 
-test('status chips preserve filters and link only non-empty statuses', async () => {
+test('the Library view shows the total and collection facts without status links', async () => {
   const view = await libraryCard();
-  const statusLinks = view.links.filter((link) => link.to !== '/books');
+  assert.match(view.html, /aria-pressed="true"[^>]*>\s*Library/);
+  assert.match(view.html, />20</);
+  assert.match(view.html, /<b>12<\/b> authors/);
+  assert.match(view.html, /<b>4<\/b> physical copies/);
+  assert.match(view.html, /<b>18<\/b> EPUB/);
+  assert.doesNotMatch(view.html, /genres/, 'empty facts are left out');
+  assert.doesNotMatch(view.html, /Your library/, 'no eyebrow');
   assert.deepEqual(
-    statusLinks.map((link) => link.to),
-    [
-      '/books?status=reading',
-      '/books?status=to_be_read',
-      '/books?status=finished',
-      '/books?status=none',
-    ],
+    view.links.map((link) => link.to),
+    ['/books'],
+    'no status chips',
   );
-  for (const link of statusLinks) await link.onClick?.();
-  assert.equal(JSON.stringify(view.filters.$state), view.initialFilters);
-  assert.match(view.html, /aria-label="Reading status: Reading 10%/);
+});
+
+test('an empty library says so and offers Add books to editors', async () => {
+  const empty = {
+    total: 0,
+    reading: 0,
+    to_be_read: 0,
+    finished: 0,
+    dnf: 0,
+    none: 0,
+  };
+  const view = await libraryCard({
+    counts: empty,
+    facts: { authors: 0, series: 0, genres: 0, physicalCopies: 0, formats: {} },
+    reading: [],
+    upNext: [],
+    recent: [],
+    initialCoverCount: 0,
+  });
+  assert.match(view.html, /No books yet/);
+  assert.match(view.html, /Add a book or import a folder/);
+  assert.match(view.html, /Add books/);
+  assert.match(view.html, /hero-ghost-pile/);
+  assert.doesNotMatch(view.html, /Browse all books/);
+});
+
+test('the Reading view puts books in progress in front with the year in reading', async () => {
+  const view = await libraryCard({ view: 'reading' });
+  // SSR fragment markers sit between text runs; the text is what matters.
+  const html = view.html.replace(/<!--[\s\S]*?-->/g, '');
+  assert.match(html, /aria-pressed="true"[^>]*>\s*Reading/);
+  assert.match(html, /books in progress/);
+  assert.match(
+    html,
+    /<b>7<\/b> books and <b>2,140<\/b> pages finished in 2026/,
+  );
+  assert.match(html, /<b>5<\/b> in your To be read\s+queue/);
+  assert.doesNotMatch(html, /Browse all books/);
 });
 
 // ---- Page behavior (custom renderer, no DOM) --------------------------------
@@ -320,11 +386,17 @@ function settingsStore() {
   const store = vue.reactive({
     activeSettings: { dashboard: dashboardArt.defaultDashboardSettings() },
     patches: [],
+    paths: [],
     updateSettingAtPath(path, value) {
-      assert.equal(path, 'dashboard.libraryArt');
+      store.paths.push(path);
+      const key = {
+        'dashboard.libraryArt': 'libraryArt',
+        'dashboard.view': 'view',
+      }[path];
+      assert.ok(key, `unexpected setting ${path}`);
       store.activeSettings.dashboard = dashboardArt.normalizeDashboardSettings({
         ...structuredClone(vue.toRaw(store.activeSettings.dashboard)),
-        libraryArt: value,
+        [key]: value,
       });
     },
     updateSettings(patch) {
@@ -409,16 +481,19 @@ test('overview errors can retry and status changes reload the overview', async (
   await flush();
   overviews()[1].resolve(overview('New book'));
   await flush();
-  assert.ok(view.text().includes('New book'), 'Continue reading shows');
-  assert.ok(view.text().includes('42.0%'));
+  assert.ok(
+    view.text().includes('New book'),
+    'books in progress reach the hero',
+  );
+  assert.ok(view.text().includes('42%'));
   assert.ok(!view.text().includes('Could not load your dashboard'));
 
   // Re-saving Reading keeps the overview; moving a book out reloads it.
-  const card = continueCards.findLast((c) => c.props.book.id === 'New book');
-  card.change('reading');
+  const hero = heroes.at(-1);
+  hero.change('New book', 'reading');
   await flush();
   assert.equal(overviews().length, 2);
-  card.change('finished');
+  hero.change('New book', 'finished');
   await flush();
   assert.equal(overviews().length, 3, 'status change reloads the overview');
   overviews()[2].resolve(overview('Fresh book'));
@@ -448,11 +523,13 @@ test('status tiles use Auto art, link to their lists, and save per-tile choices'
   await flush();
   const tile = (key) => tiles.findLast((entry) => entry.props.listKey === key);
   assert.deepEqual(
-    ['reading', 'to_be_read', 'finished', 'dnf', 'none', 'shelf:s1'].map(
+    ['reading', 'to_be_read', 'finished', 'shelf:s1'].map(
       (key) => tile(key).props.artStyle,
     ),
-    ['stack', 'fan', 'shelf', 'stack', 'pile', 'fan'],
+    ['stack', 'fan', 'shelf', 'fan'],
   );
+  assert.equal(tile('dnf'), undefined, 'DNF lives in Books, not the dashboard');
+  assert.equal(tile('none'), undefined, 'No status lives in Books');
   assert.equal(tile('to_be_read').props.to, '/to-be-read');
   assert.equal(tile('finished').props.to, '/books?status=finished');
   assert.equal(tile('shelf:s1').props.to, '/shelves/s1');
@@ -467,16 +544,54 @@ test('status tiles use Auto art, link to their lists, and save per-tile choices'
   assert.deepEqual(settings.activeSettings.dashboard.cardArt.overrides, {});
 });
 
-test('the All books card switches between Wall and Pile through settings', async (t) => {
+test('the Library art switches between Pile and Wall through settings', async (t) => {
   const { settings } = harness(t);
   await flush();
-  const card = libraryCards.at(-1);
-  assert.equal(card.props.libraryArt, 'wall', 'Wall is the default');
-  assert.equal(card.props.showStatusBar, true);
-  card.setArt('pile');
+  const hero = heroes.at(-1);
+  assert.equal(hero.props.libraryArt, 'pile', 'Pile is the default');
+  hero.setArt('wall');
   await flush();
-  assert.equal(settings.activeSettings.dashboard.libraryArt, 'pile');
-  assert.equal(card.props.libraryArt, 'pile');
+  assert.equal(settings.activeSettings.dashboard.libraryArt, 'wall');
+  assert.equal(hero.props.libraryArt, 'wall');
+});
+
+test('the view toggle remembers the choice and changes the sections below', async (t) => {
+  const { view, requests, tiles, settings } = harness(t);
+  requests
+    .find((r) => r.url === '/api/dashboard/overview')
+    .resolve(overview('Book'));
+  await flush();
+  const hero = () => heroes.at(-1);
+  const tileKeys = () =>
+    view
+      .all()
+      .filter((element) => element.props['data-tile'])
+      .map((element) => element.props['data-tile']);
+  assert.equal(hero().props.view, 'library', 'Library leads by default');
+  assert.ok(view.text().includes('Recently added'));
+  assert.ok(!view.text().includes('Up next'));
+  assert.deepEqual(tileKeys(), ['reading', 'to_be_read', 'finished']);
+
+  hero().setView('reading');
+  await flush();
+  assert.deepEqual(settings.paths, ['dashboard.view']);
+  assert.equal(settings.activeSettings.dashboard.view, 'reading');
+  assert.equal(hero().props.view, 'reading');
+  assert.ok(view.text().includes('Up next'));
+  assert.ok(!view.text().includes('Recently added'));
+  assert.deepEqual(
+    tileKeys(),
+    ['to_be_read', 'finished'],
+    'the hero already shows the books in progress',
+  );
+  hero().setView('reading');
+  await flush();
+  assert.equal(
+    settings.paths.length,
+    1,
+    'choosing the same view saves nothing',
+  );
+  assert.ok(tiles.length);
 });
 
 test('a drifting wall loads older covers in pages', async (t) => {
@@ -491,7 +606,7 @@ test('a drifting wall loads older covers in pages', async (t) => {
   };
   requests.find((r) => r.url === '/api/dashboard/overview').resolve(firstPage);
   await flush();
-  const card = () => libraryCards.at(-1);
+  const card = () => heroes.at(-1);
   assert.equal(card().props.wallMotion, 'off', 'drift is opt-in');
   assert.equal(card().props.recent.length, 45);
 
@@ -544,7 +659,7 @@ test('piles show random samples and keep them through a refresh', async (t) => {
   });
   const tile = (key) => tiles.findLast((entry) => entry.props.listKey === key);
   const ids = (books) => books?.map((b) => b.id);
-  const card = () => libraryCards.at(-1);
+  const card = () => heroes.at(-1);
 
   overviews()[0].resolve(withPiles('first'));
   requests
@@ -568,10 +683,7 @@ test('piles show random samples and keep them through a refresh', async (t) => {
   assert.deepEqual(ids(card().props.pileBooks), ['first-all']);
 
   // A reload with the same counts brings a new sample; the piles keep theirs.
-  const moveOutOfReading = () =>
-    continueCards
-      .findLast((c) => c.props.book.id === 'Book')
-      .change('finished');
+  const moveOutOfReading = () => heroes.at(-1).change('Book', 'finished');
   moveOutOfReading();
   await flush();
   overviews()[1].resolve(withPiles('second'));
@@ -630,8 +742,7 @@ test('the pile size setting sizes every sample and waits for a fitting one', asy
   overviews()[1].resolve(withReading(['only-one']));
   await flush();
   assert.deepEqual(tile('reading').props.pileBooks, [], 'waits for a fit');
-  const card = continueCards.findLast((c) => c.props.book.id === 'Book');
-  card.change('finished');
+  heroes.at(-1).change('Book', 'finished');
   await flush();
   overviews()[2].resolve(withReading(['r1', 'r2']));
   await flush();

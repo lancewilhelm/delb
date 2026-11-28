@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
@@ -12,14 +14,16 @@ import (
 
 // dashboardBook is one book on a dashboard shelf, list preview, or cover wall.
 type dashboardBook struct {
-	ID               string   `json:"id"`
-	Title            string   `json:"title"`
-	CoverImagePath   *string  `json:"coverImagePath"`
-	HasPhysicalCopy  bool     `json:"hasPhysicalCopy"`
-	HasAudiobookCopy bool     `json:"hasAudiobookCopy"`
-	UpdatedAt        string   `json:"updatedAt"`
-	Progress         *float64 `json:"progress"`
-	FinishedDate     *string  `json:"finishedDate"`
+	ID               string  `json:"id"`
+	Title            string  `json:"title"`
+	CoverImagePath   *string `json:"coverImagePath"`
+	HasPhysicalCopy  bool    `json:"hasPhysicalCopy"`
+	HasAudiobookCopy bool    `json:"hasAudiobookCopy"`
+	UpdatedAt        string  `json:"updatedAt"`
+	// AddedAt is when the book entry was created; Recently added is in this order.
+	AddedAt      string   `json:"addedAt"`
+	Progress     *float64 `json:"progress"`
+	FinishedDate *string  `json:"finishedDate"`
 	// SpineRevision is set when the book has spine artwork (GET /api/books/{id}/spine?v=).
 	SpineRevision *string `json:"spineRevision"`
 	// Pages and the stored bookshelf size let Shelf art size each spine the
@@ -29,7 +33,33 @@ type dashboardBook struct {
 	Pages       *int64 `json:"pages"`
 	ShelfWidth  *int64 `json:"shelfWidth"`
 	ShelfHeight *int64 `json:"shelfHeight"`
+	// Authors are the book's author names in credit order.
+	Authors []string `json:"authorNames"`
+	// ProgressAt is when the reader's latest progress was recorded, if any.
+	ProgressAt *string `json:"progressAt"`
+	// HasFile is true when the book has an ebook file that the reader can open.
+	HasFile bool `json:"hasFile"`
 }
+
+// dashboardFacts describes the visible library as a whole.
+type dashboardFacts struct {
+	Authors        int            `json:"authors"`
+	Series         int            `json:"series"`
+	Genres         int            `json:"genres"`
+	PhysicalCopies int            `json:"physicalCopies"`
+	Formats        map[string]int `json:"formats"`
+}
+
+// dashboardYear summarizes the reader's finished books in the current
+// calendar year, in the server's timezone.
+type dashboardYear struct {
+	Year     int   `json:"year"`
+	Finished int   `json:"finished"`
+	Pages    int64 `json:"pages"`
+}
+
+// authorSeparator joins author names in one SQL column. Names never contain it.
+const authorSeparator = "\x1f"
 
 // Dashboard overview limits. The All books wall needs enough distinct covers
 // to fill its 9×5 grid; list previews feed the card-art styles, and the Wall
@@ -92,6 +122,58 @@ func (s *Service) dashboardCounts(ctx context.Context, userID, visClause string,
 	}, nil
 }
 
+// dashboardLibraryFacts counts the authors, series, genres, physical copies,
+// and file formats across the books that the reader can see.
+func (s *Service) dashboardLibraryFacts(ctx context.Context, visClause string, visArgs []any) (dashboardFacts, error) {
+	facts := dashboardFacts{Formats: map[string]int{}}
+	args := append(append(append(append([]any{}, visArgs...), visArgs...), visArgs...), visArgs...)
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT
+			(SELECT COUNT(DISTINCT ba.author_id) FROM book_authors ba JOIN books b ON b.id = ba.book_id WHERE `+visClause+`),
+			(SELECT COUNT(DISTINCT b.series_id) FROM books b WHERE b.series_id IS NOT NULL AND `+visClause+`),
+			(SELECT COUNT(DISTINCT bg.genre_id) FROM book_genres bg JOIN books b ON b.id = bg.book_id WHERE `+visClause+`),
+			(SELECT COUNT(*) FROM books b WHERE b.has_physical_copy = 1 AND `+visClause+`)
+	`, args...).Scan(&facts.Authors, &facts.Series, &facts.Genres, &facts.PhysicalCopies); err != nil {
+		return facts, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT lower(bf.format), COUNT(DISTINCT bf.book_id)
+		FROM book_files bf JOIN books b ON b.id = bf.book_id
+		WHERE `+visClause+`
+		GROUP BY lower(bf.format)
+	`, visArgs...)
+	if err != nil {
+		return facts, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var format string
+		var count int
+		if err := rows.Scan(&format, &count); err != nil {
+			return facts, err
+		}
+		facts.Formats[format] = count
+	}
+	return facts, rows.Err()
+}
+
+// dashboardYearInReading counts the visible books that the reader finished in
+// the current calendar year and their total pages.
+func (s *Service) dashboardYearInReading(ctx context.Context, userID, visClause string, visArgs []any, now time.Time) (dashboardYear, error) {
+	local := now.In(time.Local)
+	start := time.Date(local.Year(), time.January, 1, 0, 0, 0, 0, time.Local)
+	end := start.AddDate(1, 0, 0)
+	year := dashboardYear{Year: local.Year()}
+	args := append([]any{userID, start.Unix(), end.Unix()}, visArgs...)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COALESCE(SUM(b.pages), 0)
+		FROM books b
+		JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
+		WHERE ubs.status = 'finished' AND ubs.finished_at >= ? AND ubs.finished_at < ?
+			AND `+visClause, args...).Scan(&year.Finished, &year.Pages)
+	return year, err
+}
+
 // dashboardSampleFilter limits a query to a random sample of up to limit
 // visible books that match filterSQL. Picking IDs first keeps the per-book
 // progress lookups off the books that are not chosen.
@@ -127,12 +209,18 @@ func (s *Service) queryDashboardBooks(
 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
-			b.id, b.title, b.cover_image_path, b.has_physical_copy, b.has_audiobook_copy, b.updated_at,
+			b.id, b.title, b.cover_image_path, b.has_physical_copy, b.has_audiobook_copy, b.updated_at, b.created_at,
 			pos.progress, pos.updated_at,
 			pl.progress_percent, pl.page_number, pl.source, pl.occurred_at, pl.created_at,
 			ubs.finished_at,
 			(SELECT revision FROM book_spines WHERE book_id = b.id),
-			b.pages, CASE WHEN bsd.manual_width = 1 THEN bsd.width END, bsd.height
+			b.pages, CASE WHEN bsd.manual_width = 1 THEN bsd.width END, bsd.height,
+			(SELECT group_concat(name, char(31)) FROM (
+				SELECT a.name FROM book_authors ba JOIN authors a ON a.id = ba.author_id
+				WHERE ba.book_id = b.id
+				ORDER BY ba.position IS NULL, ba.position, a.sort_name
+			)),
+			EXISTS (SELECT 1 FROM book_files bf WHERE bf.book_id = b.id)
 		FROM books b
 		LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
 		LEFT JOIN user_book_reading_position pos ON pos.book_id = b.id AND pos.user_id = ?
@@ -161,6 +249,7 @@ func (s *Service) queryDashboardBooks(
 			hasPhys     int64
 			hasAudio    int64
 			updatedAt   int64
+			createdAt   int64
 			posProg     sql.NullFloat64
 			posUpd      sql.NullInt64
 			logProg     sql.NullFloat64
@@ -173,13 +262,16 @@ func (s *Service) queryDashboardBooks(
 			pages       sql.NullInt64
 			shelfWidth  sql.NullInt64
 			shelfHeight sql.NullInt64
+			authors     sql.NullString
+			hasFile     int64
 		)
 		if err := rows.Scan(
-			&id, &title, &cover, &hasPhys, &hasAudio, &updatedAt,
+			&id, &title, &cover, &hasPhys, &hasAudio, &updatedAt, &createdAt,
 			&posProg, &posUpd,
 			&logProg, &logPage, &logSource, &logOccurred, &logCreated,
 			&finishedAt, &spineRev,
 			&pages, &shelfWidth, &shelfHeight,
+			&authors, &hasFile,
 		); err != nil {
 			return nil, err
 		}
@@ -195,9 +287,16 @@ func (s *Service) queryDashboardBooks(
 		}
 		latest := computeLatestReadingProgress(logRow, nullFloat64Ptr(posProg), nullInt64Ptr(posUpd))
 		var progOut *float64
+		var progAt *string
 		if latest != nil {
 			p := latest.ProgressPercent
 			progOut = &p
+			at := formatUnixSecISO(latest.OccurredAtSec)
+			progAt = &at
+		}
+		authorNames := []string{}
+		if authors.Valid && authors.String != "" {
+			authorNames = strings.Split(authors.String, authorSeparator)
 		}
 		var finDate *string
 		if finishedAt.Valid {
@@ -211,12 +310,16 @@ func (s *Service) queryDashboardBooks(
 			HasPhysicalCopy:  hasPhys != 0,
 			HasAudiobookCopy: hasAudio != 0,
 			UpdatedAt:        formatUnixSecISO(updatedAt),
+			AddedAt:          formatUnixSecISO(createdAt),
 			Progress:         progOut,
 			FinishedDate:     finDate,
 			SpineRevision:    nullStringPtr(spineRev),
 			Pages:            nullInt64Ptr(pages),
 			ShelfWidth:       nullInt64Ptr(shelfWidth),
 			ShelfHeight:      nullInt64Ptr(shelfHeight),
+			Authors:          authorNames,
+			ProgressAt:       progAt,
+			HasFile:          hasFile != 0,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -227,7 +330,8 @@ func (s *Service) queryDashboardBooks(
 
 // GET /api/dashboard/overview?pile=
 //
-// One request for the whole dashboard: counts, the most recently added books
+// One request for the whole dashboard: counts, collection facts, the reader's
+// year in reading, the most recently added books
 // for the All books cover wall, a short preview of every status list, and a
 // random sample of each for Pile art. `pile` sets the size of every sample.
 func (s *Service) handleGetDashboardOverview(w http.ResponseWriter, r *http.Request) {
@@ -259,6 +363,16 @@ func (s *Service) handleGetDashboardOverview(w http.ResponseWriter, r *http.Requ
 	counts, err := s.dashboardCounts(ctx, userID, visClause, visArgs)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/dashboard/overview counts failed", failMsg, err)
+		return
+	}
+	facts, err := s.dashboardLibraryFacts(ctx, visClause, visArgs)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/dashboard/overview facts failed", failMsg, err)
+		return
+	}
+	year, err := s.dashboardYearInReading(ctx, userID, visClause, visArgs, time.Now())
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/dashboard/overview year failed", failMsg, err)
 		return
 	}
 	recent, err := s.queryDashboardBooks(ctx, userID, visClause, visArgs, `1 = 1`, nil, dashboardRecentOrder, dashboardRecentLimit, 0)
@@ -300,6 +414,8 @@ func (s *Service) handleGetDashboardOverview(w http.ResponseWriter, r *http.Requ
 		"success": true,
 		"data": map[string]any{
 			"counts": counts,
+			"facts":  facts,
+			"year":   year,
 			"recent": recent,
 			"lists":  lists,
 			"piles":  piles,

@@ -37,10 +37,8 @@ const props = defineProps<{
   /** Whether the tile has its own override (enables "Use default"). */
   overridden?: boolean;
   showArtMenu?: boolean;
-  /** CSS color for the tag dot and the window tint. */
+  /** CSS color for the window tint. */
   tone?: string;
-  tag?: string;
-  dimmed?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -60,8 +58,8 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
 <template>
   <div
     class="dash-tile"
-    :class="{ 'is-empty': !hasArt, 'is-dimmed': dimmed }"
-    :style="{ '--tone': tone ?? 'var(--main-color)' }"
+    :class="{ 'is-empty': !hasArt }"
+    :style="{ '--tone': tone ?? 'var(--contrast-main-color)' }"
   >
     <RouterLink :to="to" :aria-label="linkLabel" class="dash-tile-link">
       <span class="dash-tile-window" :class="`shows-${shownStyle}`">
@@ -82,9 +80,6 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
           <rect x="12" y="7" width="24" height="34" rx="2" />
           <path d="M16 7v34M21 16h10M21 21h7" />
         </svg>
-        <span v-if="hasArt && tag" class="dash-tile-tag" aria-hidden="true"
-          ><i></i>{{ tag }}</span
-        >
       </span>
       <span class="dash-tile-name">
         <span class="dash-tile-title">{{ title }}</span>
@@ -121,16 +116,15 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
   border-radius: 14px;
 }
 .dash-tile-link:focus-visible {
-  outline: 2px solid var(--main-color);
+  outline: 2px solid var(--contrast-main-color);
   outline-offset: 4px;
 }
 .dash-tile-window {
   position: relative;
   display: block;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: var(--tile-ratio, 1 / 1);
   overflow: hidden;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--sub-color) 32%, transparent);
   background: radial-gradient(
     120% 90% at 50% 0%,
     color-mix(in srgb, var(--tone) 20%, var(--tile-background)),
@@ -144,47 +138,24 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
   position: absolute;
   inset: 0;
   /* Its own stacking layer: cover z-indexes (fan, stack, pile) stay below
-     the tag and the ⋯ menu whether or not the tile is hovered. */
+     the ⋯ menu whether or not the tile is hovered. */
   isolation: isolate;
-}
-.is-dimmed .dash-tile-art {
-  filter: grayscale(0.85) brightness(0.88);
 }
 .is-empty .dash-tile-window {
   display: grid;
   place-items: center;
   background: transparent;
-  border: 1.5px dashed color-mix(in srgb, var(--sub-color) 60%, transparent);
+  border: 1.5px dashed
+    color-mix(in srgb, var(--contrast-text-color) 22%, transparent);
 }
 .dash-tile-empty {
   width: 44%;
   fill: none;
-  stroke: var(--contrast-sub-color);
+  stroke: var(--dash-muted, var(--contrast-sub-color));
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.8;
-}
-.dash-tile-tag {
-  position: absolute;
-  left: 8px;
-  top: 8px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 7px;
-  border-radius: 99px;
-  font-size: 10.5px;
-  font-weight: 600;
-  background: color-mix(in srgb, var(--bg-color) 78%, transparent);
-  backdrop-filter: blur(6px);
-}
-.dash-tile-tag i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--tone);
 }
 .dash-tile-name {
   display: flex;
@@ -192,7 +163,7 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
   align-items: baseline;
   gap: 8px;
   margin-top: 10px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 .dash-tile-title {
@@ -203,22 +174,18 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
 }
 .dash-tile-count {
   font-weight: 400;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: var(--contrast-sub-color);
+  font-size: 14px;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--dash-muted, var(--contrast-sub-color));
 }
 .dash-tile-line {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
-  color: var(--contrast-sub-color);
+  font-size: 13px;
+  color: var(--dash-muted, var(--contrast-sub-color));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.is-empty .dash-tile-name,
-.is-empty .dash-tile-line {
-  opacity: 0.65;
 }
 
 /* The ⋯ menu shows on hover/focus; touch screens always show it. */
@@ -235,8 +202,8 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .dash-tile-link:hover .dash-tile-window {
-    transform: translateY(-3px);
-    box-shadow: 0 14px 30px rgb(0 0 0 / 0.25);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px rgb(0 0 0 / 0.18);
   }
   .dash-tile-link:hover :deep(.fan-item) {
     transform: rotate(calc(var(--r) * 1.35));

@@ -84,6 +84,9 @@ A book's position in a reader's TBR queue, starting at 1 for the book they most 
 **TBR rationale**:
 A reader's optional, private note explaining a book's place in their TBR queue. The note remains associated with the reader and book after the book leaves the queue.
 
+**Dashboard view**:
+The part of the dashboard that leads: the Library view, which describes the library as a whole, or the Reading view, which shows the reader's books in progress and what is next. Each reader's last choice is remembered.
+
 **Book view**:
 A presentation of books as a grid of cover cards, a list of rows, or a bookshelf.
 

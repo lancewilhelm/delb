@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lancewilhelm/delb"
 	"github.com/lancewilhelm/delb/internal/auth"
@@ -773,6 +774,61 @@ func TestDashboardCountsFollowTagVisibility(t *testing.T) {
 	if r, _ := doJSON(http.MethodGet, "/api/dashboard/recent?spines=yes", nil); r.StatusCode != http.StatusBadRequest {
 		t.Fatalf("recent spines=yes status = %d, want 400", r.StatusCode)
 	}
+
+	// Collection facts, the year in reading, and per-book authors and files.
+	for _, stmt := range []string{
+		`INSERT INTO series (id, name, created_at, updated_at) VALUES ('series-1', 'Test Series', 0, 0)`,
+		`UPDATE books SET series_id = 'series-1', has_physical_copy = 1 WHERE title = 'A TBR 1'`,
+		`UPDATE books SET pages = 320 WHERE title = 'B Finished'`,
+		`INSERT INTO book_files (id, book_id, format, relative_path, created_at) VALUES ('file-1', '` + readingID + `', 'EPUB', 'x/a.epub', 0)`,
+	} {
+		if _, err := opened.DB.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("facts fixture: %v", err)
+		}
+	}
+	overviewData := func() map[string]any {
+		t.Helper()
+		r, body := doJSON(http.MethodGet, "/api/dashboard/overview", nil)
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("overview status = %d body = %v", r.StatusCode, body)
+		}
+		return body["data"].(map[string]any)
+	}
+	factsData := overviewData()
+	facts := factsData["facts"].(map[string]any)
+	if facts["authors"] != float64(1) || facts["series"] != float64(1) || facts["genres"] != float64(0) || facts["physicalCopies"] != float64(1) {
+		t.Fatalf("overview facts = %v, want 1 author, 1 series, 0 genres, 1 physical copy", facts)
+	}
+	if formats := facts["formats"].(map[string]any); len(formats) != 1 || formats["epub"] != float64(1) {
+		t.Fatalf("overview facts.formats = %v, want {epub: 1}", formats)
+	}
+	year := factsData["year"].(map[string]any)
+	if year["year"] != float64(time.Now().Year()) || year["finished"] != float64(1) || year["pages"] != float64(320) {
+		t.Fatalf("overview year = %v, want 1 book and 320 pages this year", year)
+	}
+	reading := factsData["lists"].(map[string]any)["reading"].([]any)[0].(map[string]any)
+	if authors := reading["authorNames"].([]any); len(authors) != 1 || authors[0] != "Test Author" {
+		t.Fatalf("reading authors = %v, want [Test Author]", reading["authorNames"])
+	}
+	if added, _ := reading["addedAt"].(string); added == "" {
+		t.Fatalf("reading addedAt = %v, want a timestamp", reading["addedAt"])
+	}
+	if reading["hasFile"] != true || reading["progressAt"] != nil {
+		t.Fatalf("reading hasFile = %v progressAt = %v, want true and null", reading["hasFile"], reading["progressAt"])
+	}
+	if tbr := factsData["lists"].(map[string]any)["to_be_read"].([]any)[0].(map[string]any); tbr["hasFile"] != false {
+		t.Fatalf("to_be_read hasFile = %v, want false", tbr["hasFile"])
+	}
+	// Hidden books never reach the facts or the year.
+	allowOnly("nothing-tagged")
+	hidden := overviewData()
+	if f := hidden["facts"].(map[string]any); f["authors"] != float64(0) || f["series"] != float64(0) || f["physicalCopies"] != float64(0) || len(f["formats"].(map[string]any)) != 0 {
+		t.Fatalf("hidden facts = %v, want zeros", f)
+	}
+	if y := hidden["year"].(map[string]any); y["finished"] != float64(0) || y["pages"] != float64(0) {
+		t.Fatalf("hidden year = %v, want zeros", y)
+	}
+	clearRules()
 	anonReq, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/dashboard/overview", nil)
 	anonResp, err := http.DefaultClient.Do(anonReq)
 	if err != nil {

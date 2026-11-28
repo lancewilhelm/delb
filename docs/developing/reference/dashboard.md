@@ -4,24 +4,32 @@ The dashboard describes the books in the library that the authenticated reader c
 
 ## Layout
 
-| Section          | Contents                                                                                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| All books card   | Total books, an optional color-coded status bar, a link per non-empty status, **Browse all books**, and art of the library's books                            |
-| Continue reading | Up to three Reading books with their latest progress; **View all** opens the status-filtered Books view                                                       |
-| Reading status   | One tile per status (Reading, To be read, Finished, DNF, No status) with its count and cover art; To be read opens the dedicated queue, others the Books view |
-| Your shelves     | One tile per personal shelf, then **New shelf**                                                                                                               |
+A **Library | Reading** toggle at the top of the dashboard chooses which view leads. The choice is saved as `dashboard.view` in the active device profile, so the dashboard opens on the reader's last choice. New accounts start on Library.
 
-The **Delb** link in the header always opens the dashboard. **Browse all books** clears the persisted Books filters before navigating; status links keep them. All counts, including To be read, describe the books that the reader can see.
+| Section        | Library view                                                                                             | Reading view                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Hero           | Total books, a line of collection facts, **Browse all books**, and Library art                           | Books in progress, the year in reading, the To be read queue size, and up to three books in progress in front of the dimmed Library art |
+| Below the hero | **Recently added**: the eight newest books with the day each was added                                   | **Up next**: the top five books of the ranked To be read queue                                                                          |
+| Your reading   | Reading, To be read, and Finished cards                                                                  | To be read and Finished cards; the hero already shows the books in progress                                                             |
+| Your shelves   | The first three personal shelves, then **New shelf**; **Show all … shelves** appears when there are more | The same                                                                                                                                |
 
-### All books art
+The hero has no card or border. Its text sits on the page background, and the art fades out at its edges. On narrow screens the text comes first and the art or the books in progress follow below it; the Reading view hides the dimmed art there.
 
-The card's **⋯** menu, or **Appearance → Dashboard → All books art**, chooses **Wall** (the default), **Pile**, or **Shelf**.
+The collection facts count the authors, series, genres, physical copies, and books per file format among the books that the reader can see. Facts with a count of zero are left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.
 
-Pile drops books picked at random from the library into a draggable pile: 24 by default (20 on narrow cards), or the reader's **Pile size**, using the same physics as Pile tiles. The books stay to the right of the text, or above it on narrow cards. A pile suits any size, so it is used whenever the reader can see at least one book.
+Each book in progress shows its cover, title, authors, when progress was last recorded, and its progress. The book opens its detail page. A **Read** button appears only when the book has an ebook file. When nothing is in progress, the Reading view shows the top three books of the To be read queue with their queue positions instead.
 
-Shelf stands the most recently added books, newest first, in one row across the card on a plain ground drawn from the theme's colors. Like the wall, the row fades out under the text. On narrow cards it sits above the text instead. It draws the bookshelf's own spines (spine artwork, or a colored spine with the title and author), sized the way the bookshelf sizes them, and never larger than on the bookshelf. On wide cards the card's right edge always cuts a spine at its middle, so the shelf looks like it continues: the last book when every book fits, or the book that reaches the edge when the row starts under the text and runs on. On narrow cards the row is centered, and a longer row runs past both edges. The card loads more books while the row has room. **Spine art only**, shown while Shelf is chosen, limits the shelf to books with spine artwork; a library without any says so on the card.
+DNF and No status have no cards on the dashboard; the Books view filters by every status. The **Delb** link in the header always opens the dashboard. **Browse all books** clears the persisted Books filters before navigating; the status cards keep them. All counts, including To be read, describe the books that the reader can see.
 
-**Appearance → Dashboard → Wall motion** can set the Wall to **Drift up** (default **Off**). The grid then moves slowly upward along its columns, at a **Drift speed** from 1 to 10 (default 3, about 9 pixels per second). Each time a row leaves the top, a new row of older covers arrives at the bottom. The page fetches the next 45 covers about three rows before they are needed, and loops back to the newest once every visible book has been shown. Copies never touch, including where the list wraps. Drift stays off when the system asks for reduced motion, and pauses while the card is off screen or the tab is hidden. The ⋯ menu does not offer motion; the setting and the command palette's **dashboard › wall drift up** toggle do.
+### Library art
+
+The **⋯** menu in the Library view, or **Appearance → Dashboard → Library art**, chooses **Pile** (the default), **Wall**, or **Shelf**.
+
+Pile drops books picked at random from the library into a draggable pile: 24 by default (20 on narrow screens), or the reader's **Pile size**, using the same physics as Pile tiles. The books stay to the right of the text, or below it on narrow screens. A pile suits any size, so it is used whenever the reader can see at least one book.
+
+Shelf stands the most recently added books, newest first, in one row on a plain ground drawn from the theme's colors. The row fades out at every edge. It draws the bookshelf's own spines (spine artwork, or a colored spine with the title and author), sized the way the bookshelf sizes them, and never larger than on the bookshelf. On wide screens the row is aligned to its right edge, so a longer row looks like it continues; on narrow screens the row is centered, and a longer row runs past both edges. The page loads more books while the row has room. **Spine art only**, shown while Shelf is chosen, limits the shelf to books with spine artwork; a library without any says so in the hero.
+
+**Appearance → Dashboard → Wall motion** can set the Wall to **Drift up** (default **Off**). The grid then moves slowly upward along its columns, at a **Drift speed** from 1 to 10 (default 3, about 9 pixels per second). Each time a row leaves the top, a new row of older covers arrives at the bottom. The page fetches the next 45 covers about three rows before they are needed, and loops back to the newest once every visible book has been shown. Copies never touch, including where the list wraps. Drift stays off when the system asks for reduced motion and in the Reading view, and pauses while the hero is off screen or the tab is hidden. The ⋯ menu does not offer motion; the setting and the command palette's **dashboard › wall drift up** toggle do.
 
 Wall depends on how many recent covers the reader can see, so a small library never looks broken:
 
@@ -29,8 +37,10 @@ Wall depends on how many recent covers the reader can see, so a small library ne
 | ------ | -------------------------------------------------------------------------- |
 | 16+    | A tilted 9-column wall of covers with an even gap                          |
 | 4–15   | A 7-column wall of larger covers; repeats never touch a copy of themselves |
-| 1–3    | The books face-out with dashed empty slots, plus **Add books**             |
-| 0      | Line art with **Add books**                                                |
+| 1–3    | The books face-out, slightly tilted                                        |
+| 0      | Faint dashed outlines of a loose pile, where the first books will land     |
+
+With fewer than four books, Owners, Admins, and Editors also get **Add books** in the hero. An empty library's hero reads **No books yet** in place of the total, in every art style. It tells Owners, Admins, and Editors to add a book or import a folder, and tells a Reader to ask an Editor or Admin to add some.
 
 Both wall layouts choose a random starting cover from the overview's first page when the dashboard opens. With drift on, new pages extend that same cover sequence.
 
@@ -38,7 +48,7 @@ Books without a cover image, or whose image fails to load, use the generated tit
 
 ### Card art
 
-Status and shelf tiles draw their art in one of six styles: Collage, Fan, Stack, Shelf, Pile, or Wall. Each tile's **⋯** menu picks a style for that tile; **Use default** removes the choice. **Appearance → Dashboard → Card art** sets the default for the rest. **Auto**, the default, gives each list its own style:
+Status cards and shelf tiles draw their art in one of six styles: Collage, Fan, Stack, Shelf, Pile, or Wall. Each tile's **⋯** menu picks a style for that tile; **Use default** removes the choice. **Appearance → Dashboard → Card art** sets the default for the rest. **Auto**, the default, gives each list its own style:
 
 | List       | Auto style |
 | ---------- | ---------- |
@@ -51,7 +61,7 @@ Status and shelf tiles draw their art in one of six styles: Collage, Fan, Stack,
 
 Shelf art sizes each spine the way the bookshelf does: a width set by hand on the bookshelf is kept, and otherwise the width follows the book's current page count (from 22 to 55 units). Heights are the stored height that each book gets when it is created.
 
-Every style works from a single cover up. Pile tiles hold books picked at random from the list, ten by default or the reader's **Pile size**; the other styles show the start of the list in its order. Wall fills 25 slots: lists with 25 or more books show no repeats, smaller lists repeat covers in a pattern where no copy touches another, and lists under four books draw as Fan. Shelf stands the list's books as spines in one row, in list order, the same way as the All books Shelf. A row that fits is centered. A list with more books than fit runs past both edges of the tile, so the cut spines show that it holds more. DNF art is desaturated.
+Every style works from a single cover up. Pile tiles hold books picked at random from the list, ten by default or the reader's **Pile size**; the other styles show the start of the list in its order. Wall fills 25 slots: lists with 25 or more books show no repeats, smaller lists repeat covers in a pattern where no copy touches another, and lists under four books draw as Fan. Shelf stands the list's books as spines in one row, in list order, the same way as the Library art's Shelf. A row that fits is centered. A list with more books than fit runs past both edges of the tile, so the cut spines show that it holds more.
 
 **Appearance → Dashboard → Pile size** sets how many books every pile holds: **Auto** (the defaults above), or **Custom** with a number from 1 to 250. Piles bigger than their default use smaller covers. **Pile pour** offers **Staggered**, **All at once**, and **No pour**. All at once starts every book's fall together. No pour places books directly in the pile, where they can still be dragged. In Staggered mode, **Pour speed** ranges from 1 to 10 and defaults to 5. Level 10 takes half the default time, and level 1 takes five times as long.
 
@@ -65,7 +75,7 @@ Pile picks its books and lands in a new random scatter every time the page loads
 | --------- | ---------------- | ------- |
 | `pile`    | Pile size, 1–250 | Auto    |
 
-The response contains `data.counts`, `data.recent`, `data.lists`, and `data.piles`. `recent` holds up to 45 visible books, newest first. `lists` holds up to 25 books for each of `reading`, `to_be_read`, `finished`, `dnf`, and `none`. `piles` holds a new random sample on every request: up to 24 visible books under `all`, and up to 10 books from each status list under the same keys as `lists`. With `pile`, every sample holds up to that many books. Any other `pile` value returns 400. Each book includes its ID, title, cover pointer, update timestamp, progress, `finishedDate` calendar date, `spineRevision` (set when the book has spine artwork), `pages`, `shelfWidth` (a spine width set by hand on the bookshelf, otherwise null), and `shelfHeight` (the stored spine height, or null). The shared response type is [DashboardOverview](../../../shared/types/dashboard.ts).
+The response contains `data.counts`, `data.facts`, `data.year`, `data.recent`, `data.lists`, and `data.piles`. `facts` holds `authors`, `series`, `genres`, `physicalCopies`, and `formats` (books per lowercase file format). `year` holds the current `year` and the number of books `finished` in it, with their total `pages`. `recent` holds up to 45 visible books, newest first. `lists` holds up to 25 books for each of `reading`, `to_be_read`, `finished`, `dnf`, and `none`. `piles` holds a new random sample on every request: up to 24 visible books under `all`, and up to 10 books from each status list under the same keys as `lists`. With `pile`, every sample holds up to that many books. Any other `pile` value returns 400. Each book includes its ID, title, cover pointer, update timestamp, progress, `finishedDate` calendar date, `spineRevision` (set when the book has spine artwork), `pages`, `shelfWidth` (a spine width set by hand on the bookshelf, otherwise null), `shelfHeight` (the stored spine height, or null), `authorNames` in credit order, `addedAt` (when the entry was created), `progressAt` (when the latest progress was recorded, or null), and `hasFile` (whether the book has an ebook file). The `dnf` and `none` lists and piles are still returned, although the dashboard no longer shows them. The shared response type is [DashboardOverview](../../../shared/types/dashboard.ts).
 
 | List       | Order                                                       |
 | ---------- | ----------------------------------------------------------- |
@@ -77,7 +87,7 @@ The response contains `data.counts`, `data.recent`, `data.lists`, and `data.pile
 
 Book ID resolves equal sort values. The API converts the stored finish date into a `YYYY-MM-DD` calendar date in the server's timezone; the browser formats it without a timezone conversion.
 
-Unauthenticated requests return 401. An account whose tag visibility rules hide every book gets zero counts and empty lists. Responses use `Cache-Control: private, no-store`.
+Unauthenticated requests return 401. An account whose tag visibility rules hide every book gets zero counts, zero facts, and empty lists. Responses use `Cache-Control: private, no-store`.
 
 `GET /api/dashboard/recent?offset=&spines=` pages through the same newest-first books after the overview's first 45, for a drifting wall or a Shelf. `spines=1` lists only books with spine artwork, from offset 0, for **Spine art only**. Each page holds up to 45 books, and a null `nextOffset` ends the list. An invalid offset, or a `spines` value other than `0` or `1`, returns 400.
 
@@ -89,7 +99,7 @@ The shelf tiles use `GET /api/shelves?previews=25&pile=10`, with the reader's **
 
 The page paints the last overview for the same user from local cache while it fetches fresh data. Pile art keeps the sample that it painted first (see [Card art](#card-art)), so a pile does not swap books or drop in again when the fresh overview arrives. A pile from an overview cached before `piles` existed, or cached at another pile size, stays empty until fresh data arrives. A new request cancels the previous one, and a late response cannot replace the current one. A failed load offers Retry.
 
-The Continue reading covers keep the **Reading status** menu. A change that moves a book out of Reading reloads the overview so every count and tile stays consistent.
+The covers of books in progress keep the **Reading status** menu. A change that moves a book out of Reading reloads the overview so every count and card stays consistent. Overviews cached before `facts` and `year` existed show the hero without those lines until fresh data arrives.
 
 ## Sources and verification
 
@@ -98,6 +108,6 @@ The Continue reading covers keep the **Reading status** menu. A change that move
 - [Dashboard page](../../../app/pages/index.vue) and [components](../../../app/components/Dashboard)
 - [Card art rules](../../../app/utils/dashboardArt.ts) and [pile physics](../../../app/utils/pilePhysics.ts)
 - [SQLite behavior tests](../../../internal/books/books_test.go)
-- [Card art unit tests](../../../app/utils/dashboardArt.test.ts)
+- [Card art unit tests](../../../app/utils/dashboardArt.test.ts) and [summary line tests](../../../app/utils/dashboardSummary.test.ts)
 - [Component interaction checks](../../../review/dashboard.test.mjs)
 - [Production API checks](../../../review/dashboard-api.mjs), included in `pnpm test:integration`

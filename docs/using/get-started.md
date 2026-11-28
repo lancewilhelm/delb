@@ -22,12 +22,14 @@ Ask an administrator for the Editor role if you need to add or edit books.
 
 Select **Delb** in the header from any page to open the dashboard. It describes the books that you can see.
 
-- The **All books** card shows your total, covers of recently added books, and a link for each reading status. Select **Browse all books** to open every book with filters cleared.
-- **Continue reading** shows your latest logged progress or saved reader percentage. Right-click or long-press a cover to change its reading status.
-- **Reading status** has a tile for each status. To be read opens your ranked queue; the others open the Books view filtered to that status.
-- **Your shelves** has a tile for each personal shelf and a **New shelf** tile.
+The **Library | Reading** toggle at the top chooses which view leads. Delb remembers your choice, so the dashboard opens the way you left it.
 
-Each tile's **⋯** menu changes its card art: Collage, Fan, Stack, Shelf, Pile, or Wall. The All books card's **⋯** menu switches between Wall, Pile, and Shelf. The All books Wall starts at a random cover from your recent books each time you open the dashboard. **Wall motion** in **Appearance → Dashboard** can make the Wall drift upward through more of your covers. Shelf stands the books' spines in a row. Turn on **Spine art only** to show only books that have spine art.
+- **Library** shows how many books you can see, a line of collection facts (authors, series, genres, physical copies, and file formats), and art made from your books. Select **Browse all books** to open every book with filters cleared. **Recently added** below shows the newest books.
+- **Reading** shows the books you're reading, with authors, when you last recorded progress, and how far along you are. Select a book to open it. Books with an ebook file also have a **Read** button. The hero also counts the books and pages you finished this year and the size of your To be read queue. **Up next** below shows the top of your queue. Right-click or long-press a cover to change its reading status.
+
+Below that, **Your reading** has a card for Reading, To be read, and Finished. To be read opens your ranked queue; the others open the Books view filtered to that status. Find DNF and No status books with the Books view's status filter. **Your shelves** shows your first three shelves and a **New shelf** card; select **Show all … shelves** to see the rest.
+
+The **⋯** menu in the Library view changes its art: Pile, Wall, or Shelf. Each card's **⋯** menu changes its card art: Collage, Fan, Stack, Shelf, Pile, or Wall. The Wall starts at a random cover from your recent books each time you open the dashboard. **Wall motion** in **Appearance → Dashboard** can make the Wall drift upward through more of your covers. Shelf stands the books' spines in a row. Turn on **Spine art only** to show only books that have spine art.
 
 A Pile shows a random handful of the list's books, and you can drag them around. In **Appearance → Dashboard**, **Pile size** sets how many books each pile holds, up to 250. **Pile pour** lets you drop books one by one (**Staggered**), drop them **All at once**, or start with the books in place (**No pour**). **Pour speed** controls the staggered drop. When your system reduces motion, the books start in place in every mode.
 
