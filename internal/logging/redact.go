@@ -14,16 +14,16 @@ const RedactedPlaceholder = "[REDACTED]"
 
 var (
 	sensitiveTokens = map[string]struct{}{
-		"password":    {},
-		"passwd":      {},
-		"secret":      {},
-		"token":       {},
+		"password":      {},
+		"passwd":        {},
+		"secret":        {},
+		"token":         {},
 		"authorization": {},
-		"cookie":      {},
-		"credential":  {},
-		"credentials": {},
-		"passphrase":  {},
-		"bearer":      {},
+		"cookie":        {},
+		"credential":    {},
+		"credentials":   {},
+		"passphrase":    {},
+		"bearer":        {},
 	}
 
 	sensitiveCollapsed = map[string]struct{}{
@@ -44,10 +44,10 @@ var (
 		"authheader":       {},
 	}
 
-	bearerValueRe  = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}`)
-	mcpTokenRe     = regexp.MustCompile(`delb_mcp_[0-9a-fA-F-]+\.[A-Za-z0-9_-]+`)
+	bearerValueRe   = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}`)
+	mcpTokenRe      = regexp.MustCompile(`delb_mcp_[0-9a-fA-F-]+\.[A-Za-z0-9_-]+`)
 	sessionCookieRe = regexp.MustCompile(`(?i)(delb\.session_token|__Secure-delb\.session_token)=([^;\s,]+)`)
-	querySecretRe  = regexp.MustCompile(`(?i)(^|[?&;\s])(password|passwd|secret|token|api_key|apikey|access_token|refresh_token|id_token|session_token|key|auth|authorization|cookie)=([^&\s;]+)`)
+	querySecretRe   = regexp.MustCompile(`(?i)(^|[?&;\s])(password|passwd|secret|token|api_key|apikey|access_token|refresh_token|id_token|session_token|key|auth|authorization|cookie)=([^&\s;]+)`)
 )
 
 // IsSensitiveKey reports whether an attribute or header/query key name refers
