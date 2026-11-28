@@ -22,6 +22,8 @@ Ask an administrator for the Editor role if you need to add or edit books.
 
 Select **Delb** in the header from any page to open the dashboard. It describes the books that you can see.
 
+Press **Tab** to reach **Search**, the **Command Palette**, and **Settings** in the header. Press **Enter** to open the focused control.
+
 The **Library | Reading** toggle at the top chooses which view leads. Delb remembers your choice, so the dashboard opens the way you left it.
 
 - **Library** shows how many books you can see, a line of collection facts (authors, series, genres, physical copies, and file formats), and art made from your books. Select **Browse all books** to open every book with filters cleared. **Recently added** below shows the newest books.
@@ -35,7 +37,7 @@ A Pile shows a random handful of the list's books, and you can drag them around.
 
 See the [dashboard reference](../developing/reference/dashboard.md) for list order and data rules.
 
-![Dashboard with library counts above the reading shelf tabs](../images/dashboard.png)
+![Library view of the dashboard showing the book count, a pile of covers, and recently added books](../images/dashboard.png)
 
 ## Sign in again
 

@@ -6,6 +6,8 @@ The dashboard describes the books in the library that the authenticated reader c
 
 A **Library | Reading** toggle at the top of the dashboard chooses which view leads. The choice is saved as `dashboard.view` in the active device profile, so the dashboard opens on the reader's last choice. New accounts start on Library.
 
+The toggle uses the same option buttons as Appearance. In the shared header, Search and Command Palette are keyboard-operable buttons, and Settings is a link.
+
 | Section        | Library view                                                                                             | Reading view                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Hero           | Total books, a line of collection facts, **Browse all books**, and Library art                           | Books in progress, the year in reading, the To be read queue size, and up to three books in progress in front of the dimmed Library art |
@@ -60,6 +62,8 @@ Status cards and shelf tiles draw their art in one of six styles: Collage, Fan, 
 | Shelves    | Fan        |
 
 Shelf art sizes each spine the way the bookshelf does: a width set by hand on the bookshelf is kept, and otherwise the width follows the book's current page count (from 22 to 55 units). Heights are the stored height that each book gets when it is created.
+
+Generated spines use white lettering on a dark palette that keeps the title and author readable with spine gloss enabled.
 
 Every style works from a single cover up. Pile tiles hold books picked at random from the list, ten by default or the reader's **Pile size**; the other styles show the start of the list in its order. Wall fills 25 slots: lists with 25 or more books show no repeats, smaller lists repeat covers in a pattern where no copy touches another, and lists under four books draw as Fan. Shelf stands the list's books as spines in one row, in list order, the same way as the Library art's Shelf. A row that fits is centered. A list with more books than fit runs past both edges of the tile, so the cut spines show that it holds more.
 
