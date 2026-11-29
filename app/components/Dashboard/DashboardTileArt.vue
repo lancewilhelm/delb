@@ -5,7 +5,6 @@ import DashboardPile from '~/components/Dashboard/DashboardPile.vue';
 import DashboardShelfArt from '~/components/Dashboard/DashboardShelfArt.vue';
 import {
   AUTO_TILE_PILE,
-  pileCoverHeight,
   wallSlots,
   type CardArtStyle,
 } from '~/utils/dashboardArt';
@@ -110,8 +109,8 @@ const pile = computed(
     <DashboardPile
       v-else-if="artStyle === 'pile'"
       :books="pile"
-      :cover-height="pileCoverHeight(0.5, pile.length, AUTO_TILE_PILE)"
       :seed="seed"
+      cluster-small-piles
     />
 
     <div v-else-if="artStyle === 'wall'" class="wall">

@@ -29,6 +29,8 @@ const props = withDefaults(
     coverHeight?: number;
     /** Where books may rest, as fractions of the pile's box. */
     region?: PileRegion;
+    /** Bring sparse card piles closer to the center on drop. */
+    clusterSmallPiles?: boolean;
   }>(),
   { coverHeight: 0.5, region: undefined },
 );
@@ -53,9 +55,12 @@ let setupRun = 0;
 
 const bookKey = () => props.books.map((book) => book.id).join();
 const currentLayoutKey = () =>
-  [props.seed, props.coverHeight, JSON.stringify(props.region ?? null)].join(
-    '|',
-  );
+  [
+    props.seed,
+    props.coverHeight,
+    JSON.stringify(props.region ?? null),
+    props.clusterSmallPiles,
+  ].join('|');
 
 function release() {
   if (!physics) return;
@@ -88,6 +93,7 @@ async function setup() {
     aspect: el.clientWidth / el.clientHeight,
     coverHeight: props.coverHeight,
     region: props.region,
+    clusterSmallPiles: props.clusterSmallPiles,
   }).map((place, i): PilePlacement => {
     const rest = keepResting ? resting.get(ids[i]!) : undefined;
     if (rest) return { ...rest, drop: false };
