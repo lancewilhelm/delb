@@ -161,7 +161,7 @@ const book = (id, extra = {}) => ({
 const facts = {
   authors: 12,
   series: 3,
-  genres: 0,
+  genres: 5,
   physicalCopies: 4,
   formats: { epub: 18, pdf: 2 },
 };
@@ -260,14 +260,13 @@ test('Browse all books clears every persisted filter and preserves browsing pref
   );
 });
 
-test('the Library view shows the total and collection facts without status links', async () => {
+test('the Library view shows the total, authors, and series without extra facts or status links', async () => {
   const view = await libraryCard();
   assert.match(view.html, /aria-pressed="true"[^>]*>\s*Library/);
   assert.match(view.html, />20</);
   assert.match(view.html, /<b>12<\/b> authors/);
-  assert.match(view.html, /<b>4<\/b> physical copies/);
-  assert.match(view.html, /<b>18<\/b> EPUB/);
-  assert.doesNotMatch(view.html, /genres/, 'empty facts are left out');
+  assert.match(view.html, /<b>3<\/b> series/);
+  assert.doesNotMatch(view.html, /genres|physical copies|EPUB/);
   assert.doesNotMatch(view.html, /Your library/, 'no eyebrow');
   assert.deepEqual(
     view.links.map((link) => link.to),

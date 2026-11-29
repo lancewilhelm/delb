@@ -10,14 +10,14 @@ The toggle uses the same option buttons as Appearance. In the shared header, Sea
 
 | Section        | Library view                                                                                             | Reading view                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Hero           | Total books, a line of collection facts, **Browse all books**, and Library art                           | Books in progress, the year in reading, the To be read queue size, and up to three books in progress in front of the dimmed Library art |
+| Hero           | Total books, author and series counts, **Browse all books**, and Library art                             | Books in progress, the year in reading, the To be read queue size, and up to three books in progress in front of the dimmed Library art |
 | Below the hero | **Recently added**: the eight newest books with the day each was added                                   | **Up next**: the top five books of the ranked To be read queue                                                                          |
 | Your reading   | Reading, To be read, and Finished cards                                                                  | To be read and Finished cards; the hero already shows the books in progress                                                             |
 | Your shelves   | The first three personal shelves, then **New shelf**; **Show all … shelves** appears when there are more | The same                                                                                                                                |
 
 The hero has no card or border. Its text sits on the page background, and the art fades out at its edges. On narrow screens the text comes first and the art or the books in progress follow below it; the Reading view hides the dimmed art there.
 
-The collection facts count the authors, series, genres, physical copies, and books per file format among the books that the reader can see. Facts with a count of zero are left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.
+The author and series counts come from the books that the reader can see. A count of zero is left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.
 
 Each book in progress shows its cover, title, authors, when progress was last recorded, and its progress. The book opens its detail page. A **Read** button appears only when the book has an ebook file. When nothing is in progress, the Reading view shows the top three books of the To be read queue with their queue positions instead.
 

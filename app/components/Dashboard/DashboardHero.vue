@@ -489,6 +489,9 @@ function count(value: number | null) {
   color: var(--dash-muted);
   font-variant-numeric: lining-nums;
 }
+.hero-library-count + .hero-facts {
+  font-size: 14px;
+}
 .hero-fact {
   white-space: nowrap;
 }

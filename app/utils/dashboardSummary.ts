@@ -1,15 +1,5 @@
 import type { DashboardFacts, DashboardYear } from '#shared/types/dashboard';
 
-/** Formats spelled in capitals in the facts line. */
-const FORMAT_NAMES: Record<string, string> = {
-  epub: 'EPUB',
-  pdf: 'PDF',
-  mobi: 'MOBI',
-  azw3: 'AZW3',
-  cbz: 'CBZ',
-  txt: 'TXT',
-};
-
 /** A count and its label, so the count can be set apart from the words. */
 export type SummaryPart = { value: string; label: string };
 
@@ -23,8 +13,7 @@ export function partsText(parts: SummaryPart[]): string {
 }
 
 /**
- * The Library view's facts, in display order. Empty facts are left out, so a
- * library without series or files never shows a zero.
+ * The Library view shows authors and series with nonzero counts.
  */
 export function libraryFactParts(
   facts: DashboardFacts | undefined,
@@ -33,17 +22,6 @@ export function libraryFactParts(
   const parts: SummaryPart[] = [];
   if (facts.authors) parts.push(part(facts.authors, 'author'));
   if (facts.series) parts.push(part(facts.series, 'series', 'series'));
-  if (facts.genres) parts.push(part(facts.genres, 'genre'));
-  if (facts.physicalCopies)
-    parts.push(part(facts.physicalCopies, 'physical copy', 'physical copies'));
-  const formats = Object.entries(facts.formats ?? {})
-    .filter(([, count]) => count > 0)
-    .sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b));
-  for (const [format, count] of formats)
-    parts.push({
-      value: count.toLocaleString(),
-      label: FORMAT_NAMES[format] ?? format.toUpperCase(),
-    });
   return parts;
 }
 
