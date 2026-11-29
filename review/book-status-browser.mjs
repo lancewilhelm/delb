@@ -304,6 +304,14 @@ try {
     const readingView = `[...document.querySelectorAll('[aria-label="Dashboard view"] button')].find(el=>el.textContent.trim()==='Reading')`;
     await until(readingView);
     await click(readingView);
+    const readingCover = cover(title, '.hero-front .cover');
+    await until(readingCover);
+    await evaluate(`${readingCover}.scrollIntoView({block:'nearest'})`);
+    await until(`(() => {
+      const el = ${readingCover};
+      const {x, y, width, height} = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })()`);
     await openStatus(title, '.hero-front .cover');
     await click(item('Finished'));
     await until(`!(${cover(title, '.hero-front .cover')})`);
