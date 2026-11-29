@@ -19,7 +19,7 @@ The [command palette](../../../app/composables/useCommandPalette.ts) uses the sa
 
 ## Client boot and sign-in
 
-1. The inline [SPA boot script](../../../app/utils/spaBootScript.ts) reads `delb.userSettings` from `localStorage` and injects the active theme stylesheet (or custom theme CSS) and font family in `<head>` synchronously before first paint.
+1. The inline [SPA boot script](../../../app/utils/spaBootScript.ts) reads `delb.userSettings` from `localStorage` and sets the first-paint background and font in `<head>`. It applies custom theme CSS immediately. For a preset it keeps the app content hidden until the theme stylesheet loads or fails, while the page paints the selected background.
 2. The [client auth plugin](../../../app/main.ts) fetches the active session via `GET /api/auth/get-session` before route middleware executes.
 3. The [sync plugin](../../../app/plugins/init-sync.ts) pulls account and global settings via `GET /api/settings` when signed in, including after login and registration.
 
