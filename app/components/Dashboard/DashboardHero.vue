@@ -139,9 +139,8 @@ const drift = useWallDrift({
   wall: wallEl,
   track: trackEl,
   cols: wallCols,
-  enabled: computed(
-    () => props.wallMotion === 'up' && isWall.value && !isReading.value,
-  ),
+  enabled: computed(() => props.wallMotion === 'up' && isWall.value),
+  paused: isReading,
   pxPerSecond: computed(() =>
     wallDriftPxPerSecond(props.wallDriftSpeed ?? DEFAULT_WALL_DRIFT_SPEED),
   ),
@@ -177,9 +176,15 @@ const wall = computed(() => {
 
 // Ask for the next page of covers about three rows before the drift needs it.
 watch(
-  [drift.active, drift.rowStart, wallStart, () => props.recent.length],
+  [
+    drift.active,
+    drift.rowStart,
+    isReading,
+    wallStart,
+    () => props.recent.length,
+  ],
   () => {
-    if (!drift.active.value || mode.value !== 'wall') return;
+    if (isReading.value || !drift.active.value || mode.value !== 'wall') return;
     const needed =
       wallStart.value +
       (drift.rowStart.value + wallRows.value + 3) * wallCols.value;
@@ -403,17 +408,15 @@ function count(value: number | null) {
         </svg>
       </div>
 
-      <Transition name="hero-front">
-        <div v-if="isReading && front.length" class="hero-front">
-          <DashboardReadingBook
-            v-for="item in front"
-            :key="item.book.id"
-            :book="item.book"
-            :rank="item.rank"
-            @status-change="emit('status-change', $event)"
-          />
-        </div>
-      </Transition>
+      <div v-if="isReading && front.length" class="hero-front">
+        <DashboardReadingBook
+          v-for="item in front"
+          :key="item.book.id"
+          :book="item.book"
+          :rank="item.rank"
+          @status-change="emit('status-change', $event)"
+        />
+      </div>
 
       <DashboardArtMenu
         v-if="total && !isReading"
@@ -428,12 +431,11 @@ function count(value: number | null) {
 
 <style scoped>
 .hero {
+  --hero-art-height: 460px;
   position: relative;
   display: grid;
-  /* The text column is only as wide as its content, so the art starts close
-     to the numbers. */
-  grid-template-columns: fit-content(380px) minmax(0, 1fr);
-  min-height: 460px;
+  grid-template-columns: clamp(14rem, 26%, 20rem) minmax(0, 1fr);
+  min-height: var(--hero-art-height);
   container-type: inline-size;
 }
 
@@ -495,6 +497,9 @@ function count(value: number | null) {
 .hero-fact {
   white-space: nowrap;
 }
+.is-reading .hero-fact {
+  white-space: normal;
+}
 .hero-facts b {
   font-weight: 500;
   color: var(--contrast-text-color);
@@ -549,10 +554,8 @@ function count(value: number | null) {
   position: absolute;
   /* The art spills a little past the content edge on wide screens. */
   inset: 0 -40px 0 0;
+  height: var(--hero-art-height);
   z-index: 0;
-  transition:
-    opacity 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
-    filter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .is-reading .hero-art {
   opacity: 0.18;
@@ -666,35 +669,6 @@ function count(value: number | null) {
 .hero-front > :nth-child(3) :deep(.reading-book-cover) {
   transform: rotate(2deg);
 }
-.hero-front-enter-active,
-.hero-front-leave-active {
-  transition:
-    opacity 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
-    transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.hero-front-enter-from {
-  opacity: 0;
-  transform: translateY(18px) scale(0.98);
-}
-.hero-front-leave-to {
-  opacity: 0;
-  transform: translateY(8px);
-}
-.hero-front-leave-active {
-  position: absolute;
-  inset: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-art,
-  .hero-front-enter-active,
-  .hero-front-leave-active {
-    transition: opacity 0.2s linear;
-  }
-  .hero-front-enter-from,
-  .hero-front-leave-to {
-    transform: none;
-  }
-}
 
 /* The ⋯ menu shows on hover/focus; touch screens always show it. */
 .hero :deep(.art-menu) {
@@ -721,6 +695,7 @@ function count(value: number | null) {
 }
 .hero.is-narrow .hero-art {
   right: 0;
+  height: auto;
 }
 .hero.is-narrow .hero-fade {
   inset: -16px 0;

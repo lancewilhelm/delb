@@ -6,7 +6,14 @@ import {
   type BaseUserSettings,
 } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { RouterLink } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
@@ -126,9 +133,36 @@ function setLibraryArt(style: LibraryArtStyle) {
 
 // ---- Library or Reading: the reader's last choice leads --------------------
 const view = computed(() => dashboardSettings.value.view);
+let viewTransition: ViewTransition | undefined;
+
 function setView(next: DashboardView) {
-  if (next === view.value) return;
-  void userSettingsStore.updateSettingAtPath('dashboard.view', next);
+  if (!viewTransition && next === view.value) return;
+  viewTransition?.skipTransition();
+  const applyView = () => {
+    if (next !== view.value)
+      void userSettingsStore.updateSettingAtPath('dashboard.view', next);
+  };
+
+  if (
+    typeof document === 'undefined' ||
+    !document.startViewTransition ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
+    viewTransition = undefined;
+    applyView();
+    return;
+  }
+
+  const transition = document.startViewTransition(async () => {
+    if (disposed || viewTransition !== transition) return;
+    applyView();
+    await nextTick();
+  });
+  viewTransition = transition;
+  const clearTransition = () => {
+    if (viewTransition === transition) viewTransition = undefined;
+  };
+  void transition.finished.then(clearTransition, clearTransition);
 }
 
 // ---- Piles: a random sample per list, held for the page's lifetime ---------
@@ -363,6 +397,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   disposed = true;
+  viewTransition?.skipTransition();
   ++requestNumber;
   controller?.abort();
 });
@@ -376,7 +411,9 @@ onBeforeUnmount(() => {
         <ViewSelectorDropdown class="justify-center" />
       </div>
     </div>
-    <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+    <div
+      class="dashboard-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
+    >
       <main class="dashboard" :aria-busy="loading">
         <h1 class="sr-only">Dashboard</h1>
 
@@ -532,6 +569,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.dashboard-scroll {
+  scrollbar-gutter: stable;
+  view-transition-name: dashboard-pane;
+}
+:global(::view-transition-group(dashboard-pane)) {
+  animation-duration: 220ms;
+}
+
 .dashboard {
   /* Status colors come only from the active theme, so every preset and custom theme works. */
   --dash-s-reading: var(--contrast-main-color);
