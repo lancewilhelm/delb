@@ -666,7 +666,7 @@ func (s *Service) handleBookMiniCoverSpine(w http.ResponseWriter, r *http.Reques
 		}
 		stale := s.existingAbsPaths(prevSrcPath)
 
-		return storage.WriteBookSpineFiles(r.Context(), s.db, s.libraryDir, bookID, absDir, files, stale, func(opID string) error {
+		return storage.WriteBookAssetFiles(r.Context(), s.db, s.libraryDir, bookID, absDir, files, stale, func(opID string) error {
 			tx, err := s.db.BeginTx(r.Context(), nil)
 			if err != nil {
 				return err

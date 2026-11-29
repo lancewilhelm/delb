@@ -18,6 +18,7 @@ const busy = ref(false);
 const error = ref('');
 const adding = ref(false);
 const newText = ref('');
+const notePage = ref<number | null>(null);
 const editingId = ref<string | null>(null);
 const editText = ref('');
 const newInput = ref<HTMLTextAreaElement | null>(null);
@@ -48,6 +49,7 @@ async function load() {
 
 async function startAdd() {
   adding.value = true;
+  notePage.value = null;
   newText.value = '';
   error.value = '';
   await nextTick();
@@ -61,7 +63,11 @@ async function add() {
   try {
     const response = await $fetch<{ data: Note }>(base(), {
       method: 'POST',
-      body: { text: newText.value },
+      body: {
+        text: notePage.value
+          ? `p. ${notePage.value} — ${newText.value}`
+          : newText.value,
+      },
     });
     notes.value.push(response.data);
     adding.value = false;
@@ -193,6 +199,16 @@ onBeforeUnmount(() => controller?.abort());
         </div>
 
         <form v-if="adding" class="flex flex-col gap-2" @submit.prevent="add">
+          <label class="flex items-center gap-2 text-sm"
+            >Page (optional)
+            <input
+              v-model.number="notePage"
+              type="number"
+              min="1"
+              step="1"
+              class="w-20 px-2 py-1 rounded border border-(--contrast-border-color)"
+            />
+          </label>
           <textarea
             ref="newInput"
             v-model="newText"

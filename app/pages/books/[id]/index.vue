@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { useClipboard } from '@vueuse/core';
+import { useClipboard, useResizeObserver } from '@vueuse/core';
 import { useHead } from '~/composables/useHead';
 import { useShareCardStore } from '~/stores/shareCard';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
-import { navigateTo } from '~/utils/navigation';
 import { buildBookCoverUrl } from '~/utils/covers';
 import {
   fetchBookDetail,
@@ -12,9 +11,17 @@ import {
   invalidateBookDetail,
 } from '~/utils/bookPreviewCache';
 import { clearDashboardCache } from '~/utils/dashboardCache';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
+import BookFileUpload from '~/components/Books/BookFileUpload.vue';
 import BookCover from '~/components/BookCover.vue';
 import BooksBookPersonalShelves from '~/components/Books/BookPersonalShelves.vue';
 import BooksBookNotes from '~/components/Books/BookNotes.vue';
@@ -28,6 +35,10 @@ import UiDateInput from '~/components/ui/UiDateInput.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 import { readDownloadFilename } from '~/utils/downloadFilename';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
+
+const BookEditor = defineAsyncComponent(
+  () => import('~/components/Books/BookEditor.vue'),
+);
 
 // Page metadata
 useHead({
@@ -178,6 +189,7 @@ const selectedStatusValue = computed<string>({
   set(v) {
     // local optimistic update; commit happens via saveStatus()
     if (!book.value) return;
+    chosenView.value ??= view.value;
     statusBeforeEdit = book.value.userStatus ?? null;
     book.value.userStatus = (
       v ? (v as UserBookStatus) : null
@@ -512,6 +524,7 @@ async function createProgressLog() {
       );
     }
     progressHistoryRevision.value++;
+    logOpen.value = false;
   } catch (err) {
     const e = err as FetchErrorLike;
     progressLogErrorMessage.value =
@@ -576,6 +589,11 @@ const showDeleteConfirm = ref(false);
 const deleting = ref(false);
 
 const descriptionExpanded = ref(false);
+const descriptionContent = ref<HTMLElement | null>(null);
+const longDescription = ref(false);
+useResizeObserver(descriptionContent, () => {
+  longDescription.value = (descriptionContent.value?.offsetHeight ?? 0) > 300;
+});
 
 // ------------------------------
 // Rating (per-user, half-stars)
@@ -985,6 +1003,41 @@ const deleteMode = ref<DeleteBookMode>(
 const rememberDeleteChoice = ref(false);
 
 const router = useRouter();
+const chosenView = ref<'book' | 'reading' | null>(null);
+const editing = computed(() => route.query.edit === '1' && canEditBook.value);
+const view = computed(() =>
+  editing.value
+    ? 'book'
+    : (chosenView.value ??
+      (book.value?.userStatus === 'reading' ? 'reading' : 'book')),
+);
+const latestProgress = ref<{
+  progressPercent: number;
+  pageNumber: number | null;
+} | null>(null);
+const logOpen = ref(false);
+function openLogger() {
+  if (!logOpen.value)
+    progressMode.value = book.value?.pages ? 'page' : 'percent';
+  logOpen.value = !logOpen.value;
+}
+function refreshFiles() {
+  invalidateBookDetail(bookId.value);
+  void loadBook();
+}
+function startEditing() {
+  chosenView.value = 'book';
+  void router.replace({ query: { ...route.query, edit: '1' } });
+}
+watch(
+  () => route.query.edit,
+  (next, previous) => {
+    if (previous === '1' && next !== '1') {
+      invalidateBookDetail(bookId.value);
+      void loadBook();
+    }
+  },
+);
 
 async function deleteBook() {
   if (!bookId.value || deleting.value) return;
@@ -1024,7 +1077,6 @@ async function deleteBook() {
     invalidateBookDetail(bookId.value);
     clearDashboardCache();
     showDeleteConfirm.value = false;
-    // await navigateTo('/');
     router.back();
   } catch (err) {
     const e = err as FetchErrorLike;
@@ -1112,6 +1164,9 @@ onMounted(() => {
 watch(
   () => bookId.value,
   () => {
+    chosenView.value = null;
+    logOpen.value = false;
+    latestProgress.value = null;
     void loadBook();
   },
 );
@@ -1156,453 +1211,446 @@ const { copy } = useClipboard();
         {{ errorMessage }}
       </div>
 
-      <div
-        v-else-if="book"
-        class="grid sm:grid-cols-[min-content_1fr] gap-x-6 gap-y-4 items-start max-w-300 self-center"
-      >
-        <div class="flex flex-col items-center gap-4">
-          <!-- Keep a consistent aspect ratio; cover itself is max 320px wide -->
-          <div
-            v-if="
-              userSettingsStore.activeSettings.coverStyle.showDetailSpine &&
-              book.spineRevision &&
-              !spineFailed
-            "
-            class="detail-artwork"
-            :style="{ gridTemplateColumns: `${spineRatio}fr 0.666667fr` }"
-          >
-            <div
-              class="detail-spine rounded-sm shadow-md"
-              :class="{
-                'spine-gloss':
-                  userSettingsStore.activeSettings.coverStyle.detailSpineGloss,
-                grayscale:
-                  userSettingsStore.activeSettings.coverStyle.grayscale,
-              }"
-            >
-              <img
-                :src="`/api/books/${encodeURIComponent(book.id)}/spine?v=${encodeURIComponent(book.spineRevision)}`"
-                :alt="`Spine for ${book.title}`"
-                loading="eager"
-                fetchpriority="high"
-                @load="onSpineLoaded"
-                @error="spineFailed = true"
+      <main v-else-if="book" class="book-detail">
+        <div v-if="editing" id="edit-controls" class="save-strip"></div>
+        <section class="masthead" aria-label="Book">
+          <div class="jacket" :style="{ '--spine-ratio': spineRatio }">
+            <div v-if="editing" id="edit-jacket"></div>
+            <template v-else>
+              <div
+                v-if="
+                  userSettingsStore.activeSettings.coverStyle.showDetailSpine &&
+                  book.spineRevision &&
+                  !spineFailed
+                "
+                class="detail-artwork"
+                :style="{ gridTemplateColumns: `${spineRatio}fr 0.666667fr` }"
+              >
+                <div
+                  class="detail-spine rounded-sm shadow-md"
+                  :class="{
+                    'spine-gloss':
+                      userSettingsStore.activeSettings.coverStyle
+                        .detailSpineGloss,
+                    grayscale:
+                      userSettingsStore.activeSettings.coverStyle.grayscale,
+                  }"
+                >
+                  <img
+                    :src="`/api/books/${encodeURIComponent(book.id)}/spine?v=${encodeURIComponent(book.spineRevision)}`"
+                    :alt="`Spine for ${book.title}`"
+                    loading="eager"
+                    fetchpriority="high"
+                    @load="onSpineLoaded"
+                    @error="spineFailed = true"
+                  />
+                </div>
+                <BookCover
+                  :src="coverThumbUrl"
+                  :alt="`Cover for ${book.title}`"
+                  :title="book.title"
+                  priority
+                  class="cursor-pointer w-full! h-auto! aspect-2/3"
+                  @click="openCoverViewer"
+                />
+              </div>
+              <BookCover
+                v-else
+                :src="coverThumbUrl"
+                :alt="`Cover for ${book.title}`"
+                :title="book.title"
+                priority
+                class="cursor-pointer standalone-cover h-auto! aspect-2/3 self-start justify-self-center"
+                @click="openCoverViewer"
               />
+            </template>
+          </div>
+          <div class="identity">
+            <template v-if="editing"
+              ><div id="edit-title"></div>
+              <div id="edit-byline"></div
+            ></template>
+            <template v-else>
+              <div class="title-line">
+                <h1>{{ book.title }}</h1>
+                <button
+                  v-if="canEditBook"
+                  class="edit-link"
+                  aria-label="Edit book details"
+                  @click="startEditing"
+                >
+                  <Icon name="lucide:pencil" />Edit
+                </button>
+              </div>
+              <div class="byline">
+                <span v-if="book.authors?.length"
+                  ><template v-for="(a, i) in book.authors" :key="a.id"
+                    ><span v-if="i">, </span
+                    ><RouterLink :to="`/authors/${a.id}`">{{
+                      a.name
+                    }}</RouterLink></template
+                  ></span
+                >
+                <RouterLink v-if="book.series" :to="`/series/${book.series.id}`"
+                  >{{ book.series.name
+                  }}<template v-if="book.series.index != null"
+                    >, book {{ book.series.index }}</template
+                  ></RouterLink
+                >
+              </div>
+            </template>
+          </div>
+          <div v-if="latestProgress" class="mast-progress">
+            <div class="flex justify-between text-sm">
+              <span>{{
+                latestProgress.pageNumber != null
+                  ? 'Page ' +
+                    latestProgress.pageNumber +
+                    (book.pages ? ' of ' + book.pages : '')
+                  : 'Reading progress'
+              }}</span
+              ><strong
+                >{{
+                  Number(latestProgress.progressPercent.toFixed(1))
+                }}%</strong
+              >
             </div>
-            <BookCover
-              :src="coverThumbUrl"
-              :alt="`Cover for ${book.title}`"
-              :title="book.title"
-              priority
-              class="cursor-pointer w-full! h-auto! aspect-2/3"
-              @click="openCoverViewer"
+            <progress
+              :value="latestProgress.progressPercent"
+              max="100"
+              aria-label="Reading progress"
             />
           </div>
-          <BookCover
-            v-else
-            :src="coverThumbUrl"
-            :alt="`Cover for ${book.title}`"
-            :title="book.title"
-            priority
-            class="cursor-pointer w-50! sm:w-80! h-auto! aspect-2/3 self-start justify-self-center"
-            @click="openCoverViewer"
-          />
+          <div class="mast-actions">
+            <RouterLink
+              v-if="hasEpub || hasPdf"
+              v-tooltip="'Read book'"
+              aria-label="Read book"
+              class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! inline-flex items-center"
+              :to="`/books/${book.id}/read`"
+            >
+              <Icon name="lucide:book-open" class="text-lg" /> Read
+            </RouterLink>
 
-          <div class="flex flex-col items-center w-full">
-            <!-- Actions -->
-            <div class="flex flex-wrap gap-1 pt-2 items-center justify-center">
-              <RouterLink
-                v-if="hasEpub || hasPdf"
-                v-tooltip="'Read book'"
-                aria-label="Read book"
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! inline-flex items-center"
-                :to="`/books/${book.id}/read`"
+            <RouterLink
+              v-if="hasEpub && hasPdf"
+              class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
+              :to="`/books/${book.id}/read?format=pdf`"
+            >
+              Read PDF
+            </RouterLink>
+
+            <div v-if="book.files && book.files.length > 0" class="relative">
+              <button
+                ref="downloadAnchorRef"
+                v-tooltip="'Download book'"
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center"
+                type="button"
+                :disabled="downloading"
+                :aria-expanded="downloadDropdownOpen"
+                aria-haspopup="menu"
+                @click="onDownloadClick"
               >
-                <Icon name="lucide:book-open" class="text-xl" />
-              </RouterLink>
+                <Icon
+                  :name="
+                    downloading ? 'lucide:loader-circle' : 'lucide:book-down'
+                  "
+                  class="text-xl"
+                  :class="[downloading ? 'animate-spin' : '']"
+                />
+                {{
+                  book.files.length === 1
+                    ? book.files[0]?.format.toUpperCase()
+                    : 'Download'
+                }}
+                <Icon
+                  v-if="book.files.length > 1"
+                  name="lucide:chevron-down"
+                  class="text-base opacity-70"
+                  :class="downloadDropdownOpen ? 'rotate-180' : ''"
+                />
+              </button>
 
-              <RouterLink
-                v-if="hasEpub && hasPdf"
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
-                :to="`/books/${book.id}/read?format=pdf`"
+              <div
+                v-if="downloadDropdownOpen && downloadChoices.length > 1"
+                ref="downloadPanelRef"
+                class="absolute right-0 mt-1 w-44 bg-(--bg-color) border border-(--contrast-border-color) rounded-md shadow-lg z-150 overflow-hidden"
+                role="menu"
               >
-                Read PDF
-              </RouterLink>
-
-              <div v-if="book.files && book.files.length > 0" class="relative">
-                <button
-                  ref="downloadAnchorRef"
-                  v-tooltip="'Download book'"
-                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center"
-                  type="button"
-                  :disabled="downloading"
-                  :aria-expanded="downloadDropdownOpen"
-                  aria-haspopup="menu"
-                  @click="onDownloadClick"
-                >
-                  <Icon
-                    :name="
-                      downloading ? 'lucide:loader-circle' : 'lucide:book-down'
-                    "
-                    class="text-xl"
-                    :class="[downloading ? 'animate-spin' : '']"
-                  />
-                  <Icon
-                    v-if="book.files.length > 1"
-                    name="lucide:chevron-down"
-                    class="text-base opacity-70"
-                    :class="downloadDropdownOpen ? 'rotate-180' : ''"
-                  />
-                </button>
-
                 <div
-                  v-if="downloadDropdownOpen && downloadChoices.length > 1"
-                  ref="downloadPanelRef"
-                  class="absolute right-0 mt-1 w-44 bg-(--bg-color) border border-(--contrast-border-color) rounded-md shadow-lg z-150 overflow-hidden"
-                  role="menu"
+                  class="px-3 py-2 border-b border-(--contrast-border-color)"
                 >
-                  <div
-                    class="px-3 py-2 border-b border-(--contrast-border-color)"
-                  >
-                    <div class="text-xs opacity-70">Download as</div>
-                  </div>
+                  <div class="text-xs opacity-70">Download as</div>
+                </div>
 
-                  <div>
-                    <button
-                      v-for="opt in downloadChoices"
-                      :key="opt.file.id"
-                      class="w-full px-3 py-2 text-left justify-start! gap-3 transition rounded-none! flex items-center hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-80 hover:opacity-100"
-                      role="menuitem"
-                      type="button"
-                      :disabled="downloading"
-                      @click="downloadBookFile(opt.file)"
-                    >
-                      <span class="truncate text-sm">{{ opt.label }}</span>
-                    </button>
-                  </div>
+                <div>
+                  <button
+                    v-for="opt in downloadChoices"
+                    :key="opt.file.id"
+                    class="w-full px-3 py-2 text-left justify-start! gap-3 transition rounded-none! flex items-center hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-80 hover:opacity-100"
+                    role="menuitem"
+                    type="button"
+                    :disabled="downloading"
+                    @click="downloadBookFile(opt.file)"
+                  >
+                    <span class="truncate text-sm">{{ opt.label }}</span>
+                  </button>
                 </div>
               </div>
+            </div>
+            <select
+              v-model="selectedStatusValue"
+              class="min-w-0 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
+              :disabled="statusSaving"
+              aria-label="Your status"
+              @change="() => saveStatus(book?.userStatus ?? null)"
+            >
+              <option
+                v-for="opt in STATUS_OPTIONS"
+                :key="String(opt.value ?? '')"
+                :value="opt.value ?? ''"
+              >
+                {{ opt.label }}
+              </option>
+            </select>
 
-              <BooksBookShareMenu
-                :book-id="book.id"
-                :user-status="book.userStatus"
-                :finished-at="book.userStatusFinishedAt"
+            <button
+              class="mast-log"
+              :aria-expanded="logOpen"
+              @click="openLogger"
+            >
+              <Icon name="lucide:plus" />{{
+                book.pages ? 'Log page' : 'Log progress'
+              }}
+            </button>
+            <BooksBookShareMenu
+              :book-id="book.id"
+              :user-status="book.userStatus"
+              :finished-at="book.userStatusFinishedAt"
+            />
+
+            <span v-if="statusSaving || statusErrorMessage" role="status">{{
+              statusSaving ? 'Saving…' : statusErrorMessage
+            }}</span>
+          </div>
+        </section>
+        <Teleport
+          v-if="logOpen || view === 'reading'"
+          defer
+          to="#reading-log"
+          :disabled="logOpen"
+          ><div class="log-fields" aria-label="Log progress">
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <select
+                v-model="progressMode"
+                aria-label="Progress unit"
+                class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
+                :disabled="progressLogSaving"
+              >
+                <option value="percent">Percent</option>
+                <option value="page" :disabled="!book?.pages">Page</option>
+              </select>
+
+              <input
+                v-if="progressMode === 'percent'"
+                v-model="progressPercentInput"
+                aria-label="Percent read"
+                class="w-28 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                placeholder="0-100"
+                :disabled="progressLogSaving"
               />
 
-              <RouterLink
-                v-if="canEditBook"
-                v-tooltip="'Edit book details'"
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! inline-flex items-center"
-                :to="`/books/${book.id}/edit`"
-              >
-                <Icon name="lucide:pencil" class="text-xl" />
-              </RouterLink>
+              <div v-else class="flex items-center gap-2">
+                <input
+                  v-model="progressPageInput"
+                  aria-label="Current page"
+                  class="w-24 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="Page"
+                  :disabled="progressLogSaving || !book?.pages"
+                />
+                <span v-if="book?.pages" class="text-xs opacity-70">
+                  / {{ book.pages }}
+                </span>
+              </div>
+
+              <input
+                v-model="progressDateInput"
+                aria-label="Progress date"
+                class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
+                type="date"
+                :disabled="progressLogSaving"
+              />
 
               <button
-                v-if="canEditBook"
-                v-tooltip="'Delete book'"
-                class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--error-color)/90! text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
                 type="button"
-                :disabled="deleting"
-                @click="showDeleteConfirm = true"
+                :disabled="
+                  progressLogSaving || (progressMode === 'page' && !book?.pages)
+                "
+                @click="createProgressLog"
               >
-                <Icon name="lucide:trash-2" class="text-xl" />
+                {{ progressLogSaving ? 'Saving…' : 'Log progress' }}
               </button>
             </div>
 
-            <!-- Status and personal data -->
-            <div class="grid gap-3 mt-4 w-full">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-semibold">Dashboard</span>
-                <button
-                  type="button"
-                  class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) text-sm"
-                  :disabled="dashboardVisibilitySaving"
-                  @click="updateDashboardVisibility"
-                >
-                  {{
-                    dashboardVisibilitySaving
-                      ? 'Saving…'
-                      : dashboardVisibilityFailed
-                        ? 'Retry dashboard save'
-                        : hiddenFromDashboard
-                          ? 'Show on dashboard'
-                          : 'Hide from dashboard'
-                  }}
-                </button>
-                <p
-                  v-if="dashboardVisibilityFailed"
-                  class="w-full text-xs text-(--contrast-error-color)"
-                  role="status"
-                >
-                  Could not sync your dashboard preference.
-                </p>
-              </div>
-              <!-- Status -->
-              <div class="grid grid-cols-[min-content_1fr] gap-4 items-center">
-                <div class="font-semibold">Status</div>
-
-                <div class="flex flex-wrap items-center justify-end gap-2">
-                  <select
-                    v-model="selectedStatusValue"
-                    class="min-w-44 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                    :disabled="statusSaving"
-                    aria-label="Your status"
-                    @change="() => saveStatus(book?.userStatus ?? null)"
-                  >
-                    <option
-                      v-for="opt in STATUS_OPTIONS"
-                      :key="String(opt.value ?? '')"
-                      :value="opt.value ?? ''"
-                    >
-                      {{ opt.label }}
-                    </option>
-                  </select>
-
-                  <div class="text-xs opacity-70 whitespace-nowrap">
-                    <span v-if="statusSaving">Saving...</span>
-                    <span v-else-if="statusErrorMessage">{{
-                      statusErrorMessage
-                    }}</span>
-                  </div>
-
-                  <div
-                    v-if="book?.userStatus != null && !statusSaving"
-                    type="button"
-                    class="text-xs underline cursor-pointer opacity-70 hover:opacity-100"
-                    @click="
-                      () => {
-                        selectedStatusValue = '';
-                        saveStatus(null);
-                      }
-                    "
-                  >
-                    Clear
-                  </div>
-                </div>
-              </div>
-
-              <!-- Status dates + TBR rank -->
-              <div
-                v-if="
-                  showStartedAt ||
-                  showFinishedAt ||
-                  showDnfAt ||
-                  book?.userStatus === 'to_be_read'
-                "
-                class="grid grid-cols-[min-content_1fr] gap-4 items-start"
+            <div class="text-xs opacity-70 text-right">
+              <span
+                v-if="progressMode === 'page' && !book?.pages"
+                class="opacity-70"
               >
-                <div class="font-semibold">Dates</div>
-
-                <div class="flex flex-col items-end gap-2">
-                  <div v-if="showStartedAt" class="flex items-center gap-2">
+                Add page count to enable page-based logging.
+              </span>
+              <span
+                v-else-if="progressLogErrorMessage"
+                class="text-(--contrast-error-color)"
+              >
+                {{ progressLogErrorMessage }}
+              </span>
+            </div>
+          </div>
+        </Teleport>
+        <div class="mode-divider">
+          <div
+            v-if="!editing"
+            class="mode-switch"
+            role="group"
+            aria-label="Book details view"
+          >
+            <button
+              :aria-pressed="view === 'book'"
+              @click="chosenView = 'book'"
+            >
+              Book
+            </button>
+            <button
+              :aria-pressed="view === 'reading'"
+              @click="chosenView = 'reading'"
+            >
+              My reading
+            </button>
+          </div>
+          <span v-else class="text-sm opacity-75"
+            >Save or cancel to switch views.</span
+          >
+        </div>
+        <section v-show="view === 'book'" class="detail-spread">
+          <div class="catalog-main">
+            <div v-if="editing" id="edit-description" class="fields"></div>
+            <div v-else>
+              <!-- Description -->
+              <div
+                v-if="book.description"
+                class="min-w-0 book-description prose prose-sm max-w-none text-(--contrast-text-color)"
+              >
+                <div class="relative">
+                  <div
+                    :class="[
+                      descriptionExpanded ? '' : 'max-h-75 overflow-hidden',
+                    ]"
+                  >
+                    <!-- eslint-disable vue/no-v-html -->
                     <div
-                      class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
-                    >
-                      Started
-                    </div>
-                    <UiDateInput
-                      v-model="startedAtInput"
-                      input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                      aria-label="Started date"
-                      clearable
-                      @commit="
-                        (value: string) =>
-                          saveStatusDates({ startedAt: value || null })
-                      "
+                      ref="descriptionContent"
+                      class="book-description-content"
+                      v-html="safeDescriptionHtml"
                     />
-                  </div>
-
-                  <div v-if="showFinishedAt" class="flex items-center gap-2">
-                    <div
-                      class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
-                    >
-                      Finished
-                    </div>
-                    <UiDateInput
-                      v-model="finishedAtInput"
-                      input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                      aria-label="Finished date"
-                      clearable
-                      @commit="
-                        (value: string) =>
-                          saveStatusDates({ finishedAt: value || null })
-                      "
-                    />
-                  </div>
-
-                  <div v-if="showDnfAt" class="flex items-center gap-2">
-                    <div
-                      class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
-                    >
-                      DNF
-                    </div>
-                    <UiDateInput
-                      v-model="dnfAtInput"
-                      input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                      aria-label="DNF date"
-                      clearable
-                      @commit="
-                        (value: string) =>
-                          saveStatusDates({ dnfAt: value || null })
-                      "
-                    />
+                    <!-- eslint-enable vue/no-v-html -->
                   </div>
 
                   <div
-                    v-if="book?.userStatus === 'to_be_read'"
-                    class="flex items-center gap-2"
-                  >
-                    <div
-                      class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
-                    >
-                      Rank
-                    </div>
-                    <input
-                      v-model="tbrRankInput"
-                      class="w-28 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
-                      type="number"
-                      min="1"
-                      step="1"
-                      placeholder="Order"
-                      :disabled="statusMetaSaving"
-                      @change="() => saveTbrRank(tbrRankInput)"
-                    />
-                  </div>
+                    v-if="longDescription && !descriptionExpanded"
+                    class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-(--bg-color) to-transparent"
+                  />
+                </div>
 
-                  <div class="text-xs opacity-70 text-right">
-                    <span v-if="statusMetaSaving">Saving...</span>
-                    <span
-                      v-else-if="statusMetaErrorMessage"
-                      class="text-(--contrast-error-color)"
+                <button
+                  v-if="longDescription"
+                  type="button"
+                  class="mt-2 text-sm underline opacity-80 hover:opacity-100 cursor-pointer"
+                  @click="descriptionExpanded = !descriptionExpanded"
+                >
+                  {{ descriptionExpanded ? 'Read less' : 'Read more...' }}
+                </button>
+              </div>
+
+              <!-- Genres -->
+              <div
+                v-if="(book.genres ?? []).length"
+                class="flex flex-wrap items-center gap-2 mt-3"
+              >
+                <span class="text-xs opacity-60">Genres</span>
+                <RouterLink
+                  v-for="g in book.genres ?? []"
+                  :key="g.id"
+                  class="text-sm underline underline-offset-3 cursor-pointer"
+                  :to="`/genres/${encodeURIComponent(g.id)}`"
+                >
+                  {{ g.name }}
+                </RouterLink>
+              </div>
+
+              <!-- Tags -->
+              <div
+                v-if="(book.tags ?? []).length"
+                class="flex flex-wrap items-center gap-2 mt-2"
+              >
+                <span class="text-xs opacity-60">Tags</span>
+                <RouterLink
+                  v-for="t in book.tags ?? []"
+                  :key="t.id"
+                  class="text-sm underline underline-offset-3 cursor-pointer"
+                  :to="`/tags/${encodeURIComponent(t.id)}`"
+                >
+                  {{ t.name }}
+                </RouterLink>
+              </div>
+            </div>
+            <section class="fields">
+              <h2>Files and copies</h2>
+              <!-- Book File Details -->
+              <div v-if="book.files && book.files.length" class="text-sm">
+                <div class="min-w-0 break-all flex flex-col gap-1">
+                  <div v-for="f in book.files" :key="f.id" class="grid gap-1">
+                    <button
+                      v-tooltip="'Click to copy path'"
+                      type="button"
+                      class="text-left flex items-center gap-2 min-w-0"
+                      @click="copy(f.relativePath)"
                     >
-                      {{ statusMetaErrorMessage }}
-                    </span>
+                      <b class="shrink-0">{{ f.format.toUpperCase() }}</b
+                      ><HoverScrollText>{{ f.relativePath }}</HoverScrollText>
+                    </button>
+                    <div class="flex items-center gap-3">
+                      <button
+                        class="underline"
+                        :disabled="downloading"
+                        @click="downloadBookFile(f)"
+                      >
+                        Download
+                      </button>
+                      <BookFileUpload
+                        v-if="canEditBook"
+                        :book-id="book.id"
+                        :file="f"
+                        @saved="refreshFiles"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
-
-              <BooksTbrRationaleEditor
-                v-if="book"
+              <BookFileUpload
+                v-if="canEditBook"
                 :key="book.id"
                 :book-id="book.id"
-                class="my-4"
+                @saved="refreshFiles"
               />
-
-              <!-- Progress sync -->
-              <div class="grid grid-cols-[min-content_1fr] gap-4 items-center">
-                <div class="font-semibold">Progress sync</div>
-
-                <div class="flex items-center justify-end gap-3">
-                  <label class="flex items-center gap-2 text-sm">
-                    <input
-                      v-model="progressSyncEnabledValue"
-                      type="checkbox"
-                      class="accent-(--main-color)"
-                      :disabled="progressSyncSaving"
-                      @change="() => saveProgressSync(progressSyncEnabledValue)"
-                    />
-                    <span>Sync reader &amp; logs</span>
-                  </label>
-
-                  <div class="text-xs opacity-70">
-                    <span v-if="progressSyncSaving">Saving...</span>
-                    <span
-                      v-else-if="progressSyncErrorMessage"
-                      class="text-(--contrast-error-color)"
-                    >
-                      {{ progressSyncErrorMessage }}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Progress logging -->
-              <div class="grid grid-cols-[min-content_1fr] gap-4 items-start">
-                <div class="font-semibold">Progress</div>
-
-                <div class="flex flex-col items-end gap-2">
-                  <BooksBookProgressHistory
-                    :book-id="bookId"
-                    :refresh-key="progressHistoryRevision"
-                  />
-                  <div class="flex flex-wrap items-center justify-end gap-2">
-                    <select
-                      v-model="progressMode"
-                      class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                      :disabled="progressLogSaving"
-                    >
-                      <option value="percent">Percent</option>
-                      <option value="page" :disabled="!book?.pages">
-                        Page
-                      </option>
-                    </select>
-
-                    <input
-                      v-if="progressMode === 'percent'"
-                      v-model="progressPercentInput"
-                      class="w-28 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.1"
-                      placeholder="0-100"
-                      :disabled="progressLogSaving"
-                    />
-
-                    <div v-else class="flex items-center gap-2">
-                      <input
-                        v-model="progressPageInput"
-                        class="w-24 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
-                        type="number"
-                        min="0"
-                        step="1"
-                        placeholder="Page"
-                        :disabled="progressLogSaving || !book?.pages"
-                      />
-                      <span v-if="book?.pages" class="text-xs opacity-70">
-                        / {{ book.pages }}
-                      </span>
-                    </div>
-
-                    <input
-                      v-model="progressDateInput"
-                      class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                      type="date"
-                      :disabled="progressLogSaving"
-                    />
-
-                    <button
-                      class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
-                      type="button"
-                      :disabled="
-                        progressLogSaving ||
-                        (progressMode === 'page' && !book?.pages)
-                      "
-                      @click="createProgressLog"
-                    >
-                      {{ progressLogSaving ? 'Saving…' : 'Log progress' }}
-                    </button>
-                  </div>
-
-                  <div class="text-xs opacity-70 text-right">
-                    <span
-                      v-if="progressMode === 'page' && !book?.pages"
-                      class="opacity-70"
-                    >
-                      Add page count to enable page-based logging.
-                    </span>
-                    <span
-                      v-else-if="progressLogErrorMessage"
-                      class="text-(--contrast-error-color)"
-                    >
-                      {{ progressLogErrorMessage }}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <BooksBookPersonalShelves :key="book.id" :book-id="book.id" />
               <div class="grid grid-cols-[min-content_1fr] gap-4 items-center">
                 <div class="font-semibold">Copies</div>
                 <div class="flex flex-wrap justify-end items-center gap-1">
@@ -1640,394 +1688,460 @@ const { copy } = useClipboard();
                   >
                 </div>
               </div>
-            </div>
+            </section>
           </div>
-        </div>
-
-        <!-- Book Details -->
-        <div class="min-w-0 flex flex-col gap-4">
-          <!-- Series -->
-          <div class="min-w-0 space-y-1">
-            <div
-              v-if="book.series"
-              class="font-serif italic text-lg opacity-80"
-            >
-              <span
-                class="cursor-pointer hover:underline"
-                @click="navigateTo(`/series/${book.series.id}`)"
-                >{{ book.series.name }}</span
+          <aside class="fields">
+            <h2>This edition</h2>
+            <div v-if="editing" id="edit-edition" class="fields"></div>
+            <template v-else>
+              <!-- Publisher -->
+              <div
+                v-if="book.publisher"
+                class="grid grid-cols-[110px_1fr] gap-2 text-sm"
               >
-              {{ book.series.index ? `#${book.series.index}` : '' }}
-            </div>
-
-            <!-- Title -->
-            <div
-              class="text-4xl leading-tight font-serif text-(--contrast-main-color)"
-            >
-              {{ book.title }}
-            </div>
-
-            <!-- Authors -->
-            <div class="text-xl font-light opacity-80 font-serif">
-              <span v-for="(a, index) in book.authors" :key="a.id">
-                <span
-                  class="cursor-pointer hover:underline"
-                  @click="navigateTo(`/authors/${a.id}`)"
+                <div class="opacity-70">Publisher</div>
+                <RouterLink
+                  class="min-w-0 underline underline-offset-3"
+                  :to="`/publishers/${book.publisher.id}`"
+                  >{{ book.publisher.name }}</RouterLink
                 >
-                  {{ a.name }}
-                </span>
-                <span v-if="book.authors && index < book.authors.length - 1"
-                  >,
-                </span>
-              </span>
-            </div>
+              </div>
 
-            <!-- Description -->
-            <div
-              v-if="book.description"
-              class="min-w-0 book-description prose prose-sm max-w-none text-(--contrast-text-color)"
-            >
-              <div class="relative">
-                <div
-                  :class="[
-                    descriptionExpanded ? '' : 'max-h-75 overflow-hidden',
-                  ]"
-                >
-                  <!-- eslint-disable vue/no-v-html -->
-                  <div
-                    class="book-description-content"
-                    v-html="safeDescriptionHtml"
-                  />
-                  <!-- eslint-enable vue/no-v-html -->
+              <!-- Published Date -->
+              <div
+                v-if="book.published"
+                class="grid grid-cols-[110px_1fr] gap-2 text-sm"
+              >
+                <div class="opacity-70">Published</div>
+                <div class="min-w-0">
+                  {{ book.published.substring(0, 10) }}
                 </div>
-
-                <div
-                  v-if="!descriptionExpanded"
-                  class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-(--bg-color) to-transparent"
-                />
               </div>
 
+              <!-- Language -->
               <div
-                class="mt-2 text-sm underline opacity-80 hover:opacity-100 cursor-pointer"
-                @click="descriptionExpanded = !descriptionExpanded"
+                v-if="book.language"
+                class="grid grid-cols-[110px_1fr] gap-2 text-sm"
               >
-                {{ descriptionExpanded ? 'Read less' : 'Read more...' }}
+                <div class="opacity-70">Language</div>
+                <div class="min-w-0">{{ book.language }}</div>
               </div>
-            </div>
 
-            <!-- Genres -->
-            <div
-              v-if="(book.genres ?? []).length"
-              class="flex flex-wrap items-center gap-2 mt-3"
-            >
-              <span class="text-xs opacity-60">Genres</span>
+              <!-- Pages -->
               <div
-                v-for="g in book.genres ?? []"
-                :key="g.id"
-                class="inline-flex items-center px-2 py-1 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-xs cursor-pointer"
-                @click="navigateTo(`/genres/${encodeURIComponent(g.id)}`)"
+                v-if="book.pages"
+                class="grid grid-cols-[110px_1fr] gap-2 text-sm"
               >
-                {{ g.name }}
+                <div class="opacity-70">Pages</div>
+                <div class="min-w-0">{{ book.pages }}</div>
               </div>
-            </div>
 
-            <!-- Tags -->
-            <div
-              v-if="(book.tags ?? []).length"
-              class="flex flex-wrap items-center gap-2 mt-2"
-            >
-              <span class="text-xs opacity-60">Tags</span>
+              <!-- Identifiers -->
               <div
-                v-for="t in book.tags ?? []"
-                :key="t.id"
-                class="inline-flex items-center px-2 py-1 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-xs cursor-pointer"
-                @click="navigateTo(`/tags/${encodeURIComponent(t.id)}`)"
+                v-if="book.identifiers && book.identifiers.length"
+                class="grid grid-cols-[110px_1fr] gap-2"
               >
-                {{ t.name }}
-              </div>
-            </div>
-          </div>
-
-          <!-- Right lower details grid -->
-          <!-- Publisher -->
-          <div
-            v-if="book.publisher"
-            class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-          >
-            <div class="opacity-70">Publisher</div>
-            <div class="min-w-0">
-              {{ book.publisher?.name ?? '' }}
-            </div>
-          </div>
-
-          <!-- Published Date -->
-          <div
-            v-if="book.published"
-            class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-          >
-            <div class="opacity-70">Published</div>
-            <div class="min-w-0">
-              {{ book.published.substring(0, 10) }}
-            </div>
-          </div>
-
-          <!-- Language -->
-          <div
-            v-if="book.language"
-            class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-          >
-            <div class="opacity-70">Language</div>
-            <div class="min-w-0">{{ book.language }}</div>
-          </div>
-
-          <!-- Pages -->
-          <div
-            v-if="book.pages"
-            class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-          >
-            <div class="opacity-70">Pages</div>
-            <div class="min-w-0">{{ book.pages }}</div>
-          </div>
-
-          <!-- Date Added to Library -->
-          <div class="grid grid-cols-[110px_1fr] gap-2 text-sm">
-            <div class="opacity-70">Added</div>
-            <div class="min-w-0">
-              {{
-                typeof book.createdAt === 'string' ||
-                typeof book.createdAt === 'number'
-                  ? new Date(book.createdAt).toLocaleString()
-                  : new Date(book.createdAt).toLocaleString()
-              }}
-            </div>
-          </div>
-
-          <!-- Book File Details -->
-          <div
-            v-if="book.files && book.files.length"
-            class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-          >
-            <div class="opacity-70">Files</div>
-            <div class="min-w-0 break-all flex flex-col gap-1">
-              <div
-                v-for="f in book.files"
-                :key="f.id"
-                v-tooltip="'Click to copy path'"
-                class="flex gap-1 cursor-pointer"
-                @click="copy(f.relativePath)"
-              >
-                <span v-if="f.format" class="shrink-0 flex items-center"
-                  ><span
-                    class="border border-(--contrast-border-color) rounded px-1 no-wrap"
-                    >{{ f.format.toUpperCase() }}</span
-                  ></span
-                >
-                <HoverScrollText>{{ f.relativePath }}</HoverScrollText>
-              </div>
-            </div>
-          </div>
-
-          <!-- Identifiers -->
-          <div
-            v-if="book.identifiers && book.identifiers.length"
-            class="grid grid-cols-[110px_1fr] gap-2"
-          >
-            <div class="opacity-70">Identifiers</div>
-            <div class="min-w-0 flex flex-wrap gap-2">
-              <span
-                v-for="(id, index) in book.identifiers"
-                :key="index"
-                class="border border-(--contrast-border-color) px-2 py-1 rounded-md"
-                ><span v-if="id.type && id.value"
-                  ><span class="border-r border-(--contrast-border-color) pr-1">
-                    {{ id.type }}
+                <div class="opacity-70">Identifiers</div>
+                <div class="min-w-0 flex flex-wrap gap-2">
+                  <span
+                    v-for="(id, index) in book.identifiers"
+                    :key="index"
+                    class="border border-(--contrast-border-color) px-2 py-1 rounded-md"
+                    ><span v-if="id.type && id.value"
+                      ><span
+                        class="border-r border-(--contrast-border-color) pr-1"
+                      >
+                        {{ id.type }}
+                      </span>
+                      <span class="pl-1">{{ id.value }}</span>
+                    </span>
                   </span>
-                  <span class="pl-1">{{ id.value }}</span>
-                </span>
-              </span>
-            </div>
-          </div>
-
-          <!-- Rating -->
-          <div class="grid grid-cols-[110px_1fr] gap-2 text-sm">
-            <div class="opacity-70 mt-1">Rating</div>
-
-            <div>
-              <div class="flex gap-2 items-center">
-                <div
-                  class="flex gap-0.125 select-none"
-                  role="radiogroup"
-                  aria-label="Your rating"
-                  @mouseleave="onRatingMouseLeave"
-                >
-                  <div
-                    v-for="starIndex in 5"
-                    :key="starIndex"
-                    type="button"
-                    class="cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 translate-y-0.5"
-                    :disabled="ratingSaving"
-                    :aria-label="`${starIndex} star`"
-                    @mousemove="
-                      (e: MouseEvent) => onRatingMouseMove(e, starIndex)
-                    "
-                    @click="(e: MouseEvent) => onRatingClick(e, starIndex)"
-                  >
-                    <Icon
-                      :name="iconForStarIndex(starIndex, effectiveRatingValue)"
-                      class="text-2xl"
-                      :class="
-                        effectiveRatingValue
-                          ? 'text-(--contrast-main-color)'
-                          : 'text-(--contrast-sub-color)'
-                      "
-                    />
-                  </div>
                 </div>
-
-                <div class="text-xs opacity-70 whitespace-nowrap">
-                  <span v-if="ratingSaving">Saving...</span>
-                  <span v-else>{{ ratingToStarsText(ratingValue) }}</span>
-                </div>
-
-                <div
-                  v-if="ratingValue != null"
-                  type="button"
-                  class="text-xs underline cursor-pointer opacity-70 hover:opacity-100 disabled:opacity-60 disabled:cursor-not-allowed"
-                  :disabled="ratingSaving"
-                  @click="() => setRating(null)"
-                >
-                  Clear
-                </div>
+              </div>
+            </template>
+            <!-- Date Added to Library -->
+            <div class="grid grid-cols-[110px_1fr] gap-2 text-sm">
+              <div class="opacity-70">Added</div>
+              <div class="min-w-0">
+                {{
+                  typeof book.createdAt === 'string' ||
+                  typeof book.createdAt === 'number'
+                    ? new Date(book.createdAt).toLocaleString()
+                    : new Date(book.createdAt).toLocaleString()
+                }}
               </div>
             </div>
-          </div>
 
-          <BooksBookReviewEditor
-            :key="`review-${book.id}`"
-            :book-id="book.id"
-          />
-          <BooksBookNotes :key="`notes-${book.id}`" :book-id="book.id" />
+            <div v-if="editing" id="edit-tools" class="fields"></div>
+            <div v-if="canEditBook && !editing">
+              <button
+                v-if="canEditBook"
+                v-tooltip="'Delete book'"
+                class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--error-color)/90! text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                type="button"
+                :disabled="deleting"
+                @click="showDeleteConfirm = true"
+              >
+                <Icon name="lucide:trash-2" class="text-xl" /> Delete book
+              </button>
+            </div>
+          </aside>
+        </section>
+        <section v-show="view === 'reading'" class="detail-spread">
+          <div class="fields">
+            <BooksBookProgressHistory
+              :book-id="bookId"
+              :refresh-key="progressHistoryRevision"
+              :pages="book.pages"
+              :started="book.userStatus === 'reading' ? startedAtInput : ''"
+              @latest="latestProgress = $event"
+            />
+            <div id="reading-log"></div>
+            <!-- Progress sync -->
+            <div class="grid grid-cols-[min-content_1fr] gap-4 items-center">
+              <div class="font-semibold">Progress sync</div>
 
-          <ModalWindow
-            :open="showDeleteConfirm"
-            @close="() => (showDeleteConfirm = false)"
-          >
-            <div class="flex flex-col gap-4 w-90 max-w-full">
-              <div class="text-lg font-semibold text-(--contrast-error-color)">
-                Delete book?
-              </div>
-
-              <div class="text-sm opacity-80">
-                Choose what to delete. This action cannot be undone.
-              </div>
-
-              <div class="text-sm">
-                <div class="opacity-70">Book</div>
-                <div class="font-medium">{{ book.title }}</div>
-                <div class="opacity-70">
-                  {{
-                    (book.authors ?? [])
-                      .map((a) => a.name)
-                      .filter(Boolean)
-                      .join(', ')
-                  }}
-                </div>
-              </div>
-
-              <div class="text-sm space-y-3">
-                <div class="font-semibold">Delete options</div>
-
-                <!-- Option 1: DB only -->
-                <label class="flex items-start gap-2 cursor-pointer">
+              <div class="flex items-center justify-end gap-3">
+                <label class="flex items-center gap-2 text-sm">
                   <input
-                    v-model="deleteMode"
-                    type="radio"
-                    name="delete-mode"
-                    value="db_only"
-                    class="peer sr-only"
-                    :disabled="deleting"
-                  />
-                  <span
-                    class="h-4 w-4 mt-1 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                  ></span>
-                  <div class="min-w-0">
-                    <div class="font-medium">Database only</div>
-                    <div class="opacity-70 text-xs">
-                      Deletes the database record(s) only. The library folder
-                      and files remain on disk.
-                    </div>
-                  </div>
-                </label>
-
-                <!-- Option 2: Everything -->
-                <label class="flex items-start gap-2 cursor-pointer">
-                  <input
-                    v-model="deleteMode"
-                    type="radio"
-                    name="delete-mode"
-                    value="everything"
-                    class="peer sr-only"
-                    :disabled="deleting"
-                  />
-                  <span
-                    class="h-4 w-4 mt-1 border border-(--error-color) rounded transition peer-checked:bg-(--error-color) cursor-pointer shrink-0"
-                  ></span>
-                  <div class="min-w-0">
-                    <div class="font-medium text-(--contrast-error-color)">
-                      Everything (remove folder)
-                    </div>
-                    <div class="opacity-70 text-xs">
-                      Deletes the database record(s) and removes the book’s
-                      folder under <span class="font-mono">library/</span>.
-                    </div>
-                  </div>
-                </label>
-
-                <!-- Remember choice -->
-                <label class="flex items-center gap-2 cursor-pointer pt-1">
-                  <input
-                    v-model="rememberDeleteChoice"
+                    v-model="progressSyncEnabledValue"
                     type="checkbox"
-                    class="peer sr-only"
-                    :disabled="deleting"
+                    class="accent-(--main-color)"
+                    :disabled="progressSyncSaving"
+                    @change="() => saveProgressSync(progressSyncEnabledValue)"
                   />
-                  <span
-                    class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                  ></span>
-                  <span class="opacity-80 text-xs">Remember my selection</span>
+                  <span>Sync reader &amp; logs</span>
                 </label>
-              </div>
 
-              <div class="flex gap-2 justify-end">
-                <button
-                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
-                  type="button"
-                  :disabled="deleting"
-                  @click="showDeleteConfirm = false"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  class="px-3 py-2 rounded-md bg-(--error-color) text-(--contrast-error-inverse-color) hover:opacity-90 text-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                  type="button"
-                  :disabled="deleting"
-                  @click="deleteBook"
-                >
-                  <span v-if="deleting">Deleting...</span>
-                  <span v-else>
-                    {{
-                      deleteMode === 'db_only'
-                        ? 'Delete (DB only)'
-                        : 'Delete (Everything)'
-                    }}
+                <div class="text-xs opacity-70">
+                  <span v-if="progressSyncSaving">Saving...</span>
+                  <span
+                    v-else-if="progressSyncErrorMessage"
+                    class="text-(--contrast-error-color)"
+                  >
+                    {{ progressSyncErrorMessage }}
                   </span>
-                </button>
+                </div>
               </div>
             </div>
-          </ModalWindow>
-        </div>
-      </div>
+            <BooksBookNotes :key="`notes-${book.id}`" :book-id="book.id" />
+          </div>
+          <aside class="fields">
+            <!-- Rating -->
+            <div class="grid grid-cols-[110px_1fr] gap-2 text-sm">
+              <div class="opacity-70 mt-1">Rating</div>
+
+              <div>
+                <div class="flex gap-2 items-center">
+                  <div
+                    class="flex gap-0.125 select-none"
+                    role="radiogroup"
+                    aria-label="Your rating"
+                    @mouseleave="onRatingMouseLeave"
+                  >
+                    <div
+                      v-for="starIndex in 5"
+                      :key="starIndex"
+                      type="button"
+                      class="cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 translate-y-0.5"
+                      :disabled="ratingSaving"
+                      :aria-label="`${starIndex} star`"
+                      @mousemove="
+                        (e: MouseEvent) => onRatingMouseMove(e, starIndex)
+                      "
+                      @click="(e: MouseEvent) => onRatingClick(e, starIndex)"
+                    >
+                      <Icon
+                        :name="
+                          iconForStarIndex(starIndex, effectiveRatingValue)
+                        "
+                        class="text-2xl"
+                        :class="
+                          effectiveRatingValue
+                            ? 'text-(--contrast-main-color)'
+                            : 'text-(--contrast-sub-color)'
+                        "
+                      />
+                    </div>
+                  </div>
+
+                  <div class="text-xs opacity-70 whitespace-nowrap">
+                    <span v-if="ratingSaving">Saving...</span>
+                    <span v-else>{{ ratingToStarsText(ratingValue) }}</span>
+                  </div>
+
+                  <div
+                    v-if="ratingValue != null"
+                    type="button"
+                    class="text-xs underline cursor-pointer opacity-70 hover:opacity-100 disabled:opacity-60 disabled:cursor-not-allowed"
+                    :disabled="ratingSaving"
+                    @click="() => setRating(null)"
+                  >
+                    Clear
+                  </div>
+                </div>
+              </div>
+            </div>
+            <BooksBookReviewEditor
+              :key="`review-${book.id}`"
+              :book-id="book.id"
+            />
+            <!-- Status dates + TBR rank -->
+            <div
+              v-if="
+                showStartedAt ||
+                showFinishedAt ||
+                showDnfAt ||
+                book?.userStatus === 'to_be_read'
+              "
+              class="grid grid-cols-[min-content_1fr] gap-4 items-start"
+            >
+              <div class="font-semibold">Dates</div>
+
+              <div class="flex flex-col items-end gap-2">
+                <div v-if="showStartedAt" class="flex items-center gap-2">
+                  <div
+                    class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
+                  >
+                    Started
+                  </div>
+                  <UiDateInput
+                    v-model="startedAtInput"
+                    input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
+                    aria-label="Started date"
+                    clearable
+                    @commit="
+                      (value: string) =>
+                        saveStatusDates({ startedAt: value || null })
+                    "
+                  />
+                </div>
+
+                <div v-if="showFinishedAt" class="flex items-center gap-2">
+                  <div
+                    class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
+                  >
+                    Finished
+                  </div>
+                  <UiDateInput
+                    v-model="finishedAtInput"
+                    input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
+                    aria-label="Finished date"
+                    clearable
+                    @commit="
+                      (value: string) =>
+                        saveStatusDates({ finishedAt: value || null })
+                    "
+                  />
+                </div>
+
+                <div v-if="showDnfAt" class="flex items-center gap-2">
+                  <div
+                    class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
+                  >
+                    DNF
+                  </div>
+                  <UiDateInput
+                    v-model="dnfAtInput"
+                    input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
+                    aria-label="DNF date"
+                    clearable
+                    @commit="
+                      (value: string) =>
+                        saveStatusDates({ dnfAt: value || null })
+                    "
+                  />
+                </div>
+
+                <div
+                  v-if="book?.userStatus === 'to_be_read'"
+                  class="flex items-center gap-2"
+                >
+                  <div
+                    class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
+                  >
+                    Rank
+                  </div>
+                  <input
+                    v-model="tbrRankInput"
+                    class="w-28 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder="Order"
+                    :disabled="statusMetaSaving"
+                    @change="() => saveTbrRank(tbrRankInput)"
+                  />
+                </div>
+
+                <div class="text-xs opacity-70 text-right">
+                  <span v-if="statusMetaSaving">Saving...</span>
+                  <span
+                    v-else-if="statusMetaErrorMessage"
+                    class="text-(--contrast-error-color)"
+                  >
+                    {{ statusMetaErrorMessage }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <BooksTbrRationaleEditor
+              v-if="book"
+              :key="book.id"
+              :book-id="book.id"
+              class="my-4"
+            />
+
+            <BooksBookPersonalShelves :key="book.id" :book-id="book.id" />
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-semibold">Dashboard</span>
+              <button
+                type="button"
+                class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) text-sm"
+                :disabled="dashboardVisibilitySaving"
+                @click="updateDashboardVisibility"
+              >
+                {{
+                  dashboardVisibilitySaving
+                    ? 'Saving…'
+                    : dashboardVisibilityFailed
+                      ? 'Retry dashboard save'
+                      : hiddenFromDashboard
+                        ? 'Show on dashboard'
+                        : 'Hide from dashboard'
+                }}
+              </button>
+              <p
+                v-if="dashboardVisibilityFailed"
+                class="w-full text-xs text-(--contrast-error-color)"
+                role="status"
+              >
+                Could not sync your dashboard preference.
+              </p>
+            </div>
+          </aside>
+        </section>
+        <BookEditor v-if="editing" :key="book.id" inline :book-id="book.id" />
+        <ModalWindow
+          :open="showDeleteConfirm"
+          @close="() => (showDeleteConfirm = false)"
+        >
+          <div class="flex flex-col gap-4 w-90 max-w-full">
+            <div class="text-lg font-semibold text-(--contrast-error-color)">
+              Delete book?
+            </div>
+
+            <div class="text-sm opacity-80">
+              Choose what to delete. This action cannot be undone.
+            </div>
+
+            <div class="text-sm">
+              <div class="opacity-70">Book</div>
+              <div class="font-medium">{{ book.title }}</div>
+              <div class="opacity-70">
+                {{
+                  (book.authors ?? [])
+                    .map((a) => a.name)
+                    .filter(Boolean)
+                    .join(', ')
+                }}
+              </div>
+            </div>
+
+            <div class="text-sm space-y-3">
+              <div class="font-semibold">Delete options</div>
+
+              <!-- Option 1: DB only -->
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input
+                  v-model="deleteMode"
+                  type="radio"
+                  name="delete-mode"
+                  value="db_only"
+                  class="peer sr-only"
+                  :disabled="deleting"
+                />
+                <span
+                  class="h-4 w-4 mt-1 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
+                ></span>
+                <div class="min-w-0">
+                  <div class="font-medium">Database only</div>
+                  <div class="opacity-70 text-xs">
+                    Deletes the database record(s) only. The library folder and
+                    files remain on disk.
+                  </div>
+                </div>
+              </label>
+
+              <!-- Option 2: Everything -->
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input
+                  v-model="deleteMode"
+                  type="radio"
+                  name="delete-mode"
+                  value="everything"
+                  class="peer sr-only"
+                  :disabled="deleting"
+                />
+                <span
+                  class="h-4 w-4 mt-1 border border-(--error-color) rounded transition peer-checked:bg-(--error-color) cursor-pointer shrink-0"
+                ></span>
+                <div class="min-w-0">
+                  <div class="font-medium text-(--contrast-error-color)">
+                    Everything (remove folder)
+                  </div>
+                  <div class="opacity-70 text-xs">
+                    Deletes the database record(s) and removes the book’s folder
+                    under <span class="font-mono">library/</span>.
+                  </div>
+                </div>
+              </label>
+
+              <!-- Remember choice -->
+              <label class="flex items-center gap-2 cursor-pointer pt-1">
+                <input
+                  v-model="rememberDeleteChoice"
+                  type="checkbox"
+                  class="peer sr-only"
+                  :disabled="deleting"
+                />
+                <span
+                  class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
+                ></span>
+                <span class="opacity-80 text-xs">Remember my selection</span>
+              </label>
+            </div>
+
+            <div class="flex gap-2 justify-end">
+              <button
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
+                type="button"
+                :disabled="deleting"
+                @click="showDeleteConfirm = false"
+              >
+                Cancel
+              </button>
+
+              <button
+                class="px-3 py-2 rounded-md bg-(--error-color) text-(--contrast-error-inverse-color) hover:opacity-90 text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                type="button"
+                :disabled="deleting"
+                @click="deleteBook"
+              >
+                <span v-if="deleting">Deleting...</span>
+                <span v-else>
+                  {{
+                    deleteMode === 'db_only'
+                      ? 'Delete (DB only)'
+                      : 'Delete (Everything)'
+                  }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </ModalWindow>
+      </main>
 
       <div v-else class="text-sm opacity-80">No book loaded.</div>
 
@@ -2060,11 +2174,238 @@ const { copy } = useClipboard();
 </template>
 
 <style scoped>
+.book-detail {
+  width: min(100%, 70rem);
+  margin: 0 auto 4rem;
+  overflow-wrap: anywhere;
+}
+.masthead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'art identity' 'art progress' 'art actions';
+  grid-template-rows: 1fr auto auto;
+  gap: 0 clamp(2rem, 4vw, 3.5rem);
+  align-items: end;
+  padding: 1rem 0;
+}
+.jacket {
+  grid-area: art;
+  --cover-width: 212px;
+}
 .detail-artwork {
   display: grid;
   align-items: stretch;
-  gap: 4px;
-  width: min(300px, calc(100vw - 3rem));
+  gap: 8px;
+  width: calc(var(--cover-width) * (1 + 1.5 * var(--spine-ratio)) + 8px);
+  max-width: 100%;
+}
+.jacket > .standalone-cover {
+  width: var(--cover-width) !important;
+}
+.identity {
+  grid-area: identity;
+  min-width: 0;
+}
+.title-line,
+.byline,
+.edit-link,
+.mast-actions,
+.mode-divider,
+.mode-switch {
+  display: flex;
+  align-items: center;
+}
+.title-line {
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+}
+h1,
+#edit-title :deep(input) {
+  font: inherit;
+  font-size: clamp(2.25rem, 4.4vw, 3.8rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+.byline {
+  gap: 0.35rem 1rem;
+  flex-wrap: wrap;
+  margin-top: 0.6rem;
+}
+.byline a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--contrast-border-color);
+}
+.edit-link {
+  gap: 6px;
+  font-size: 0.875rem;
+  padding: 6px;
+}
+.mast-progress {
+  grid-area: progress;
+  max-width: 22rem;
+  margin-top: 1rem;
+}
+progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+  appearance: none;
+  border: 0;
+  background: var(--sub-alt-color);
+  border-radius: 4px;
+}
+progress::-webkit-progress-bar {
+  background: var(--sub-alt-color);
+}
+progress::-webkit-progress-value {
+  background: var(--main-color);
+}
+progress::-moz-progress-bar {
+  background: var(--main-color);
+}
+.mast-actions {
+  grid-area: actions;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+.mast-actions > a:first-child {
+  background: var(--main-color);
+  color: var(--contrast-inverse-color);
+}
+.mast-log {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--contrast-border-color);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+}
+.mode-divider {
+  gap: 14px;
+  margin: 0.5rem 0 2rem;
+}
+.mode-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--contrast-border-color);
+}
+.mode-switch {
+  padding: 2px;
+  border: 1px solid var(--contrast-border-color);
+  border-radius: 7px;
+  background: var(--bg-alt-color);
+}
+.mode-switch button {
+  padding: 6px 12px;
+  font-size: 0.875rem;
+  border-radius: 4px;
+  line-height: 1.25;
+}
+.mode-switch button[aria-pressed='true'] {
+  background: var(--contrast-text-color);
+  color: var(--bg-color);
+  font-weight: 650;
+}
+.detail-spread {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 5vw, 4rem);
+}
+.catalog-main,
+.fields,
+#edit-byline {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  min-width: 0;
+}
+.catalog-main {
+  gap: 2rem;
+}
+.fields h2 {
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+#edit-title :deep(input),
+#edit-byline :deep(input),
+#edit-edition :deep(input),
+#edit-description :deep(input) {
+  background: color-mix(in srgb, var(--main-color) 4%, var(--bg-color));
+  border-color: color-mix(
+    in srgb,
+    var(--contrast-border-color) 55%,
+    transparent
+  );
+}
+.log-fields {
+  padding: 1rem 0;
+}
+.save-strip {
+  position: sticky;
+  top: 0;
+  background: var(--bg-color);
+  z-index: 20;
+}
+#edit-title :deep(input),
+#edit-byline :deep(input),
+.fields :deep(input:not([type='checkbox'])) {
+  min-width: 0;
+}
+#edit-jacket {
+  width: calc(var(--cover-width) + 32px);
+  max-width: 100%;
+}
+#edit-jacket :deep(.edit-cover-tools) {
+  width: 100%;
+}
+#edit-jacket :deep(.edit-jacket-images) {
+  width: 100%;
+  gap: 8px;
+}
+@media (pointer: coarse) {
+  .mode-switch button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 699px) {
+  .masthead {
+    grid-template-columns: minmax(0, auto) minmax(6rem, 1fr);
+    grid-template-areas: 'art actions' 'progress progress' 'identity identity';
+    column-gap: 12px;
+    row-gap: 12px;
+  }
+  .jacket {
+    --cover-width: min(48vw, 188px);
+    max-width: 59vw;
+  }
+  .mast-actions {
+    flex-direction: column;
+    align-items: stretch;
+    margin: 0;
+  }
+  .mast-actions > a,
+  .mast-actions > button,
+  .mast-actions :deep(button[aria-haspopup='menu']) {
+    width: 100%;
+    justify-content: center;
+  }
+  .mast-progress {
+    max-width: none;
+    margin: 0;
+  }
+  .detail-spread {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mode-divider {
+    margin-bottom: 1.25rem;
+  }
 }
 .detail-spine {
   position: relative;
@@ -2077,11 +2418,6 @@ const { copy } = useClipboard();
   width: 100%;
   height: 100%;
   object-fit: fill;
-}
-@media (min-width: 640px) {
-  .detail-artwork {
-    width: min(440px, calc(100vw - 3rem));
-  }
 }
 
 .book-description {

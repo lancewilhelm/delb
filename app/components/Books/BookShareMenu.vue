@@ -210,7 +210,7 @@ onBeforeUnmount(() => {
       aria-haspopup="menu"
       @click="toggleMenu"
     >
-      <Icon name="lucide:share-2" class="text-xl" aria-hidden="true" />
+      <Icon name="lucide:share-2" class="text-xl" aria-hidden="true" /> Share
     </button>
 
     <span class="sr-only" aria-live="polite">{{ liveAnnouncement }}</span>

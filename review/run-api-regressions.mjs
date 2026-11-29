@@ -72,6 +72,7 @@ if (!externalBaseUrl) {
 const suites = [
   'review/tag-features-api.mjs',
   'review/dashboard-api.mjs',
+  'review/book-detail-files-api.mjs',
   'review/tbr-api.mjs',
   'review/pdf-reader-api.mjs',
   'review/library-access-api.mjs',

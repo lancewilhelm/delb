@@ -2,6 +2,10 @@
 
 Sign in and open a visible book's detail page. Reading status, ratings, reviews, notes, position, and progress belong to your account, even when the book is shared.
 
+Use **Book** below the jacket for the description, edition details, files, and copies. **My reading** shows your progress history, dates, rating, review, notes, and shelves. A book marked **Reading** opens in **My reading**. You can read, download, share, change status, or log progress from either view.
+
+Editors can select **Edit** beside the title to change catalog fields in place. **Save** applies the draft. **Cancel** lets you discard it or keep editing. Personal reading actions save independently. Under **Files and copies**, **Add a format** attaches a file and **Replace** changes the selected file in the same format. Both ask for confirmation.
+
 ## Read an EPUB
 
 1. Open a book with an EPUB file.
@@ -99,7 +103,7 @@ Print the downloaded PNG at **100% / Actual size** (turn off "Fit to page"). The
 
 ## Write a review and keep notes
 
-The book detail page has a **Review** and a **Notes** section under **Rating**. Only you can see them.
+Open **My reading** to find **Review** beside your rating and **Notes** below your progress. Only you can see them. Enter an optional page number when adding a note to include the page reference in its text.
 
 1. Select **Write a review**, or select your existing review to edit it.
 2. Select **Contains spoilers** if the review reveals the plot. Delb then hides the review until you select **Show review with spoilers**.

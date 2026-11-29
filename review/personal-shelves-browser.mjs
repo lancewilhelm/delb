@@ -167,7 +167,9 @@ try {
     }),
   });
   await call('Page.navigate', { url: `${base}/books/${second}` });
-  await until("document.body.textContent.includes('No Shelves yet.')");
+  await until("!!document.querySelector('.mode-switch')");
+  await clickText('My reading');
+  await until("document.body.innerText.includes('No Shelves yet.')");
   assert.ok(
     await evaluate(
       "!![...document.querySelectorAll('a')].find(a => a.textContent.trim() === 'Create a Shelf' && a.getAttribute('href') === '/shelves')",
@@ -199,7 +201,9 @@ try {
   );
   const shelfId = await evaluate('location.pathname.split("/").pop()');
   await call('Page.navigate', { url: `${base}/books/${second}` });
-  await until("document.body.textContent.includes('Not on any Shelves.')");
+  await until("!!document.querySelector('.mode-switch')");
+  await clickText('My reading');
+  await until("document.body.innerText.includes('Not on any Shelves.')");
   await evaluate(
     'document.querySelector(\'[aria-label="Edit my Shelves"]\').click()',
   );

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 type Progress = {
   progressPercent: number;
@@ -13,7 +13,13 @@ type ProgressView = {
   history: (Progress & { id: string })[];
   hasMore: boolean;
 };
-const props = defineProps<{ bookId: string; refreshKey: number }>();
+const props = defineProps<{
+  bookId: string;
+  refreshKey: number;
+  pages?: number | null;
+  started?: string;
+}>();
+const emit = defineEmits<{ latest: [value: Progress | null] }>();
 const progress = ref<ProgressView | null>(null);
 const loading = ref(true);
 const error = ref(false);
@@ -31,13 +37,50 @@ async function refresh() {
       `/api/books/${encodeURIComponent(props.bookId)}/progress`,
       { signal: controller.signal },
     );
-    if (request === sequence) progress.value = result.data;
+    if (request === sequence) {
+      progress.value = result.data;
+      emit('latest', result.data.latest);
+    }
   } catch {
     if (request === sequence) error.value = true;
   } finally {
     if (request === sequence) loading.value = false;
   }
 }
+const pace = computed(() => {
+  const latest = progress.value?.latest;
+  if (!latest || !props.started || !props.pages || latest.progressPercent <= 0)
+    return null;
+  const elapsed =
+    Math.round(
+      (Date.parse(latest.occurredDate) - Date.parse(props.started)) / 86400000,
+    ) + 1;
+  const page =
+    latest.pageNumber ??
+    Math.round((props.pages * latest.progressPercent) / 100);
+  if (
+    !Number.isFinite(elapsed) ||
+    elapsed < 1 ||
+    page <= 0 ||
+    page > props.pages
+  )
+    return null;
+  const rate = page / elapsed;
+  const remaining = Math.ceil((props.pages - page) / rate);
+  const finish = new Date(latest.occurredDate + 'T12:00:00');
+  finish.setDate(finish.getDate() + remaining);
+  return {
+    rate: Number(rate.toFixed(1)),
+    elapsed,
+    finish:
+      remaining > 0
+        ? finish.toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric',
+          })
+        : null,
+  };
+});
 function description(entry: Progress) {
   const source =
     entry.source === 'reader'
@@ -68,7 +111,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="w-full text-right text-sm">
+  <div class="w-full text-sm">
     <div v-if="loading && !progress" role="status" class="opacity-70">
       Loading progress…
     </div>
@@ -78,8 +121,25 @@ onBeforeUnmount(() => {
     </div>
     <template v-else-if="progress">
       <div v-if="progress.latest">
-        <span class="font-semibold">Latest progress:</span>
-        {{ description(progress.latest) }}
+        <span class="sr-only">Latest progress:</span>
+        <div class="flex gap-4 items-baseline">
+          <strong class="text-5xl"
+            >{{ Number(progress.latest.progressPercent.toFixed(1)) }}%</strong
+          >
+          <span v-if="progress.latest.pageNumber != null"
+            >Page {{ progress.latest.pageNumber
+            }}<template v-if="pages"> of {{ pages }}</template></span
+          >
+        </div>
+        <p class="opacity-75 mt-2">{{ description(progress.latest) }}</p>
+        <p v-if="pace" class="mt-3">
+          About {{ pace.rate }} pages a day over {{ pace.elapsed }}
+          {{ pace.elapsed === 1 ? 'day' : 'days' }}.<template
+            v-if="pace.finish"
+          >
+            At that pace you’d finish around {{ pace.finish }}.</template
+          >
+        </p>
       </div>
       <div v-else class="opacity-70">No progress recorded yet.</div>
       <details v-if="progress.history.length" class="mt-2">

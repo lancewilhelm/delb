@@ -977,7 +977,11 @@ func parseIdentifiersString(rawOpt optString) (set bool, out []IdentifierInput) 
 			continue
 		}
 		t := strings.ToLower(spacesRe.ReplaceAllString(strings.TrimSpace(line[:idx]), ""))
-		v := strings.ReplaceAll(spacesRe.ReplaceAllString(strings.TrimSpace(line[idx+1:]), ""), "-", "")
+		v := strings.TrimSpace(line[idx+1:])
+		switch strings.NewReplacer("_", "", "-", "").Replace(t) {
+		case "isbn", "isbn10", "isbn13":
+			v = strings.ReplaceAll(spacesRe.ReplaceAllString(v, ""), "-", "")
+		}
 		if t == "" || v == "" {
 			continue
 		}

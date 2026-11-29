@@ -14,6 +14,7 @@ type HostNode = {
   options: HostNode[];
   value: unknown;
   checked: boolean;
+  style: { display: string };
   addEventListener: () => void;
   removeEventListener: () => void;
 };
@@ -27,6 +28,7 @@ const node = (type: string): HostNode => ({
   options: [],
   value: '',
   checked: false,
+  style: { display: '' },
   addEventListener: () => {},
   removeEventListener: () => {},
 });
@@ -129,10 +131,13 @@ function mountBookDetail(opts: {
 
   const modules: Record<string, unknown> = {
     vue,
-    '@vueuse/core': { useClipboard: () => ({ copy: () => {} }) },
+    '@vueuse/core': {
+      useResizeObserver: () => {},
+      useClipboard: () => ({ copy: () => {} }),
+    },
     'vue-router': {
       RouterLink: stubComponent('router-link'),
-      useRoute: () => ({ params: { id: 'book-1' } }),
+      useRoute: () => ({ params: { id: 'book-1' }, query: {} }),
       useRouter: () => ({ back: () => {} }),
     },
     '~/composables/useHead': { useHead: () => {} },
@@ -164,6 +169,8 @@ function mountBookDetail(opts: {
     '~/utils/dashboardCache': { clearDashboardCache: () => {} },
     '~/utils/downloadFilename': { readDownloadFilename: () => null },
     '~/utils/descriptionHtml': { sanitizeDescriptionHtml: (s: string) => s },
+    '~/components/Books/BookFileUpload.vue': stubModule('book-file-upload'),
+    '~/components/Books/BookEditor.vue': stubModule('book-editor'),
     '~/components/AppHeader.vue': stubModule('app-header'),
     '~/components/BookCover.vue': stubModule('book-cover'),
     '~/components/Books/BookNotes.vue': stubModule('book-notes'),
