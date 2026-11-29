@@ -29,7 +29,6 @@ import BooksBookProgressHistory from '~/components/Books/BookProgressHistory.vue
 import BooksBookReviewEditor from '~/components/Books/BookReviewEditor.vue';
 import BooksBookShareMenu from '~/components/Books/BookShareMenu.vue';
 import BooksTbrRationaleEditor from '~/components/Books/TbrRationaleEditor.vue';
-import HoverScrollText from '~/components/HoverScrollText.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import UiDateInput from '~/components/ui/UiDateInput.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
@@ -1265,7 +1264,10 @@ const { copy } = useClipboard();
               />
             </template>
           </div>
-          <div class="identity">
+          <div
+            class="identity"
+            :data-title-font="userSettingsStore.activeSettings.bookTitleFont"
+          >
             <template v-if="editing"
               ><div id="edit-title"></div>
               <div id="edit-byline"></div
@@ -1543,7 +1545,11 @@ const { copy } = useClipboard();
         <section v-show="view === 'book'" class="detail-spread">
           <div class="catalog-main">
             <div v-if="editing" id="edit-description" class="fields"></div>
-            <div v-else>
+            <div
+              v-else-if="
+                safeDescriptionHtml || book.genres?.length || book.tags?.length
+              "
+            >
               <!-- Description -->
               <div
                 v-if="book.description"
@@ -1616,18 +1622,23 @@ const { copy } = useClipboard();
               <h2>Files and copies</h2>
               <!-- Book File Details -->
               <div v-if="book.files && book.files.length" class="text-sm">
-                <div class="min-w-0 break-all flex flex-col gap-1">
-                  <div v-for="f in book.files" :key="f.id" class="grid gap-1">
+                <div class="flex min-w-0 flex-col gap-3">
+                  <div
+                    v-for="f in book.files"
+                    :key="f.id"
+                    class="grid min-w-0 gap-1"
+                  >
                     <button
-                      v-tooltip="'Click to copy path'"
+                      v-tooltip="'Copy file path'"
                       type="button"
-                      class="text-left flex items-center gap-2 min-w-0"
+                      class="file-path"
                       @click="copy(f.relativePath)"
                     >
-                      <b class="shrink-0">{{ f.format.toUpperCase() }}</b
-                      ><HoverScrollText>{{ f.relativePath }}</HoverScrollText>
+                      <b>{{ f.format.toUpperCase() }}</b>
+                      <span>{{ f.relativePath }}</span>
+                      <Icon name="lucide:copy" aria-hidden="true" />
                     </button>
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <button
                         class="underline"
                         :disabled="downloading"
@@ -1651,9 +1662,9 @@ const { copy } = useClipboard();
                 :book-id="book.id"
                 @saved="refreshFiles"
               />
-              <div class="grid grid-cols-[min-content_1fr] gap-4 items-center">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <div class="font-semibold">Copies</div>
-                <div class="flex flex-wrap justify-end items-center gap-1">
+                <div class="flex flex-wrap items-center gap-1">
                   <button
                     v-for="item in [
                       {
@@ -1798,7 +1809,7 @@ const { copy } = useClipboard();
             />
             <div id="reading-log"></div>
             <!-- Progress sync -->
-            <div class="grid grid-cols-[min-content_1fr] gap-4 items-center">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div class="font-semibold">Progress sync</div>
 
               <div class="flex items-center justify-end gap-3">
@@ -1832,7 +1843,7 @@ const { copy } = useClipboard();
               <div class="opacity-70 mt-1">Rating</div>
 
               <div>
-                <div class="flex gap-2 items-center">
+                <div class="flex flex-wrap gap-2 items-center">
                   <div
                     class="flex gap-0.125 select-none"
                     role="radiogroup"
@@ -1894,7 +1905,7 @@ const { copy } = useClipboard();
                 showDnfAt ||
                 book?.userStatus === 'to_be_read'
               "
-              class="grid grid-cols-[min-content_1fr] gap-4 items-start"
+              class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2"
             >
               <div class="font-semibold">Dates</div>
 
@@ -2177,7 +2188,7 @@ const { copy } = useClipboard();
 .book-detail {
   width: min(100%, 70rem);
   margin: 0 auto 4rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .masthead {
   display: grid;
@@ -2223,10 +2234,25 @@ const { copy } = useClipboard();
 h1,
 #edit-title :deep(input) {
   font: inherit;
-  font-size: clamp(2.25rem, 4.4vw, 3.8rem);
+  font-size: clamp(1.75rem, 4.2vw, 3.25rem);
   font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: -0.035em;
+  letter-spacing: var(--book-title-tracking, -0.035em);
+  font-family: var(--book-title-family, inherit);
+  line-height: var(--book-title-line-height, 1.08);
+}
+h1 {
+  min-width: 0;
+  text-wrap: balance;
+}
+.identity[data-title-font='PT Serif'] {
+  --book-title-family: 'PT Serif', Georgia, serif;
+}
+.identity[data-title-font='Noto Serif'] {
+  --book-title-family: 'Noto Serif', Georgia, serif;
+}
+.identity:is([data-title-font='PT Serif'], [data-title-font='Noto Serif']) {
+  --book-title-tracking: -0.015em;
+  --book-title-line-height: 1.16;
 }
 .byline {
   gap: 0.35rem 1rem;
@@ -2239,6 +2265,8 @@ h1,
   text-decoration-color: var(--contrast-border-color);
 }
 .edit-link {
+  flex: none;
+  white-space: nowrap;
   gap: 6px;
   font-size: 0.875rem;
   padding: 6px;
@@ -2328,6 +2356,18 @@ progress::-moz-progress-bar {
 }
 .catalog-main {
   gap: 2rem;
+}
+.file-path {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+}
+.file-path span {
+  overflow-wrap: anywhere;
 }
 .fields h2 {
   font-size: 1.25rem;

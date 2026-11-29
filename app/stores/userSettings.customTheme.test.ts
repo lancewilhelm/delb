@@ -8,6 +8,7 @@ import { createPinia, defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { UserSettings } from './userSettings';
 import { defaultCustomTheme, normalizeCustomTheme } from '../utils/customTheme';
+import { normalizeBookTitleFont } from '../utils/fontFamilies';
 import {
   DEFAULT_APPEARANCE_CONTRAST,
   normalizeAppearanceContrast,
@@ -51,6 +52,7 @@ function createStore() {
     normalizeCustomTheme,
     DEFAULT_APPEARANCE_CONTRAST,
     normalizeAppearanceContrast,
+    normalizeBookTitleFont,
     defaultThemePreference,
     normalizeThemePreference,
     defaultDashboardSettings,

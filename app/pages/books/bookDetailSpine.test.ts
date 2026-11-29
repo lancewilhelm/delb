@@ -185,7 +185,6 @@ function mountBookDetail(opts: {
     '~/components/Books/TbrRationaleEditor.vue': stubModule(
       'tbr-rationale-editor',
     ),
-    '~/components/HoverScrollText.vue': stubModule('hover-scroll-text'),
     '~/components/ModalWindow.vue': stubModule('modal-window'),
     '~/components/ui/UiDateInput.vue': stubModule('ui-date-input'),
     '~/components/ViewSelectorDropdown.vue': stubModule(

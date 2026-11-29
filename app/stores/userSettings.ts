@@ -23,7 +23,11 @@ import {
   normalizeBrowseCardArt,
   type BrowseCardArtSettings,
 } from '~/utils/browseCards';
-import type { FontFamily } from '~/utils/fontFamilies';
+import {
+  normalizeBookTitleFont,
+  type BookTitleFont,
+  type FontFamily,
+} from '~/utils/fontFamilies';
 import type { CoverGloss } from '~/utils/covers';
 import {
   defaultThemePreference,
@@ -48,6 +52,7 @@ export interface BaseUserSettings {
   bookshelfStyle: { color: string; texture: BookshelfTexture };
   customTheme?: CustomTheme;
   fontFamily: FontFamily;
+  bookTitleFont: BookTitleFont;
   favoriteThemes: string[];
   themeSorting: {
     sortedByName: boolean;
@@ -152,6 +157,7 @@ function getBaseDefaults(): BaseUserSettings {
     appearanceContrast: DEFAULT_APPEARANCE_CONTRAST,
     bookshelfStyle: { color: DEFAULT_BOOKSHELF_COLOR, texture: 'wood' },
     fontFamily: 'Nunito',
+    bookTitleFont: 'interface',
     favoriteThemes: [],
     themeSorting: {
       sortedByName: false,
@@ -290,6 +296,7 @@ function normalizeProfileSettings(
 ): BaseUserSettings {
   return {
     ...settings,
+    bookTitleFont: normalizeBookTitleFont(settings.bookTitleFont),
     appearanceContrast: normalizeAppearanceContrast(
       settings.appearanceContrast,
     ),
