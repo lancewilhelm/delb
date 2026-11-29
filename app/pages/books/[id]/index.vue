@@ -2355,6 +2355,8 @@ progress::-moz-progress-bar {
   font-size: 0.92rem;
 }
 .copies {
+  --copy-hover: color-mix(in srgb, var(--bg-color) 91%, var(--text-color));
+  --copy-track: color-mix(in srgb, var(--bg-color) 79%, var(--text-color));
   display: grid;
   gap: 4px;
   margin-top: 4px;
@@ -2732,15 +2734,20 @@ progress::-moz-progress-bar {
   justify-content: flex-start;
   padding: 6px 8px;
   border-radius: 7px;
+  background-color: transparent;
+  color: var(--contrast-text-color);
   transition: background-color 0.2s;
 }
 .book-detail .copies .bd-toggle:focus-visible {
-  background: var(--bd-raised);
+  background-color: var(--copy-hover);
 }
-@media (hover: hover) {
+@media (any-hover: hover) {
   .book-detail .copies .bd-toggle:hover:not(:disabled) {
-    background: var(--bd-raised);
+    background-color: var(--copy-hover);
   }
+}
+.book-detail .copies .bd-toggle[aria-checked='false'] .bd-track {
+  background-color: var(--copy-track);
 }
 .book-detail .bd-track {
   position: relative;
