@@ -55,7 +55,7 @@ The palette also opens the custom theme editor and the grid and list field-order
 
 ## Change the app font
 
-Open **Settings → Appearance → Font** and select a font, such as **Allo** or **Katagami Text**. You can also search for either font by name in the command palette. The interface updates immediately and your choice saves automatically.
+Open **Settings → Appearance → Font** and select a font, such as **Allo**, **Katagami Text**, or **Paper Mono**. You can also search for any of these fonts by name in the command palette. The interface updates immediately and your choice saves automatically.
 
 When editing a book description, select **HTML** to see the source in Paper Mono.
 
