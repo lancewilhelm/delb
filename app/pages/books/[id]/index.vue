@@ -1491,37 +1491,29 @@ const { copy } = useClipboard();
               </button>
             </div>
 
-            <!-- Genres -->
-            <div
-              v-if="(book.genres ?? []).length"
-              class="flex flex-wrap items-center gap-2 mt-3"
+            <!-- Genres and tags share one quiet line, as in the Masthead prototype. -->
+            <p
+              v-if="(book.genres ?? []).length || (book.tags ?? []).length"
+              class="cats"
             >
-              <span class="text-xs opacity-60">Genres</span>
-              <RouterLink
-                v-for="g in book.genres ?? []"
-                :key="g.id"
-                class="text-sm underline underline-offset-3 cursor-pointer"
-                :to="`/genres/${encodeURIComponent(g.id)}`"
+              <span v-if="(book.genres ?? []).length"
+                ><template v-for="(g, i) in book.genres ?? []" :key="g.id"
+                  ><template v-if="i">, </template
+                  ><RouterLink :to="`/genres/${encodeURIComponent(g.id)}`">{{
+                    g.name
+                  }}</RouterLink></template
+                ></span
               >
-                {{ g.name }}
-              </RouterLink>
-            </div>
-
-            <!-- Tags -->
-            <div
-              v-if="(book.tags ?? []).length"
-              class="flex flex-wrap items-center gap-2 mt-2"
-            >
-              <span class="text-xs opacity-60">Tags</span>
-              <RouterLink
-                v-for="t in book.tags ?? []"
-                :key="t.id"
-                class="text-sm underline underline-offset-3 cursor-pointer"
-                :to="`/tags/${encodeURIComponent(t.id)}`"
+              <span v-if="(book.tags ?? []).length"
+                >Tagged
+                <template v-for="(t, i) in book.tags ?? []" :key="t.id"
+                  ><template v-if="i">, </template
+                  ><RouterLink :to="`/tags/${encodeURIComponent(t.id)}`">{{
+                    t.name
+                  }}</RouterLink></template
+                ></span
               >
-                {{ t.name }}
-              </RouterLink>
-            </div>
+            </p>
           </div>
           <aside class="fields edition">
             <h2>This edition</h2>
@@ -2354,8 +2346,25 @@ progress::-moz-progress-bar {
   color: var(--bd-caption);
   font-size: 0.92rem;
 }
+.cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 18px;
+  font-size: 0.95rem;
+  color: var(--bd-sub);
+}
+.cats a {
+  color: var(--contrast-text-color);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+}
+.cats a:hover {
+  text-decoration-color: currentColor;
+}
 .copies {
-  --copy-hover: color-mix(in srgb, var(--bg-color) 91%, var(--text-color));
   --copy-track: color-mix(in srgb, var(--bg-color) 79%, var(--text-color));
   display: grid;
   gap: 4px;
@@ -2427,6 +2436,65 @@ progress::-moz-progress-bar {
 #edit-byline :deep(input),
 .fields :deep(input:not([type='checkbox'])) {
   min-width: 0;
+}
+/* Let edit columns shrink to the page column instead of to their widest row. */
+.fields,
+#edit-edition,
+#edit-description,
+#edit-byline {
+  grid-template-columns: minmax(0, 1fr);
+}
+#edit-edition :deep(*),
+#edit-byline :deep(*) {
+  min-width: 0;
+}
+/* Title, authors, and series edit in place: the label hides and the reset
+   control sits under the field, as in the Masthead prototype. */
+#edit-title :deep(.grid.gap-2),
+#edit-byline :deep(.grid.gap-2) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#edit-title :deep(.grid.gap-2 > .flex:first-child),
+#edit-byline :deep(.grid.gap-2 > .flex:first-child) {
+  order: 2;
+  min-height: 0;
+}
+#edit-title :deep(.grid.gap-2 > .flex:first-child label),
+#edit-byline :deep(.grid.gap-2 > .flex:first-child label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+#edit-byline :deep(.edit-series-row) {
+  grid-template-columns: minmax(0, 1fr) 5rem;
+  gap: 4px 18px;
+  font-size: 0.95rem;
+}
+#edit-title :deep(input) {
+  padding: 2px 8px;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+}
+#edit-description :deep(.description-toolbar-btn) {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bd-sub);
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+#edit-description :deep(.description-toolbar-btn:hover),
+#edit-description :deep(.description-toolbar-btn-active) {
+  background: var(--bd-well);
+  color: var(--contrast-text-color);
 }
 #edit-jacket {
   width: calc(var(--cover-width) + 32px);
@@ -2595,7 +2663,7 @@ progress::-moz-progress-bar {
 .book-detail {
   --bd-line: var(--contrast-sub-alt-border-color);
   --bd-sub: var(--contrast-sub-color);
-  --bd-well: var(--bg-alt-color, var(--bg-color));
+  --bd-well: color-mix(in oklab, var(--sub-alt-color) 45%, var(--bg-color));
   --bd-raised: color-mix(in oklab, var(--bd-well) 92%, var(--text-color));
   --bd-caption: color-mix(
     in oklab,
@@ -2647,11 +2715,21 @@ progress::-moz-progress-bar {
 .book-detail .bd-btn.quiet {
   color: var(--bd-sub);
 }
-.book-detail
-  .bd-btn.quiet.book-detail
-  .bd-btn:not(.primary):hover:not(:disabled) {
+.book-detail .bd-btn.primary:hover:not(:disabled),
+.book-detail .bd-btn.primary:active:not(:disabled) {
+  background: color-mix(
+    in oklab,
+    var(--main-color) 86%,
+    var(--contrast-text-color)
+  );
+}
+.book-detail .bd-btn:not(.primary):hover:not(:disabled),
+.book-detail .bd-btn:not(.primary):active:not(:disabled) {
   background: var(--bd-well);
   color: var(--contrast-text-color);
+}
+.book-detail .bd-btn.line:hover:not(:disabled) {
+  border-color: var(--bd-sub);
 }
 .book-detail .bd-btn:disabled,
 .book-detail .bd-chip:disabled,
@@ -2729,22 +2807,24 @@ progress::-moz-progress-bar {
   border: 0;
   min-height: 40px;
 }
-.book-detail .copies .bd-toggle {
-  width: 100%;
+/* The copy switches are buttons, so cancel the global button hover and press fills. */
+.book-detail button.bd-toggle {
+  justify-self: start;
+}
+.book-detail button.bd-toggle,
+.book-detail button.bd-toggle:hover,
+.book-detail button.bd-toggle:active,
+.book-detail button.bd-toggle:focus-visible {
   justify-content: flex-start;
-  padding: 6px 8px;
-  border-radius: 7px;
-  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--contrast-text-color);
-  transition: background-color 0.2s;
+  outline: none;
 }
-.book-detail .copies .bd-toggle:focus-visible {
-  background-color: var(--copy-hover);
-}
-@media (any-hover: hover) {
-  .book-detail .copies .bd-toggle:hover:not(:disabled) {
-    background-color: var(--copy-hover);
-  }
+.book-detail button.bd-toggle:focus-visible .bd-track {
+  outline: 2px solid var(--main-color);
+  outline-offset: 2px;
 }
 .book-detail .copies .bd-toggle[aria-checked='false'] .bd-track {
   background-color: var(--copy-track);
@@ -2783,7 +2863,6 @@ progress::-moz-progress-bar {
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .book-detail .copies .bd-toggle,
   .book-detail .bd-track,
   .book-detail .bd-track::after {
     transition: none;

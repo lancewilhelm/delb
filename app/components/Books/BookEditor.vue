@@ -2058,6 +2058,7 @@ watch(
                 Cancel
               </button>
               <button
+                v-if="!inline"
                 class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
                 type="button"
                 :disabled="saving || spineEditor?.busy"
@@ -2149,7 +2150,7 @@ watch(
                 <BookCover
                   :src="coverPreviewUrl ?? coverSourceUrl"
                   :fallback-src="coverPreviewUrl ? null : coverThumbUrl"
-                  :show-resolution="true"
+                  :show-resolution="!inline"
                   :alt="`Cover for ${displayTitle}`"
                   :title="displayTitle"
                   class="w-full!"
@@ -2373,6 +2374,7 @@ watch(
                 <input
                   v-model="form.title"
                   class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                  aria-label="Title"
                   type="text"
                   placeholder="Title"
                 />
@@ -2461,6 +2463,7 @@ watch(
                   <input
                     v-model="authorInput"
                     class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    aria-label="Add an author"
                     type="text"
                     placeholder="Type an author name… (comma to create chips)"
                     @keydown.enter.prevent="
@@ -2557,7 +2560,10 @@ watch(
               :to="inline ? '#edit-byline' : 'body'"
             >
               <!-- Series Details -->
-              <div class="grid sm:grid-cols-2 gap-4">
+              <div
+                class="grid gap-4"
+                :class="inline ? 'edit-series-row' : 'sm:grid-cols-2'"
+              >
                 <!-- Series -->
                 <div class="grid gap-2">
                   <div class="flex items-center gap-1">
@@ -2588,6 +2594,7 @@ watch(
                     <input
                       v-model="form.series"
                       class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                      aria-label="Series"
                       type="text"
                       placeholder="Series name"
                       @input="seriesInput = form.series"
@@ -2673,9 +2680,10 @@ watch(
                   <input
                     v-model="form.seriesIndex"
                     class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    aria-label="Series number"
                     type="text"
                     inputmode="decimal"
-                    placeholder="(blank to clear)"
+                    :placeholder="inline ? '#' : '(blank to clear)'"
                   />
                 </div>
               </div>
