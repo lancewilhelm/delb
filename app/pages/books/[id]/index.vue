@@ -950,6 +950,24 @@ const statusLabel = computed(
 function fileName(relativePath: string) {
   return relativePath.split('/').pop() || relativePath;
 }
+const languageNames = new Intl.DisplayNames(undefined, { type: 'language' });
+const identifierLabels = new Map([
+  ['isbn13', 'ISBN-13'],
+  ['isbn10', 'ISBN-10'],
+  ['asin', 'ASIN'],
+  ['google', 'Google Books ID'],
+  ['hardcover', 'Hardcover ID'],
+  ['goodreads', 'Goodreads ID'],
+]);
+
+function languageLabel(code: string) {
+  try {
+    return languageNames.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 function dateLabel(value: string | number | Date) {
   if (typeof value === 'string' && /^\d{4}$/.test(value)) return value;
   const monthOnly = typeof value === 'string' && /^\d{4}-\d{2}$/.test(value);
@@ -1529,10 +1547,15 @@ const { copy } = useClipboard();
               </div>
               <div v-if="book.language">
                 <dt>Language</dt>
-                <dd>{{ book.language }}</dd>
+                <dd>{{ languageLabel(book.language) }}</dd>
               </div>
               <div v-for="(identifier, index) in book.identifiers" :key="index">
-                <dt>{{ identifier.type.toUpperCase() }}</dt>
+                <dt>
+                  {{
+                    identifierLabels.get(identifier.type.toLowerCase()) ??
+                    identifier.type.toUpperCase()
+                  }}
+                </dt>
                 <dd>{{ identifier.value }}</dd>
               </div>
               <div>
@@ -2314,8 +2337,8 @@ progress::-moz-progress-bar {
   font-size: 0.66rem;
   letter-spacing: 0.06em;
   font-weight: 750;
-  color: var(--bd-sub);
-  background: var(--bd-well);
+  color: var(--bd-caption);
+  background: var(--bd-raised);
   border: 1px solid var(--bd-line);
   border-radius: 4px;
 }
@@ -2327,23 +2350,26 @@ progress::-moz-progress-bar {
 .file-name b {
   font-weight: 650;
 }
-.file-name span {
+.file-name .bd-sub {
+  color: var(--bd-caption);
   font-size: 0.92rem;
 }
 .copies {
   display: grid;
-  justify-items: start;
-  gap: 12px;
+  gap: 4px;
+  margin-top: 4px;
 }
 .edition-facts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 20px;
+  gap: 14px;
 }
 .edition-facts dt {
   font-size: 0.8rem;
   font-weight: 550;
-  color: var(--bd-sub);
+  color: var(--bd-caption);
+}
+.edition-facts .bd-link {
+  color: var(--contrast-text-color);
 }
 .edition-facts dd {
   margin-top: 1px;
@@ -2426,6 +2452,10 @@ progress::-moz-progress-bar {
     grid-template-rows: auto auto auto;
     gap: 24px;
   }
+  .catalog-description + .edition {
+    padding-top: 24px;
+    border-top: 1px solid var(--bd-line);
+  }
   .book-spread:not(:has(.catalog-description)) {
     grid-template-areas: 'edition' 'files';
   }
@@ -2477,7 +2507,6 @@ progress::-moz-progress-bar {
 }
 
 .book-description {
-  max-width: 64ch;
   line-height: 1.55;
 }
 .book-description :deep(.book-description-content > p:first-child) {
@@ -2564,7 +2593,13 @@ progress::-moz-progress-bar {
 .book-detail {
   --bd-line: var(--contrast-sub-alt-border-color);
   --bd-sub: var(--contrast-sub-color);
-  --bd-well: var(--bg-alt-color);
+  --bd-well: var(--bg-alt-color, var(--bg-color));
+  --bd-raised: color-mix(in oklab, var(--bd-well) 92%, var(--text-color));
+  --bd-caption: color-mix(
+    in oklab,
+    var(--bd-sub) 45%,
+    var(--contrast-text-color)
+  );
 }
 .book-detail .bd-row,
 .book-detail .bd-headrow,
@@ -2683,33 +2718,49 @@ progress::-moz-progress-bar {
 .book-detail .bd-check {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  font-size: 0.92rem;
+  gap: 10px;
+  font-size: 0.95rem;
   text-align: left;
   cursor: pointer;
 }
 .book-detail .bd-toggle {
   border: 0;
-  padding: 0;
-  min-height: 28px;
+  min-height: 40px;
+}
+.book-detail .copies .bd-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 6px 8px;
+  border-radius: 7px;
+  transition: background-color 0.2s;
+}
+.book-detail .copies .bd-toggle:focus-visible {
+  background: var(--bd-raised);
+}
+@media (hover: hover) {
+  .book-detail .copies .bd-toggle:hover:not(:disabled) {
+    background: var(--bd-raised);
+  }
 }
 .book-detail .bd-track {
   position: relative;
   flex: none;
-  width: 32px;
-  height: 18px;
+  width: 38px;
+  height: 22px;
   border-radius: 999px;
-  background: var(--bd-line);
+  background: color-mix(in oklab, var(--sub-alt-color) 84%, var(--text-color));
+  transition: background-color 0.2s;
 }
 .book-detail .bd-track::after {
   position: absolute;
   content: '';
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
   top: 3px;
   left: 3px;
-  border-radius: 100%;
+  border-radius: 50%;
   background: var(--bg-color);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .book-detail .bd-toggle[aria-checked='true'] .bd-track,
 .book-detail .bd-toggle input:checked + .bd-track {
@@ -2717,11 +2768,18 @@ progress::-moz-progress-bar {
 }
 .book-detail .bd-toggle[aria-checked='true'] .bd-track::after,
 .book-detail .bd-toggle input:checked + .bd-track::after {
-  transform: translateX(14px);
+  transform: translateX(16px);
   background: var(--contrast-inverse-color);
 }
 .book-detail .bd-toggle input:focus-visible + .bd-track {
   outline: 2px solid var(--main-color);
   outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .book-detail .copies .bd-toggle,
+  .book-detail .bd-track,
+  .book-detail .bd-track::after {
+    transition: none;
+  }
 }
 </style>

@@ -2915,7 +2915,7 @@ watch(
               :to="inline ? '#edit-edition' : 'body'"
             >
               <!-- Publishing details -->
-              <div class="grid sm:grid-cols-2 gap-4">
+              <div class="grid gap-4" :class="{ 'sm:grid-cols-2': !inline }">
                 <!-- Publisher -->
                 <div class="grid gap-2">
                   <div class="flex items-center gap-1">
