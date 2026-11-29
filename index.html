@@ -12,6 +12,19 @@
     <meta name="apple-mobile-web-app-title" content="Delb" />
     <meta name="msapplication-TileColor" content="#1b1b1b" />
     <title>Delb</title>
+    <style>
+      #kindle-start {
+        display: none;
+      }
+      [data-kindle] #kindle-start {
+        display: block;
+        visibility: visible;
+        padding: 1em;
+      }
+      [data-kindle] #kindle-start a {
+        text-decoration: underline;
+      }
+    </style>
     <link
       rel="icon"
       id="fallback-favicon"
@@ -23,7 +36,11 @@
     <link rel="manifest" href="/manifest.webmanifest" />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <p id="kindle-start">
+        Opening Delb… <a href="/kindle">Open the basic Kindle view</a>
+      </p>
+    </div>
     <script type="module" src="/app/main.ts"></script>
   </body>
 </html>

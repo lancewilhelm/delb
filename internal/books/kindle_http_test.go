@@ -90,13 +90,11 @@ func TestKindleRoutesShareSessionsAndVisibility(t *testing.T) {
 	}
 
 	const kindleAgent = "Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/535 Safari/535 Kindle/5.0"
-	header, _ := request("GET", "/", "", "", "", kindleAgent, 302)
-	if header.Get("Location") != "/kindle" || !strings.Contains(strings.Join(header.Values("Vary"), ","), "User-Agent") {
-		t.Fatalf("unexpected Kindle redirect headers: %v", header)
+	_, home := request("GET", "/", "", "", "", kindleAgent, 200)
+	if home != "regular app" {
+		t.Fatalf("Kindle should open the regular app, got %q", home)
 	}
-	request("GET", "/", "", "", "", "Mozilla/5.0 Silk/130 Kindle Fire", 200)
-	request("GET", "/?view=full", "", "", "", kindleAgent, 200)
-	header, _ = request("GET", "/kindle", "", "", "", "", 303)
+	header, _ := request("GET", "/kindle", "", "", "", "", 303)
 	if header.Get("Location") != "/kindle/sign-in" {
 		t.Fatalf("guest redirect: %v", header)
 	}

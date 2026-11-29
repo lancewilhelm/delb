@@ -12,7 +12,12 @@ const presetCanvasColors = Object.fromEntries(
  * The generated script runs independently of the app bundle.
  */
 export function buildSpaBootScript(): string {
-  return `(() => {
+  return `(function () {
+  var ua = typeof navigator === 'undefined' ? '' : (navigator.userAgent || '');
+  if (/(^|[ (;])Kindle(\\/[0-9]|[ );]|$)/i.test(ua) &&
+      !/Silk\\/|Kindle Fire/i.test(ua)) {
+    document.documentElement.setAttribute('data-kindle', '');
+  }
   try {
     var safeTheme = /^[a-zA-Z0-9_-]+$/;
     var hex6 = /^#[\\da-f]{6}$/i;
@@ -39,7 +44,7 @@ export function buildSpaBootScript(): string {
     var base = parsed && typeof parsed === 'object' && parsed.settings && typeof parsed.settings === 'object'
       ? parsed.settings
       : {};
-    var isMobile = typeof navigator !== 'undefined' && mobileRe.test(navigator.userAgent || '');
+    var isMobile = mobileRe.test(ua);
     var active = (isMobile && base.mobile && base.mobile.enabled && base.mobile.settings && typeof base.mobile.settings === 'object')
       ? Object.assign({}, base, base.mobile.settings)
       : base;

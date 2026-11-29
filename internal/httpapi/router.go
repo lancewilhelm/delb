@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/lancewilhelm/delb/internal/auth"
-	"github.com/lancewilhelm/delb/internal/kindle"
 )
 
 // RouteRegistrar is implemented by domain services that register their HTTP
@@ -70,7 +69,7 @@ func NewHandler(opts RouterOptions) http.Handler {
 		})
 	}
 
-	handler := kindle.RedirectHome(mux)
+	var handler http.Handler = mux
 	for i := len(opts.Middleware) - 1; i >= 0; i-- {
 		if opts.Middleware[i] != nil {
 			handler = opts.Middleware[i](handler)

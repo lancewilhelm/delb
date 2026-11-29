@@ -11,7 +11,9 @@ Send to Kindle attaches the selected EPUB or PDF to an email for a single `@kind
 | `POST /kindle/books/{id}/send`                                         | Runs the same delivery operation from an HTML form.                                                                    |
 | `GET /kindle/sign-in`, `POST /kindle/sign-in`, `POST /kindle/sign-out` | Use the same account credentials, session cookie, origin checks, and sign-in rate limit as the app.                    |
 
-The server selects the Kindle view at the root URL when the browser reports a Kindle token, excluding Fire and Silk. `/kindle` works directly when the browser uses a generic user agent. `/?view=full` opens the Vue app. Kindle pages render in Go and use standard forms and links. They require no scripts or client-side routing.
+The root URL opens the Vue app. Its inline boot script sets `data-kindle` when the browser reports a Kindle token, excluding Fire and Silk. The app uses a viewport fallback where dynamic viewport units are unavailable, skips decorative dashboard motion, and opens search with a solid background on identified Kindles.
+
+The basic Kindle view at `/kindle` renders in Go and works with standard forms and links. The full app's loading screen links to it on identified Kindles. Readers using firmware with a generic user agent can enter `/kindle` directly.
 
 Catalog queries and delivery join `visible_books` for the signed-in reader. A delivery also verifies that the requested file belongs to the selected book. POST requests enforce the same trusted-origin rules as sign-in. The relay has a 60-second timeout, accepts two concurrent sends, and limits sustained send attempts to ten per minute per server process. Delb does not retry sending or store a delivery queue.
 

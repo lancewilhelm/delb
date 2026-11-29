@@ -37,7 +37,7 @@ watch(
 </script>
 
 <template>
-  <div class="w-dvw h-dvh overflow-hidden">
+  <div class="app-viewport w-dvw h-dvh overflow-hidden">
     <RouterView v-slot="{ Component, route }">
       <component
         :is="Component"
@@ -51,3 +51,12 @@ watch(
     <ShareCardToast />
   </div>
 </template>
+
+<style>
+@supports not (height: 100dvh) {
+  [data-kindle] .app-viewport {
+    width: 100%;
+    height: 100vh;
+  }
+}
+</style>

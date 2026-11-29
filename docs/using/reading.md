@@ -47,7 +47,9 @@ For files that exceed your host's email limit, download the EPUB or PDF on a pho
 
 ### Use the Kindle browser
 
-On your Kindle, open **Web Browser** from the home menu and enter your Delb address. Delb opens the Kindle view when the browser identifies itself as a Kindle. You can also open and bookmark your Delb address with `/kindle` at the end.
+On your Kindle, open **Web Browser** from the home menu and enter your Delb address. Delb opens the full app. When the browser identifies itself as a Kindle, Delb starts the dashboard without the cover drop and wall animations.
+
+If the full app fails to load, add `/kindle` to your Delb address to open and bookmark the basic Kindle view.
 
 Sign in with your usual Delb account. Search for a title or author, open a book, then choose a download or send it to your Kindle. The Kindle browser view uses simple pages with standard links and forms. The **Full site** link opens the usual Delb app.
 

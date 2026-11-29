@@ -99,6 +99,8 @@ async function setup() {
     if (rest) return { ...rest, drop: false };
     return { ...place, drop: !thrown || keepResting };
   });
+  const kindleBrowser =
+    el.ownerDocument.documentElement.hasAttribute('data-kindle');
   const { pilePourMode, pourSpeed } =
     userSettingsStore.activeSettings.dashboard;
   physics = attachPilePhysics(
@@ -108,7 +110,7 @@ async function setup() {
     {
       reducedMotion: reducedMotion.value === 'reduce',
       region: props.region,
-      pourMode: pilePourMode,
+      pourMode: kindleBrowser ? 'none' : pilePourMode,
       pourScale: pourTimeScale(pourSpeed),
     },
   );
