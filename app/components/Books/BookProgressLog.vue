@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
+
+const props = defineProps<{
+  bookId: string;
+  pages?: number | null;
+  latestPage?: number | null;
+  /** The masthead tray shows a heading and Cancel; the reading panel is one line. */
+  tray?: boolean;
+}>();
+const emit = defineEmits<{ logged: []; cancel: [] }>();
+
+function today() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+const mode = ref<'page' | 'percent'>(props.pages ? 'page' : 'percent');
+const value = ref(
+  props.tray && props.latestPage ? String(props.latestPage) : '',
+);
+const date = ref(today());
+const saving = ref(false);
+const error = ref('');
+const input = ref<HTMLInputElement | null>(null);
+const inputId = useId();
+
+watch(
+  () => props.pages,
+  (pages) => {
+    if (!pages) mode.value = 'percent';
+  },
+);
+
+const label = computed(() =>
+  mode.value === 'page' ? 'Log your page' : 'Log your progress',
+);
+
+async function submit() {
+  if (saving.value) return;
+  error.value = '';
+  const raw = value.value.toString().trim();
+  const parsed = Number(raw);
+  const payload: {
+    progressPercent?: number;
+    pageNumber?: number;
+    occurredAt?: string;
+  } = {};
+  if (!raw) {
+    error.value =
+      mode.value === 'page' ? 'Enter a page number.' : 'Enter a percent.';
+    return;
+  }
+  if (mode.value === 'page') {
+    if (!Number.isInteger(parsed) || parsed < 0) {
+      error.value = 'Use a whole page number.';
+      return;
+    }
+    payload.pageNumber = parsed;
+  } else {
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+      error.value = 'Use a percent from 0 to 100.';
+      return;
+    }
+    payload.progressPercent = parsed;
+  }
+  if (date.value.trim()) payload.occurredAt = date.value.trim();
+  saving.value = true;
+  try {
+    const res = await fetch(
+      `/api/books/${encodeURIComponent(props.bookId)}/progress-logs`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    );
+    const text = await res.text().catch(() => '');
+    const json = (text ? JSON.parse(text) : null) as {
+      success?: boolean;
+      message?: string;
+    } | null;
+    if (!res.ok || json?.success === false)
+      throw new Error(
+        json?.message || `Could not log progress (${res.status}).`,
+      );
+    value.value = '';
+    emit('logged');
+  } catch (err) {
+    error.value =
+      err instanceof Error ? err.message : 'Could not log progress.';
+  } finally {
+    saving.value = false;
+  }
+}
+
+onMounted(async () => {
+  if (!props.tray) return;
+  await nextTick();
+  input.value?.focus();
+});
+</script>
+
+<template>
+  <form
+    class="progress-log"
+    :class="{ tray }"
+    aria-label="Log progress"
+    @submit.prevent="submit"
+    @keydown.esc.stop="tray && !saving && emit('cancel')"
+  >
+    <b v-if="tray" class="tray-title">{{ label }}</b>
+    <div class="bd-row">
+      <label v-if="!tray" class="lead" :for="inputId">{{ label }}</label>
+      <label v-else class="sr-only" :for="inputId">{{
+        mode === 'page' ? 'Page' : 'Percent read'
+      }}</label>
+      <input
+        :id="inputId"
+        ref="input"
+        v-model="value"
+        class="bd-input num"
+        type="number"
+        min="0"
+        :max="mode === 'page' ? (pages ?? undefined) : 100"
+        :step="mode === 'page' ? 1 : 0.1"
+        :placeholder="
+          mode === 'page'
+            ? latestPage != null
+              ? String(latestPage)
+              : 'Page'
+            : '0–100'
+        "
+        :disabled="saving"
+      />
+      <select
+        v-if="pages"
+        v-model="mode"
+        class="bd-select unit"
+        aria-label="Progress unit"
+        :disabled="saving"
+      >
+        <option value="page">of {{ pages }}</option>
+        <option value="percent">%</option>
+      </select>
+      <span v-else class="bd-sub">%</span>
+      <label class="sr-only" :for="inputId + '-date'">Date</label>
+      <input
+        :id="inputId + '-date'"
+        v-model="date"
+        class="bd-input date"
+        type="date"
+        :disabled="saving"
+      />
+      <button
+        type="submit"
+        class="bd-btn small"
+        :class="tray ? 'primary' : 'line'"
+        :disabled="saving"
+      >
+        {{
+          saving
+            ? 'Saving…'
+            : tray
+              ? `Save ${mode === 'page' ? 'page' : 'progress'}`
+              : 'Save'
+        }}
+      </button>
+      <button
+        v-if="tray"
+        type="button"
+        class="bd-btn quiet small"
+        :disabled="saving"
+        @click="emit('cancel')"
+      >
+        Cancel
+      </button>
+    </div>
+    <p v-if="error" role="alert" class="bd-error">{{ error }}</p>
+    <p v-else-if="tray" class="bd-note">
+      Your reading saves on its own. It is never part of a catalog edit.
+    </p>
+  </form>
+</template>
+
+<style scoped>
+.progress-log {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+.progress-log.tray {
+  margin-top: 0;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--bd-line);
+}
+.tray-title {
+  font-weight: 650;
+}
+.lead {
+  font-weight: 600;
+  font-size: 0.92rem;
+  margin-right: 4px;
+}
+.bd-input.num {
+  width: 6.5rem;
+}
+.bd-input.date {
+  width: auto;
+  min-width: 0;
+}
+.unit {
+  min-height: 36px;
+  font-size: 0.86rem;
+}
+</style>

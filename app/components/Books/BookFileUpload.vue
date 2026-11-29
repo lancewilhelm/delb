@@ -41,7 +41,7 @@ async function upload() {
 }
 </script>
 <template>
-  <div class="text-sm">
+  <div class="file-upload">
     <input
       ref="input"
       type="file"
@@ -52,21 +52,30 @@ async function upload() {
     <button
       v-if="!pending"
       type="button"
-      class="underline"
+      class="bd-btn quiet small"
       @click="input?.click()"
     >
-      {{ file ? 'Replace ' + file.format.toUpperCase() : 'Add a format' }}
+      <Icon
+        :name="file ? 'lucide:upload' : 'lucide:plus'"
+        aria-hidden="true"
+      />{{ file ? 'Replace' : 'Add a format' }}
     </button>
-    <div v-else class="flex flex-wrap gap-2 items-center">
+    <div v-else class="bd-row pending" role="group" aria-live="polite">
       <span
-        >{{ file ? 'Replace this file with' : 'Add' }} {{ pending.name }}?</span
+        >{{ file ? 'Replace this file with' : 'Add' }} <b>{{ pending.name }}</b
+        >?</span
       >
-      <button type="button" class="underline" :disabled="busy" @click="upload">
-        {{ busy ? 'Saving…' : 'Confirm' }}
+      <button
+        type="button"
+        class="bd-btn line small"
+        :disabled="busy"
+        @click="upload"
+      >
+        {{ busy ? 'Saving…' : file ? 'Replace file' : 'Add file' }}
       </button>
       <button
         type="button"
-        class="underline"
+        class="bd-btn quiet small"
         :disabled="busy"
         @click="
           pending = null;
@@ -76,6 +85,20 @@ async function upload() {
         Cancel
       </button>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert" class="bd-error">{{ error }}</p>
   </div>
 </template>
+
+<style scoped>
+.file-upload {
+  display: contents;
+}
+.pending {
+  flex-basis: 100%;
+  font-size: 0.9rem;
+}
+.pending b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+</style>

@@ -169,6 +169,7 @@ function mountBookDetail(opts: {
     '~/utils/dashboardCache': { clearDashboardCache: () => {} },
     '~/utils/downloadFilename': { readDownloadFilename: () => null },
     '~/utils/descriptionHtml': { sanitizeDescriptionHtml: (s: string) => s },
+    '~/components/Books/BookProgressLog.vue': stubModule('book-progress-log'),
     '~/components/Books/BookFileUpload.vue': stubModule('book-file-upload'),
     '~/components/Books/BookEditor.vue': stubModule('book-editor'),
     '~/components/AppHeader.vue': stubModule('app-header'),

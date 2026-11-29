@@ -37,7 +37,7 @@ Scroll continuously between pages, use the page controls to jump, and use the pl
 
 ## Mark available copies
 
-On the book details page, select **Physical** or **Audiobook** under **Copies**. Editors and Admins can change these marks. Everyone who can see the book sees the same marks. An unmarked copy does not mean that no copy exists. These marks do not add files or audiobook playback.
+On the book details page, use the physical copy and audiobook copy switches under **Files and copies**. Editors and Admins can change these marks. Everyone who can see the book sees the same marks. An unmarked copy does not mean that no copy exists. These marks do not add files or audiobook playback.
 
 To update several books, select them in **Books**, then choose **Actions → Set copies**. For each copy type, choose **Mark available**, **Clear mark**, or **Leave unchanged**, then select **Apply**. Delb reports how many books it skipped because you could not edit them.
 
@@ -111,7 +111,7 @@ Open **My reading** to find **Review** beside your rating and **Notes** below yo
 2. Select **Contains spoilers** if the review reveals the plot. Delb then hides the review until you select **Show review with spoilers**.
 3. Select **Save**. To remove the review, clear the text and save.
 
-A book has one review per reader and can have several notes. Select **Add a private note** to add one. Each note has **Edit** and **Delete** links. A note is a good place for details such as who borrowed the book. If saving fails, the editor keeps your draft for retry.
+A book has one review per reader and can have several notes. Select **Add note** to add one. Each note has **Edit** and **Delete** links. A note is a good place for details such as who borrowed the book. If saving fails, the editor keeps your draft for retry.
 
 To bring reviews and notes from Goodreads, see [import from Goodreads](import-goodreads.md).
 

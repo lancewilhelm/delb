@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
-import { computed, onMounted, ref } from 'vue';
+import { extractFetchErrorMessage } from '~/utils/responseError';
+import { nextTick, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 const props = defineProps<{ bookId: string }>();
 type Shelf = { id: string; name: string; containsBook: boolean };
 const shelves = ref<Shelf[]>([]);
 const loading = ref(true);
-const editing = ref(false);
 const saving = ref(false);
 const error = ref('');
-const selected = computed(() =>
-  shelves.value.filter((shelf) => shelf.containsBook),
-);
+const creating = ref(false);
+const newName = ref('');
+const nameInput = ref<HTMLInputElement | null>(null);
 
 async function load() {
   loading.value = true;
@@ -26,21 +26,58 @@ async function load() {
     loading.value = false;
   }
 }
+async function setMembership(shelf: Shelf, add: boolean) {
+  await $fetch(`/api/shelves/${encodeURIComponent(shelf.id)}/books`, {
+    method: 'POST',
+    body: { bookIds: [props.bookId], action: add ? 'add' : 'remove' },
+  });
+  shelf.containsBook = add;
+}
 async function toggle(shelf: Shelf) {
   if (saving.value) return;
   saving.value = true;
   error.value = '';
   try {
-    await $fetch(`/api/shelves/${encodeURIComponent(shelf.id)}/books`, {
-      method: 'POST',
-      body: {
-        bookIds: [props.bookId],
-        action: shelf.containsBook ? 'remove' : 'add',
-      },
-    });
-    shelf.containsBook = !shelf.containsBook;
+    await setMembership(shelf, !shelf.containsBook);
   } catch {
     error.value = 'Could not update this Shelf. Try again.';
+  } finally {
+    saving.value = false;
+  }
+}
+async function openCreate() {
+  creating.value = !creating.value;
+  newName.value = '';
+  error.value = '';
+  if (creating.value) {
+    await nextTick();
+    nameInput.value?.focus();
+  }
+}
+async function create() {
+  const name = newName.value.trim();
+  if (!name || saving.value) return;
+  saving.value = true;
+  error.value = '';
+  try {
+    const existing = shelves.value.find(
+      (shelf) => shelf.name.toLowerCase() === name.toLowerCase(),
+    );
+    let shelf = existing;
+    if (!shelf) {
+      const created = await $fetch<{ data: { id: string; name: string } }>(
+        '/api/shelves',
+        { method: 'POST', body: { name } },
+      );
+      shelf = { ...created.data, containsBook: false };
+      shelves.value.push(shelf);
+    }
+    if (!shelf.containsBook) await setMembership(shelf, true);
+    creating.value = false;
+    newName.value = '';
+  } catch (err) {
+    error.value =
+      extractFetchErrorMessage(err) ?? 'Could not create the Shelf. Try again.';
   } finally {
     saving.value = false;
   }
@@ -49,79 +86,104 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="grid grid-cols-[min-content_1fr] gap-4 items-start">
-    <div class="flex gap-2 items-center whitespace-nowrap">
-      <div class="font-semibold">My Shelves</div>
-      <button
-        v-if="!loading && shelves.length"
-        type="button"
-        :aria-label="editing ? 'Done editing my Shelves' : 'Edit my Shelves'"
-        :aria-expanded="editing"
-        @click="editing = !editing"
+  <section class="book-shelves">
+    <div class="bd-headrow">
+      <h2 class="bd-h2">Shelves</h2>
+      <RouterLink to="/shelves" class="bd-link">Manage</RouterLink>
+    </div>
+    <p v-if="loading" role="status" class="bd-sub">Loading…</p>
+    <template v-else>
+      <p v-if="!shelves.length && !creating && !error" class="bd-sub">
+        No Shelves yet.
+      </p>
+      <p
+        v-else-if="
+          !shelves.some((shelf) => shelf.containsBook) && !creating && !error
+        "
+        class="bd-sub"
       >
-        <Icon
-          :name="editing ? 'lucide:check' : 'lucide:pencil'"
-          class="text-md opacity-50 hover:opacity-80"
+        Not on any Shelves.
+      </p>
+      <div
+        class="bd-chips"
+        role="group"
+        aria-label="Your Shelves for this book"
+      >
+        <button
+          v-for="shelf in shelves"
+          :key="shelf.id"
+          type="button"
+          class="bd-chip"
+          :aria-pressed="shelf.containsBook"
+          :disabled="saving"
+          @click="toggle(shelf)"
+        >
+          <Icon
+            v-if="shelf.containsBook"
+            name="lucide:check"
+            aria-hidden="true"
+          />{{ shelf.name }}
+        </button>
+        <button
+          type="button"
+          class="bd-chip add"
+          :aria-expanded="creating"
+          :disabled="saving"
+          @click="openCreate"
+        >
+          <Icon name="lucide:plus" aria-hidden="true" />New shelf
+        </button>
+      </div>
+      <form v-if="creating" class="bd-row new-shelf" @submit.prevent="create">
+        <label class="sr-only" for="new-shelf-name">Shelf name</label>
+        <input
+          id="new-shelf-name"
+          ref="nameInput"
+          v-model="newName"
+          class="bd-input"
+          maxlength="120"
+          placeholder="Shelf name"
+          required
+          :disabled="saving"
+          @keydown.esc.prevent="creating = false"
         />
-      </button>
-    </div>
-    <div class="min-w-0 flex flex-col items-end gap-2 text-sm">
-      <span v-if="loading" role="status" class="opacity-70">Loading…</span>
-      <template v-else>
-        <div class="flex flex-wrap justify-end items-center gap-2">
-          <RouterLink
-            v-for="shelf in selected"
-            :key="shelf.id"
-            :to="`/shelves/${encodeURIComponent(shelf.id)}`"
-            class="border border-(--contrast-border-color) px-2 py-1 rounded-md text-xs hover:bg-(--sub-color)/10"
-          >
-            {{ shelf.name }}
-          </RouterLink>
-          <span v-if="!selected.length && !error" class="opacity-70">{{
-            shelves.length ? 'Not on any Shelves.' : 'No Shelves yet.'
-          }}</span>
-          <RouterLink
-            v-if="!shelves.length && !error"
-            to="/shelves"
-            class="underline text-xs"
-            >Create a Shelf</RouterLink
-          >
-        </div>
-        <fieldset v-if="editing" class="w-full flex flex-col items-end gap-2">
-          <legend class="sr-only">Choose your Shelves for this book</legend>
-          <label
-            v-for="shelf in shelves"
-            :key="shelf.id"
-            class="flex items-center gap-2 cursor-pointer"
-          >
-            <input
-              type="checkbox"
-              :checked="shelf.containsBook"
-              :disabled="saving"
-              @click.prevent="toggle(shelf)"
-            />
-            {{ shelf.name }}
-          </label>
-        </fieldset>
-        <span v-if="saving" role="status" class="text-xs opacity-70"
-          >Saving…</span
+        <button
+          type="submit"
+          class="bd-btn line small"
+          :disabled="saving || !newName.trim()"
         >
-        <div
-          v-if="error"
-          role="alert"
-          class="text-(--contrast-error-color) text-right"
+          {{ saving ? 'Adding…' : 'Add shelf' }}
+        </button>
+        <button
+          type="button"
+          class="bd-btn quiet small"
+          :disabled="saving"
+          @click="creating = false"
         >
-          {{ error }}
-          <button
-            v-if="!shelves.length"
-            type="button"
-            class="underline"
-            @click="load"
-          >
-            Retry
-          </button>
-        </div>
-      </template>
-    </div>
-  </div>
+          Cancel
+        </button>
+      </form>
+      <p v-if="error" role="alert" class="bd-error">
+        {{ error }}
+        <button
+          v-if="!shelves.length"
+          type="button"
+          class="bd-link"
+          @click="load"
+        >
+          Retry
+        </button>
+      </p>
+    </template>
+    <slot />
+  </section>
 </template>
+
+<style scoped>
+.new-shelf {
+  margin-top: 10px;
+}
+.new-shelf input {
+  max-width: 16rem;
+}
+</style>

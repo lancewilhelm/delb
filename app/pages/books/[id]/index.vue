@@ -6,6 +6,7 @@ import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import { buildBookCoverUrl } from '~/utils/covers';
 import {
+  type CachedBookFile,
   fetchBookDetail,
   getBookPreview,
   invalidateBookDetail,
@@ -14,6 +15,7 @@ import { clearDashboardCache } from '~/utils/dashboardCache';
 import {
   computed,
   defineAsyncComponent,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -25,6 +27,7 @@ import BookFileUpload from '~/components/Books/BookFileUpload.vue';
 import BookCover from '~/components/BookCover.vue';
 import BooksBookPersonalShelves from '~/components/Books/BookPersonalShelves.vue';
 import BooksBookNotes from '~/components/Books/BookNotes.vue';
+import BookProgressLog from '~/components/Books/BookProgressLog.vue';
 import BooksBookProgressHistory from '~/components/Books/BookProgressHistory.vue';
 import BooksBookReviewEditor from '~/components/Books/BookReviewEditor.vue';
 import BooksBookShareMenu from '~/components/Books/BookShareMenu.vue';
@@ -93,7 +96,7 @@ type Book = {
   identifiers?: { type: string; value: string }[];
 
   // New schema: files (multiple formats possible); API returns denormalized for now
-  files?: { id: string; format: string; relativePath: string }[];
+  files?: CachedBookFile[];
 
   // Extended metadata (best-effort; may be null/undefined)
   description?: string | null;
@@ -142,13 +145,7 @@ const progressSyncSaving = ref(false);
 const progressSyncErrorMessage = ref<string | null>(null);
 const progressSyncEnabledValue = ref(false);
 
-const progressMode = ref<'percent' | 'page'>('percent');
-const progressPercentInput = ref('');
-const progressPageInput = ref('');
-const progressDateInput = ref('');
-const progressLogSaving = ref(false);
 const progressHistoryRevision = ref(0);
-const progressLogErrorMessage = ref<string | null>(null);
 
 function formatDateInput(value?: string | number | Date | null): string {
   if (!value) return '';
@@ -448,94 +445,6 @@ async function saveProgressSync(next: boolean) {
   }
 }
 
-async function createProgressLog() {
-  if (!bookId.value) return;
-
-  progressLogSaving.value = true;
-  progressLogErrorMessage.value = null;
-
-  try {
-    const payload: {
-      progressPercent?: number;
-      pageNumber?: number;
-      occurredAt?: string | null;
-    } = {};
-
-    if (progressMode.value === 'percent') {
-      const raw = (
-        typeof progressPercentInput.value === 'string'
-          ? progressPercentInput.value
-          : (progressPercentInput.value ?? '')
-      )
-        .toString()
-        .trim();
-      if (!raw) {
-        throw new Error('Enter a percent to log.');
-      }
-      const parsed = Number(raw);
-      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
-        throw new Error('Percent must be between 0 and 100.');
-      }
-      payload.progressPercent = parsed;
-    } else {
-      const raw = (
-        typeof progressPageInput.value === 'string'
-          ? progressPageInput.value
-          : (progressPageInput.value ?? '')
-      )
-        .toString()
-        .trim();
-      if (!raw) {
-        throw new Error('Enter a page number to log.');
-      }
-      const parsed = Number(raw);
-      if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 0) {
-        throw new Error('Page must be a whole number >= 0.');
-      }
-      if (!book.value?.pages) {
-        throw new Error('Add a page count before logging by page number.');
-      }
-      payload.pageNumber = parsed;
-    }
-
-    if (progressDateInput.value.trim()) {
-      payload.occurredAt = progressDateInput.value.trim();
-    }
-
-    const res = await fetch(
-      `/api/books/${encodeURIComponent(bookId.value)}/progress-logs`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-    );
-
-    const text = await res.text().catch(() => '');
-    const json = (text ? JSON.parse(text) : null) as {
-      success?: boolean;
-      message?: string;
-    } | null;
-
-    if (!res.ok || json?.success === false) {
-      throw new Error(
-        json?.message || `Failed to log progress (${res.status})`,
-      );
-    }
-    progressHistoryRevision.value++;
-    logOpen.value = false;
-  } catch (err) {
-    const e = err as FetchErrorLike;
-    progressLogErrorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to log progress';
-  } finally {
-    progressLogSaving.value = false;
-  }
-}
-
 const showStartedAt = computed(() => {
   const status = book.value?.userStatus ?? null;
   return (
@@ -561,6 +470,7 @@ const copiesSaving = ref(false);
 const copiesError = ref('');
 async function setCopy(kind: 'physical' | 'audiobook', value: boolean) {
   if (!book.value || copiesSaving.value) return;
+  const id = book.value.id;
   copiesSaving.value = true;
   copiesError.value = '';
   try {
@@ -568,14 +478,15 @@ async function setCopy(kind: 'physical' | 'audiobook', value: boolean) {
       '/api/books/bulk/copies',
       {
         method: 'POST',
-        body: { bookIds: [book.value.id], [kind]: value },
+        body: { bookIds: [id], [kind]: value },
       },
     );
     if (result.data.updated !== 1)
       throw new Error('You cannot edit this book.');
+    invalidateBookDetail(id);
+    if (book.value?.id !== id) return;
     if (kind === 'physical') book.value.hasPhysicalCopy = value;
     else book.value.hasAudiobookCopy = value;
-    invalidateBookDetail(book.value.id);
   } catch (error) {
     copiesError.value =
       error instanceof Error ? error.message : 'Could not save copies.';
@@ -601,6 +512,7 @@ useResizeObserver(descriptionContent, () => {
 const ratingValue = ref<number | null>(null);
 const ratingHoverValue = ref<number | null>(null);
 const ratingSaving = ref(false);
+const ratingError = ref('');
 
 const effectiveRatingValue = computed(() => {
   return ratingHoverValue.value ?? ratingValue.value;
@@ -624,13 +536,12 @@ function ratingToStarsText(v: number | null) {
 
 function iconForStarIndex(starIndex: number, v: number | null) {
   // starIndex is 1..5, v is half-star int 1..10 or null
-  // NOTE: Per your spec, if there is no rating we render all as "filled" in sub color.
-  if (v == null) return 'typcn:star-full-outline';
+  if (v == null) return 'lucide:star';
 
   const threshold = starIndex * 2; // full star boundary in half-star units
   if (v >= threshold) return 'typcn:star-full-outline';
   if (v === threshold - 1) return 'typcn:star-half-outline';
-  return 'typcn:star-outline';
+  return 'lucide:star';
 }
 
 function computeHalfStarValueFromPointer(
@@ -660,6 +571,7 @@ async function setRating(newRating: number | null) {
   if (!bookId.value || ratingSaving.value) return;
 
   ratingSaving.value = true;
+  ratingError.value = '';
   try {
     const res = await fetch(
       `/api/books/${encodeURIComponent(bookId.value)}/rating`,
@@ -686,13 +598,19 @@ async function setRating(newRating: number | null) {
     ratingValue.value = saved;
     if (book.value) book.value.userRating = saved;
     invalidateBookDetail(bookId.value);
+  } catch (error) {
+    ratingError.value =
+      error instanceof Error ? error.message : 'Could not save rating.';
   } finally {
     ratingSaving.value = false;
   }
 }
 
 async function onRatingClick(e: MouseEvent, starIndex: number) {
-  const v = computeHalfStarValueFromPointer(e, starIndex);
+  const v =
+    e.detail === 0
+      ? starIndex * 2
+      : computeHalfStarValueFromPointer(e, starIndex);
   if (v == null) return;
 
   // Clicking the same value toggles it off (clear)
@@ -1015,10 +933,58 @@ const latestProgress = ref<{
   pageNumber: number | null;
 } | null>(null);
 const logOpen = ref(false);
-function openLogger() {
-  if (!logOpen.value)
-    progressMode.value = book.value?.pages ? 'page' : 'percent';
-  logOpen.value = !logOpen.value;
+const logButton = ref<HTMLButtonElement | null>(null);
+function closeLogger() {
+  logOpen.value = false;
+  void nextTick(() => logButton.value?.focus());
+}
+function onProgressLogged() {
+  progressHistoryRevision.value++;
+  if (logOpen.value) closeLogger();
+}
+const statusLabel = computed(
+  () =>
+    STATUS_OPTIONS.find((option) => option.value === book.value?.userStatus)
+      ?.label ?? '',
+);
+function fileName(relativePath: string) {
+  return relativePath.split('/').pop() || relativePath;
+}
+function dateLabel(value: string | number | Date) {
+  if (typeof value === 'string' && /^\d{4}$/.test(value)) return value;
+  const monthOnly = typeof value === 'string' && /^\d{4}-\d{2}$/.test(value);
+  const local = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(
+    local ? value + 'T12:00:00' : monthOnly ? value + '-01T12:00:00' : value,
+  );
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleDateString(undefined, {
+        month: 'short',
+        day: monthOnly ? undefined : 'numeric',
+        year: 'numeric',
+      });
+}
+function fileSummary(file: CachedBookFile) {
+  const parts = [file.format.toUpperCase()];
+  if (file.sizeBytes != null) {
+    const divisor =
+      file.sizeBytes >= 1024 ** 2
+        ? 1024 ** 2
+        : file.sizeBytes >= 1024
+          ? 1024
+          : 1;
+    const units = divisor === 1 ? 'B' : divisor === 1024 ? 'KB' : 'MB';
+    parts.push(
+      new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(
+        file.sizeBytes / divisor,
+      ) +
+        ' ' +
+        units,
+    );
+  }
+  if (file.createdAt) parts.push('added ' + dateLabel(file.createdAt));
+  return parts.join(' · ');
 }
 function refreshFiles() {
   invalidateBookDetail(bookId.value);
@@ -1095,9 +1061,6 @@ function applyLoadedBook(loaded: Book | null) {
   book.value = loaded;
   syncStatusDateInputs();
   syncProgressSyncValue();
-  if (!progressDateInput.value) {
-    progressDateInput.value = formatDateInput(new Date());
-  }
   ratingValue.value = loaded?.userRating ?? null;
   if (loaded?.title) {
     useHead({ title: loaded.title });
@@ -1167,15 +1130,6 @@ watch(
     logOpen.value = false;
     latestProgress.value = null;
     void loadBook();
-  },
-);
-
-watch(
-  () => book.value?.pages,
-  (pages) => {
-    if (!pages && progressMode.value === 'page') {
-      progressMode.value = 'percent';
-    }
   },
 );
 
@@ -1328,7 +1282,7 @@ const { copy } = useClipboard();
               v-if="hasEpub || hasPdf"
               v-tooltip="'Read book'"
               aria-label="Read book"
-              class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! inline-flex items-center"
+              class="bd-btn primary"
               :to="`/books/${book.id}/read`"
             >
               <Icon name="lucide:book-open" class="text-lg" /> Read
@@ -1336,7 +1290,7 @@ const { copy } = useClipboard();
 
             <RouterLink
               v-if="hasEpub && hasPdf"
-              class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
+              class="bd-btn line"
               :to="`/books/${book.id}/read?format=pdf`"
             >
               Read PDF
@@ -1346,7 +1300,7 @@ const { copy } = useClipboard();
               <button
                 ref="downloadAnchorRef"
                 v-tooltip="'Download book'"
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center"
+                class="bd-btn line"
                 type="button"
                 :disabled="downloading"
                 :aria-expanded="downloadDropdownOpen"
@@ -1355,9 +1309,9 @@ const { copy } = useClipboard();
               >
                 <Icon
                   :name="
-                    downloading ? 'lucide:loader-circle' : 'lucide:book-down'
+                    downloading ? 'lucide:loader-circle' : 'lucide:download'
                   "
-                  class="text-xl"
+                  class="text-lg"
                   :class="[downloading ? 'animate-spin' : '']"
                 />
                 {{
@@ -1402,7 +1356,7 @@ const { copy } = useClipboard();
             </div>
             <select
               v-model="selectedStatusValue"
-              class="min-w-0 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
+              class="bd-select mast-status"
               :disabled="statusSaving"
               aria-label="Your status"
               @change="() => saveStatus(book?.userStatus ?? null)"
@@ -1417,9 +1371,10 @@ const { copy } = useClipboard();
             </select>
 
             <button
-              class="mast-log"
+              ref="logButton"
+              class="bd-btn line"
               :aria-expanded="logOpen"
-              @click="openLogger"
+              @click="logOpen = !logOpen"
             >
               <Icon name="lucide:plus" />{{
                 book.pages ? 'Log page' : 'Log progress'
@@ -1436,88 +1391,6 @@ const { copy } = useClipboard();
             }}</span>
           </div>
         </section>
-        <Teleport
-          v-if="logOpen || view === 'reading'"
-          defer
-          to="#reading-log"
-          :disabled="logOpen"
-          ><div class="log-fields" aria-label="Log progress">
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              <select
-                v-model="progressMode"
-                aria-label="Progress unit"
-                class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                :disabled="progressLogSaving"
-              >
-                <option value="percent">Percent</option>
-                <option value="page" :disabled="!book?.pages">Page</option>
-              </select>
-
-              <input
-                v-if="progressMode === 'percent'"
-                v-model="progressPercentInput"
-                aria-label="Percent read"
-                class="w-28 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
-                type="number"
-                min="0"
-                max="100"
-                step="0.1"
-                placeholder="0-100"
-                :disabled="progressLogSaving"
-              />
-
-              <div v-else class="flex items-center gap-2">
-                <input
-                  v-model="progressPageInput"
-                  aria-label="Current page"
-                  class="w-24 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
-                  type="number"
-                  min="0"
-                  step="1"
-                  placeholder="Page"
-                  :disabled="progressLogSaving || !book?.pages"
-                />
-                <span v-if="book?.pages" class="text-xs opacity-70">
-                  / {{ book.pages }}
-                </span>
-              </div>
-
-              <input
-                v-model="progressDateInput"
-                aria-label="Progress date"
-                class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                type="date"
-                :disabled="progressLogSaving"
-              />
-
-              <button
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
-                type="button"
-                :disabled="
-                  progressLogSaving || (progressMode === 'page' && !book?.pages)
-                "
-                @click="createProgressLog"
-              >
-                {{ progressLogSaving ? 'Saving…' : 'Log progress' }}
-              </button>
-            </div>
-
-            <div class="text-xs opacity-70 text-right">
-              <span
-                v-if="progressMode === 'page' && !book?.pages"
-                class="opacity-70"
-              >
-                Add page count to enable page-based logging.
-              </span>
-              <span
-                v-else-if="progressLogErrorMessage"
-                class="text-(--contrast-error-color)"
-              >
-                {{ progressLogErrorMessage }}
-              </span>
-            </div>
-          </div>
-        </Teleport>
         <div class="mode-divider">
           <div
             v-if="!editing"
@@ -1542,253 +1415,142 @@ const { copy } = useClipboard();
             >Save or cancel to switch views.</span
           >
         </div>
-        <section v-show="view === 'book'" class="detail-spread">
-          <div class="catalog-main">
-            <div v-if="editing" id="edit-description" class="fields"></div>
+        <BookProgressLog
+          v-if="logOpen"
+          :key="'tray-' + book.id"
+          :book-id="book.id"
+          :pages="book.pages"
+          :latest-page="latestProgress?.pageNumber"
+          tray
+          @logged="onProgressLogged"
+          @cancel="closeLogger"
+        />
+        <section v-show="view === 'book'" class="detail-spread book-spread">
+          <div
+            v-if="editing"
+            id="edit-description"
+            class="fields catalog-description"
+          ></div>
+          <div
+            v-else-if="
+              safeDescriptionHtml || book.genres?.length || book.tags?.length
+            "
+            class="catalog-description"
+          >
+            <!-- Description -->
             <div
-              v-else-if="
-                safeDescriptionHtml || book.genres?.length || book.tags?.length
-              "
+              v-if="book.description"
+              class="min-w-0 book-description prose prose-sm max-w-none text-(--contrast-text-color)"
             >
-              <!-- Description -->
-              <div
-                v-if="book.description"
-                class="min-w-0 book-description prose prose-sm max-w-none text-(--contrast-text-color)"
-              >
-                <div class="relative">
+              <div class="relative">
+                <div
+                  :class="[
+                    descriptionExpanded ? '' : 'max-h-75 overflow-hidden',
+                  ]"
+                >
+                  <!-- eslint-disable vue/no-v-html -->
                   <div
-                    :class="[
-                      descriptionExpanded ? '' : 'max-h-75 overflow-hidden',
-                    ]"
-                  >
-                    <!-- eslint-disable vue/no-v-html -->
-                    <div
-                      ref="descriptionContent"
-                      class="book-description-content"
-                      v-html="safeDescriptionHtml"
-                    />
-                    <!-- eslint-enable vue/no-v-html -->
-                  </div>
-
-                  <div
-                    v-if="longDescription && !descriptionExpanded"
-                    class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-(--bg-color) to-transparent"
+                    ref="descriptionContent"
+                    class="book-description-content"
+                    v-html="safeDescriptionHtml"
                   />
+                  <!-- eslint-enable vue/no-v-html -->
                 </div>
 
-                <button
-                  v-if="longDescription"
-                  type="button"
-                  class="mt-2 text-sm underline opacity-80 hover:opacity-100 cursor-pointer"
-                  @click="descriptionExpanded = !descriptionExpanded"
-                >
-                  {{ descriptionExpanded ? 'Read less' : 'Read more...' }}
-                </button>
+                <div
+                  v-if="longDescription && !descriptionExpanded"
+                  class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-(--bg-color) to-transparent"
+                />
               </div>
 
-              <!-- Genres -->
-              <div
-                v-if="(book.genres ?? []).length"
-                class="flex flex-wrap items-center gap-2 mt-3"
+              <button
+                v-if="longDescription"
+                type="button"
+                class="mt-2 text-sm underline opacity-80 hover:opacity-100 cursor-pointer"
+                @click="descriptionExpanded = !descriptionExpanded"
               >
-                <span class="text-xs opacity-60">Genres</span>
-                <RouterLink
-                  v-for="g in book.genres ?? []"
-                  :key="g.id"
-                  class="text-sm underline underline-offset-3 cursor-pointer"
-                  :to="`/genres/${encodeURIComponent(g.id)}`"
-                >
-                  {{ g.name }}
-                </RouterLink>
-              </div>
-
-              <!-- Tags -->
-              <div
-                v-if="(book.tags ?? []).length"
-                class="flex flex-wrap items-center gap-2 mt-2"
-              >
-                <span class="text-xs opacity-60">Tags</span>
-                <RouterLink
-                  v-for="t in book.tags ?? []"
-                  :key="t.id"
-                  class="text-sm underline underline-offset-3 cursor-pointer"
-                  :to="`/tags/${encodeURIComponent(t.id)}`"
-                >
-                  {{ t.name }}
-                </RouterLink>
-              </div>
+                {{ descriptionExpanded ? 'Read less' : 'Read more...' }}
+              </button>
             </div>
-            <section class="fields">
-              <h2>Files and copies</h2>
-              <!-- Book File Details -->
-              <div v-if="book.files && book.files.length" class="text-sm">
-                <div class="flex min-w-0 flex-col gap-3">
-                  <div
-                    v-for="f in book.files"
-                    :key="f.id"
-                    class="grid min-w-0 gap-1"
-                  >
-                    <button
-                      v-tooltip="'Copy file path'"
-                      type="button"
-                      class="file-path"
-                      @click="copy(f.relativePath)"
-                    >
-                      <b>{{ f.format.toUpperCase() }}</b>
-                      <span>{{ f.relativePath }}</span>
-                      <Icon name="lucide:copy" aria-hidden="true" />
-                    </button>
-                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <button
-                        class="underline"
-                        :disabled="downloading"
-                        @click="downloadBookFile(f)"
-                      >
-                        Download
-                      </button>
-                      <BookFileUpload
-                        v-if="canEditBook"
-                        :book-id="book.id"
-                        :file="f"
-                        @saved="refreshFiles"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <BookFileUpload
-                v-if="canEditBook"
-                :key="book.id"
-                :book-id="book.id"
-                @saved="refreshFiles"
-              />
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <div class="font-semibold">Copies</div>
-                <div class="flex flex-wrap items-center gap-1">
-                  <button
-                    v-for="item in [
-                      {
-                        key: 'physical' as const,
-                        label: 'Physical',
-                        icon: 'lucide:book',
-                        value: book.hasPhysicalCopy,
-                      },
-                      {
-                        key: 'audiobook' as const,
-                        label: 'Audiobook',
-                        icon: 'lucide:headphones',
-                        value: book.hasAudiobookCopy,
-                      },
-                    ]"
-                    :key="item.key"
-                    type="button"
-                    :aria-pressed="Boolean(item.value)"
-                    :disabled="!canEditBook || copiesSaving"
-                    class="px-2 py-1 rounded-md border border-(--contrast-border-color) text-xs inline-flex items-center gap-1 disabled:cursor-default"
-                    :class="item.value ? 'bg-(--sub-color)/25' : 'opacity-70'"
-                    @click="setCopy(item.key, !item.value)"
-                  >
-                    <Icon :name="item.icon" />{{ item.label
-                    }}<Icon v-if="item.value" name="lucide:check" />
-                  </button>
-                  <span
-                    v-if="copiesError"
-                    class="text-xs text-(--contrast-error-color)"
-                    role="alert"
-                    >{{ copiesError }}</span
-                  >
-                </div>
-              </div>
-            </section>
+
+            <!-- Genres -->
+            <div
+              v-if="(book.genres ?? []).length"
+              class="flex flex-wrap items-center gap-2 mt-3"
+            >
+              <span class="text-xs opacity-60">Genres</span>
+              <RouterLink
+                v-for="g in book.genres ?? []"
+                :key="g.id"
+                class="text-sm underline underline-offset-3 cursor-pointer"
+                :to="`/genres/${encodeURIComponent(g.id)}`"
+              >
+                {{ g.name }}
+              </RouterLink>
+            </div>
+
+            <!-- Tags -->
+            <div
+              v-if="(book.tags ?? []).length"
+              class="flex flex-wrap items-center gap-2 mt-2"
+            >
+              <span class="text-xs opacity-60">Tags</span>
+              <RouterLink
+                v-for="t in book.tags ?? []"
+                :key="t.id"
+                class="text-sm underline underline-offset-3 cursor-pointer"
+                :to="`/tags/${encodeURIComponent(t.id)}`"
+              >
+                {{ t.name }}
+              </RouterLink>
+            </div>
           </div>
-          <aside class="fields">
+          <aside class="fields edition">
             <h2>This edition</h2>
             <div v-if="editing" id="edit-edition" class="fields"></div>
-            <template v-else>
-              <!-- Publisher -->
-              <div
-                v-if="book.publisher"
-                class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-              >
-                <div class="opacity-70">Publisher</div>
-                <RouterLink
-                  class="min-w-0 underline underline-offset-3"
-                  :to="`/publishers/${book.publisher.id}`"
-                  >{{ book.publisher.name }}</RouterLink
-                >
+            <dl v-if="!editing" class="edition-facts">
+              <div v-if="book.publisher">
+                <dt>Publisher</dt>
+                <dd>
+                  <RouterLink
+                    class="bd-link"
+                    :to="`/publishers/${book.publisher.id}`"
+                    >{{ book.publisher.name }}</RouterLink
+                  >
+                </dd>
               </div>
-
-              <!-- Published Date -->
-              <div
-                v-if="book.published"
-                class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-              >
-                <div class="opacity-70">Published</div>
-                <div class="min-w-0">
-                  {{ book.published.substring(0, 10) }}
-                </div>
+              <div v-if="book.published">
+                <dt>Published</dt>
+                <dd>{{ dateLabel(book.published.substring(0, 10)) }}</dd>
               </div>
-
-              <!-- Language -->
-              <div
-                v-if="book.language"
-                class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-              >
-                <div class="opacity-70">Language</div>
-                <div class="min-w-0">{{ book.language }}</div>
+              <div v-if="book.pages">
+                <dt>Pages</dt>
+                <dd>{{ book.pages }}</dd>
               </div>
-
-              <!-- Pages -->
-              <div
-                v-if="book.pages"
-                class="grid grid-cols-[110px_1fr] gap-2 text-sm"
-              >
-                <div class="opacity-70">Pages</div>
-                <div class="min-w-0">{{ book.pages }}</div>
+              <div v-if="book.language">
+                <dt>Language</dt>
+                <dd>{{ book.language }}</dd>
               </div>
-
-              <!-- Identifiers -->
-              <div
-                v-if="book.identifiers && book.identifiers.length"
-                class="grid grid-cols-[110px_1fr] gap-2"
-              >
-                <div class="opacity-70">Identifiers</div>
-                <div class="min-w-0 flex flex-wrap gap-2">
-                  <span
-                    v-for="(id, index) in book.identifiers"
-                    :key="index"
-                    class="border border-(--contrast-border-color) px-2 py-1 rounded-md"
-                    ><span v-if="id.type && id.value"
-                      ><span
-                        class="border-r border-(--contrast-border-color) pr-1"
-                      >
-                        {{ id.type }}
-                      </span>
-                      <span class="pl-1">{{ id.value }}</span>
-                    </span>
-                  </span>
-                </div>
+              <div v-for="(identifier, index) in book.identifiers" :key="index">
+                <dt>{{ identifier.type.toUpperCase() }}</dt>
+                <dd>{{ identifier.value }}</dd>
               </div>
-            </template>
-            <!-- Date Added to Library -->
-            <div class="grid grid-cols-[110px_1fr] gap-2 text-sm">
-              <div class="opacity-70">Added</div>
-              <div class="min-w-0">
-                {{
-                  typeof book.createdAt === 'string' ||
-                  typeof book.createdAt === 'number'
-                    ? new Date(book.createdAt).toLocaleString()
-                    : new Date(book.createdAt).toLocaleString()
-                }}
+              <div>
+                <dt>Added</dt>
+                <dd>
+                  <time :title="new Date(book.createdAt).toLocaleString()">{{
+                    dateLabel(book.createdAt)
+                  }}</time>
+                </dd>
               </div>
-            </div>
-
+            </dl>
+            <p v-else class="bd-sub">Added {{ dateLabel(book.createdAt) }}</p>
             <div v-if="editing" id="edit-tools" class="fields"></div>
             <div v-if="canEditBook && !editing">
               <button
                 v-if="canEditBook"
                 v-tooltip="'Delete book'"
-                class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--error-color)/90! text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                class="bd-btn quiet small edition-delete"
                 type="button"
                 :disabled="deleting"
                 @click="showDeleteConfirm = true"
@@ -1797,6 +1559,110 @@ const { copy } = useClipboard();
               </button>
             </div>
           </aside>
+          <section class="fields file-section">
+            <h2>Files and copies</h2>
+            <template v-if="book.files?.length">
+              <div
+                v-for="(file, index) in book.files"
+                :key="file.id"
+                class="file-entry"
+              >
+                <div class="file-summary">
+                  <span class="file-badge" aria-hidden="true">{{
+                    file.format.toUpperCase()
+                  }}</span>
+                  <div class="file-name">
+                    <b>{{
+                      file.downloadName ?? fileName(file.relativePath)
+                    }}</b>
+                    <span class="bd-sub">{{ fileSummary(file) }}</span>
+                  </div>
+                </div>
+                <div class="bd-row">
+                  <button
+                    type="button"
+                    class="bd-btn line small"
+                    :disabled="downloading"
+                    @click="downloadBookFile(file)"
+                  >
+                    <Icon name="lucide:download" aria-hidden="true" />Download
+                  </button>
+                  <BookFileUpload
+                    v-if="canEditBook"
+                    :book-id="book.id"
+                    :file="file"
+                    @saved="refreshFiles"
+                  />
+                  <button
+                    v-tooltip="'Copy file path'"
+                    type="button"
+                    class="bd-btn quiet small"
+                    aria-label="Copy file path"
+                    :title="file.relativePath"
+                    @click="copy(file.relativePath)"
+                  >
+                    <Icon name="lucide:copy" aria-hidden="true" />
+                  </button>
+                  <BookFileUpload
+                    v-if="canEditBook && index === book.files.length - 1"
+                    :book-id="book.id"
+                    @saved="refreshFiles"
+                  />
+                </div>
+              </div>
+            </template>
+            <BookFileUpload
+              v-else-if="canEditBook"
+              :key="book.id"
+              :book-id="book.id"
+              @saved="refreshFiles"
+            />
+            <div class="copies">
+              <template v-if="canEditBook">
+                <button
+                  v-for="item in [
+                    {
+                      key: 'physical' as const,
+                      label: 'a physical copy',
+                      value: book.hasPhysicalCopy,
+                    },
+                    {
+                      key: 'audiobook' as const,
+                      label: 'an audiobook copy',
+                      value: book.hasAudiobookCopy,
+                    },
+                  ]"
+                  :key="item.key"
+                  type="button"
+                  role="switch"
+                  :aria-checked="Boolean(item.value)"
+                  :disabled="copiesSaving"
+                  class="bd-toggle"
+                  @click="setCopy(item.key, !item.value)"
+                >
+                  <span class="bd-track" aria-hidden="true"></span>
+                  <span>The library has {{ item.label }}</span>
+                </button>
+                <p v-if="editing" class="bd-note">
+                  Copies and files save right away.
+                </p>
+              </template>
+              <p v-else class="bd-sub">
+                {{
+                  book.hasPhysicalCopy && book.hasAudiobookCopy
+                    ? 'The library also has a physical copy and an audiobook copy.'
+                    : book.hasPhysicalCopy
+                      ? 'The library also has a physical copy.'
+                      : book.hasAudiobookCopy
+                        ? 'The library also has an audiobook copy.'
+                        : 'No physical or audiobook copy is marked.'
+                }}
+              </p>
+              <p v-if="copiesError" role="alert" class="bd-error">
+                {{ copiesError }}
+              </p>
+            </div>
+          </section>
         </section>
         <section v-show="view === 'reading'" class="detail-spread">
           <div class="fields">
@@ -1805,23 +1671,59 @@ const { copy } = useClipboard();
               :refresh-key="progressHistoryRevision"
               :pages="book.pages"
               :started="book.userStatus === 'reading' ? startedAtInput : ''"
+              :status-label="statusLabel"
               @latest="latestProgress = $event"
-            />
-            <div id="reading-log"></div>
+            >
+              <template v-if="!book.userStatus" #empty>
+                <p class="empty-reading">
+                  You haven’t started this one, and it isn’t in your To be read
+                  queue.
+                </p>
+                <div class="bd-row mt-3">
+                  <button
+                    type="button"
+                    class="bd-btn primary small"
+                    :disabled="statusSaving"
+                    @click="saveStatus('reading')"
+                  >
+                    <Icon name="lucide:book-open" aria-hidden="true" />Start
+                    reading
+                  </button>
+                  <button
+                    type="button"
+                    class="bd-btn line small"
+                    :disabled="statusSaving"
+                    @click="saveStatus('to_be_read')"
+                  >
+                    <Icon name="lucide:bookmark" aria-hidden="true" />Add to To
+                    be read
+                  </button>
+                </div>
+              </template>
+              <template #log>
+                <BookProgressLog
+                  v-if="!logOpen"
+                  :key="book.id"
+                  :book-id="book.id"
+                  :pages="book.pages"
+                  :latest-page="latestProgress?.pageNumber"
+                  @logged="onProgressLogged"
+                />
+              </template>
+            </BooksBookProgressHistory>
             <!-- Progress sync -->
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div class="font-semibold">Progress sync</div>
-
               <div class="flex items-center justify-end gap-3">
-                <label class="flex items-center gap-2 text-sm">
-                  <input
+                <label class="bd-toggle"
+                  ><input
                     v-model="progressSyncEnabledValue"
                     type="checkbox"
-                    class="accent-(--main-color)"
+                    class="sr-only"
                     :disabled="progressSyncSaving"
                     @change="() => saveProgressSync(progressSyncEnabledValue)"
                   />
-                  <span>Sync reader &amp; logs</span>
+                  <span class="bd-track" aria-hidden="true"></span
+                  ><span>Update progress from Delb’s reader</span>
                 </label>
 
                 <div class="text-xs opacity-70">
@@ -1835,26 +1737,30 @@ const { copy } = useClipboard();
                 </div>
               </div>
             </div>
-            <BooksBookNotes :key="`notes-${book.id}`" :book-id="book.id" />
+            <BooksBookNotes
+              :key="`notes-${book.id}`"
+              :book-id="book.id"
+              :current-page="latestProgress?.pageNumber"
+            />
           </div>
           <aside class="fields">
             <!-- Rating -->
-            <div class="grid grid-cols-[110px_1fr] gap-2 text-sm">
-              <div class="opacity-70 mt-1">Rating</div>
+            <div class="rating-panel">
+              <h2>Rating and review</h2>
 
               <div>
                 <div class="flex flex-wrap gap-2 items-center">
                   <div
                     class="flex gap-0.125 select-none"
-                    role="radiogroup"
+                    role="group"
                     aria-label="Your rating"
                     @mouseleave="onRatingMouseLeave"
                   >
-                    <div
+                    <button
                       v-for="starIndex in 5"
                       :key="starIndex"
                       type="button"
-                      class="cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 translate-y-0.5"
+                      class="rating-star"
                       :disabled="ratingSaving"
                       :aria-label="`${starIndex} star`"
                       @mousemove="
@@ -1868,12 +1774,12 @@ const { copy } = useClipboard();
                         "
                         class="text-2xl"
                         :class="
-                          effectiveRatingValue
+                          (effectiveRatingValue ?? 0) >= starIndex * 2 - 1
                             ? 'text-(--contrast-main-color)'
                             : 'text-(--contrast-sub-color)'
                         "
                       />
-                    </div>
+                    </button>
                   </div>
 
                   <div class="text-xs opacity-70 whitespace-nowrap">
@@ -1881,7 +1787,7 @@ const { copy } = useClipboard();
                     <span v-else>{{ ratingToStarsText(ratingValue) }}</span>
                   </div>
 
-                  <div
+                  <button
                     v-if="ratingValue != null"
                     type="button"
                     class="text-xs underline cursor-pointer opacity-70 hover:opacity-100 disabled:opacity-60 disabled:cursor-not-allowed"
@@ -1889,22 +1795,20 @@ const { copy } = useClipboard();
                     @click="() => setRating(null)"
                   >
                     Clear
-                  </div>
+                  </button>
                 </div>
               </div>
+              <p v-if="ratingError" class="bd-error" role="alert">
+                {{ ratingError }}
+              </p>
             </div>
             <BooksBookReviewEditor
               :key="`review-${book.id}`"
               :book-id="book.id"
             />
-            <!-- Status dates + TBR rank -->
+            <!-- Reading dates -->
             <div
-              v-if="
-                showStartedAt ||
-                showFinishedAt ||
-                showDnfAt ||
-                book?.userStatus === 'to_be_read'
-              "
+              v-if="showStartedAt || showFinishedAt || showDnfAt"
               class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2"
             >
               <div class="font-semibold">Dates</div>
@@ -1964,27 +1868,6 @@ const { copy } = useClipboard();
                   />
                 </div>
 
-                <div
-                  v-if="book?.userStatus === 'to_be_read'"
-                  class="flex items-center gap-2"
-                >
-                  <div
-                    class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
-                  >
-                    Rank
-                  </div>
-                  <input
-                    v-model="tbrRankInput"
-                    class="w-28 px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm text-right"
-                    type="number"
-                    min="1"
-                    step="1"
-                    placeholder="Order"
-                    :disabled="statusMetaSaving"
-                    @change="() => saveTbrRank(tbrRankInput)"
-                  />
-                </div>
-
                 <div class="text-xs opacity-70 text-right">
                   <span v-if="statusMetaSaving">Saving...</span>
                   <span
@@ -1997,14 +1880,62 @@ const { copy } = useClipboard();
               </div>
             </div>
 
-            <BooksTbrRationaleEditor
-              v-if="book"
-              :key="book.id"
-              :book-id="book.id"
-              class="my-4"
-            />
-
             <BooksBookPersonalShelves :key="book.id" :book-id="book.id" />
+            <div v-if="book.userStatus === 'to_be_read'" class="queue">
+              <label for="tbr-order" class="font-semibold"
+                >Position in To be read</label
+              >
+              <div class="bd-row">
+                <input
+                  id="tbr-order"
+                  v-model="tbrRankInput"
+                  class="bd-input queue-position"
+                  type="number"
+                  min="1"
+                  step="1"
+                  :disabled="statusMetaSaving"
+                  @change="saveTbrRank(tbrRankInput)"
+                />
+                <button
+                  type="button"
+                  class="bd-btn line small"
+                  aria-label="Move up the queue"
+                  :disabled="
+                    statusMetaSaving ||
+                    !book.userStatusTbrRank ||
+                    book.userStatusTbrRank <= 1
+                  "
+                  @click="
+                    saveTbrRank(String((book.userStatusTbrRank ?? 1) - 1))
+                  "
+                >
+                  <Icon name="lucide:arrow-up" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="bd-btn line small"
+                  aria-label="Move down the queue"
+                  :disabled="statusMetaSaving || !book.userStatusTbrRank"
+                  @click="
+                    saveTbrRank(String((book.userStatusTbrRank ?? 1) + 1))
+                  "
+                >
+                  <Icon name="lucide:arrow-down" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="bd-btn quiet small"
+                  :disabled="statusSaving"
+                  @click="saveStatus(null)"
+                >
+                  Remove
+                </button>
+              </div>
+              <p v-if="statusMetaErrorMessage" class="bd-error" role="alert">
+                {{ statusMetaErrorMessage }}
+              </p>
+            </div>
+            <BooksTbrRationaleEditor :key="book.id" :book-id="book.id" />
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="font-semibold">Dashboard</span>
               <button
@@ -2301,18 +2232,10 @@ progress::-moz-progress-bar {
   flex-wrap: wrap;
   margin-top: 1rem;
 }
-.mast-actions > a:first-child {
-  background: var(--main-color);
-  color: var(--contrast-inverse-color);
-}
-.mast-log {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--contrast-border-color);
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.375rem;
-  font-size: 0.875rem;
+.mast-status {
+  min-width: 0;
+  min-height: 42px;
+  font-size: 0.92rem;
 }
 .mode-divider {
   gap: 14px;
@@ -2343,10 +2266,10 @@ progress::-moz-progress-bar {
 }
 .detail-spread {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: clamp(1.5rem, 5vw, 4rem);
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: clamp(2.5rem, 6vw, 6rem);
+  align-items: start;
 }
-.catalog-main,
 .fields,
 #edit-byline {
   display: grid;
@@ -2354,20 +2277,101 @@ progress::-moz-progress-bar {
   align-content: start;
   min-width: 0;
 }
-.catalog-main {
-  gap: 2rem;
+.book-spread {
+  grid-template-areas: 'description edition' 'files edition';
+  grid-template-rows: auto 1fr;
+  row-gap: 0;
 }
-.file-path {
+.catalog-description {
+  grid-area: description;
+  min-width: 0;
+}
+.book-spread .edition {
+  grid-area: edition;
+}
+.file-section {
+  grid-area: files;
+}
+.book-spread:has(.catalog-description) .file-section {
+  margin-top: 36px;
+  padding-top: 26px;
+  border-top: 1px solid var(--bd-line);
+}
+.file-entry {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  padding: 0;
-  text-align: left;
+  gap: 14px;
 }
-.file-path span {
+.file-summary {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.file-badge {
+  height: 56px;
+  display: grid;
+  place-items: center;
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  font-weight: 750;
+  color: var(--bd-sub);
+  background: var(--bd-well);
+  border: 1px solid var(--bd-line);
+  border-radius: 4px;
+}
+.file-name {
+  display: grid;
+  gap: 2px;
   overflow-wrap: anywhere;
+}
+.file-name b {
+  font-weight: 650;
+}
+.file-name span {
+  font-size: 0.92rem;
+}
+.copies {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.edition-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+.edition-facts dt {
+  font-size: 0.8rem;
+  font-weight: 550;
+  color: var(--bd-sub);
+}
+.edition-facts dd {
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+}
+.rating-star {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+}
+.rating-star:hover {
+  background: var(--bd-well);
+}
+.empty-reading {
+  max-width: 44ch;
+  font-size: 1.15rem;
+}
+.queue {
+  display: grid;
+  gap: 8px;
+}
+.queue-position {
+  width: 4.5rem;
+}
+.rating-panel h2 {
+  margin-bottom: 0.5rem;
 }
 .fields h2 {
   font-size: 1.25rem;
@@ -2376,18 +2380,16 @@ progress::-moz-progress-bar {
 #edit-title :deep(input),
 #edit-byline :deep(input),
 #edit-edition :deep(input),
-#edit-description :deep(input) {
-  background: color-mix(in srgb, var(--main-color) 4%, var(--bg-color));
-  border-color: color-mix(
-    in srgb,
-    var(--contrast-border-color) 55%,
-    transparent
-  );
-}
-.log-fields {
-  padding: 1rem 0;
+#edit-description :deep(input),
+#edit-description :deep(.description-editor-shell),
+#edit-description :deep(.description-source) {
+  background: color-mix(in oklab, var(--bg-alt-color) 75%, var(--bg-color));
+  border: 0;
+  border-bottom: 1px dashed var(--bd-sub);
+  border-radius: 5px 5px 0 0;
 }
 .save-strip {
+  border-bottom: 1px solid var(--bd-line);
   position: sticky;
   top: 0;
   background: var(--bg-color);
@@ -2412,6 +2414,23 @@ progress::-moz-progress-bar {
 @media (pointer: coarse) {
   .mode-switch button {
     min-height: 44px;
+  }
+}
+@media (max-width: 899px) {
+  .detail-spread {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .book-spread {
+    grid-template-areas: 'description' 'edition' 'files';
+    grid-template-rows: auto auto auto;
+    gap: 24px;
+  }
+  .book-spread:not(:has(.catalog-description)) {
+    grid-template-areas: 'edition' 'files';
+  }
+  .book-spread:has(.catalog-description) .file-section {
+    margin-top: 0;
   }
 }
 @media (max-width: 699px) {
@@ -2440,9 +2459,6 @@ progress::-moz-progress-bar {
     max-width: none;
     margin: 0;
   }
-  .detail-spread {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .mode-divider {
     margin-bottom: 1.25rem;
   }
@@ -2461,7 +2477,12 @@ progress::-moz-progress-bar {
 }
 
 .book-description {
+  max-width: 64ch;
   line-height: 1.55;
+}
+.book-description :deep(.book-description-content > p:first-child) {
+  font-size: clamp(1.08rem, 1.4vw, 1.2rem);
+  line-height: 1.6;
 }
 
 .book-description :deep(.book-description-content),
@@ -2536,5 +2557,171 @@ progress::-moz-progress-bar {
 .book-description :deep(.book-description-content a) {
   color: var(--contrast-main-color);
   text-decoration: underline;
+}
+</style>
+
+<style>
+.book-detail {
+  --bd-line: var(--contrast-sub-alt-border-color);
+  --bd-sub: var(--contrast-sub-color);
+  --bd-well: var(--bg-alt-color);
+}
+.book-detail .bd-row,
+.book-detail .bd-headrow,
+.book-detail .bd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.book-detail .bd-h2 {
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.book-detail .bd-headrow {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.book-detail .bd-btn {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  min-height: 42px;
+  border-radius: 7px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.book-detail .bd-btn.small {
+  min-height: 36px;
+  padding: 5px 11px;
+  font-size: 0.86rem;
+}
+.book-detail .bd-btn.primary {
+  background: var(--main-color);
+  color: var(--contrast-inverse-color);
+}
+.book-detail .bd-btn.line {
+  border: 1px solid var(--bd-line);
+}
+.book-detail .bd-btn.quiet {
+  color: var(--bd-sub);
+}
+.book-detail
+  .bd-btn.quiet.book-detail
+  .bd-btn:not(.primary):hover:not(:disabled) {
+  background: var(--bd-well);
+  color: var(--contrast-text-color);
+}
+.book-detail .bd-btn:disabled,
+.book-detail .bd-chip:disabled,
+.book-detail .bd-toggle:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.book-detail .bd-sub,
+.book-detail .bd-note {
+  color: var(--bd-sub);
+}
+.book-detail .bd-note,
+.book-detail .bd-error {
+  font-size: 0.82rem;
+}
+.book-detail .bd-error {
+  color: var(--contrast-error-color);
+}
+.book-detail .bd-count {
+  margin-left: 6px;
+  color: var(--bd-sub);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.book-detail .bd-link {
+  color: var(--bd-sub);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.book-detail .bd-input,
+.book-detail .bd-select {
+  max-width: 100%;
+  border: 1px solid var(--bd-line);
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: var(--bg-color);
+  color: var(--contrast-text-color);
+}
+.book-detail .bd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--bd-line);
+  font-size: 0.92rem;
+  font-weight: 550;
+  color: var(--bd-sub);
+  overflow-wrap: anywhere;
+}
+.book-detail .bd-chip.add {
+  border-style: dashed;
+}
+.book-detail .bd-chip[aria-pressed='true'] {
+  background: color-mix(in oklab, var(--main-color) 15%, var(--bg-color));
+  border-color: color-mix(in oklab, var(--main-color) 55%, var(--bg-color));
+  color: var(--contrast-text-color);
+}
+.book-detail .bd-chip svg {
+  flex: none;
+}
+.book-detail .bd-toggle,
+.book-detail .bd-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+}
+.book-detail .bd-toggle {
+  border: 0;
+  padding: 0;
+  min-height: 28px;
+}
+.book-detail .bd-track {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--bd-line);
+}
+.book-detail .bd-track::after {
+  position: absolute;
+  content: '';
+  width: 12px;
+  height: 12px;
+  top: 3px;
+  left: 3px;
+  border-radius: 100%;
+  background: var(--bg-color);
+}
+.book-detail .bd-toggle[aria-checked='true'] .bd-track,
+.book-detail .bd-toggle input:checked + .bd-track {
+  background: var(--main-color);
+}
+.book-detail .bd-toggle[aria-checked='true'] .bd-track::after,
+.book-detail .bd-toggle input:checked + .bd-track::after {
+  transform: translateX(14px);
+  background: var(--contrast-inverse-color);
+}
+.book-detail .bd-toggle input:focus-visible + .bd-track {
+  outline: 2px solid var(--main-color);
+  outline-offset: 2px;
 }
 </style>

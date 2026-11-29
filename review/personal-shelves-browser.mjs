@@ -170,17 +170,18 @@ try {
   await until("!!document.querySelector('.mode-switch')");
   await clickText('My reading');
   await until("document.body.innerText.includes('No Shelves yet.')");
-  assert.ok(
-    await evaluate(
-      "!![...document.querySelectorAll('a')].find(a => a.textContent.trim() === 'Create a Shelf' && a.getAttribute('href') === '/shelves')",
-    ),
+  await clickText('New shelf');
+  await until("!!document.querySelector('#new-shelf-name')");
+  await fill('#new-shelf-name', 'Quick shelf');
+  await clickText('Add shelf');
+  await until(
+    "document.querySelector('.book-shelves button[aria-pressed=true]')?.textContent.trim() === 'Quick shelf'",
   );
-  assert.equal(
-    await evaluate(
-      '!!document.querySelector(\'[aria-label="Edit my Shelves"]\')',
-    ),
-    false,
+  const quickShelf = (await api(`/api/books/${second}/shelves`)).find(
+    (shelf) => shelf.name === 'Quick shelf',
   );
+  assert.ok(quickShelf?.containsBook);
+  await api(`/api/shelves/${quickShelf.id}`, 'DELETE');
   await call('Page.navigate', { url: `${base}/shelves` });
   await until(
     'document.body.textContent.includes("You haven\'t made any Shelves yet")',
@@ -204,33 +205,19 @@ try {
   await until("!!document.querySelector('.mode-switch')");
   await clickText('My reading');
   await until("document.body.innerText.includes('Not on any Shelves.')");
-  await evaluate(
-    'document.querySelector(\'[aria-label="Edit my Shelves"]\').click()',
-  );
-  await until("!!document.querySelector('fieldset input[type=checkbox]')");
-  await evaluate(
-    "document.querySelector('fieldset input[type=checkbox]').click()",
-  );
-  await until(
-    "document.querySelector('fieldset input[type=checkbox]')?.checked",
-  );
+  const chip = `[...document.querySelectorAll('.book-shelves button[aria-pressed]')].find(b => b.textContent.trim() === 'My favorites')`;
+  await until(`!!(${chip})`);
+  await evaluate(`(${chip}).click()`);
+  await until(`(${chip})?.getAttribute('aria-pressed') === 'true'`);
   assert.ok(
     (await api(`/api/shelves/${shelfId}`)).books.some((b) => b.id === second),
   );
   await call('Page.reload');
-  await until(`!!document.querySelector('a[href="/shelves/${shelfId}"]')`);
-  await evaluate(
-    'document.querySelector(\'[aria-label="Edit my Shelves"]\').click()',
-  );
-  await until(
-    "document.querySelector('fieldset input[type=checkbox]')?.checked",
-  );
-  await evaluate(
-    "document.querySelector('fieldset input[type=checkbox]').click()",
-  );
-  await until(
-    "document.querySelector('fieldset input[type=checkbox]') && !document.querySelector('fieldset input[type=checkbox]').checked",
-  );
+  await until("!!document.querySelector('.mode-switch')");
+  await clickText('My reading');
+  await until(`(${chip})?.getAttribute('aria-pressed') === 'true'`);
+  await evaluate(`(${chip}).click()`);
+  await until(`(${chip})?.getAttribute('aria-pressed') === 'false'`);
   assert.ok(
     !(await api(`/api/shelves/${shelfId}`)).books.some((b) => b.id === second),
   );

@@ -89,6 +89,8 @@ type bookFileDTO struct {
 	Format       string `json:"format"`
 	RelativePath string `json:"relativePath"`
 	CreatedAt    string `json:"createdAt"`
+	SizeBytes    *int64 `json:"sizeBytes,omitempty"`
+	DownloadName string `json:"downloadName,omitempty"`
 }
 
 type bookBaseJSON struct {
@@ -1369,6 +1371,16 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books/{id} files failed", "Failed to fetch book", err)
 		return
+	}
+	// The details page shows each file's size. A missing or unreadable file simply has no size.
+	for i := range filesOut {
+		filesOut[i].DownloadName = storage.BookDownloadFilename(book.Title, filesOut[i].Format)
+		if abs, err := storage.ResolveUnderLibrary(s.libraryDir, filesOut[i].RelativePath); err == nil {
+			if info, err := os.Stat(abs); err == nil && info.Mode().IsRegular() {
+				size := info.Size()
+				filesOut[i].SizeBytes = &size
+			}
+		}
 	}
 
 	var userRating *int

@@ -203,14 +203,14 @@ onBeforeUnmount(() => {
       ref="anchorRef"
       v-tooltip="open ? '' : 'Share'"
       aria-label="Share"
-      class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center"
+      class="bd-btn line"
       type="button"
       :disabled="disabled"
       :aria-expanded="open"
       aria-haspopup="menu"
       @click="toggleMenu"
     >
-      <Icon name="lucide:share-2" class="text-xl" aria-hidden="true" /> Share
+      <Icon name="lucide:share-2" class="text-lg" aria-hidden="true" /> Share
     </button>
 
     <span class="sr-only" aria-live="polite">{{ liveAnnouncement }}</span>

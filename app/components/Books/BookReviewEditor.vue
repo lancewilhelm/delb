@@ -97,104 +97,115 @@ onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template>
-  <div class="grid grid-cols-[110px_1fr] gap-2 text-sm">
-    <div class="opacity-70 mt-1">Review</div>
-    <div class="min-w-0">
-      <p v-if="loading" role="status" class="opacity-70 mt-1">
-        Loading review...
-      </p>
-      <form
-        v-else-if="editing"
-        class="flex flex-col gap-2"
-        @submit.prevent="save"
-      >
+  <div class="book-review">
+    <p v-if="loading" role="status" class="bd-sub">Loading review…</p>
+    <form v-else-if="editing" class="compose" @submit.prevent="save">
+      <label
+        >Review
         <textarea
           ref="input"
           v-model="draft"
-          aria-label="Your review"
+          class="bd-input"
           maxlength="50000"
           rows="6"
-          class="w-full p-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-(--contrast-text-color) resize-y"
+          placeholder="Only you can see your review."
           :disabled="saving"
           @keydown.esc.prevent="!saving && cancel()"
           @keydown.ctrl.enter.prevent="save"
           @keydown.meta.enter.prevent="save"
         />
-        <label class="flex items-center gap-2">
-          <input
-            v-model="draftSpoilers"
-            type="checkbox"
-            class="accent-(--main-color)"
-            :disabled="saving"
-          />
-          Contains spoilers
-        </label>
-        <div class="flex gap-2 items-center">
-          <button
-            type="submit"
-            class="px-3 py-1 border border-(--contrast-border-color) rounded-md"
-            :disabled="saving"
-          >
-            {{ saving ? 'Saving...' : error ? 'Retry save' : 'Save' }}
-          </button>
-          <button
-            type="button"
-            class="px-3 py-1"
-            :disabled="saving"
-            @click="cancel"
-          >
-            Cancel
-          </button>
-          <span class="text-xs opacity-60">Only you can see your review.</span>
-        </div>
-      </form>
-      <template v-else-if="!error">
-        <button
-          v-if="!review.text"
-          type="button"
-          class="text-left! justify-start! w-full p-1 rounded-md hover:bg-(--sub-color)/10 opacity-60 italic"
-          @click="edit"
-        >
-          Write a review
-          <Icon name="lucide:pencil" class="shrink-0 ml-2 opacity-50" />
+      </label>
+      <label class="bd-check">
+        <input v-model="draftSpoilers" type="checkbox" :disabled="saving" />
+        Contains spoilers
+      </label>
+      <div class="bd-row">
+        <button type="submit" class="bd-btn primary small" :disabled="saving">
+          {{ saving ? 'Saving…' : error ? 'Retry save' : 'Save review' }}
         </button>
-        <div v-else class="flex flex-col gap-1">
-          <button
-            v-if="review.containsSpoilers && !revealed"
-            type="button"
-            class="self-start flex items-center gap-2 px-2 py-1 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10"
-            @click="revealed = true"
-          >
-            <Icon name="lucide:eye-off" class="opacity-70" />
-            Show review with spoilers
-          </button>
-          <button
-            v-else
-            type="button"
-            class="text-left! justify-start! w-full whitespace-pre-wrap wrap-anywhere p-1 rounded-md hover:bg-(--sub-color)/10"
-            aria-label="Edit your review"
-            @click="edit"
-          >
-            <span>{{ review.text }}</span>
-            <Icon name="lucide:pencil" class="shrink-0 ml-2 opacity-50" />
-          </button>
-          <div class="text-xs opacity-60 px-1">
-            <span v-if="review.containsSpoilers">Contains spoilers · </span>
-            <span v-if="updatedLabel">Updated {{ updatedLabel }}</span>
-          </div>
-        </div>
+        <button
+          type="button"
+          class="bd-btn quiet small"
+          :disabled="saving"
+          @click="cancel"
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+    <template v-else-if="!error">
+      <template v-if="review.text">
+        <button
+          v-if="review.containsSpoilers && !revealed"
+          type="button"
+          class="bd-btn line small spoiler"
+          @click="revealed = true"
+        >
+          <Icon name="lucide:eye-off" aria-hidden="true" />Show review with
+          spoilers
+        </button>
+        <p v-else class="review-text">{{ review.text }}</p>
+        <p class="review-meta">
+          <span v-if="review.containsSpoilers">Contains spoilers</span>
+          <span v-if="updatedLabel">Updated {{ updatedLabel }}</span>
+        </p>
       </template>
-      <p v-if="error" role="alert" class="text-(--contrast-error-color) mt-1">
-        {{ error }}
-      </p>
-      <button
-        v-if="error && !editing && !loading"
-        type="button"
-        class="mt-1 px-2 py-1 border border-(--contrast-border-color) rounded-md"
-        @click="load"
-      >
-        Retry
+      <button type="button" class="bd-btn quiet small write" @click="edit">
+        <Icon name="lucide:pencil" aria-hidden="true" />{{
+          review.text ? 'Edit review' : 'Write a review'
+        }}
       </button>
-    </div>
+    </template>
+    <p v-if="error" role="alert" class="bd-error">{{ error }}</p>
+    <button
+      v-if="error && !editing && !loading"
+      type="button"
+      class="bd-btn line small"
+      @click="load"
+    >
+      Retry
+    </button>
   </div>
 </template>
+
+<style scoped>
+.book-review {
+  display: grid;
+  justify-items: start;
+}
+.compose {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  width: 100%;
+  max-width: 36rem;
+}
+.compose > label:first-child {
+  display: grid;
+  gap: 5px;
+  font-size: 0.86rem;
+  color: var(--bd-sub);
+  font-weight: 550;
+}
+.review-text {
+  max-width: 62ch;
+  margin-top: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.review-meta {
+  display: flex;
+  gap: 12px;
+  font-size: 0.82rem;
+  color: var(--bd-sub);
+}
+.review-meta:empty {
+  display: none;
+}
+.spoiler {
+  margin-top: 10px;
+}
+.write {
+  margin: 6px 0 0 -10px;
+}
+</style>

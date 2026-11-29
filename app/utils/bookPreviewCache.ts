@@ -1,8 +1,16 @@
-export type CachedUserBookStatus = 'to_be_read' | 'reading' | 'finished' | 'dnf';
+export type CachedUserBookStatus =
+  'to_be_read' | 'reading' | 'finished' | 'dnf';
 
 export type CachedBookAuthor = { id: string; name: string };
 export type CachedBookTag = { id: string; name: string };
-export type CachedBookFile = { id: string; format: string; relativePath: string };
+export type CachedBookFile = {
+  id: string;
+  format: string;
+  relativePath: string;
+  sizeBytes?: number;
+  downloadName?: string;
+  createdAt?: string;
+};
 export type CachedBookIdentifier = { type: string; value: string };
 
 export type CachedBookDetail = {
@@ -64,12 +72,7 @@ type BookDetailApiResponse = {
   data?: {
     book?: CachedBookDetail;
     authors?: { id: string; name: string; position?: number | null }[];
-    files?: {
-      id: string;
-      bookId?: string;
-      format: string;
-      relativePath: string;
-    }[];
+    files?: CachedBookFile[];
   };
   success?: boolean;
   message?: string;
@@ -88,7 +91,12 @@ const detailCache = new Map<
 const inFlightDetails = new Map<string, Promise<CachedBookDetail | null>>();
 const prefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-function touchLru<V>(map: Map<string, V>, key: string, value: V, maxSize: number) {
+function touchLru<V>(
+  map: Map<string, V>,
+  key: string,
+  value: V,
+  maxSize: number,
+) {
   if (map.has(key)) {
     map.delete(key);
   }
@@ -100,9 +108,7 @@ function touchLru<V>(map: Map<string, V>, key: string, value: V, maxSize: number
   }
 }
 
-function toUserBookStatus(
-  value?: string | null,
-): CachedUserBookStatus | null {
+function toUserBookStatus(value?: string | null): CachedUserBookStatus | null {
   switch (value) {
     case 'to_be_read':
     case 'reading':
@@ -177,6 +183,9 @@ function normalizeBookDetailResponse(
       id: f.id,
       format: f.format,
       relativePath: f.relativePath,
+      createdAt: f.createdAt,
+      sizeBytes: f.sizeBytes,
+      downloadName: f.downloadName,
     }));
   }
   return copy;

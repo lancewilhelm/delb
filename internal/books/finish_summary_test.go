@@ -244,3 +244,34 @@ func TestFinishSummaryAccessAndOwnership(t *testing.T) {
 		t.Fatalf("member summary = finished %v, ordinal %v", got.FinishedDate, got.YearFinishOrdinal)
 	}
 }
+
+func TestProgressHistoryOrdersSameSecondByInsertion(t *testing.T) {
+	e := newReadingEnv(t)
+	bookID := e.bookWithPages("Same-second progress", 200)
+	e.logProgress(bookID, "2026-03-01", 25)
+	if _, err := e.db.Exec(`
+		UPDATE user_book_progress_log SET id = 'z-older' WHERE book_id = ?;
+	`, bookID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`
+		INSERT INTO user_book_progress_log
+			(id, user_id, book_id, progress_percent, source, occurred_at, created_at)
+		SELECT 'a-newer', user_id, book_id, 50, source, occurred_at, created_at
+		FROM user_book_progress_log WHERE book_id = ?
+	`, bookID); err != nil {
+		t.Fatal(err)
+	}
+
+	var out struct {
+		Data struct {
+			Latest struct {
+				Percent float64 `json:"progressPercent"`
+			} `json:"latest"`
+		} `json:"data"`
+	}
+	e.do(http.MethodGet, "/api/books/"+bookID+"/progress", nil, &out)
+	if out.Data.Latest.Percent != 50 {
+		t.Fatalf("latest progress = %v, want 50", out.Data.Latest.Percent)
+	}
+}

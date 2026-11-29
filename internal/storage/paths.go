@@ -210,8 +210,8 @@ func BuildBookCoverURL(bookID string, updatedAtMs *int64, variant string) string
 	return base + "&v=" + encodeURIComponent(strconv.FormatInt(*updatedAtMs, 10))
 }
 
-// BookDownloadDisposition mirrors server/utils/books/download-disposition.ts.
-func BookDownloadDisposition(title, format string) string {
+// BookDownloadFilename returns the same name displayed on book details and used for downloads.
+func BookDownloadFilename(title, format string) string {
 	wellFormed := strings.ToValidUTF8(title, "\uFFFD")
 	safe := dlBadCharsRe.ReplaceAllString(wellFormed, "_")
 	safe = multiSpaceRe.ReplaceAllString(safe, " ")
@@ -227,8 +227,12 @@ func BookDownloadDisposition(title, format string) string {
 	if safeTitle == "" {
 		safeTitle = "book"
 	}
-	filename := safeTitle + "." + format
+	return safeTitle + "." + format
+}
 
+// BookDownloadDisposition mirrors server/utils/books/download-disposition.ts.
+func BookDownloadDisposition(title, format string) string {
+	filename := BookDownloadFilename(title, format)
 	var fallback strings.Builder
 	for _, r := range filename {
 		if r < 0x20 || r > 0x7e || r == '%' {

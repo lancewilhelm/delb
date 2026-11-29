@@ -10,7 +10,7 @@ type Note = {
   updatedAt: string;
 };
 
-const props = defineProps<{ bookId: string }>();
+const props = defineProps<{ bookId: string; currentPage?: number | null }>();
 
 const notes = ref<Note[]>([]);
 const loading = ref(true);
@@ -27,7 +27,17 @@ let controller: AbortController | null = null;
 const base = () => `/api/books/${encodeURIComponent(props.bookId)}/notes`;
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString();
+  return new Date(iso).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+// Notes saved with a page are stored as "p. 41 — text".
+function splitPage(text: string) {
+  const match = /^p\. (\d+) — ([\s\S]*)$/.exec(text);
+  return match ? { page: match[1], body: match[2] } : { page: '', body: text };
 }
 
 async function load() {
@@ -48,8 +58,12 @@ async function load() {
 }
 
 async function startAdd() {
+  if (adding.value) {
+    adding.value = false;
+    return;
+  }
   adding.value = true;
-  notePage.value = null;
+  notePage.value = props.currentPage ?? null;
   newText.value = '';
   error.value = '';
   await nextTick();
@@ -128,45 +142,101 @@ onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template>
-  <div class="grid grid-cols-[110px_1fr] gap-2 text-sm">
-    <div class="opacity-70 mt-1">Notes</div>
-    <div class="min-w-0 flex flex-col gap-2">
-      <p v-if="loading" role="status" class="opacity-70 mt-1">
-        Loading notes...
-      </p>
-      <template v-else>
-        <div
-          v-for="note in notes"
-          :key="note.id"
-          class="flex flex-col gap-1 border-l-2 border-(--contrast-border-color) pl-2"
+  <section class="book-notes">
+    <div class="bd-headrow">
+      <h2 class="bd-h2">
+        Notes<span v-if="notes.length" class="bd-count">
+          {{ notes.length }}</span
         >
+      </h2>
+      <button
+        v-if="!loading && (!error || notes.length)"
+        type="button"
+        class="bd-btn quiet small"
+        :aria-expanded="adding"
+        @click="startAdd"
+      >
+        <Icon name="lucide:plus" aria-hidden="true" />Add note
+      </button>
+    </div>
+    <p v-if="loading" role="status" class="bd-sub">Loading notes…</p>
+    <template v-else>
+      <form v-if="adding" class="compose" @submit.prevent="add">
+        <label
+          >Note
+          <textarea
+            ref="newInput"
+            v-model="newText"
+            class="bd-input"
+            maxlength="10000"
+            rows="3"
+            placeholder="Only you can see your notes."
+            :disabled="busy"
+            @keydown.esc.prevent="!busy && (adding = false)"
+            @keydown.ctrl.enter.prevent="add"
+            @keydown.meta.enter.prevent="add"
+          />
+        </label>
+        <div class="bd-row">
+          <label class="page-field"
+            >Page
+            <input
+              v-model.number="notePage"
+              class="bd-input"
+              type="number"
+              min="1"
+              step="1"
+              :disabled="busy"
+          /></label>
+          <button
+            type="submit"
+            class="bd-btn primary small"
+            :disabled="busy || !newText.trim()"
+          >
+            {{ busy ? 'Saving…' : 'Save note' }}
+          </button>
+          <button
+            type="button"
+            class="bd-btn quiet small"
+            :disabled="busy"
+            @click="adding = false"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+      <div v-if="notes.length" class="notes">
+        <div v-for="note in notes" :key="note.id" class="note">
+          <span class="pg">{{
+            splitPage(note.text).page ? 'p. ' + splitPage(note.text).page : ''
+          }}</span>
           <form
             v-if="editingId === note.id"
-            class="flex flex-col gap-2"
+            class="compose"
             @submit.prevent="saveEdit(note)"
           >
             <textarea
               v-model="editText"
+              class="bd-input"
               aria-label="Edit note"
               maxlength="10000"
               rows="3"
-              class="w-full p-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-(--contrast-text-color) resize-y"
               :disabled="busy"
               @keydown.esc.prevent="!busy && (editingId = null)"
               @keydown.ctrl.enter.prevent="saveEdit(note)"
               @keydown.meta.enter.prevent="saveEdit(note)"
             />
-            <div class="flex gap-2">
+            <div class="bd-row">
               <button
                 type="submit"
-                class="px-3 py-1 border border-(--contrast-border-color) rounded-md"
+                class="bd-btn primary small"
                 :disabled="busy || !editText.trim()"
               >
-                Save
+                Save note
               </button>
               <button
                 type="button"
-                class="px-3 py-1"
+                class="bd-btn quiet small"
                 :disabled="busy"
                 @click="editingId = null"
               >
@@ -174,13 +244,15 @@ onBeforeUnmount(() => controller?.abort());
               </button>
             </div>
           </form>
-          <template v-else>
-            <div class="whitespace-pre-wrap wrap-anywhere">{{ note.text }}</div>
-            <div class="flex gap-3 text-xs opacity-60">
-              <span>{{ formatDate(note.createdAt) }}</span>
+          <div v-else class="note-body">
+            <p>{{ splitPage(note.text).body }}</p>
+            <div class="note-meta">
+              <time :datetime="note.createdAt">{{
+                formatDate(note.createdAt)
+              }}</time>
               <button
                 type="button"
-                class="underline hover:opacity-100"
+                class="bd-link"
                 :disabled="busy"
                 @click="startEdit(note)"
               >
@@ -188,79 +260,93 @@ onBeforeUnmount(() => controller?.abort());
               </button>
               <button
                 type="button"
-                class="underline hover:opacity-100"
+                class="bd-link"
                 :disabled="busy"
                 @click="remove(note)"
               >
                 Delete
               </button>
             </div>
-          </template>
-        </div>
-
-        <form v-if="adding" class="flex flex-col gap-2" @submit.prevent="add">
-          <label class="flex items-center gap-2 text-sm"
-            >Page (optional)
-            <input
-              v-model.number="notePage"
-              type="number"
-              min="1"
-              step="1"
-              class="w-20 px-2 py-1 rounded border border-(--contrast-border-color)"
-            />
-          </label>
-          <textarea
-            ref="newInput"
-            v-model="newText"
-            aria-label="New note"
-            maxlength="10000"
-            rows="3"
-            class="w-full p-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-(--contrast-text-color) resize-y"
-            :disabled="busy"
-            @keydown.esc.prevent="!busy && (adding = false)"
-            @keydown.ctrl.enter.prevent="add"
-            @keydown.meta.enter.prevent="add"
-          />
-          <div class="flex gap-2 items-center">
-            <button
-              type="submit"
-              class="px-3 py-1 border border-(--contrast-border-color) rounded-md"
-              :disabled="busy || !newText.trim()"
-            >
-              {{ busy ? 'Saving...' : 'Add note' }}
-            </button>
-            <button
-              type="button"
-              class="px-3 py-1"
-              :disabled="busy"
-              @click="adding = false"
-            >
-              Cancel
-            </button>
-            <span class="text-xs opacity-60">Only you can see your notes.</span>
           </div>
-        </form>
-        <button
-          v-else-if="!error || notes.length"
-          type="button"
-          class="text-left! justify-start! self-start p-1 rounded-md hover:bg-(--sub-color)/10 opacity-60 italic"
-          @click="startAdd"
-        >
-          <Icon name="lucide:plus" class="shrink-0 mr-1 opacity-70" />
-          Add a private note
-        </button>
-      </template>
-      <p v-if="error" role="alert" class="text-(--contrast-error-color)">
-        {{ error }}
+        </div>
+      </div>
+      <p v-else-if="!adding && !error" class="bd-sub">
+        Notes are private to you. Add one with a page number to find the passage
+        again.
       </p>
-      <button
-        v-if="error && !loading && !notes.length && !adding"
-        type="button"
-        class="self-start px-2 py-1 border border-(--contrast-border-color) rounded-md"
-        @click="load"
-      >
-        Retry
-      </button>
-    </div>
-  </div>
+    </template>
+    <p v-if="error" role="alert" class="bd-error">{{ error }}</p>
+    <button
+      v-if="error && !loading && !notes.length && !adding"
+      type="button"
+      class="bd-btn line small"
+      @click="load"
+    >
+      Retry
+    </button>
+  </section>
 </template>
+
+<style scoped>
+.compose {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 22px;
+  max-width: 36rem;
+}
+.compose > label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.86rem;
+  color: var(--bd-sub);
+  font-weight: 550;
+}
+.page-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: var(--bd-sub);
+  font-weight: 550;
+}
+.page-field input {
+  width: 6rem;
+}
+.notes {
+  display: grid;
+  gap: 18px;
+}
+.note {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr);
+  gap: 12px;
+}
+.note .pg {
+  font-size: 0.82rem;
+  color: var(--bd-sub);
+  padding-top: 3px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.note .compose {
+  margin: 0;
+}
+.note-body p {
+  max-width: 62ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 3px;
+  font-size: 0.82rem;
+  color: var(--bd-sub);
+}
+@media (max-width: 560px) {
+  .note {
+    grid-template-columns: 2.9rem minmax(0, 1fr);
+  }
+}
+</style>

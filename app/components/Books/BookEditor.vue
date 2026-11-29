@@ -2009,7 +2009,7 @@ watch(
         :to="inline ? '#edit-controls' : 'body'"
       >
         <div
-          class="flex items-center justify-between gap-2 mb-4 text-(--contrast-main-color)"
+          class="flex flex-wrap items-center justify-between gap-2 mb-4 text-(--contrast-main-color)"
         >
           <!-- Back button -->
           <Icon
@@ -2021,9 +2021,15 @@ watch(
           />
 
           <!-- Metadata header -->
-          <span v-if="inline" class="text-sm font-semibold"
-            >Editing book details</span
-          >
+          <span v-if="inline" class="text-sm font-semibold">
+            {{
+              saving
+                ? 'Saving book details…'
+                : hasUnsavedChanges
+                  ? 'Unsaved changes'
+                  : 'Editing book details'
+            }}
+          </span>
           <div v-if="book" class="flex items-center justify-between gap-4">
             <div v-if="!inline" class="min-w-0">
               <div v-if="book.id" class="text-sm opacity-70">
@@ -2032,7 +2038,16 @@ watch(
               <div v-else class="text-sm opacity-70">New book</div>
             </div>
 
-            <div class="flex gap-2 shrink-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                v-if="inline"
+                type="button"
+                class="bd-btn quiet small"
+                @click="openMetadataSearch"
+              >
+                <Icon name="lucide:search" aria-hidden="true" />
+                Find metadata
+              </button>
               <button
                 v-if="inline"
                 type="button"
@@ -2139,6 +2154,16 @@ watch(
                   :title="displayTitle"
                   class="w-full!"
                 />
+                <button
+                  v-if="inline"
+                  class="absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/75 px-3 py-2 text-xs text-white"
+                  type="button"
+                  :aria-expanded="coverToolsOpen"
+                  @click="coverToolsOpen = !coverToolsOpen"
+                >
+                  <Icon name="lucide:image-up" aria-hidden="true" /> Change
+                  cover
+                </button>
                 <div
                   v-if="spineEditor?.generating"
                   aria-hidden="true"
@@ -2172,14 +2197,6 @@ watch(
               >
                 <Icon name="lucide:book-open" class="scale-125" />
                 Edit spine
-              </button>
-              <button
-                v-if="inline"
-                class="text-sm underline"
-                :aria-expanded="coverToolsOpen"
-                @click="coverToolsOpen = !coverToolsOpen"
-              >
-                Change cover
               </button>
             </div>
             <div v-show="!inline || coverToolsOpen" class="w-full">
@@ -3196,6 +3213,7 @@ watch(
               <div class="flex gap-2">
                 <!-- Metadata Search Button -->
                 <button
+                  v-if="!inline"
                   type="button"
                   class="w-full border border-(--contrast-border-color) p-2 gap-2"
                   @click="openMetadataSearch"

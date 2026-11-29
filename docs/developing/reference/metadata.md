@@ -65,3 +65,5 @@ Cover storage and ebook embedding are separate operations. A stored cover can be
 - [Core request flows](../core-workflows.md#add-a-book) and [verification record](../documentation-status.md).
 
 The synthetic demo blocks outbound requests. Source inspection and supplied-record imports do not establish successful live Google Books/Hardcover searches or cover downloads.
+
+The book detail response includes the date each file was added and its size when the file is readable. The details page displays both beside the filename.

@@ -68,6 +68,9 @@ const added = await get();
 const pdf = added.files.find((f) => f.format === 'pdf');
 const other = added.files.find((f) => f.format === 'epub');
 assert.ok(pdf && other);
+assert.equal(other.sizeBytes, epub.length);
+assert.equal(other.downloadName, 'A different edition.epub');
+assert.ok(Number.isFinite(Date.parse(other.createdAt)));
 await expectStatus(
   await upload(reader, '%PDF-1.5\nchanged', 'new.pdf', pdf.id),
   403,
