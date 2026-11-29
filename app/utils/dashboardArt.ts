@@ -328,20 +328,37 @@ export function pileLayout(
     aspect?: number;
     coverHeight?: number;
     region?: PileRegion;
+    clusterSmallPiles?: boolean;
   } = {},
 ): PilePlacement[] {
-  const { aspect = 1, coverHeight = 0.5, region = FULL_PILE_REGION } = options;
+  const {
+    aspect = 1,
+    coverHeight = 0.5,
+    region = FULL_PILE_REGION,
+    clusterSmallPiles = false,
+  } = options;
   const random = seededRandom(hashString(`${seedKey}:${ids.join(',')}`));
   const coverWidth = (coverHeight * 2) / 3 / aspect;
   const xMin = region.x0 - 0.03;
   const xMax = Math.max(xMin, region.x1 + 0.03 - coverWidth);
   const yMin = region.y0 + 0.02;
   const yMax = Math.max(yMin, region.y1 - coverHeight * 0.95);
-  return ids.map(() => ({
-    x: xMin + random() * (xMax - xMin),
-    y: yMin + random() * (yMax - yMin),
-    r: (random() - 0.5) * 44,
-  }));
+  // Grow the landing area with the number of books and reach full spread at
+  // the default card sample size. A lone cover lands at the card's center.
+  const spread = clusterSmallPiles
+    ? Math.sqrt(Math.min(1, Math.max(0, ids.length - 1) / (AUTO_TILE_PILE - 1)))
+    : 1;
+  const centerX = (1 - coverWidth) / 2;
+  const centerY = (1 - coverHeight) / 2;
+  return ids.map(() => {
+    const x = xMin + random() * (xMax - xMin);
+    const y = yMin + random() * (yMax - yMin);
+    return {
+      x: x + (centerX - x) * (1 - spread),
+      y: y + (centerY - y) * (1 - spread),
+      r: (random() - 0.5) * 44,
+    };
+  });
 }
 
 /** Books a pile shows, and the size of the list they were picked from. */

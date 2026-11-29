@@ -24,6 +24,7 @@ import {
   type BrowseCardArtSettings,
 } from '~/utils/browseCards';
 import type { FontFamily } from '~/utils/fontFamilies';
+import type { CoverGloss } from '~/utils/covers';
 import {
   defaultThemePreference,
   normalizeThemePreference,
@@ -54,7 +55,7 @@ export interface BaseUserSettings {
   };
   funboxModes: FunboxMode[];
   coverStyle: {
-    glossySpine: boolean;
+    gloss: CoverGloss;
     detailSpineGloss: boolean;
     showDetailSpine: boolean;
     roundedRight: boolean;
@@ -156,7 +157,7 @@ function getBaseDefaults(): BaseUserSettings {
     },
     funboxModes: [],
     coverStyle: {
-      glossySpine: true,
+      gloss: 'classic',
       detailSpineGloss: true,
       showDetailSpine: true,
       roundedRight: false,
@@ -300,6 +301,7 @@ function normalizeProfileSettings(
     },
     coverStyle: {
       ...settings.coverStyle,
+      gloss: settings.coverStyle?.gloss ?? 'classic',
       showDetailSpine:
         typeof settings.coverStyle?.showDetailSpine === 'boolean'
           ? settings.coverStyle.showDetailSpine
@@ -331,6 +333,18 @@ function migrateProfile(
     profile.themePreference = normalizeThemePreference(undefined, theme);
   } else if ('themePreference' in profile) {
     profile.themePreference = normalizeThemePreference(profile.themePreference);
+  }
+  if (isPlainObject(profile.coverStyle)) {
+    const { glossySpine, ...coverStyle } = profile.coverStyle;
+    const { gloss } = coverStyle;
+    if (gloss !== 'off' && gloss !== 'classic' && gloss !== 'rounded') {
+      if (typeof glossySpine === 'boolean') {
+        coverStyle.gloss = glossySpine ? 'classic' : 'off';
+      } else {
+        delete coverStyle.gloss;
+      }
+    }
+    profile.coverStyle = coverStyle;
   }
   for (const key of ['bookGrid', 'bookList']) {
     const view = profile[key];

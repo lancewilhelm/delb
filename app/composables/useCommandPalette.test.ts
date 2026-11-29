@@ -7,6 +7,7 @@ import fuzzysort from 'fuzzysort';
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 import { normalizeCustomTheme } from '../utils/customTheme';
 import { searchPaletteOptions } from '../utils/commandPaletteSearch';
+import { COVER_GLOSS_OPTIONS, type CoverGloss } from '../utils/covers';
 
 function createPalette() {
   const source = readFileSync(
@@ -23,6 +24,7 @@ function createPalette() {
   const settings = reactive({
     appearanceContrast: 100,
     coverStyle: {
+      gloss: ref<CoverGloss>('classic'),
       detailSpineGloss: true,
       showDetailSpine: true,
       showReadingStatus: false,
@@ -43,6 +45,14 @@ function createPalette() {
   });
   const mobile = reactive({ enabled: false, searchButton: true });
   function settingRef(path: string) {
+    if (path === 'coverStyle.gloss') {
+      return computed({
+        get: () => settings.coverStyle.gloss,
+        set: (value: CoverGloss) => {
+          settings.coverStyle.gloss = value;
+        },
+      });
+    }
     if (path === 'coverStyle.authorsMaxCovers') {
       return computed({
         get: () => settings.coverStyle.authorsMaxCovers,
@@ -135,6 +145,7 @@ function createPalette() {
     searchPaletteOptions,
     themesList: [{ name: 'paper' }, { name: 'night' }],
     fontFamilyOptions: ['Nunito'],
+    COVER_GLOSS_OPTIONS,
     DEFAULT_APPEARANCE_CONTRAST: 100,
     MIN_APPEARANCE_CONTRAST: 50,
     MAX_APPEARANCE_CONTRAST: 200,
@@ -212,6 +223,18 @@ test('command palette toggles show spine on book details', () => {
   assert.equal(settings.coverStyle.showDetailSpine, false);
   palette.selectOption(result?.option);
   assert.equal(settings.coverStyle.showDetailSpine, true);
+});
+
+test('command palette selects the rounded cover gloss', () => {
+  const { palette, settings, ui } = createPalette();
+  palette.query.value = 'rounded cover gloss';
+  const result = palette.filteredOptions.value.find(
+    (item) => item.option.label === 'Rounded cover gloss',
+  );
+  assert.equal(result?.path, 'cover style › cover gloss');
+  palette.selectOption(result?.option);
+  assert.equal(settings.coverStyle.gloss, 'rounded');
+  assert.equal(ui.commandPaletteVisible, false);
 });
 
 test('command palette toggles the All books wall drift', () => {

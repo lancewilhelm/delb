@@ -12,10 +12,11 @@ import (
 )
 
 // Better Auth scrypt parameters (from @better-auth/utils/dist/password.node.cjs):
-//   N = 16384, r = 16, p = 1, dkLen = 64
-//   salt = 16 random bytes encoded as 32 lowercase hex chars, passed as UTF-8 bytes
-//   password = Unicode NFKC normalized before scrypt
-//   output = "<32-hex-salt>:<128-hex-key>" (161 chars)
+//
+//	N = 16384, r = 16, p = 1, dkLen = 64
+//	salt = 16 random bytes encoded as 32 lowercase hex chars, passed as UTF-8 bytes
+//	password = Unicode NFKC normalized before scrypt
+//	output = "<32-hex-salt>:<128-hex-key>" (161 chars)
 const (
 	scryptN      = 16384
 	scryptR      = 16

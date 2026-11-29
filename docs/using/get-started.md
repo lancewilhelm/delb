@@ -22,20 +22,22 @@ Ask an administrator for the Editor role if you need to add or edit books.
 
 Select **Delb** in the header from any page to open the dashboard. It describes the books that you can see.
 
+Press **Tab** to reach **Search**, the **Command Palette**, and **Settings** in the header. Press **Enter** to open the focused control.
+
 The **Library | Reading** toggle at the top chooses which view leads. Delb remembers your choice, so the dashboard opens the way you left it.
 
-- **Library** shows how many books you can see, a line of collection facts (authors, series, genres, physical copies, and file formats), and art made from your books. Select **Browse all books** to open every book with filters cleared. **Recently added** below shows the newest books.
+- **Library** shows how many books, authors, and series you can see, along with art made from your books. Select **Browse all books** to open every book with filters cleared. **Recently added** below shows the newest books.
 - **Reading** shows the books you're reading, with authors, when you last recorded progress, and how far along you are. Select a book to open it. Books with an ebook file also have a **Read** button. The hero also counts the books and pages you finished this year and the size of your To be read queue. **Up next** below shows the top of your queue. Right-click or long-press a cover to change its reading status.
 
 Below that, **Your reading** has a card for Reading, To be read, and Finished. To be read opens your ranked queue; the others open the Books view filtered to that status. Find DNF and No status books with the Books view's status filter. **Your shelves** shows your first three shelves and a **New shelf** card; select **Show all … shelves** to see the rest.
 
 The **⋯** menu in the Library view changes its art: Pile, Wall, or Shelf. Each card's **⋯** menu changes its card art: Collage, Fan, Stack, Shelf, Pile, or Wall. The Wall starts at a random cover from your recent books each time you open the dashboard. **Wall motion** in **Appearance → Dashboard** can make the Wall drift upward through more of your covers. Shelf stands the books' spines in a row. Turn on **Spine art only** to show only books that have spine art.
 
-A Pile shows a random handful of the list's books, and you can drag them around. In **Appearance → Dashboard**, **Pile size** sets how many books each pile holds, up to 250. **Pile pour** lets you drop books one by one (**Staggered**), drop them **All at once**, or start with the books in place (**No pour**). **Pour speed** controls the staggered drop. When your system reduces motion, the books start in place in every mode.
+A Pile shows a random handful of the list's books, and you can drag them around. On dashboard cards, fewer books land closer to the center and their covers stay the same size. In **Appearance → Dashboard**, **Pile size** sets how many books each pile holds, up to 250. **Pile pour** lets you drop books one by one (**Staggered**), drop them **All at once**, or start with the books in place (**No pour**). **Pour speed** controls the staggered drop. When your system reduces motion, the books start in place in every mode.
 
 See the [dashboard reference](../developing/reference/dashboard.md) for list order and data rules.
 
-![Dashboard with library counts above the reading shelf tabs](../images/dashboard.png)
+![Library view of the dashboard showing the book count, a pile of covers, and recently added books](../images/dashboard.png)
 
 ## Sign in again
 
@@ -53,7 +55,7 @@ The palette also opens the custom theme editor and the grid and list field-order
 
 ## Change the app font
 
-Open **Settings → Appearance → Font** and select a font, such as **Allo** or **Katagami Text**. You can also search for either font by name in the command palette. The interface updates immediately and your choice saves automatically.
+Open **Settings → Appearance → Font** and select a font, such as **Allo**, **Katagami Text**, or **Paper Mono**. You can also search for any of these fonts by name in the command palette. The interface updates immediately and your choice saves automatically.
 
 When editing a book description, select **HTML** to see the source in Paper Mono.
 

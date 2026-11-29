@@ -103,7 +103,7 @@ function mountBookDetail(opts: {
 
   const activeSettings = vue.reactive({
     coverStyle: {
-      glossySpine: true,
+      gloss: 'classic',
       detailSpineGloss: true,
       showDetailSpine: opts.showDetailSpine,
       roundedRight: false,

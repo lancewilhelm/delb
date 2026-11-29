@@ -36,6 +36,7 @@ import {
   type WallMotion,
 } from '~/utils/dashboardArt';
 import type { BaseUserSettings } from '~/stores/userSettings';
+import { COVER_GLOSS_OPTIONS, type CoverGloss } from '~/utils/covers';
 import {
   DEFAULT_APPEARANCE_CONTRAST,
   MIN_APPEARANCE_CONTRAST,
@@ -138,9 +139,7 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
 // ------------------------------
 // Cover Style controls
 // ------------------------------
-const coverStyleGlossy = userSettingsStore.settingRef<boolean>(
-  'coverStyle.glossySpine',
-);
+const coverGloss = userSettingsStore.settingRef<CoverGloss>('coverStyle.gloss');
 const detailSpineGloss = userSettingsStore.settingRef<boolean>(
   'coverStyle.detailSpineGloss',
 );
@@ -341,7 +340,7 @@ function handleSortChange(target: string) {
             ><small>Choose the finish for your shelves.</small></span
           >
           <div
-            class="bookshelf-texture-options"
+            class="segmented-options"
             role="group"
             aria-label="Bookshelf texture"
           >
@@ -392,11 +391,7 @@ function handleSortChange(target: string) {
               spines.</small
             ></span
           >
-          <div
-            class="bookshelf-texture-options"
-            role="group"
-            aria-label="Library art"
-          >
+          <div class="segmented-options" role="group" aria-label="Library art">
             <button
               type="button"
               :aria-pressed="dashboardLibraryArt === 'wall'"
@@ -435,7 +430,7 @@ function handleSortChange(target: string) {
             ></span
           >
           <div
-            class="bookshelf-texture-options flex-wrap"
+            class="segmented-options flex-wrap"
             role="group"
             aria-label="Pile size"
           >
@@ -474,7 +469,7 @@ function handleSortChange(target: string) {
             ></span
           >
           <div
-            class="bookshelf-texture-options flex-wrap"
+            class="segmented-options flex-wrap"
             role="group"
             aria-label="Pile pour"
           >
@@ -508,11 +503,7 @@ function handleSortChange(target: string) {
               motion.</small
             ></span
           >
-          <div
-            class="bookshelf-texture-options"
-            role="group"
-            aria-label="Wall motion"
-          >
+          <div class="segmented-options" role="group" aria-label="Wall motion">
             <button
               type="button"
               :aria-pressed="dashboardWallMotion === 'off'"
@@ -548,7 +539,7 @@ function handleSortChange(target: string) {
             ></span
           >
           <div
-            class="bookshelf-texture-options flex-wrap"
+            class="segmented-options flex-wrap"
             role="group"
             aria-label="Default card art"
           >
@@ -579,11 +570,25 @@ function handleSortChange(target: string) {
       icon="lucide:book-image"
       description="customize the cover style"
     >
-      <SettingsUIToggle
-        v-model="coverStyleGlossy"
-        title="Cover gloss"
-        description="Creates an Apple Books style glossy cover effect"
-      />
+      <div class="bookshelf-texture-choice w-full mb-4">
+        <span>
+          <strong>Cover gloss</strong>
+          <small
+            >Choose the highlight along the left edge of book covers.</small
+          >
+        </span>
+        <div class="segmented-options" role="group" aria-label="Cover gloss">
+          <button
+            v-for="option in COVER_GLOSS_OPTIONS"
+            :key="option.value"
+            type="button"
+            :aria-pressed="coverGloss === option.value"
+            @click="coverGloss = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+      </div>
       <SettingsUIToggle
         v-model="detailSpineGloss"
         title="Spine gloss"
@@ -874,7 +879,8 @@ function handleSortChange(target: string) {
   gap: 3px;
   color: var(--contrast-main-color);
 }
-.bookshelf-appearance small {
+.bookshelf-appearance small,
+.bookshelf-texture-choice small {
   color: var(--contrast-text-color);
   font-size: 12px;
 }
@@ -887,25 +893,12 @@ function handleSortChange(target: string) {
   cursor: pointer;
   background: var(--bg-color);
 }
-.bookshelf-texture-options {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--contrast-border-color);
-  border-radius: 9px;
-}
-.bookshelf-texture-options button,
 .bookshelf-reset {
   padding: 7px 10px;
   border-radius: 6px;
   font-size: 12px;
   cursor: pointer;
 }
-.bookshelf-texture-options button[aria-pressed='true'] {
-  color: var(--bg-color);
-  background: var(--contrast-main-color);
-}
-.bookshelf-texture-options button:focus-visible,
 .bookshelf-color-choice input:focus-visible,
 .bookshelf-reset:focus-visible {
   outline: 2px solid var(--contrast-main-color);

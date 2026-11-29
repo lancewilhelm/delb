@@ -29,7 +29,7 @@ This keeps initial paint fast without server-side rendering while still reconcil
 
 The `fontFamily` setting belongs to the active desktop or mobile profile and defaults to Nunito. The [font list](../../../app/utils/fontFamilies.ts) supplies the Appearance picker, command palette, and boot script.
 
-Delb bundles the official WOFF2 files for [Allo 1.1.1](https://github.com/joshpuckett/allo/tree/b37d6d19b638fae82d8bc000571882af2fbf0d62), the Latin, Greek, and Cyrillic build of [Katagami Text 1.6](https://katagami.kevinliu.studio/), and [Paper Mono](https://github.com/paper-design/paper-mono/tree/74fc5537cc1f7b39aa8cccfa7dd3822e17143cca). The book description editor uses Paper Mono for HTML source. The [font license notices](../../../public/licenses/fonts/) ship with the app.
+Delb bundles the official WOFF2 files for [Allo 1.1.1](https://github.com/joshpuckett/allo/tree/b37d6d19b638fae82d8bc000571882af2fbf0d62), the Latin, Greek, and Cyrillic build of [Katagami Text 1.6](https://katagami.kevinliu.studio/), and [Paper Mono](https://github.com/paper-design/paper-mono/tree/74fc5537cc1f7b39aa8cccfa7dd3822e17143cca). The book description editor also uses Paper Mono for HTML source. The [font license notices](../../../public/licenses/fonts/) ship with the app.
 
 ## Fixed and system appearance
 
@@ -110,9 +110,13 @@ See [book view design record](../../archive/book-view-settings.md), [system arch
 
 The badge appears in the top-right of grid, list, and dashboard shelf covers. It uses `--main-color` against `--bg-color`, stays outside cover grayscale effects, and is hidden during bulk selection mode. To be read uses a bookmark, Reading uses an open book, Finished uses a check, and DNF uses a circle-slash. An unset or unknown status has no badge.
 
+## Cover gloss
+
+`coverStyle.gloss` selects `off`, `classic` (the default), or `rounded` for covers rendered by `BookCover`, including dashboard art. The active desktop or mobile profile saves the choice. Profiles with the former `coverStyle.glossySpine` setting migrate `true` to Classic and `false` to Off.
+
 ## Spine gloss
 
-`coverStyle.detailSpineGloss` defaults to `true`. **Spine gloss** in **Appearance → Cover Style** controls the shared gloss overlay on bookshelf spines and spine artwork in the book detail page. It uses the active desktop or mobile profile and is independent of the cover gloss setting, `coverStyle.glossySpine`. `coverStyle.grayscale` applies to both covers and spines.
+`coverStyle.detailSpineGloss` defaults to `true`. **Spine gloss** in **Appearance → Cover Style** controls the shared gloss overlay on bookshelf spines and spine artwork on the book detail page. It uses the active desktop or mobile profile. `coverStyle.grayscale` applies to both covers and spines.
 
 ## Book detail spine display
 

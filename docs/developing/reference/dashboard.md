@@ -6,16 +6,18 @@ The dashboard describes the books in the library that the authenticated reader c
 
 A **Library | Reading** toggle at the top of the dashboard chooses which view leads. The choice is saved as `dashboard.view` in the active device profile, so the dashboard opens on the reader's last choice. New accounts start on Library.
 
+The toggle uses the same option buttons as Appearance. In the shared header, Search and Command Palette are keyboard-operable buttons, and Settings is a link.
+
 | Section        | Library view                                                                                             | Reading view                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Hero           | Total books, a line of collection facts, **Browse all books**, and Library art                           | Books in progress, the year in reading, the To be read queue size, and up to three books in progress in front of the dimmed Library art |
+| Hero           | Total books, author and series counts, **Browse all books**, and Library art                             | Books in progress, the year in reading, the To be read queue size, and up to three books in progress in front of the dimmed Library art |
 | Below the hero | **Recently added**: the eight newest books with the day each was added                                   | **Up next**: the top five books of the ranked To be read queue                                                                          |
 | Your reading   | Reading, To be read, and Finished cards                                                                  | To be read and Finished cards; the hero already shows the books in progress                                                             |
 | Your shelves   | The first three personal shelves, then **New shelf**; **Show all … shelves** appears when there are more | The same                                                                                                                                |
 
 The hero has no card or border. Its text sits on the page background, and the art fades out at its edges. On narrow screens the text comes first and the art or the books in progress follow below it; the Reading view hides the dimmed art there.
 
-The collection facts count the authors, series, genres, physical copies, and books per file format among the books that the reader can see. Facts with a count of zero are left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.
+The author and series counts come from the books that the reader can see. A count of zero is left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.
 
 Each book in progress shows its cover, title, authors, when progress was last recorded, and its progress. The book opens its detail page. A **Read** button appears only when the book has an ebook file. When nothing is in progress, the Reading view shows the top three books of the To be read queue with their queue positions instead.
 
@@ -61,9 +63,11 @@ Status cards and shelf tiles draw their art in one of six styles: Collage, Fan, 
 
 Shelf art sizes each spine the way the bookshelf does: a width set by hand on the bookshelf is kept, and otherwise the width follows the book's current page count (from 22 to 55 units). Heights are the stored height that each book gets when it is created.
 
+Generated spines use white lettering on a dark palette that keeps the title and author readable with spine gloss enabled.
+
 Every style works from a single cover up. Pile tiles hold books picked at random from the list, ten by default or the reader's **Pile size**; the other styles show the start of the list in its order. Wall fills 25 slots: lists with 25 or more books show no repeats, smaller lists repeat covers in a pattern where no copy touches another, and lists under four books draw as Fan. Shelf stands the list's books as spines in one row, in list order, the same way as the Library art's Shelf. A row that fits is centered. A list with more books than fit runs past both edges of the tile, so the cut spines show that it holds more.
 
-**Appearance → Dashboard → Pile size** sets how many books every pile holds: **Auto** (the defaults above), or **Custom** with a number from 1 to 250. Piles bigger than their default use smaller covers. **Pile pour** offers **Staggered**, **All at once**, and **No pour**. All at once starts every book's fall together. No pour places books directly in the pile, where they can still be dragged. In Staggered mode, **Pour speed** ranges from 1 to 10 and defaults to 5. Level 10 takes half the default time, and level 1 takes five times as long.
+**Appearance → Dashboard → Pile size** sets how many books every pile holds: **Auto** (the defaults above), or **Custom** with a number from 1 to 250. The Library hero uses smaller covers above its default count. In card art, covers stay the same size. One book lands in the center, and the landing area grows until it reaches its full spread at ten books. **Pile pour** offers **Staggered**, **All at once**, and **No pour**. All at once starts every book's fall together. No pour places books directly in the pile, where they can still be dragged. In Staggered mode, **Pour speed** ranges from 1 to 10 and defaults to 5. Level 10 takes half the default time, and level 1 takes five times as long.
 
 Pile picks its books and lands in a new random scatter every time the page loads. At the default **Pour speed**, the books pour in one after another, at most 0.07 seconds apart, and a whole pour takes at most 2.5 seconds. The initial layout runs once per pile. A sample of the wrong size, from a cache made before the reader changed **Pile size**, is not shown; the pile waits for a fitting sample instead. When fresh data replaces the cached dashboard, each pile keeps its books unless its list changed size. If the books do change, the books that stay keep their places and only new books follow the configured pour. Readers can drag a book in a pile: it lifts, tilts with the motion, then drops, slides a short way, and settles. Books overlap rather than collide. A drag does not open the tile. With reduced motion, books are placed without the drop-in or tilt.
 

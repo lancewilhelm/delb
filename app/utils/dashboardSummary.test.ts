@@ -9,7 +9,7 @@ import {
   yearInReadingRuns,
 } from './dashboardSummary';
 
-test('library facts leave out empty counts and name formats in capitals', () => {
+test('library facts show only nonzero authors and series', () => {
   assert.deepEqual(libraryFactParts(undefined), []);
   assert.deepEqual(
     libraryFactParts({
@@ -26,12 +26,12 @@ test('library facts leave out empty counts and name formats in capitals', () => 
       libraryFactParts({
         authors: 612,
         series: 1,
-        genres: 0,
+        genres: 14,
         physicalCopies: 1,
         formats: { pdf: 96, epub: 1102, cbr: 0 },
       }),
     ),
-    '612 authors · 1 series · 1 physical copy · 1,102 EPUB · 96 PDF',
+    '612 authors · 1 series',
   );
   assert.equal(
     partsText(
@@ -43,7 +43,7 @@ test('library facts leave out empty counts and name formats in capitals', () => 
         formats: { fb2: 3 },
       }),
     ),
-    '2 genres · 3 FB2',
+    '',
   );
 });
 

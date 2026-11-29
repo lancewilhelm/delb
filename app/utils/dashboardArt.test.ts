@@ -148,6 +148,32 @@ test('pile layout is random per list but stable for the same list', () => {
   }
 });
 
+test('card piles land near the center and spread out as their count grows', () => {
+  for (const aspect of [1, 2]) {
+    const centerX = (1 - 1 / (3 * aspect)) / 2;
+    const centerY = 0.25;
+    const ids = Array.from({ length: 10 }, (_, i) => String(i));
+    const options = { aspect, clusterSmallPiles: true };
+    const reach = (count: number) =>
+      Math.max(
+        ...Array.from({ length: 64 }, (_, seed) =>
+          pileLayout(ids.slice(0, count), String(seed), options),
+        )
+          .flat()
+          .map(({ x, y }) => Math.hypot(x - centerX, y - centerY)),
+      );
+    assert.ok(reach(1) < 1e-12, 'one book always lands in the center');
+    assert.ok(reach(2) > 0, 'a pair has room to overlap at different angles');
+    assert.ok(reach(2) < reach(5), 'a pair stays closer to the center');
+    assert.ok(reach(5) < reach(10), 'a fuller pile uses more of the card');
+    assert.deepEqual(
+      pileLayout(ids, 'tile', options),
+      pileLayout(ids, 'tile', { aspect }),
+      'a full card keeps the original scatter',
+    );
+  }
+});
+
 test('a pile keeps its books until its list changes size', () => {
   const shown = { count: 30, random: true, books: ['a', 'b'] };
   const fresh = { count: 30, random: true, books: ['c', 'd'] };

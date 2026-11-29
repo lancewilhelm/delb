@@ -251,7 +251,7 @@ function count(value: number | null) {
     aria-labelledby="hero-heading"
   >
     <div class="hero-text">
-      <div class="hero-views" role="group" aria-label="Dashboard view">
+      <div class="segmented-options" role="group" aria-label="Dashboard view">
         <button
           v-for="option in views"
           :key="option.value"
@@ -267,7 +267,7 @@ function count(value: number | null) {
         <h2 v-if="total === 0" id="hero-heading" class="hero-empty-title">
           No books yet
         </h2>
-        <h2 v-else id="hero-heading" class="hero-count">
+        <h2 v-else id="hero-heading" class="hero-count hero-library-count">
           <span class="hero-number">{{ count(total) }}</span>
           <span class="hero-unit">{{ total === 1 ? 'book' : 'books' }}</span>
         </h2>
@@ -446,35 +446,21 @@ function count(value: number | null) {
   align-items: flex-start;
   padding: 28px 40px 28px 0;
 }
-.hero-views {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--sub-alt-color) 80%, var(--bg-color));
-}
-.hero-views button {
-  padding: 6px 15px;
-  border-radius: 7px;
-  font-size: 14px;
-  color: var(--dash-muted);
-  transition:
-    background-color 0.18s,
-    color 0.18s;
-}
-.hero-views button:hover {
-  color: var(--contrast-text-color);
-}
-.hero-views button[aria-pressed='true'] {
-  background: var(--contrast-text-color);
-  color: var(--bg-color);
-  font-weight: 500;
-}
 .hero-count {
   display: flex;
   flex-direction: column;
   margin: 0;
   padding-top: 28px;
   font-weight: inherit;
+}
+.hero-library-count {
+  flex-flow: row wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  max-width: 100%;
+}
+.hero-library-count .hero-unit {
+  margin-top: 0;
 }
 .hero-empty-title {
   margin: 0;
@@ -502,6 +488,9 @@ function count(value: number | null) {
   line-height: 1.7;
   color: var(--dash-muted);
   font-variant-numeric: lining-nums;
+}
+.hero-library-count + .hero-facts {
+  font-size: 14px;
 }
 .hero-fact {
   white-space: nowrap;
@@ -546,7 +535,7 @@ function count(value: number | null) {
   background: color-mix(in srgb, var(--contrast-text-color) 16%, transparent);
 }
 .hero a:focus-visible,
-.hero button:focus-visible {
+.hero button:not(.segmented-options button):focus-visible {
   outline: 2px solid var(--contrast-main-color);
   outline-offset: 3px;
 }

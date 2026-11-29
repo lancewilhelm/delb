@@ -1,13 +1,13 @@
 # Documentation screenshots
 
-These screenshots show the isolated local demo at the application revision recorded in [documentation status](../developing/documentation-status.md). Books, people, email addresses, and collection names are synthetic.
+These screenshots show the isolated local demo at the application revisions recorded below and in [documentation status](../developing/documentation-status.md). Books, people, email addresses, and collection names are synthetic.
 
 The browser viewport is 1280 by 800. The demo blocks outbound connections, so external fonts and fallback icon collections can be unavailable. The screenshots explain navigation and controls; they do not establish production typography or every theme's appearance.
 
 Capture replacements from the [synthetic setup](../developing/README.md#run-the-synthetic-demo). Keep screenshots alongside their guides and update the evidence record when the workflow changes.
 
-The dashboard screenshots were captured on 2026-11-04 from application revision `579c23d` in a production build of the isolated demo. `dashboard.png` uses a 1280 by 900 viewport. `dashboard-mobile.png` uses a 390 by 844 viewport. The five book records and account are synthetic. The covers show Delb's fallback presentation for books without uploaded cover images.
+The desktop dashboard screenshots use headless Chrome and a synthetic library of 26 invented titles with generated covers. `dashboard.png` shows the Library view in light mode at 1280 by 900, captured on 2026-11-28 from production build `b2fd92c`. The Library fixture includes two invented series. `readme-hero.png` shows the Reading view in dark mode at 1280 by 850 with a device scale factor of 2, captured on 2026-11-28 from production build `7051939`. The Reading capture was cropped to 1280 by 790 before resizing to 1600 pixels wide.
+
+`dashboard-mobile.png` shows an earlier dashboard from production build `579c23d`, captured on 2026-11-04 at 390 by 844. The five synthetic books use fallback covers.
 
 The PDF screenshots were captured on 2026-11-08 from the PDF reader feature's production build with a synthetic account and three-page generated PDF. `pdf-reader.png` uses a 1280 by 900 viewport. `pdf-reader-mobile.png` uses a 390 by 844 viewport at device scale factor 2. The browser runner uses its own temporary Chrome profile. Font assets were downloaded during the build; the running demo blocks outbound requests, and unrelated fallback icons can be unavailable. These captures do not establish physical-device or other-browser behavior.
-
-`readme-hero.png` was captured on 2026-11-26 from application revision `b71a9be` in a production build of the isolated demo. It uses a 1280 by 800 viewport at device scale factor 2 in dark mode, cropped to 1280 by 730 and resized to 1600 pixels wide. The account, 16 book records, publishers, and generated covers are synthetic. The All books wall drifts, so the visible covers vary between captures.

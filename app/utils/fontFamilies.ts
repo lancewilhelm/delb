@@ -8,6 +8,7 @@ export const fontFamilies = [
   ['Montserrat', 'sans-serif'],
   ['Noto Serif', 'serif'],
   ['Nunito', 'sans-serif'],
+  ['Paper Mono', 'monospace'],
   ['Poppins', 'sans-serif'],
   ['PT Serif', 'serif'],
   ['Roboto Mono', 'monospace'],

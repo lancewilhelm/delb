@@ -21,6 +21,7 @@ import {
   normalizeDashboardSettings,
 } from '../utils/dashboardArt';
 import { normalizeBrowseCardArt } from '../utils/browseCards';
+import type { CoverGloss } from '../utils/covers';
 
 // Supply Nuxt auto-imports to exercise the actual store without a Nuxt server.
 function createStore() {
@@ -331,17 +332,28 @@ test('spine gloss can be changed independently of cover gloss and saved per devi
   legacy.store.applyRemoteSettings({
     coverStyle: { glossySpine: false },
   } as unknown as Partial<UserSettings>);
-  assert.equal(legacy.store.activeSettings.coverStyle.glossySpine, false);
+  assert.equal(legacy.store.activeSettings.coverStyle.gloss, 'off');
   assert.equal(legacy.store.activeSettings.coverStyle.detailSpineGloss, true);
+  legacy.store.applyRemoteSettings({
+    coverStyle: { glossySpine: true },
+    mobile: {
+      enabled: true,
+      overrides: { coverStyle: { glossySpine: false } },
+    },
+  } as unknown as Partial<UserSettings>);
+  assert.equal(legacy.store.activeSettings.coverStyle.gloss, 'classic');
+  legacy.mobile.value = true;
+  assert.equal(legacy.store.activeSettings.coverStyle.gloss, 'off');
   const { store, mobile } = createStore();
   const spineGloss = store.settingRef<boolean>('coverStyle.detailSpineGloss');
-  const coverGloss = store.settingRef<boolean>('coverStyle.glossySpine');
+  const coverGloss = store.settingRef<CoverGloss>('coverStyle.gloss');
   assert.equal(spineGloss.value, true);
   spineGloss.value = false;
-  assert.equal(coverGloss.value, true);
+  assert.equal(coverGloss.value, 'classic');
   store.setMobileEnabled(true);
   mobile.value = true;
   spineGloss.value = true;
+  coverGloss.value = 'rounded';
   const restored = createStore();
   restored.store.applyRemoteSettings(
     JSON.parse(JSON.stringify(store.settings)),
@@ -350,9 +362,10 @@ test('spine gloss can be changed independently of cover gloss and saved per devi
     restored.store.activeSettings.coverStyle.detailSpineGloss,
     false,
   );
-  assert.equal(restored.store.activeSettings.coverStyle.glossySpine, true);
+  assert.equal(restored.store.activeSettings.coverStyle.gloss, 'classic');
   restored.mobile.value = true;
   assert.equal(restored.store.activeSettings.coverStyle.detailSpineGloss, true);
+  assert.equal(restored.store.activeSettings.coverStyle.gloss, 'rounded');
 });
 
 test('detail spine visibility defaults on, normalizes invalid values, and persists per device profile', () => {
@@ -360,7 +373,7 @@ test('detail spine visibility defaults on, normalizes invalid values, and persis
   legacy.store.applyRemoteSettings({
     coverStyle: { glossySpine: false, detailSpineGloss: false },
   } as unknown as Partial<UserSettings>);
-  assert.equal(legacy.store.activeSettings.coverStyle.glossySpine, false);
+  assert.equal(legacy.store.activeSettings.coverStyle.gloss, 'off');
   assert.equal(legacy.store.activeSettings.coverStyle.detailSpineGloss, false);
   assert.equal(legacy.store.activeSettings.coverStyle.showDetailSpine, true);
 
