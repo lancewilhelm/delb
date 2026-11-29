@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { navigateTo } from '~/utils/navigation';
-import { computed, nextTick, ref, watch, watchEffect } from 'vue';
+import { computed, nextTick, ref, useSlots, watch, watchEffect } from 'vue';
 import type { CoverMenuItem as ContextMenuItem } from '~/utils/coverMenu';
 
 type ContextMenuItemSubmenu = Extract<ContextMenuItem, { children: unknown }>;
@@ -55,6 +55,9 @@ type Props = {
    */
   priority?: boolean;
 
+  /** Fill the parent. Disable when the caller sizes the cover itself. */
+  fill?: boolean;
+
   /**
    * Optional right-click/long-press context menu items.
    * When empty/omitted, context menu is disabled.
@@ -70,11 +73,13 @@ const props = withDefaults(defineProps<Props>(), {
   showPlaceholder: true,
   showResolution: false,
   priority: false,
+  fill: true,
   class: undefined,
   contextMenuItems: () => [],
 });
 
 const userSettingsStore = useUserSettingsStore();
+const slots = useSlots();
 
 // Vue will merge `class` on the root automatically, but we keep a prop for explicitness.
 const activeSrc = ref<string | null>(props.src ?? null);
@@ -115,11 +120,14 @@ function onImgLoad(e: Event) {
 }
 
 function onImgError() {
-  if (!props.fallbackSrc) return;
   if (!activeSrc.value) return;
-  if (activeSrc.value === props.fallbackSrc) return;
-
-  activeSrc.value = props.fallbackSrc;
+  if (props.fallbackSrc && activeSrc.value !== props.fallbackSrc) {
+    activeSrc.value = props.fallbackSrc;
+  } else if (slots.placeholder) {
+    activeSrc.value = null;
+  } else {
+    return;
+  }
   dimensions.value = null;
 }
 
@@ -350,6 +358,7 @@ watchEffect((onCleanup) => {
 });
 
 const hasSrc = computed(() => !!activeSrc.value);
+const coverStyle = computed(() => userSettingsStore.activeSettings.coverStyle);
 const resolutionLabel = computed(() => {
   const d = dimensions.value;
   if (!d) return null;
@@ -361,14 +370,17 @@ const menuItems = computed(() => rootMenuItems.value);
 
 <template>
   <div
-    class="relative w-full h-full rounded-sm overflow-hidden background-transparent shadow-md cover"
+    class="relative rounded-sm overflow-hidden background-transparent shadow-md cover"
     :class="[
       props.class,
-      userSettingsStore.activeSettings.coverStyle.glossySpine ? 'gloss' : '',
-      userSettingsStore.activeSettings.coverStyle.roundedRight
-        ? 'rounded-r-2xl'
-        : '',
-      userSettingsStore.activeSettings.coverStyle.grayscale ? 'grayscale' : '',
+      {
+        'w-full h-full': props.fill,
+        'is-fallback': !hasSrc,
+        'cover-gloss-classic': coverStyle.gloss === 'classic',
+        'cover-gloss-rounded': coverStyle.gloss === 'rounded',
+        'cover-rounded-right': coverStyle.roundedRight,
+        grayscale: coverStyle.grayscale,
+      },
     ]"
     @contextmenu="onContextMenu"
   >
@@ -380,7 +392,7 @@ const menuItems = computed(() => rootMenuItems.value);
         :fetchpriority="props.priority ? 'high' : undefined"
         :decoding="props.priority ? 'sync' : 'async'"
         draggable="false"
-        class="w-full! h-full! object-cover"
+        class="w-full! h-full! object-cover select-none"
         @load="onImgLoad"
         @error="onImgError"
       />
@@ -392,16 +404,17 @@ const menuItems = computed(() => rootMenuItems.value);
       </div>
     </template>
 
-    <div
-      v-else-if="props.showPlaceholder"
-      class="flex w-full h-full bg-black/6 justify-center items-center font-serif italic p-4 text-center aspect-2/3"
-    >
-      {{ props.title }}
-    </div>
-
-    <Teleport to="body">
+    <slot v-else name="placeholder">
       <div
-        v-if="isMenuOpen"
+        v-if="props.showPlaceholder"
+        class="flex w-full h-full bg-black/6 justify-center items-center font-serif italic p-4 text-center aspect-2/3"
+      >
+        {{ props.title }}
+      </div>
+    </slot>
+
+    <Teleport v-if="isMenuOpen" to="body">
+      <div
         ref="menuEl"
         class="fixed z-50 min-w-40 overflow-hidden rounded-md border bg-(--bg-color) text-(--contrast-text-color) shadow-lg"
         :style="{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }"
@@ -462,7 +475,7 @@ const menuItems = computed(() => rootMenuItems.value);
       </div>
 
       <div
-        v-if="isMenuOpen && submenu"
+        v-if="submenu"
         ref="submenuEl"
         class="fixed z-50 min-w-40 overflow-hidden rounded-md border bg-(--bg-color) text-(--contrast-text-color) shadow-lg"
         :style="{ left: `${submenu.pos.x}px`, top: `${submenu.pos.y}px` }"
@@ -496,13 +509,19 @@ const menuItems = computed(() => rootMenuItems.value);
 </template>
 
 <style scoped>
-/* Book Cover Effect */
-.gloss::before {
+.cover.cover-rounded-right {
+  border-top-right-radius: var(--radius-2xl);
+  border-bottom-right-radius: var(--radius-2xl);
+}
+.cover-gloss-classic::after,
+.cover-gloss-rounded::after {
   content: '';
   position: absolute;
-  inset: 0px;
-  border-radius: 3px;
+  inset: 0;
   pointer-events: none;
+}
+.cover-gloss-classic::after {
+  border-radius: 3px;
   filter: contrast(310%) brightness(100%);
   box-shadow: rgba(15, 15, 15, 0.1) 0px 0px 0px 1px inset;
   background: linear-gradient(
@@ -513,6 +532,15 @@ const menuItems = computed(() => rootMenuItems.value);
     rgba(0, 0, 0, 0.05) 3.26%,
     rgba(255, 255, 255, 0.14) 5.68%,
     rgba(244, 244, 244, 0) 6.96%
+  );
+}
+.cover-gloss-rounded::after {
+  background: linear-gradient(
+    90deg,
+    rgb(0 0 0 / 0.28),
+    transparent 6%,
+    rgb(255 255 255 / 0.08) 8%,
+    transparent 13%
   );
 }
 </style>

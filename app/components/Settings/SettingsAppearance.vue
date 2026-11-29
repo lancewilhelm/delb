@@ -36,6 +36,7 @@ import {
   type WallMotion,
 } from '~/utils/dashboardArt';
 import type { BaseUserSettings } from '~/stores/userSettings';
+import { COVER_GLOSS_OPTIONS, type CoverGloss } from '~/utils/covers';
 import {
   DEFAULT_APPEARANCE_CONTRAST,
   MIN_APPEARANCE_CONTRAST,
@@ -138,9 +139,7 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
 // ------------------------------
 // Cover Style controls
 // ------------------------------
-const coverStyleGlossy = userSettingsStore.settingRef<boolean>(
-  'coverStyle.glossySpine',
-);
+const coverGloss = userSettingsStore.settingRef<CoverGloss>('coverStyle.gloss');
 const detailSpineGloss = userSettingsStore.settingRef<boolean>(
   'coverStyle.detailSpineGloss',
 );
@@ -571,11 +570,25 @@ function handleSortChange(target: string) {
       icon="lucide:book-image"
       description="customize the cover style"
     >
-      <SettingsUIToggle
-        v-model="coverStyleGlossy"
-        title="Cover gloss"
-        description="Creates an Apple Books style glossy cover effect"
-      />
+      <div class="bookshelf-texture-choice w-full mb-4">
+        <span>
+          <strong>Cover gloss</strong>
+          <small
+            >Choose the highlight along the left edge of book covers.</small
+          >
+        </span>
+        <div class="segmented-options" role="group" aria-label="Cover gloss">
+          <button
+            v-for="option in COVER_GLOSS_OPTIONS"
+            :key="option.value"
+            type="button"
+            :aria-pressed="coverGloss === option.value"
+            @click="coverGloss = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+      </div>
       <SettingsUIToggle
         v-model="detailSpineGloss"
         title="Spine gloss"

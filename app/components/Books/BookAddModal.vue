@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue';
 import BookMetadataSearchModal from '~/components/BookMetadataSearchModal.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import { buildBookCoverUrl } from '~/utils/covers';
+import BookCover from '~/components/BookCover.vue';
 
 defineOptions({ name: 'BookAddModal' });
 
@@ -976,10 +977,11 @@ function startManualEntry() {
               class="flex gap-3 p-3 rounded border border-(--contrast-border-color)/30"
             >
               <div class="shrink-0">
-                <img
+                <BookCover
                   v-if="incomingCoverUrl()"
-                  :src="incomingCoverUrl() || ''"
-                  class="w-16 h-24 object-cover rounded border border-(--contrast-border-color)/30"
+                  :src="incomingCoverUrl()"
+                  :fill="false"
+                  class="w-16 h-24 rounded border border-(--contrast-border-color)/30"
                   alt=""
                 />
                 <div
@@ -1058,10 +1060,11 @@ function startManualEntry() {
               </span>
 
               <div class="shrink-0">
-                <img
+                <BookCover
                   v-if="c.book.coverImagePath"
                   :src="coverThumbUrl(c.book.id, c.book.updatedAt ?? undefined)"
-                  class="w-16 h-24 object-cover rounded border border-(--contrast-border-color)/30"
+                  :fill="false"
+                  class="w-16 h-24 rounded border border-(--contrast-border-color)/30"
                   alt=""
                 />
                 <div

@@ -1,5 +1,13 @@
 export type CoverVariant = 'thumb' | 'source';
 
+export const COVER_GLOSS_OPTIONS = [
+  { value: 'off', label: 'Off' },
+  { value: 'classic', label: 'Classic' },
+  { value: 'rounded', label: 'Rounded' },
+] as const;
+
+export type CoverGloss = (typeof COVER_GLOSS_OPTIONS)[number]['value'];
+
 export function buildBookCoverUrl(opts: {
   bookId: string;
   variant?: CoverVariant;

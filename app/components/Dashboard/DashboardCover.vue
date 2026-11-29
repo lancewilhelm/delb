@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useUserSettingsStore } from '~/stores/userSettings';
+import { computed } from 'vue';
+import BookCover from '~/components/BookCover.vue';
 import { buildBookCoverUrl } from '~/utils/covers';
 
 /**
@@ -17,41 +17,22 @@ const props = defineProps<{
   };
 }>();
 
-const userSettingsStore = useUserSettingsStore();
-const failed = ref(false);
-watch(
-  () => props.book.id,
-  () => {
-    failed.value = false;
-  },
-);
-
 const src = computed(() =>
-  props.book.coverImagePath === null || failed.value
+  props.book.coverImagePath === null
     ? null
     : buildBookCoverUrl({
         bookId: props.book.id,
         updatedAt: props.book.updatedAt,
       }),
 );
-const grayscale = computed(
-  () => userSettingsStore.activeSettings.coverStyle.grayscale,
-);
 </script>
 
 <template>
-  <div class="dash-cover" :class="{ 'is-fallback': !src, grayscale }">
-    <img
-      v-if="src"
-      :src="src"
-      alt=""
-      loading="lazy"
-      decoding="async"
-      draggable="false"
-      @error="failed = true"
-    />
-    <span v-else class="dash-cover-title">{{ book.title }}</span>
-  </div>
+  <BookCover class="dash-cover" :src="src" alt="" :fill="false">
+    <template #placeholder>
+      <span class="dash-cover-title">{{ book.title }}</span>
+    </template>
+  </BookCover>
 </template>
 
 <style scoped>
@@ -65,29 +46,6 @@ const grayscale = computed(
   box-shadow:
     0 6px 16px rgb(0 0 0 / 0.28),
     0 1px 2px rgb(0 0 0 / 0.3);
-}
-.dash-cover::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    rgb(0 0 0 / 0.28),
-    transparent 6%,
-    rgb(255 255 255 / 0.08) 8%,
-    transparent 13%
-  );
-}
-.dash-cover img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  user-select: none;
-}
-.dash-cover.grayscale {
-  filter: grayscale(1);
 }
 .dash-cover.is-fallback {
   display: grid;

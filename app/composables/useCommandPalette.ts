@@ -4,6 +4,7 @@ import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useUiStore } from '~/stores/ui';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { fontFamilyOptions } from '~/utils/fontFamilies';
+import { COVER_GLOSS_OPTIONS, type CoverGloss } from '~/utils/covers';
 import { debounce } from '~/utils/debounce';
 import { navigateTo } from '~/utils/navigation';
 import {
@@ -93,6 +94,8 @@ export function useCommandPalette() {
 
   const uiStore = useUiStore();
   const userSettingsStore = useUserSettingsStore();
+  const coverGloss =
+    userSettingsStore.settingRef<CoverGloss>('coverStyle.gloss');
 
   // The palette toggles on/off; the setting stores a direction for later.
   const wallMotion = userSettingsStore.settingRef<WallMotion>(
@@ -214,13 +217,16 @@ export function useCommandPalette() {
       icon: 'lucide:book-image',
       options: [
         {
-          label: 'glossy effect',
+          label: 'cover gloss',
           icon: 'mage:stars-b-fill',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.glossySpine',
-            ),
-          },
+          options: COVER_GLOSS_OPTIONS.map(({ label, value }) => ({
+            label: `${label} cover gloss`,
+            active: computed(() => coverGloss.value === value),
+            action: () => {
+              coverGloss.value = value;
+              closePalette();
+            },
+          })),
         },
         {
           label: 'spine gloss',
