@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onClickOutside } from '@vueuse/core';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
@@ -1628,6 +1629,29 @@ function closeMetadataSearch() {
 
 const globalSettingsStore = useGlobalSettingsStore();
 
+// In the inline editor, one Find metadata menu offers a manual search and an
+// automatic fill from the default provider.
+const metadataMenuOpen = ref(false);
+const metadataMenuRef = ref<HTMLElement | null>(null);
+onClickOutside(metadataMenuRef, () => {
+  metadataMenuOpen.value = false;
+});
+const metadataProviderLabel = computed(() => {
+  const provider =
+    globalSettingsStore.settings.metadataProvider ?? 'googleBooks';
+  if (provider === 'googleBooks') return 'Google Books';
+  if (provider === 'hardcover') return 'Hardcover';
+  return provider;
+});
+function chooseMetadataSearch() {
+  metadataMenuOpen.value = false;
+  openMetadataSearch();
+}
+function chooseAutoFetch() {
+  metadataMenuOpen.value = false;
+  void handleAutoFetchMetadata();
+}
+
 async function handleAutoFetchMetadata() {
   if (autoFetchingMetadata.value) return;
 
@@ -2039,15 +2063,76 @@ watch(
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-              <button
+              <div
                 v-if="inline"
-                type="button"
-                class="bd-btn quiet small"
-                @click="openMetadataSearch"
+                ref="metadataMenuRef"
+                class="relative"
+                @keydown.esc="metadataMenuOpen = false"
               >
-                <Icon name="lucide:search" aria-hidden="true" />
-                Find metadata
-              </button>
+                <button
+                  type="button"
+                  class="bd-btn quiet small"
+                  aria-haspopup="menu"
+                  :aria-expanded="metadataMenuOpen"
+                  :disabled="autoFetchingMetadata"
+                  @click="metadataMenuOpen = !metadataMenuOpen"
+                >
+                  <Icon
+                    :name="
+                      autoFetchingMetadata
+                        ? 'lucide:loader-circle'
+                        : 'lucide:search'
+                    "
+                    :class="
+                      autoFetchingMetadata ? 'motion-safe:animate-spin' : ''
+                    "
+                    aria-hidden="true"
+                  />
+                  {{ autoFetchingMetadata ? 'Filling…' : 'Find metadata' }}
+                  <Icon
+                    name="lucide:chevron-down"
+                    aria-hidden="true"
+                    class="opacity-70"
+                  />
+                </button>
+                <div
+                  v-if="metadataMenuOpen"
+                  role="menu"
+                  aria-label="Find metadata"
+                  class="metadata-menu absolute right-0 top-full z-50 mt-1 w-64 overflow-hidden rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="metadata-menu-item"
+                    @click="chooseMetadataSearch"
+                  >
+                    <Icon name="lucide:search" aria-hidden="true" />
+                    <span
+                      ><b>Search manually</b
+                      ><small
+                        >Compare matches and choose which fields to
+                        import.</small
+                      ></span
+                    >
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="metadata-menu-item"
+                    @click="chooseAutoFetch"
+                  >
+                    <Icon name="lucide:wand-sparkles" aria-hidden="true" />
+                    <span
+                      ><b>Fill automatically</b
+                      ><small
+                        >Use the best match from
+                        {{ metadataProviderLabel }}.</small
+                      ></span
+                    >
+                  </button>
+                </div>
+              </div>
               <button
                 v-if="inline"
                 type="button"
@@ -3230,8 +3315,9 @@ watch(
                   <span>Search for Metadata</span>
                 </button>
 
-                <!-- Auto-feetch Metadata Button -->
+                <!-- Auto-fetch Metadata Button (inline mode uses the Find metadata menu) -->
                 <button
+                  v-if="!inline"
                   type="button"
                   class="w-full border border-(--contrast-border-color) p-2 gap-2 flex-col"
                   :disabled="autoFetchingMetadata"
@@ -3331,3 +3417,42 @@ watch(
     </ModalWindow>
   </div>
 </template>
+
+<style scoped>
+.metadata-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 0;
+  text-align: left;
+  color: var(--contrast-text-color);
+  font-size: 0.875rem;
+}
+.metadata-menu-item + .metadata-menu-item {
+  border-top: 1px solid var(--contrast-sub-alt-border-color);
+}
+.metadata-menu-item:hover,
+.metadata-menu-item:focus-visible {
+  background: color-mix(in oklab, var(--sub-alt-color) 45%, var(--bg-color));
+}
+.metadata-menu-item > svg {
+  flex: none;
+  margin-top: 2px;
+  opacity: 0.75;
+}
+.metadata-menu-item span {
+  display: grid;
+  gap: 2px;
+}
+.metadata-menu-item b {
+  font-weight: 600;
+}
+.metadata-menu-item small {
+  font-size: 0.78rem;
+  color: var(--contrast-sub-color);
+  line-height: 1.35;
+}
+</style>

@@ -2425,12 +2425,22 @@ progress::-moz-progress-bar {
   border-bottom: 1px dashed var(--bd-sub);
   border-radius: 5px 5px 0 0;
 }
+/* The page scrolls inside a padded container, and sticky positioning stops at
+   that padding. Lift the strip into the padding so nothing shows above it. */
 .save-strip {
+  --strip-lift: 0.5rem;
   border-bottom: 1px solid var(--bd-line);
   position: sticky;
-  top: 0;
+  top: calc(-1 * var(--strip-lift));
+  margin-top: calc(-1 * var(--strip-lift));
+  padding-top: var(--strip-lift);
   background: var(--bg-color);
   z-index: 20;
+}
+@media (min-width: 640px) {
+  .save-strip {
+    --strip-lift: 1rem;
+  }
 }
 #edit-title :deep(input),
 #edit-byline :deep(input),

@@ -140,7 +140,7 @@ export function defaultDashboardSettings(): DashboardSettings {
     wallDriftSpeed: DEFAULT_WALL_DRIFT_SPEED,
     pileSize: 'auto',
     shelfSpinesOnly: false,
-    pilePourMode: 'staggered',
+    pilePourMode: 'none',
     pourSpeed: DEFAULT_POUR_SPEED,
     cardArt: { default: 'auto', overrides: {} },
   };
