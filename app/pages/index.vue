@@ -133,7 +133,7 @@ function setLibraryArt(style: LibraryArtStyle) {
 
 // ---- Library or Reading: the reader's last choice leads --------------------
 const view = computed(() => dashboardSettings.value.view);
-let viewTransition: ViewTransition | undefined;
+let viewTransition: ReturnType<typeof document.startViewTransition> | undefined;
 
 function setView(next: DashboardView) {
   if (!viewTransition && next === view.value) return;
@@ -159,6 +159,8 @@ function setView(next: DashboardView) {
     await nextTick();
   });
   viewTransition = transition;
+  // A newer selection can skip the animation before the snapshots are ready.
+  void transition.ready.catch(() => undefined);
   const clearTransition = () => {
     if (viewTransition === transition) viewTransition = undefined;
   };
