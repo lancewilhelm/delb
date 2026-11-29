@@ -879,7 +879,8 @@ function handleSortChange(target: string) {
   gap: 3px;
   color: var(--contrast-main-color);
 }
-.bookshelf-appearance small {
+.bookshelf-appearance small,
+.bookshelf-texture-choice small {
   color: var(--contrast-text-color);
   font-size: 12px;
 }

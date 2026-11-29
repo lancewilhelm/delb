@@ -267,7 +267,7 @@ function count(value: number | null) {
         <h2 v-if="total === 0" id="hero-heading" class="hero-empty-title">
           No books yet
         </h2>
-        <h2 v-else id="hero-heading" class="hero-count">
+        <h2 v-else id="hero-heading" class="hero-count hero-library-count">
           <span class="hero-number">{{ count(total) }}</span>
           <span class="hero-unit">{{ total === 1 ? 'book' : 'books' }}</span>
         </h2>
@@ -452,6 +452,15 @@ function count(value: number | null) {
   margin: 0;
   padding-top: 28px;
   font-weight: inherit;
+}
+.hero-library-count {
+  flex-flow: row wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  max-width: 100%;
+}
+.hero-library-count .hero-unit {
+  margin-top: 0;
 }
 .hero-empty-title {
   margin: 0;
