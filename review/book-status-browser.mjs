@@ -138,11 +138,11 @@ try {
   }
   const item = (label) =>
     `[...document.querySelectorAll('[role=menuitem],[role=menuitemradio]')].find(el=>el.textContent.trim()===${JSON.stringify(label)})`;
-  const cover = (title) =>
-    `[...document.querySelectorAll('.cover')].find(el=>!el.closest('[aria-hidden=true]')&&el.textContent.trim()===${JSON.stringify(title)})`;
-  async function openStatus(title) {
-    await until(cover(title));
-    await click(cover(title), 'right');
+  const cover = (title, selector = '.cover') =>
+    `[...document.querySelectorAll(${JSON.stringify(selector)})].find(el=>!el.closest('[aria-hidden=true]')&&el.textContent.trim()===${JSON.stringify(title)})`;
+  async function openStatus(title, selector) {
+    await until(cover(title, selector));
+    await click(cover(title, selector), 'right');
     await until(item('Reading status'));
     await click(item('Reading status'));
     await until("document.querySelectorAll('[role=menuitemradio]').length===5");
@@ -301,10 +301,13 @@ try {
       'pending save disables duplicate choices; failed save stays visible and retry persists',
     );
     await navigate('/');
-    await openStatus(title);
+    const readingView = `[...document.querySelectorAll('[aria-label="Dashboard view"] button')].find(el=>el.textContent.trim()==='Reading')`;
+    await until(readingView);
+    await click(readingView);
+    await openStatus(title, '.hero-front .cover');
     await click(item('Finished'));
-    await until(`!(${cover(title)})`);
-    pass('dashboard Continue reading refreshes after status change');
+    await until(`!(${cover(title, '.hero-front .cover')})`);
+    pass('dashboard Reading view refreshes after status change');
     const epub = await readFile('review/demo/ordinary.epub');
     const form = new FormData();
     form.append(

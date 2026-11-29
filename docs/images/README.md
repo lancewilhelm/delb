@@ -6,7 +6,7 @@ The browser viewport is 1280 by 800. The demo blocks outbound connections, so ex
 
 Capture replacements from the [synthetic setup](../developing/README.md#run-the-synthetic-demo). Keep screenshots alongside their guides and update the evidence record when the workflow changes.
 
-The desktop dashboard screenshots were captured on 2026-11-28 from production build `7051939` in headless Chrome. Both show the same synthetic account and library of 26 invented titles with generated covers. `dashboard.png` shows the Library view in light mode at 1280 by 900. `readme-hero.png` shows the Reading view in dark mode at 1280 by 850 with a device scale factor of 2. The Reading capture was cropped to 1280 by 790 before resizing to 1600 pixels wide.
+The desktop dashboard screenshots use headless Chrome and a synthetic library of 26 invented titles with generated covers. `dashboard.png` shows the Library view in light mode at 1280 by 900, captured on 2026-11-28 from production build `fc38ba8`. `readme-hero.png` shows the Reading view in dark mode at 1280 by 850 with a device scale factor of 2, captured on 2026-11-28 from production build `7051939`. The Reading capture was cropped to 1280 by 790 before resizing to 1600 pixels wide.
 
 `dashboard-mobile.png` shows an earlier dashboard from production build `579c23d`, captured on 2026-11-04 at 390 by 844. The five synthetic books use fallback covers.
 
