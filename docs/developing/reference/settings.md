@@ -13,6 +13,10 @@ Delb keeps account and global settings in the database and persists supported cl
 
 The [user settings store](../../../app/stores/userSettings.ts) includes a desktop profile and optional mobile overrides. `activeSettings` selects the effective profile. [Device detection](../../../app/composables/useIsMobileDevice.ts) determines whether the mobile profile applies.
 
+## Kindle
+
+`kindleEmail` is an optional account setting shared across desktop and mobile profiles and the [Kindle browser view](kindle.md). Readers set or clear it under **Settings → Connections → Kindle**. Delb stores it in the existing account settings document. The SMTP sender and credentials come from [server configuration](../../hosting/README.md#send-to-kindle).
+
 ## Command palette
 
 The [command palette](../../../app/composables/useCommandPalette.ts) uses the same user settings store and active device profile as Appearance settings. Search includes nested commands and displays their parent group. Theme selection uses `useThemeAppearance`; custom theme colors and book field order use the same components as Appearance settings.

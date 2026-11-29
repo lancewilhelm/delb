@@ -31,6 +31,7 @@ import BookProgressLog from '~/components/Books/BookProgressLog.vue';
 import BooksBookProgressHistory from '~/components/Books/BookProgressHistory.vue';
 import BooksBookReviewEditor from '~/components/Books/BookReviewEditor.vue';
 import BooksBookShareMenu from '~/components/Books/BookShareMenu.vue';
+import BookSendToKindle from '~/components/Books/BookSendToKindle.vue';
 import BooksTbrRationaleEditor from '~/components/Books/TbrRationaleEditor.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import UiDateInput from '~/components/ui/UiDateInput.vue';
@@ -1395,6 +1396,12 @@ const { copy } = useClipboard();
                 book.pages ? 'Log page' : 'Log progress'
               }}
             </button>
+            <BookSendToKindle
+              v-if="book.files?.length"
+              :key="book.id"
+              :book-id="book.id"
+              :files="book.files"
+            />
             <BooksBookShareMenu
               :book-id="book.id"
               :user-status="book.userStatus"

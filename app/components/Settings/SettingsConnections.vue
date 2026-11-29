@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
 import { onMounted, ref } from 'vue';
+import SettingsKindle from '~/components/Settings/SettingsKindle.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 type Connection = {
   id: string;
@@ -102,6 +103,7 @@ onMounted(() => {
 
 <template>
   <div class="w-full">
+    <SettingsKindle />
     <SettingsUIGroup title="MCP connections" icon="lucide:plug">
       <div class="flex flex-col gap-4 max-w-2xl">
         <p>

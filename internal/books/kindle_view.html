@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ .Title }} · Delb</title>
+    <style>
+      body {
+        background: white;
+        color: black;
+        font: 18px/1.45 sans-serif;
+        margin: 0 auto;
+        max-width: 40em;
+        padding: 1em;
+      }
+      header,
+      nav,
+      form,
+      section {
+        margin-bottom: 1em;
+      }
+      header {
+        border-bottom: 2px solid black;
+        padding-bottom: 0.5em;
+      }
+      h1 {
+        font-size: 1.5em;
+        line-height: 1.2;
+      }
+      h2 {
+        font-size: 1.15em;
+      }
+      a {
+        color: #142f59;
+      }
+      a,
+      button,
+      input,
+      select {
+        padding: 0.5em;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        max-width: 100%;
+        border: 1px solid black;
+      }
+      button {
+        background: black;
+        color: white;
+      }
+      input,
+      select,
+      label {
+        display: block;
+        margin-bottom: 0.5em;
+      }
+      input {
+        box-sizing: border-box;
+        width: 100%;
+      }
+      ul {
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        border-bottom: 1px solid #777;
+        padding: 0.5em 0;
+      }
+      li a {
+        display: block;
+      }
+      li span {
+        display: block;
+        padding: 0 0.5em 0.25em;
+      }
+      .alert {
+        border: 2px solid black;
+        padding: 0.5em;
+      }
+      .links a {
+        display: inline-block;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="links">
+      <strong><a href="/kindle">Delb</a></strong>
+      <a href="/?view=full">Full site</a>
+    </header>
+    <main>
+      <h1>{{ .Title }}</h1>
+      {{ if .Error }}
+      <p class="alert" role="alert">{{ .Error }}</p>
+      {{ end }} {{ if .SignIn }}
+      <form method="post" action="/kindle/sign-in">
+        <label for="email">Delb email</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          required
+          autocomplete="username"
+        />
+        <label for="password">Password</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          required
+          autocomplete="current-password"
+        />
+        <button type="submit">Sign in</button>
+      </form>
+      {{ else if .Book }} {{ if .Book.Authors }}
+      <p>{{ .Book.Authors }}</p>
+      {{ end }} {{ if .Confirmation }}
+      <p class="alert" role="status">{{ .Confirmation }}</p>
+      {{ end }} {{ if .SendFiles }}
+      <section>
+        <h2>Send to Kindle</h2>
+        {{ if .MailEnabled }}
+        <form method="post" action="{{ .SendURL }}">
+          <label for="fileId">Book file</label>
+          <select id="fileId" name="fileId">
+            {{ range .SendFiles }}
+            <option value="{{ .ID }}">{{ .Label }}</option>
+            {{ end }}
+          </select>
+          <label for="kindle-email">Kindle email</label>
+          <input
+            id="kindle-email"
+            name="email"
+            type="email"
+            required
+            maxlength="254"
+            value="{{ .Email }}"
+            placeholder="name@kindle.com"
+          />
+          <button type="submit">Send book</button>
+        </form>
+        {{ else }}
+        <p>This Delb server has not configured Send to Kindle.</p>
+        {{ end }}
+      </section>
+      {{ end }} {{ if .Files }}
+      <section class="links">
+        <h2>Download</h2>
+        {{ range .Files }}<a href="{{ .Download }}">{{ .Label }}</a>{{ end }}
+      </section>
+      {{ else }}
+      <p>This book has no ebook file.</p>
+      {{ end }}
+      <nav class="links"><a href="/kindle">Back to library</a></nav>
+      {{ else if eq .Title "Library" }}
+      <form method="get" action="/kindle">
+        <label for="q">Search by title or author</label>
+        <input
+          id="q"
+          name="q"
+          type="search"
+          value="{{ .Search }}"
+          maxlength="128"
+        />
+        <button type="submit">Search</button>
+      </form>
+      {{ if .Search }}
+      <p><a href="/kindle">Clear search</a></p>
+      {{ end }}
+      <ul>
+        {{ range .Books }}
+        <li>
+          <a href="{{ .Link }}">{{ .Title }}</a>{{ if .Authors }}<span
+            >{{ .Authors }}</span
+          >{{ end }}
+        </li>
+        {{ else }}
+        <li>No books found.</li>
+        {{ end }}
+      </ul>
+      {{ if or .Previous .Next }}
+      <nav class="links" aria-label="Pages">
+        {{ if .Previous }}<a href="{{ .Previous }}">Previous page</a>{{ end }}
+        {{ if .Next }}<a href="{{ .Next }}">Next page</a>{{ end }}
+      </nav>
+      {{ end }}
+      <form method="post" action="/kindle/sign-out">
+        <button type="submit">Sign out</button>
+      </form>
+      {{ end }}
+    </main>
+  </body>
+</html>

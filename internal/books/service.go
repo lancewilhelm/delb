@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/kindle"
 	"github.com/lancewilhelm/delb/internal/library"
 )
 
@@ -38,6 +39,7 @@ type ServiceOptions struct {
 	Logger              *slog.Logger
 	HTTPClient          *http.Client
 	GoogleBooksEndpoint string
+	KindleSMTP          *kindle.SMTP
 }
 
 // Service implements all Phase 2B HTTP endpoints.
@@ -48,6 +50,7 @@ type Service struct {
 	logger              *slog.Logger
 	httpClient          *http.Client
 	googleBooksEndpoint string
+	kindleSMTP          *kindle.SMTP
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -78,6 +81,7 @@ func NewService(opts ServiceOptions) *Service {
 		logger:              logger,
 		httpClient:          httpClient,
 		googleBooksEndpoint: gbEndpoint,
+		kindleSMTP:          opts.KindleSMTP,
 	}
 }
 
@@ -96,6 +100,16 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/books/{id}", reqSess(s.handleGetBook))
 	mux.HandleFunc("PUT /api/books/{id}", reqSess(s.handleUpdateBook))
 	mux.HandleFunc("DELETE /api/books/{id}", reqSess(s.handleDeleteBook))
+
+	mux.HandleFunc("GET /kindle", s.handleKindleLibrary)
+	mux.HandleFunc("GET /kindle/books/{id}", s.handleKindleBook)
+	mux.HandleFunc("POST /kindle/books/{id}/send", s.handleKindleSend)
+	mux.HandleFunc("GET /kindle/sign-in", s.handleKindleSignIn)
+	mux.HandleFunc("POST /kindle/sign-in", s.handleKindleSignIn)
+	mux.HandleFunc("POST /kindle/sign-out", s.handleKindleSignOut)
+
+	mux.HandleFunc("GET /api/kindle", reqSess(s.handleKindleAvailability))
+	mux.HandleFunc("POST /api/books/{id}/send-to-kindle", reqSess(s.handleSendToKindle))
 
 	// Books uploads, covers, downloads, files
 	mux.HandleFunc("POST /api/books/upload", reqSess(s.handleUploadBooks))

@@ -75,6 +75,23 @@ Experimental ChatGPT spine generation uses one shared connection configured unde
 
 The Docker image runs as non-root user `delb` (UID `1001`, GID `1001`) by default and includes a writable `/tmp` directory (`1777`). Make sure that the mounted writable directories allow UID/GID `1001` to write, or run the container with a matching `--user` value. Library storage also requires working SQLite locking semantics. See [filesystem requirements](storage-recovery.md#ownership-and-filesystem-requirements) and [Unraid setup](docker.md#unraid-setup).
 
+## Send to Kindle
+
+Configure these environment variables on the Delb server or container, then restart it. Choose an SMTP relay that can send on behalf of the address you set in `DELB_KINDLE_FROM`.
+
+| Variable                         | Value                                                                                                                                                                              |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DELB_KINDLE_SMTP_HOST`          | Hostname of the SMTP relay. Leave it empty to disable email delivery.                                                                                                              |
+| `DELB_KINDLE_SMTP_PORT`          | Defaults to `587` with required STARTTLS. Use `465` for implicit TLS. Other ports require STARTTLS.                                                                                |
+| `DELB_KINDLE_FROM`               | Single authorized sender email address.                                                                                                                                            |
+| `DELB_KINDLE_SMTP_USER`          | Username for SMTP PLAIN authentication over TLS. Omit it for a relay that authorizes the server without a login.                                                                   |
+| `DELB_KINDLE_SMTP_PASSWORD`      | Password or app password. Set it together with the username and keep it in the host's server-side environment or secrets configuration.                                            |
+| `DELB_KINDLE_MAX_ATTACHMENT_MIB` | Maximum size of the original file. Defaults to 17 MiB and accepts 1–34 MiB. Choose a value that fits your relay's message limit after base64 adds about 37% and MIME adds headers. |
+
+Each reader adds the configured sender to their Amazon approved list. See the [reader setup](../using/reading.md#send-a-book-to-kindle) and [Amazon's email requirements](https://digprjsurvey.amazon.com/csad/help/node/G7NECT4B4ZWHQ8WV).
+
+The Kindle browser view is available at `/kindle` with or without SMTP. Serve it over the same reachable HTTPS address that you use for Delb.
+
 ## Initialize an installation
 
 1. Prepare persistent storage for `/app/data` and `/app/library`.

@@ -176,6 +176,9 @@ function mountBookDetail(opts: {
     '~/components/BookCover.vue': stubModule('book-cover'),
     '~/components/Books/BookNotes.vue': stubModule('book-notes'),
     '~/components/Books/BookReviewEditor.vue': stubModule('book-review-editor'),
+    '~/components/Books/BookSendToKindle.vue': stubModule(
+      'book-send-to-kindle',
+    ),
     '~/components/Books/BookShareMenu.vue': stubModule('book-share-menu'),
     '~/components/Books/BookPersonalShelves.vue': stubModule(
       'book-personal-shelves',

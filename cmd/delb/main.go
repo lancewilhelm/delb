@@ -25,6 +25,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/dropbox"
 	"github.com/lancewilhelm/delb/internal/goodreads"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/kindle"
 	"github.com/lancewilhelm/delb/internal/logging"
 	"github.com/lancewilhelm/delb/internal/mcp"
 	"github.com/lancewilhelm/delb/internal/proxy"
@@ -176,11 +177,17 @@ func main() {
 		Logger:      rootLogger.With("component", "users"),
 	})
 
+	kindleSMTP, err := kindle.LoadSMTP()
+	if err != nil {
+		logger.Error("Send to Kindle disabled because of invalid SMTP configuration", "error", err)
+	}
+
 	booksSvc := books.NewService(books.ServiceOptions{
 		DB:          opened.DB,
 		AuthService: authSvc,
 		LibraryDir:  cfg.LibraryDir,
 		Logger:      rootLogger.With("component", "books"),
+		KindleSMTP:  kindleSMTP,
 	})
 
 	bookshelfSvc := bookshelf.NewService(bookshelf.ServiceOptions{

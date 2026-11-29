@@ -35,6 +35,22 @@ Scroll continuously between pages, use the page controls to jump, and use the pl
 
 ![PDF reader with page navigation and zoom](../images/pdf-reader.png)
 
+## Send a book to Kindle
+
+1. Find your device's Send to Kindle email under **Manage Your Content and Devices → Preferences → Personal Document Settings** in Amazon.
+2. Add the sender address that your Delb host uses to Amazon's **Approved Personal Document Email List**. The host needs to [configure a mail relay](../hosting/README.md#send-to-kindle) first.
+3. In Delb, open **Settings → Connections → Kindle** and save your device's email address.
+4. Open a book with an EPUB or PDF and select **Send to Kindle**. Choose the file and confirm the address.
+5. When Delb says that the mail server accepted the book, connect your Kindle to Wi-Fi and sync. Amazon can take time to process the file and may email you if it needs confirmation.
+
+For files that exceed your host's email limit, download the EPUB or PDF on a phone or computer and upload it through [Amazon Send to Kindle](https://www.amazon.com/sendtokindle).
+
+### Use the Kindle browser
+
+On your Kindle, open **Web Browser** from the home menu and enter your Delb address. Delb opens the Kindle view when the browser identifies itself as a Kindle. You can also open and bookmark your Delb address with `/kindle` at the end.
+
+Sign in with your usual Delb account. Search for a title or author, open a book, then choose a download or send it to your Kindle. The Kindle browser view uses simple pages with standard links and forms. The **Full site** link opens the usual Delb app.
+
 ## Mark available copies
 
 On the book details page, use the physical copy and audiobook copy switches under **Files and copies**. Editors and Admins can change these marks. Everyone who can see the book sees the same marks. An unmarked copy does not mean that no copy exists. These marks do not add files or audiobook playback.
