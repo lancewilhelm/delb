@@ -33,7 +33,8 @@ test('system changes, previews, fixed selection and resuming system resolve thro
       exports: composableModule.exports,
       require: (name: string) => {
         if (name === 'vue') return { computed, ref };
-        if (name === '~/stores/userSettings') return { useUserSettingsStore: () => store };
+        if (name === '~/stores/userSettings')
+          return { useUserSettingsStore: () => store };
         if (name === '~/utils/themePreference') return { resolveTheme };
         throw new Error(`Unexpected import: ${name}`);
       },
@@ -64,8 +65,10 @@ test('system changes, previews, fixed selection and resuming system resolve thro
       exports: pluginModule.exports,
       require: (name: string) => {
         if (name === 'vue') return { watch };
-        if (name === '~/stores/userSettings') return { useUserSettingsStore: () => store };
-        if (name === '~/composables/useThemeAppearance') return { useThemeAppearance: () => appearance };
+        if (name === '~/stores/userSettings')
+          return { useUserSettingsStore: () => store };
+        if (name === '~/composables/useThemeAppearance')
+          return { useThemeAppearance: () => appearance };
         if (name === '~/utils/theme') {
           return {
             loadTheme: (theme: string) => {
@@ -108,6 +111,11 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
     rel: string;
     href: string;
     textContent: string;
+    attributes: Set<string>;
+    setAttribute: (name: string, value: string) => void;
+    removeAttribute: (name: string) => void;
+    onload?: () => void;
+    onerror?: () => void;
     remove: () => void;
   };
 
@@ -140,6 +148,13 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
           rel: '',
           href: '',
           textContent: '',
+          attributes: new Set(),
+          setAttribute(name) {
+            this.attributes.add(name);
+          },
+          removeAttribute(name) {
+            this.attributes.delete(name);
+          },
           remove() {
             const idx = elements.indexOf(el);
             if (idx >= 0) elements.splice(idx, 1);
@@ -164,6 +179,7 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
     return {
       themeEl: elements.find((el) => el.id === 'currentTheme'),
       fontEl: elements.find((el) => el.id === 'currentFontFamilyStyle'),
+      canvasEl: elements.find((el) => el.id === 'startupCanvas'),
     };
   }
 
@@ -198,6 +214,23 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
   const darkPreset = runBoot({ stored: customStored, dark: true });
   assert.equal(darkPreset.themeEl?.tagName, 'LINK');
   assert.equal(darkPreset.themeEl?.href, '/css/themes/guage_dark.css');
+  assert.match(
+    darkPreset.canvasEl?.textContent ?? '',
+    /var\(--bg-color, #1b1b1b\)/,
+  );
+  assert.match(
+    lightCustom.canvasEl?.textContent ?? '',
+    /var\(--bg-color, #123456\)/,
+  );
+  assert.equal(darkPreset.themeEl?.attributes.has('data-boot-loading'), true);
+  darkPreset.themeEl?.onload?.();
+  assert.equal(darkPreset.themeEl?.attributes.has('data-boot-loading'), false);
+  const failedPreset = runBoot({ dark: true });
+  failedPreset.themeEl?.onerror?.();
+  assert.equal(
+    failedPreset.themeEl?.attributes.has('data-boot-loading'),
+    false,
+  );
 
   // Auth routes keep default Geist font
   const loginBoot = runBoot({ stored: customStored, pathname: '/login' });
@@ -241,6 +274,10 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
     userAgent: 'Mozilla/5.0 (iPhone)',
   });
   assert.equal(mobileBoot.themeEl?.href, '/css/themes/nord.css');
+  assert.match(
+    mobileBoot.canvasEl?.textContent ?? '',
+    /var\(--bg-color, #242933\)/,
+  );
   assert.match(
     mobileBoot.fontEl?.textContent ?? '',
     /font-family: Katagami Text !important/,

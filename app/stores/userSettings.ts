@@ -141,6 +141,8 @@ export interface MobileSettingsConfig {
 }
 
 export interface UserSettings extends BaseUserSettings {
+  /** Dashboard-only book exclusions shared across device profiles. */
+  dashboardHiddenBooks: Record<string, true>;
   mobile: MobileSettingsConfig;
 }
 
@@ -207,6 +209,7 @@ function getDefaultSettings(): UserSettings {
   const base = getBaseDefaults();
   return {
     ...base,
+    dashboardHiddenBooks: {},
     mobile: {
       enabled: false,
       searchButton: true,
@@ -421,6 +424,15 @@ function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
   return {
     ...merged,
     ...normalizedBase,
+    dashboardHiddenBooks: Object.fromEntries(
+      Object.entries(
+        isPlainObject(merged.dashboardHiddenBooks)
+          ? merged.dashboardHiddenBooks
+          : {},
+      ).flatMap(([id, hidden]) =>
+        hidden === true ? [[id, true] as const] : [],
+      ),
+    ),
     mobile: {
       enabled: !!mobileBase.enabled,
       searchButton: !!mobileBase.searchButton,
@@ -430,7 +442,7 @@ function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
 }
 
 function getBaseSettings(settings: UserSettings): BaseUserSettings {
-  const { mobile, ...base } = settings;
+  const { dashboardHiddenBooks, mobile, ...base } = settings;
   return base;
 }
 
@@ -509,6 +521,10 @@ export const useUserSettingsStore = defineStore(
   'userSettings',
   () => {
     const settings = ref<UserSettings>(getDefaultSettings());
+    const dashboardHiddenBookWrites = ref(0);
+    const dashboardHiddenBooksSaving = computed(
+      () => dashboardHiddenBookWrites.value > 0,
+    );
     let editBase: UserSettings | null = null;
     let acknowledgedRevision = 0;
     const isMobile = useIsMobileDevice();
@@ -683,6 +699,26 @@ export const useUserSettingsStore = defineStore(
       }
     }
 
+    async function setDashboardBookHidden(bookId: string, hidden: boolean) {
+      const choices = { ...settings.value.dashboardHiddenBooks };
+      if (Object.hasOwn(choices, bookId) === hidden) return;
+
+      editBase ??= cloneValue(settings.value);
+      if (!hidden) delete choices[bookId];
+      dashboardHiddenBookWrites.value++;
+      settings.value = {
+        ...settings.value,
+        dashboardHiddenBooks: hidden ? { ...choices, [bookId]: true } : choices,
+      };
+      updatedAt.value = nextSettingsRevision(updatedAt.value);
+      synced.value = false;
+      try {
+        await flushPush();
+      } finally {
+        dashboardHiddenBookWrites.value--;
+      }
+    }
+
     function setMobileEnabled(
       enabled: boolean,
       opts?: { immediate?: boolean },
@@ -847,6 +883,8 @@ export const useUserSettingsStore = defineStore(
       synced,
       updateSettings,
       updateSettingAtPath,
+      dashboardHiddenBooksSaving,
+      setDashboardBookHidden,
       settingRef,
       mobileSettingRef,
       setMobileEnabled,

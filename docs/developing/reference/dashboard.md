@@ -17,6 +17,12 @@ The toggle uses the same option buttons as Appearance. In the shared header, Sea
 
 The hero has no card or border. Its text sits on the page background, and the art fades out at its edges. On narrow screens the text comes first and the art or the books in progress follow below it; the Reading view hides the dimmed art there.
 
+The wide layout reserves the same space for text and art in both views. In browsers with View Transitions, the dashboard crossfades when the reader selects either view. The switch is immediate with reduced motion enabled.
+
+**Appearance → Dashboard → Reading backdrop** sets the opacity of the softened Library art behind books in progress. The active device profile saves the percentage as `dashboard.readingBackdropOpacity`, which defaults to 18. A value of 0 makes the backdrop transparent. Narrow layouts omit the backdrop.
+
+The **Dashboard** control on book details writes the reader's private `dashboardHiddenBooks` preference. The preference applies to both device profiles. Overview lists, recent pages, and dashboard shelf art filter these IDs before limiting or sampling entries. Totals, facts, and year-in-reading summaries count all books the reader can see under their tag visibility rules. Books, search, the To be read queue, and personal Shelf pages retain the book.
+
 The author and series counts come from the books that the reader can see. A count of zero is left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.
 
 Each book in progress shows its cover, title, authors, when progress was last recorded, and its progress. The book opens its detail page. A **Read** button appears only when the book has an ebook file. When nothing is in progress, the Reading view shows the top three books of the To be read queue with their queue positions instead.
@@ -31,7 +37,7 @@ Pile drops books picked at random from the library into a draggable pile: 24 by 
 
 Shelf stands the most recently added books, newest first, in one row on a plain ground drawn from the theme's colors. The row fades out at every edge. It draws the bookshelf's own spines (spine artwork, or a colored spine with the title and author), sized the way the bookshelf sizes them, and never larger than on the bookshelf. On wide screens the row is aligned to its right edge, so a longer row looks like it continues; on narrow screens the row is centered, and a longer row runs past both edges. The page loads more books while the row has room. **Spine art only**, shown while Shelf is chosen, limits the shelf to books with spine artwork; a library without any says so in the hero.
 
-**Appearance → Dashboard → Wall motion** can set the Wall to **Drift up** (default **Off**). The grid then moves slowly upward along its columns, at a **Drift speed** from 1 to 10 (default 3, about 9 pixels per second). Each time a row leaves the top, a new row of older covers arrives at the bottom. The page fetches the next 45 covers about three rows before they are needed, and loops back to the newest once every visible book has been shown. Copies never touch, including where the list wraps. Drift stays off when the system asks for reduced motion and in the Reading view, and pauses while the hero is off screen or the tab is hidden. The ⋯ menu does not offer motion; the setting and the command palette's **dashboard › wall drift up** toggle do.
+**Appearance → Dashboard → Wall motion** can set the Wall to **Drift up** (default **Off**). The grid then moves slowly upward along its columns, at a **Drift speed** from 1 to 10 (default 3, about 9 pixels per second). Each time a row leaves the top, a new row of older covers arrives at the bottom. The page fetches the next 45 covers about three rows before they are needed, and loops back to the newest once every visible book has been shown. Copies never touch, including where the list wraps. Drift stays off when the system asks for reduced motion. It pauses in Reading, while the hero is off screen, or while the tab is hidden. Returning to Library resumes from the same spot. The ⋯ menu does not offer motion; the setting and the command palette's **dashboard › wall drift up** toggle do.
 
 Wall depends on how many recent covers the reader can see, so a small library never looks broken:
 
@@ -95,7 +101,9 @@ Unauthenticated requests return 401. An account whose tag visibility rules hide 
 
 `GET /api/dashboard/recent?offset=&spines=` pages through the same newest-first books after the overview's first 45, for a drifting wall or a Shelf. `spines=1` lists only books with spine artwork, from offset 0, for **Spine art only**. Each page holds up to 45 books, and a null `nextOffset` ends the list. An invalid offset, or a `spines` value other than `0` or `1`, returns 400.
 
-The shelf tiles use `GET /api/shelves?previews=25&pile=10`, with the reader's **Pile size** in place of 10. `previews=25` fills a Wall tile's 25 slots. `previews` accepts 1–25 and defaults to 4 (the Shelves page). Each preview includes the book's `spineRevision`, `pages`, `shelfWidth`, and `shelfHeight`. `pile` accepts 1–250; when it is present, each non-empty shelf includes a `pile` array of that many books picked at random. Without it the response has no `pile` field.
+The overview's `previewCounts` describes the books eligible for dashboard lists and samples. The original `counts` describes the books the reader can access.
+
+The shelf tiles use `GET /api/shelves?dashboard=1&previews=25&pile=10`, with the reader's **Pile size** in place of 10. `dashboard=1` filters the personal exclusions from previews and piles and returns the number of eligible books in `previewCount`. The shelf's `count` still includes every visible member. `previews=25` fills a Wall tile's 25 slots. `previews` accepts 1–25 and defaults to 4 (the Shelves page). Each preview includes the book's `spineRevision`, `pages`, `shelfWidth`, and `shelfHeight`. `pile` accepts 1–250. When it is present, each shelf with eligible books includes a random sample in `pile`.
 
 `GET /api/dashboard?shelf=&offset=` still returns counts and one paged shelf (`reading`, `finished` with a date, or `tbr`), twelve books per page. The dashboard page no longer uses it.
 

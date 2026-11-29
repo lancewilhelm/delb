@@ -296,6 +296,18 @@ test('drifting wall rows never place a cover next to a copy of itself', () => {
   assert.equal(wallBookIndex(1, 0, 7, 8, true, 7), 1);
 });
 
+test('reading backdrop preserves the old default and clamps percentages', () => {
+  const read = (value: unknown) =>
+    normalizeDashboardSettings({ readingBackdropOpacity: value })
+      .readingBackdropOpacity;
+  assert.equal(read(undefined), 18);
+  assert.equal(read(0), 0);
+  assert.equal(read(64.2), 64);
+  assert.equal(read(150), 100);
+  assert.equal(read(-1), 0);
+  assert.equal(read('50'), 18);
+});
+
 test('wall motion defaults off and drops unknown directions', () => {
   assert.equal(normalizeDashboardSettings({}).wallMotion, 'off');
   assert.equal(

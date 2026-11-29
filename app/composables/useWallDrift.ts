@@ -19,7 +19,7 @@ import {
  * full row, the offset drops back by that row and `rowStart` advances, so the
  * caller renders the grid one row further on. Vue patches the rows in the
  * same frame, so the swap is invisible. Drift stays off with reduced motion,
- * and pauses while the wall is off screen or the tab is hidden.
+ * and pauses while the wall is off screen, the tab is hidden, or Reading is open.
  */
 export function useWallDrift(options: {
   /** Element whose visibility pauses the drift. */
@@ -28,6 +28,7 @@ export function useWallDrift(options: {
   track: Ref<HTMLElement | null>;
   cols: Ref<number>;
   enabled: Ref<boolean>;
+  paused: Ref<boolean>;
   /** Speed along the wall's columns, in CSS pixels per second. */
   pxPerSecond: Ref<number>;
 }) {
@@ -71,7 +72,14 @@ export function useWallDrift(options: {
   }
 
   function start() {
-    if (raf || !active.value || !onScreen || !options.track.value) return;
+    if (
+      raf ||
+      !active.value ||
+      options.paused.value ||
+      !onScreen ||
+      !options.track.value
+    )
+      return;
     last = performance.now();
     raf = requestAnimationFrame(tick);
   }
@@ -95,6 +103,10 @@ export function useWallDrift(options: {
       stop();
       reset();
     }
+  });
+  watch(options.paused, (paused) => {
+    if (paused) stop();
+    else start();
   });
   // The wall's grid only exists in Wall mode.
   watch(options.track, (el) => {

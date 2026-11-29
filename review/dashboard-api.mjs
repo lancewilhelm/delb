@@ -251,6 +251,84 @@ try {
   assert.equal(restricted.data.data.counts.total, 2);
   assert.ok(!restricted.data.data.recent.some((book) => book.id === hidden));
   assert.ok(!recent.data.data.shelf.books.some((book) => book.id === hidden));
+
+  const shelf = await request('/api/shelves', a.cookie, 'POST', {
+    name: 'Dashboard preview shelf',
+  });
+  assert.equal(shelf.status, 200);
+  assert.equal(
+    (
+      await request(
+        `/api/shelves/${shelf.data.data.id}/books`,
+        a.cookie,
+        'POST',
+        {
+          action: 'add',
+          bookIds: [reading, newer],
+        },
+      )
+    ).status,
+    200,
+  );
+  const revision = Date.now();
+  const saveHidden = (dashboardHiddenBooks, updatedAt) =>
+    request('/api/settings/user', a.cookie, 'PUT', {
+      settings: { dashboardHiddenBooks },
+      updatedAt,
+    });
+  assert.equal(
+    (await saveHidden({ [reading]: true, [queued]: true }, revision)).data
+      .accepted,
+    true,
+  );
+
+  const personal = (await request('/api/dashboard/overview?pile=10', a.cookie))
+    .data.data;
+  assert.deepEqual(personal.counts, overview.data.data.counts);
+  assert.deepEqual(personal.facts, overview.data.data.facts);
+  assert.deepEqual(personal.year, overview.data.data.year);
+  assert.equal(personal.previewCounts.total, 4);
+  assert.deepEqual(personal.lists.reading, []);
+  assert.deepEqual(personal.lists.to_be_read, []);
+  assert.ok(
+    personal.piles.all.every((book) => ![reading, queued].includes(book.id)),
+  );
+  assert.equal(personal.piles.all.length, 4);
+  const filteredPage = (
+    await request('/api/dashboard/recent?offset=1', a.cookie)
+  ).data.data;
+  assert.deepEqual(
+    filteredPage.books.map((book) => book.id),
+    personal.recent.slice(1).map((book) => book.id),
+  );
+  const dashboardShelves = (
+    await request('/api/shelves?dashboard=1&pile=5', a.cookie)
+  ).data.data.shelves;
+  assert.equal(dashboardShelves[0].count, 2);
+  assert.equal(dashboardShelves[0].previewCount, 1);
+  assert.deepEqual(
+    dashboardShelves[0].previews.map((book) => book.id),
+    [newer],
+  );
+  assert.deepEqual(
+    dashboardShelves[0].pile.map((book) => book.id),
+    [newer],
+  );
+  const regularShelves = (await request('/api/shelves', a.cookie)).data.data
+    .shelves;
+  assert.ok(regularShelves[0].previews.some((book) => book.id === reading));
+  assert.equal((await request(`/api/books/${reading}`, a.cookie)).status, 200);
+  const unchangedOther = (await request('/api/dashboard/overview', b.cookie))
+    .data.data;
+  assert.ok(unchangedOther.recent.some((book) => book.id === reading));
+  assert.equal((await saveHidden({}, revision + 1)).data.accepted, true);
+  const restored = (await request('/api/dashboard/overview', a.cookie)).data
+    .data;
+  assert.deepEqual(
+    restored.lists.reading.map((book) => book.id),
+    [reading],
+  );
+
   console.log(
     'PASS dashboard API: auth, validation, tag visibility, finish-date order, overview lists, private reading history, revoked access, and deferred favorites',
   );

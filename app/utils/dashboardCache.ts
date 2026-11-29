@@ -5,6 +5,7 @@ export type DashboardShelfSummary = {
   id: string;
   name: string;
   count: number;
+  previewCount?: number;
   previews: DashboardShelfPreview[];
   /** Random sample for Pile art (`?pile=`); absent for an empty shelf. */
   pile?: DashboardShelfPreview[];
@@ -20,8 +21,8 @@ export type DashboardShelfPreview = {
   shelfHeight?: number | null;
 };
 
-const STORAGE_PREFIX = 'delb.dashboardCache.v2:';
-const LEGACY_PREFIXES = ['delb.dashboardCache.v1:'];
+const STORAGE_PREFIX = 'delb.dashboardCache.v3:';
+const LEGACY_PREFIXES = ['delb.dashboardCache.v1:', 'delb.dashboardCache.v2:'];
 const MAX_ENTRIES = 24;
 
 type CacheEntry<T> = { data: T; cachedAt: number };

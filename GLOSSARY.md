@@ -87,6 +87,12 @@ A reader's optional, private note explaining a book's place in their TBR queue. 
 **Dashboard view**:
 The part of the dashboard that leads: the Library view, which describes the library as a whole, or the Reading view, which shows the reader's books in progress and what is next. Each reader's last choice is remembered.
 
+**Reading backdrop**:
+The softened Library art behind books in progress on the wide Reading view. The reader can adjust its visibility or make it fully transparent.
+
+**Hide from dashboard**:
+A reader's personal choice to omit a book from dashboard artwork and lists while keeping it in dashboard totals and in Books.
+
 **Book view**:
 A presentation of books as a grid of cover cards, a list of rows, or a bookshelf.
 

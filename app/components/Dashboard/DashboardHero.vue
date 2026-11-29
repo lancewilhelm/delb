@@ -17,6 +17,7 @@ import {
   wallBookIndex,
   wallDriftPxPerSecond,
   DEFAULT_WALL_DRIFT_SPEED,
+  DEFAULT_READING_BACKDROP_OPACITY,
   AUTO_LIBRARY_PILE,
   AUTO_LIBRARY_PILE_NARROW,
   pileCoverHeight,
@@ -39,6 +40,8 @@ const props = defineProps<{
   /** Which view leads: the library, or the reader's own reading. */
   view: DashboardView;
   counts: DashboardCounts | null;
+  /** Library books eligible to appear in dashboard art. */
+  previewTotal?: number;
   facts?: DashboardFacts;
   year?: DashboardYear;
   /** Books in progress, most recent first. */
@@ -65,6 +68,7 @@ const props = defineProps<{
   shelfSpinesOnly?: boolean;
   /** Pile, Wall, or Shelf, from the reader's dashboard settings. */
   libraryArt: LibraryArtStyle;
+  readingBackdropOpacity?: number;
   /** Whether the wall drifts (Appearance → Dashboard). */
   wallMotion: WallMotion;
   /** Drift speed level, 1–10. */
@@ -95,13 +99,18 @@ const { canEditCatalog } = useAuth();
 
 const isReading = computed(() => props.view === 'reading');
 const total = computed(() => props.counts?.total ?? null);
+const previewTotal = computed(() => props.previewTotal ?? total.value ?? 0);
+const backdropOpacity = computed(
+  () =>
+    (props.readingBackdropOpacity ?? DEFAULT_READING_BACKDROP_OPACITY) / 100,
+);
 
 // A pile or a shelf looks natural at any size; the wall switches layout for
 // small libraries.
 const mode = computed(() => {
   if (!props.counts) return props.libraryArt;
   if (props.libraryArt === 'pile' && props.recent.length) return 'pile';
-  if (props.libraryArt === 'shelf' && props.counts.total) return 'shelf';
+  if (props.libraryArt === 'shelf' && previewTotal.value) return 'shelf';
   return heroArtMode(props.recent.length);
 });
 
@@ -139,9 +148,8 @@ const drift = useWallDrift({
   wall: wallEl,
   track: trackEl,
   cols: wallCols,
-  enabled: computed(
-    () => props.wallMotion === 'up' && isWall.value && !isReading.value,
-  ),
+  enabled: computed(() => props.wallMotion === 'up' && isWall.value),
+  paused: isReading,
   pxPerSecond: computed(() =>
     wallDriftPxPerSecond(props.wallDriftSpeed ?? DEFAULT_WALL_DRIFT_SPEED),
   ),
@@ -177,14 +185,22 @@ const wall = computed(() => {
 
 // Ask for the next page of covers about three rows before the drift needs it.
 watch(
-  [drift.active, drift.rowStart, wallStart, () => props.recent.length],
+  [
+    drift.active,
+    drift.rowStart,
+    isReading,
+    wallStart,
+    () => props.recent.length,
+  ],
   () => {
-    if (!drift.active.value || mode.value !== 'wall') return;
+    if (isReading.value || !drift.active.value || mode.value !== 'wall') return;
     const needed =
       wallStart.value +
       (drift.rowStart.value + wallRows.value + 3) * wallCols.value;
-    const total = props.counts?.total ?? 0;
-    if (needed >= props.recent.length && props.recent.length < total)
+    if (
+      needed >= props.recent.length &&
+      props.recent.length < previewTotal.value
+    )
       emit('need-more');
   },
   { immediate: true },
@@ -207,6 +223,8 @@ const ghostPile = [
 const factParts = computed(() => libraryFactParts(props.facts));
 const libraryNote = computed(() => {
   if (!props.counts) return '';
+  if (props.counts.total && previewTotal.value === 0)
+    return 'All books are hidden from the dashboard.';
   if (mode.value === 'empty')
     return canEditCatalog.value
       ? 'Add a book or import a folder to start your library.'
@@ -233,6 +251,12 @@ const yearRuns = computed(() => yearInReadingRuns(props.year));
 const queueCount = computed(() => props.counts?.to_be_read ?? 0);
 const readingNote = computed(() => {
   if (!props.counts || props.reading.length) return '';
+  if (props.counts.reading)
+    return props.upNext.length
+      ? 'Books in progress are hidden. These are next in your queue.'
+      : 'Books in progress are hidden from the dashboard.';
+  if (!props.upNext.length && queueCount.value)
+    return 'Books in your queue are hidden from the dashboard.';
   return props.upNext.length
     ? 'Nothing in progress. These are next in your queue.'
     : 'Nothing in progress. Mark a book Reading or To be read and it shows up here.';
@@ -339,7 +363,12 @@ function count(value: number | null) {
     </div>
 
     <div class="hero-stage">
-      <div class="hero-art" aria-hidden="true" :inert="isReading || undefined">
+      <div
+        class="hero-art"
+        :style="{ '--reading-backdrop-opacity': backdropOpacity }"
+        aria-hidden="true"
+        :inert="isReading || undefined"
+      >
         <template v-if="mode === 'pile'">
           <!-- Wait for the hero's width, so a narrow pile drops only once. -->
           <DashboardPile
@@ -403,17 +432,15 @@ function count(value: number | null) {
         </svg>
       </div>
 
-      <Transition name="hero-front">
-        <div v-if="isReading && front.length" class="hero-front">
-          <DashboardReadingBook
-            v-for="item in front"
-            :key="item.book.id"
-            :book="item.book"
-            :rank="item.rank"
-            @status-change="emit('status-change', $event)"
-          />
-        </div>
-      </Transition>
+      <div v-if="isReading && front.length" class="hero-front">
+        <DashboardReadingBook
+          v-for="item in front"
+          :key="item.book.id"
+          :book="item.book"
+          :rank="item.rank"
+          @status-change="emit('status-change', $event)"
+        />
+      </div>
 
       <DashboardArtMenu
         v-if="total && !isReading"
@@ -428,12 +455,11 @@ function count(value: number | null) {
 
 <style scoped>
 .hero {
+  --hero-art-height: 460px;
   position: relative;
   display: grid;
-  /* The text column is only as wide as its content, so the art starts close
-     to the numbers. */
-  grid-template-columns: fit-content(380px) minmax(0, 1fr);
-  min-height: 460px;
+  grid-template-columns: clamp(14rem, 26%, 20rem) minmax(0, 1fr);
+  min-height: var(--hero-art-height);
   container-type: inline-size;
 }
 
@@ -495,6 +521,9 @@ function count(value: number | null) {
 .hero-fact {
   white-space: nowrap;
 }
+.is-reading .hero-fact {
+  white-space: normal;
+}
 .hero-facts b {
   font-weight: 500;
   color: var(--contrast-text-color);
@@ -549,13 +578,11 @@ function count(value: number | null) {
   position: absolute;
   /* The art spills a little past the content edge on wide screens. */
   inset: 0 -40px 0 0;
+  height: var(--hero-art-height);
   z-index: 0;
-  transition:
-    opacity 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
-    filter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .is-reading .hero-art {
-  opacity: 0.18;
+  opacity: var(--reading-backdrop-opacity);
   filter: saturate(0.6) blur(1px);
   pointer-events: none;
 }
@@ -666,35 +693,6 @@ function count(value: number | null) {
 .hero-front > :nth-child(3) :deep(.reading-book-cover) {
   transform: rotate(2deg);
 }
-.hero-front-enter-active,
-.hero-front-leave-active {
-  transition:
-    opacity 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
-    transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.hero-front-enter-from {
-  opacity: 0;
-  transform: translateY(18px) scale(0.98);
-}
-.hero-front-leave-to {
-  opacity: 0;
-  transform: translateY(8px);
-}
-.hero-front-leave-active {
-  position: absolute;
-  inset: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-art,
-  .hero-front-enter-active,
-  .hero-front-leave-active {
-    transition: opacity 0.2s linear;
-  }
-  .hero-front-enter-from,
-  .hero-front-leave-to {
-    transform: none;
-  }
-}
 
 /* The ⋯ menu shows on hover/focus; touch screens always show it. */
 .hero :deep(.art-menu) {
@@ -721,6 +719,7 @@ function count(value: number | null) {
 }
 .hero.is-narrow .hero-art {
   right: 0;
+  height: auto;
 }
 .hero.is-narrow .hero-fade {
   inset: -16px 0;

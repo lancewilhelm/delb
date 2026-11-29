@@ -1,4 +1,9 @@
 import { fontFamilyOptions } from './fontFamilies';
+import themes from '../assets/json/themes.json';
+
+const presetCanvasColors = Object.fromEntries(
+  themes.map(({ name, bgColor, textColor }) => [name, [bgColor, textColor]]),
+);
 
 /**
  * Builds the synchronous inline `<head>` script that applies persisted theme
@@ -23,6 +28,7 @@ export function buildSpaBootScript(): string {
       errorColor: '#883333'
     };
     var allowedFonts = ${JSON.stringify(fontFamilyOptions)};
+    var presetCanvasColors = ${JSON.stringify(presetCanvasColors)};
     var parsed = null;
     try {
       var raw = localStorage.getItem('delb.userSettings');
@@ -66,12 +72,20 @@ export function buildSpaBootScript(): string {
 
     var head = document.head;
     if (head) {
+      var fallback = presetCanvasColors[isDark ? defaults.dark : defaults.light];
+      var canvas = Object.prototype.hasOwnProperty.call(presetCanvasColors, theme)
+        ? presetCanvasColors[theme]
+        : fallback;
+      var canvasBg = normHex(canvas[0], fallback[0]);
+      var canvasText = normHex(canvas[1], fallback[1]);
       var existingTheme = document.getElementById('currentTheme');
       if (existingTheme) existingTheme.remove();
       if (theme === 'custom') {
         var src = active.customTheme && typeof active.customTheme === 'object' ? active.customTheme : {};
         var bg = normHex(src.bgColor, defaultCustom.bgColor);
         var text = normHex(src.textColor, defaultCustom.textColor);
+        canvasBg = bg;
+        canvasText = text;
         var main = normHex(src.mainColor, defaultCustom.mainColor);
         var sub = normHex(src.subColor, defaultCustom.subColor);
         var subAlt = normHex(src.subAltColor, defaultCustom.subAltColor);
@@ -85,8 +99,19 @@ export function buildSpaBootScript(): string {
         linkEl.id = 'currentTheme';
         linkEl.rel = 'stylesheet';
         linkEl.href = '/css/themes/' + theme + '.css';
+        linkEl.setAttribute('data-boot-loading', '');
+        linkEl.onload = linkEl.onerror = function () {
+          linkEl.removeAttribute('data-boot-loading');
+        };
         head.appendChild(linkEl);
       }
+
+      var canvasEl = document.createElement('style');
+      canvasEl.id = 'startupCanvas';
+      canvasEl.textContent =
+        'html{background:var(--bg-color, ' + canvasBg + ');color:var(--text-color, ' + canvasText + ')}' +
+        'html:has(#currentTheme[data-boot-loading]) #app{visibility:hidden}';
+      head.appendChild(canvasEl);
 
       var pathname = typeof location !== 'undefined' ? location.pathname : '';
       var isAuthRoute = pathname === '/login' || pathname === '/register';

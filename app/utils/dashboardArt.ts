@@ -102,12 +102,15 @@ export function wallDriftPxPerSecond(level: number): number {
 /** Which view leads the dashboard. */
 export const DASHBOARD_VIEWS = ['library', 'reading'] as const;
 export type DashboardView = (typeof DASHBOARD_VIEWS)[number];
+export const DEFAULT_READING_BACKDROP_OPACITY = 18;
 
 export type DashboardSettings = {
   /** The view the reader last chose with the dashboard's toggle. */
   view: DashboardView;
   /** Library view art. */
   libraryArt: LibraryArtStyle;
+  /** Art visibility behind the Reading view, as a percentage. */
+  readingBackdropOpacity: number;
   /** Whether the All books wall slowly drifts, and which way. */
   wallMotion: WallMotion;
   /** Drift speed level, from 1 (slowest) to 10. */
@@ -132,6 +135,7 @@ export function defaultDashboardSettings(): DashboardSettings {
   return {
     view: 'library',
     libraryArt: 'pile',
+    readingBackdropOpacity: DEFAULT_READING_BACKDROP_OPACITY,
     wallMotion: 'off',
     wallDriftSpeed: DEFAULT_WALL_DRIFT_SPEED,
     pileSize: 'auto',
@@ -174,6 +178,11 @@ export function normalizeDashboardSettings(value: unknown): DashboardSettings {
   }
   return {
     view: DASHBOARD_VIEWS.find((view) => view === source.view) ?? defaults.view,
+    readingBackdropOpacity:
+      typeof source.readingBackdropOpacity === 'number' &&
+      Number.isFinite(source.readingBackdropOpacity)
+        ? Math.min(100, Math.max(0, Math.round(source.readingBackdropOpacity)))
+        : defaults.readingBackdropOpacity,
     libraryArt: (LIBRARY_ART_STYLES as readonly unknown[]).includes(
       source.libraryArt,
     )

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -484,6 +485,8 @@ type ShelfSummaryDTO struct {
 	Name     string            `json:"name"`
 	Count    int               `json:"count"`
 	Previews []ShelfPreviewDTO `json:"previews"`
+	// PreviewCount counts the books eligible for dashboard art when requested.
+	PreviewCount *int `json:"previewCount,omitempty"`
 	// Pile is a random sample of the shelf's books for the dashboard's Pile
 	// card art. It is present only when the request asks for one.
 	Pile []ShelfPreviewDTO `json:"pile,omitempty"`
@@ -500,18 +503,29 @@ const (
 
 // ListShelves returns all personal shelves owned by userID with visible counts and previews.
 func (s *Service) ListShelves(ctx context.Context, userID string) ([]ShelfSummaryDTO, error) {
-	return s.ListShelvesWithPreviews(ctx, userID, defaultShelfPreviews, 0)
+	return s.listShelvesWithPreviews(ctx, userID, defaultShelfPreviews, 0, false)
 }
 
-// ListShelvesWithPreviews is ListShelves with up to previewLimit preview books
+// listShelvesWithPreviews is ListShelves with up to previewLimit preview books
 // per shelf and, when pileLimit is positive, a random sample of up to
 // pileLimit books per shelf.
-func (s *Service) ListShelvesWithPreviews(ctx context.Context, userID string, previewLimit, pileLimit int) ([]ShelfSummaryDTO, error) {
+func (s *Service) listShelvesWithPreviews(ctx context.Context, userID string, previewLimit, pileLimit int, dashboard bool) ([]ShelfSummaryDTO, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	hidden := map[string]bool{}
+	if dashboard {
+		ids, err := library.DashboardHiddenBookIDs(ctx, tx, userID)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			hidden[id] = true
+		}
+	}
 
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, name FROM personal_shelves WHERE owner_id = ? ORDER BY created_at ASC, id ASC
@@ -545,6 +559,17 @@ func (s *Service) ListShelvesWithPreviews(ctx context.Context, userID string, pr
 		if err != nil {
 			return nil, err
 		}
+		count := len(vis)
+		if len(hidden) > 0 {
+			vis = slices.DeleteFunc(vis, func(book personalShelfVisibleRow) bool {
+				return hidden[book.ID]
+			})
+		}
+		var previewCount *int
+		if dashboard {
+			shown := len(vis)
+			previewCount = &shown
+		}
 		limit := len(vis)
 		if limit > previewLimit {
 			limit = previewLimit
@@ -561,11 +586,12 @@ func (s *Service) ListShelvesWithPreviews(ctx context.Context, userID string, pr
 			}
 		}
 		out = append(out, ShelfSummaryDTO{
-			ID:       b.id,
-			Name:     b.name,
-			Count:    len(vis),
-			Previews: previews,
-			Pile:     pile,
+			ID:           b.id,
+			Name:         b.name,
+			Count:        count,
+			PreviewCount: previewCount,
+			Previews:     previews,
+			Pile:         pile,
 		})
 	}
 	if err := tx.Commit(); err != nil {
@@ -596,7 +622,7 @@ func (s *Service) handleListShelves(w http.ResponseWriter, r *http.Request) {
 		}
 		pile = n
 	}
-	out, err := s.ListShelvesWithPreviews(r.Context(), userID, previews, pile)
+	out, err := s.listShelvesWithPreviews(r.Context(), userID, previews, pile, r.URL.Query().Get("dashboard") == "1")
 	if err != nil {
 		s.writeErr(w, "GET /api/shelves failed", err)
 		return
