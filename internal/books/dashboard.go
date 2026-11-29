@@ -3,6 +3,7 @@ package books
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,6 +95,16 @@ var dashboardStatusLists = []struct {
 // the reader's tag visibility rules allow.
 func dashboardVisibility(userID string) (string, []any) {
 	return library.VisibleBookFilter("b"), []any{userID}
+}
+
+func (s *Service) dashboardPreviewVisibility(ctx context.Context, userID string) (string, []any, error) {
+	clause, args := dashboardVisibility(userID)
+	hidden, err := library.DashboardHiddenBookIDs(ctx, s.db, userID)
+	if err != nil || len(hidden) == 0 {
+		return clause, args, err
+	}
+	ids, err := json.Marshal(hidden)
+	return clause + ` AND b.id NOT IN (SELECT value FROM json_each(?))`, append(args, string(ids)), err
 }
 
 func (s *Service) dashboardCounts(ctx context.Context, userID, visClause string, visArgs []any) (map[string]int, error) {
@@ -375,19 +386,32 @@ func (s *Service) handleGetDashboardOverview(w http.ResponseWriter, r *http.Requ
 		s.writeErrWithFallback(w, "GET /api/dashboard/overview year failed", failMsg, err)
 		return
 	}
-	recent, err := s.queryDashboardBooks(ctx, userID, visClause, visArgs, `1 = 1`, nil, dashboardRecentOrder, dashboardRecentLimit, 0)
+	previewClause, previewArgs, err := s.dashboardPreviewVisibility(ctx, userID)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/dashboard/overview preferences failed", failMsg, err)
+		return
+	}
+	previewCounts := counts
+	if previewClause != visClause {
+		previewCounts, err = s.dashboardCounts(ctx, userID, previewClause, previewArgs)
+		if err != nil {
+			s.writeErrWithFallback(w, "GET /api/dashboard/overview preview counts failed", failMsg, err)
+			return
+		}
+	}
+	recent, err := s.queryDashboardBooks(ctx, userID, previewClause, previewArgs, `1 = 1`, nil, dashboardRecentOrder, dashboardRecentLimit, 0)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/dashboard/overview recent failed", failMsg, err)
 		return
 	}
 	// sample returns a random selection of the books matching filter, in random order.
 	sample := func(filter string, limit int) ([]dashboardBook, error) {
-		sampleSQL, sampleArgs := dashboardSampleFilter(userID, visClause, visArgs, filter, limit)
-		return s.queryDashboardBooks(ctx, userID, visClause, visArgs, sampleSQL, sampleArgs, `RANDOM()`, limit, 0)
+		sampleSQL, sampleArgs := dashboardSampleFilter(userID, previewClause, previewArgs, filter, limit)
+		return s.queryDashboardBooks(ctx, userID, previewClause, previewArgs, sampleSQL, sampleArgs, `RANDOM()`, limit, 0)
 	}
 	piles := make(map[string][]dashboardBook, len(dashboardStatusLists)+1)
 	piles["all"] = []dashboardBook{}
-	if counts["total"] > 0 {
+	if previewCounts["total"] > 0 {
 		if piles["all"], err = sample(`1 = 1`, libraryPile); err != nil {
 			s.writeErrWithFallback(w, "GET /api/dashboard/overview pile failed", failMsg, err)
 			return
@@ -396,8 +420,8 @@ func (s *Service) handleGetDashboardOverview(w http.ResponseWriter, r *http.Requ
 	lists := make(map[string][]dashboardBook, len(dashboardStatusLists))
 	for _, list := range dashboardStatusLists {
 		books, pile := []dashboardBook{}, []dashboardBook{}
-		if counts[list.key] > 0 {
-			books, err = s.queryDashboardBooks(ctx, userID, visClause, visArgs, list.filter, nil, list.orderBy, dashboardPreviewLimit, 0)
+		if previewCounts[list.key] > 0 {
+			books, err = s.queryDashboardBooks(ctx, userID, previewClause, previewArgs, list.filter, nil, list.orderBy, dashboardPreviewLimit, 0)
 			if err == nil {
 				pile, err = sample(list.filter, listPile)
 			}
@@ -413,12 +437,13 @@ func (s *Service) handleGetDashboardOverview(w http.ResponseWriter, r *http.Requ
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"counts": counts,
-			"facts":  facts,
-			"year":   year,
-			"recent": recent,
-			"lists":  lists,
-			"piles":  piles,
+			"counts":        counts,
+			"previewCounts": previewCounts,
+			"facts":         facts,
+			"year":          year,
+			"recent":        recent,
+			"lists":         lists,
+			"piles":         piles,
 		},
 	})
 }
@@ -460,8 +485,11 @@ func (s *Service) handleGetDashboardRecent(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	userID := swu.User.ID
-	visClause, visArgs := dashboardVisibility(userID)
-
+	visClause, visArgs, err := s.dashboardPreviewVisibility(r.Context(), userID)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/dashboard/recent preferences failed", "Failed to load covers", err)
+		return
+	}
 	found, err := s.queryDashboardBooks(r.Context(), userID, visClause, visArgs, filter, nil, dashboardRecentOrder, dashboardRecentLimit+1, offset)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/dashboard/recent failed", "Failed to load covers", err)

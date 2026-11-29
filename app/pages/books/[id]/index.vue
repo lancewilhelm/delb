@@ -940,6 +940,40 @@ function onDownloadClick() {
 type DeleteBookMode = 'db_only' | 'everything';
 
 const userSettingsStore = useUserSettingsStore();
+const dashboardVisibilitySaving = ref(false);
+const dashboardVisibilityFailed = ref(false);
+const hiddenFromDashboard = computed(() => {
+  const id = book.value?.id;
+  return id
+    ? Object.hasOwn(userSettingsStore.settings?.dashboardHiddenBooks ?? {}, id)
+    : false;
+});
+watch(
+  () => book.value?.id,
+  () => {
+    dashboardVisibilityFailed.value = false;
+  },
+);
+
+async function updateDashboardVisibility() {
+  const id = book.value?.id;
+  if (!id || dashboardVisibilitySaving.value) return;
+  dashboardVisibilitySaving.value = true;
+  clearDashboardCache();
+  try {
+    if (dashboardVisibilityFailed.value) await userSettingsStore.flushPush();
+    else
+      await userSettingsStore.setDashboardBookHidden(
+        id,
+        !hiddenFromDashboard.value,
+      );
+    if (book.value?.id === id)
+      dashboardVisibilityFailed.value = !userSettingsStore.synced;
+  } finally {
+    dashboardVisibilitySaving.value = false;
+    clearDashboardCache();
+  }
+}
 
 // Default to the user's saved preference (falls back to `everything` per store defaults)
 const deleteMode = ref<DeleteBookMode>(
@@ -1278,6 +1312,32 @@ const { copy } = useClipboard();
 
             <!-- Status and personal data -->
             <div class="grid gap-3 mt-4 w-full">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold">Dashboard</span>
+                <button
+                  type="button"
+                  class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) text-sm"
+                  :disabled="dashboardVisibilitySaving"
+                  @click="updateDashboardVisibility"
+                >
+                  {{
+                    dashboardVisibilitySaving
+                      ? 'Saving…'
+                      : dashboardVisibilityFailed
+                        ? 'Retry dashboard save'
+                        : hiddenFromDashboard
+                          ? 'Show on dashboard'
+                          : 'Hide from dashboard'
+                  }}
+                </button>
+                <p
+                  v-if="dashboardVisibilityFailed"
+                  class="w-full text-xs text-(--contrast-error-color)"
+                  role="status"
+                >
+                  Could not sync your dashboard preference.
+                </p>
+              </div>
               <!-- Status -->
               <div class="grid grid-cols-[min-content_1fr] gap-4 items-center">
                 <div class="font-semibold">Status</div>

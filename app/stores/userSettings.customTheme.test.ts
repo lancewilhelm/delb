@@ -110,6 +110,27 @@ test('invalid saved contrast is repaired in both device profiles', () => {
   assert.equal(store.activeSettings.appearanceContrast, 200);
 });
 
+test('dashboard exclusions apply across device profiles and can be removed', async () => {
+  const { store, mobile } = createStore();
+  await store.setDashboardBookHidden('first', true);
+  store.setMobileEnabled(true);
+  mobile.value = true;
+  await store.setDashboardBookHidden('second', true);
+  await store.setDashboardBookHidden('first', false);
+
+  const restored = createStore();
+  restored.store.applyRemoteSettings(
+    JSON.parse(JSON.stringify(store.settings)),
+  );
+  assert.deepEqual(Object.keys(restored.store.settings.dashboardHiddenBooks), [
+    'second',
+  ]);
+  assert.equal(
+    Object.hasOwn(restored.store.activeSettings, 'dashboardHiddenBooks'),
+    false,
+  );
+});
+
 test('legacy settings remain uninitialized until a palette is saved', () => {
   const { store } = createStore();
   assert.equal(store.activeSettings.customTheme, undefined);

@@ -1983,6 +1983,11 @@ func (s *Service) handleGetDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	const pageSize = 12
+	visClause, visArgs, err = s.dashboardPreviewVisibility(r.Context(), userID)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/dashboard preferences failed", "Failed to load dashboard", err)
+		return
+	}
 	found, err := s.queryDashboardBooks(r.Context(), userID, visClause, visArgs, filterSQL, nil, orderSQL, pageSize+1, offset)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/dashboard shelf query failed", "Failed to load dashboard", err)

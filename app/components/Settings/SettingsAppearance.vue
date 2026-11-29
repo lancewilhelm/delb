@@ -68,6 +68,9 @@ const bookshelfTexture = userSettingsStore.settingRef<BookshelfTexture>(
 const dashboardLibraryArt = userSettingsStore.settingRef<LibraryArtStyle>(
   'dashboard.libraryArt',
 );
+const readingBackdropOpacity = userSettingsStore.settingRef<number>(
+  'dashboard.readingBackdropOpacity',
+);
 const dashboardPileSize =
   userSettingsStore.settingRef<PileSize>('dashboard.pileSize');
 const dashboardShelfSpinesOnly = userSettingsStore.settingRef<boolean>(
@@ -415,6 +418,15 @@ function handleSortChange(target: string) {
             </button>
           </div>
         </div>
+        <SettingsUISlider
+          v-model="readingBackdropOpacity"
+          title="Reading backdrop"
+          description="Adjust the art behind your books in progress on wide screens. Set it to 0% to hide the backdrop."
+          :min="0"
+          :max="100"
+          suffix="%"
+          value-input
+        />
         <SettingsUIToggle
           v-if="dashboardLibraryArt === 'shelf'"
           v-model="dashboardShelfSpinesOnly"

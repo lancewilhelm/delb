@@ -61,6 +61,7 @@ const loading = ref(!overview.value);
 const errorMessage = ref('');
 const shelvesFailed = ref(false);
 let requestNumber = 0;
+let shelfRequest = 0;
 let controller: AbortController | undefined;
 let disposed = false;
 
@@ -94,18 +95,23 @@ async function loadOverview() {
 }
 
 async function loadShelves() {
+  const request = ++shelfRequest;
   shelvesFailed.value = false;
   try {
     const response = await $fetch<{
       data: { shelves: DashboardShelfSummary[] };
     }>('/api/shelves', {
-      query: { previews: 25, pile: pileSampleSize(pileSize.value, false) },
+      query: {
+        dashboard: 1,
+        previews: 25,
+        pile: pileSampleSize(pileSize.value, false),
+      },
     });
-    if (disposed) return;
+    if (disposed || request !== shelfRequest) return;
     shelves.value = response.data.shelves;
     writeShelvesCache(user.value?.id, response.data.shelves);
   } catch {
-    if (!disposed) shelvesFailed.value = true;
+    if (!disposed && request === shelfRequest) shelvesFailed.value = true;
   }
 }
 
@@ -113,6 +119,23 @@ async function loadShelves() {
 const dashboardSettings = computed(
   () => userSettingsStore.activeSettings.dashboard,
 );
+const hiddenBooks = computed(
+  () =>
+    new Set(
+      Object.keys(userSettingsStore.settings?.dashboardHiddenBooks ?? {}),
+    ),
+);
+const hiddenBooksKey = computed(() =>
+  JSON.stringify([...hiddenBooks.value].sort()),
+);
+const previewCounts = computed(
+  () => overview.value?.previewCounts ?? overview.value?.counts,
+);
+
+function shownBooks<T extends { id: string }>(books: T[]): T[] {
+  const hidden = hiddenBooks.value;
+  return hidden.size ? books.filter((book) => !hidden.has(book.id)) : books;
+}
 
 function artFor(listKey: string, kind: DashboardListKey | 'shelf') {
   return resolveCardArt(listKey, kind, dashboardSettings.value.cardArt);
@@ -173,6 +196,11 @@ type PileBook = DashboardShelfSummary['previews'][number] | DashboardBook;
 /** Keyed like card art overrides (`all`, `reading`, `shelf:<id>`, …). */
 const piles = ref<Record<string, HeldPile<PileBook>>>({});
 
+function shownPile(key: string) {
+  const books = piles.value[key]?.books;
+  return books && shownBooks(books);
+}
+
 /**
  * A pile from a response: its sample when that has the size the reader asked
  * for, and otherwise no books yet, so the pile drops in once when a fitting
@@ -186,7 +214,7 @@ function pileFrom(
   const fits =
     !!sample &&
     sample.length === Math.min(count, pileSampleSize(pileSize.value, library));
-  return { count, random: fits, books: fits ? sample : [] };
+  return { count, random: fits, books: fits ? shownBooks(sample) : [] };
 }
 
 /** Adopts fresh samples, keeping the books each pile already shows. */
@@ -201,11 +229,12 @@ watch(
   overview,
   (data) => {
     if (!data) return;
+    const counts = data.previewCounts ?? data.counts;
     const next: Record<string, HeldPile<PileBook>> = {
-      all: pileFrom(data.piles?.all, data.counts.total, true),
+      all: pileFrom(data.piles?.all, counts.total, true),
     };
     for (const key of STATUS_ORDER)
-      next[key] = pileFrom(data.piles?.[key], data.counts[key], false);
+      next[key] = pileFrom(data.piles?.[key], counts[key], false);
     holdPiles(next);
   },
   { immediate: true },
@@ -219,7 +248,7 @@ watch(
       Object.fromEntries(
         list.map((shelf) => [
           `shelf:${shelf.id}`,
-          pileFrom(shelf.pile ?? [], shelf.count, false),
+          pileFrom(shelf.pile ?? [], shelf.previewCount ?? shelf.count, false),
         ]),
       ),
     );
@@ -236,18 +265,25 @@ watch(pileSize, () => {
 
 // ---- Drifting wall: older covers beyond the overview's first page ----------
 const moreRecent = ref<DashboardBook[]>([]);
-const wallBooks = computed(() => [
+const recentPages = computed(() => [
   ...(overview.value?.recent ?? []),
   ...moreRecent.value,
 ]);
+const wallBooks = computed(() => shownBooks(recentPages.value));
 let moreRequest = 0;
 let loadingMore = false;
 
 async function loadMoreRecent() {
   if (shelfUsesSpines.value) return loadMoreSpines();
-  const total = overview.value?.counts.total ?? 0;
-  const offset = wallBooks.value.length;
-  if (loadingMore || disposed || offset >= total) return;
+  const total = previewCounts.value?.total ?? 0;
+  const offset = recentPages.value.length;
+  if (
+    loadingMore ||
+    disposed ||
+    userSettingsStore.dashboardHiddenBooksSaving ||
+    offset >= total
+  )
+    return;
   loadingMore = true;
   const request = ++moreRequest;
   try {
@@ -277,7 +313,13 @@ let spineRequest = 0;
 let loadingSpines = false;
 
 async function loadMoreSpines() {
-  if (loadingSpines || disposed || spinesComplete.value) return;
+  if (
+    loadingSpines ||
+    disposed ||
+    spinesComplete.value ||
+    userSettingsStore.dashboardHiddenBooksSaving
+  )
+    return;
   loadingSpines = true;
   const request = ++spineRequest;
   try {
@@ -300,12 +342,32 @@ async function loadMoreSpines() {
 }
 
 const shelfBooks = computed(() =>
-  shelfUsesSpines.value ? spineBooks.value : wallBooks.value,
+  shelfUsesSpines.value ? shownBooks(spineBooks.value) : wallBooks.value,
 );
 const shelfComplete = computed(() =>
   shelfUsesSpines.value
     ? spinesComplete.value
-    : wallBooks.value.length >= (overview.value?.counts.total ?? 0),
+    : recentPages.value.length >= (previewCounts.value?.total ?? 0),
+);
+watch(
+  [hiddenBooksKey, () => userSettingsStore.dashboardHiddenBooksSaving],
+  () => {
+    ++requestNumber;
+    ++shelfRequest;
+    ++moreRequest;
+    ++spineRequest;
+    controller?.abort();
+    loadingMore = false;
+    loadingSpines = false;
+    moreRecent.value = [];
+    spineBooks.value = [];
+    spinesComplete.value = false;
+    piles.value = {};
+    if (userSettingsStore.dashboardHiddenBooksSaving) return;
+    void loadOverview();
+    void loadShelves();
+    if (shelfUsesSpines.value) void loadMoreSpines();
+  },
 );
 watch(
   shelfUsesSpines,
@@ -329,8 +391,9 @@ function readDate(value: string) {
 const CARD_STATUSES = ['reading', 'to_be_read', 'finished'] as const;
 type CardStatus = (typeof CARD_STATUSES)[number];
 
-function statusLine(key: CardStatus, books: DashboardBook[]) {
+function statusLine(key: CardStatus, books: DashboardBook[], count: number) {
   const first = books[0];
+  if (!first && count) return 'Hidden from dashboard';
   switch (key) {
     case 'reading':
       return first ? `Now: ${first.title}` : 'Nothing in progress';
@@ -349,14 +412,15 @@ const statusTiles = computed(() =>
     // The Reading view's hero already shows the books in progress.
     .filter((key) => !(key === 'reading' && view.value === 'reading'))
     .map((key) => {
-      const books = overview.value?.lists[key] ?? [];
+      const books = shownBooks(overview.value?.lists[key] ?? []);
+      const count = overview.value?.counts[key] ?? 0;
       return {
         key,
         title: STATUS_LABELS[key],
-        count: overview.value?.counts[key] ?? 0,
+        count,
         books,
-        line: overview.value ? statusLine(key, books) : '',
-        pileBooks: piles.value[key]?.books,
+        line: overview.value ? statusLine(key, books, count) : '',
+        pileBooks: shownPile(key),
         to: key === 'to_be_read' ? '/to-be-read' : `/books?status=${key}`,
         tone: `var(--dash-s-${key})`,
       };
@@ -371,17 +435,21 @@ const shelfTiles = computed(() =>
     title: shelf.name,
     count: shelf.count,
     // Shelf previews don't say whether a cover exists; the cover falls back on error.
-    books: shelf.previews,
-    pileBooks: piles.value[`shelf:${shelf.id}`]?.books,
+    books: shownBooks(shelf.previews),
+    pileBooks: shownPile(`shelf:${shelf.id}`),
     to: `/shelves/${encodeURIComponent(shelf.id)}`,
   })),
 );
 const shelfCount = computed(() => shelves.value?.length ?? 0);
 
-const readingBooks = computed(() => overview.value?.lists.reading ?? []);
-const upNext = computed(() => overview.value?.lists.to_be_read ?? []);
+const readingBooks = computed(() =>
+  shownBooks(overview.value?.lists.reading ?? []),
+);
+const upNext = computed(() =>
+  shownBooks(overview.value?.lists.to_be_read ?? []),
+);
 const recentlyAdded = computed(() =>
-  (overview.value?.recent ?? []).slice(0, 8),
+  shownBooks(overview.value?.recent ?? []).slice(0, 8),
 );
 
 /** A status change from a book in progress moves the book between lists. */
@@ -422,18 +490,20 @@ onBeforeUnmount(() => {
         <DashboardHero
           :view="view"
           :counts="overview?.counts ?? null"
+          :preview-total="previewCounts?.total"
           :facts="overview?.facts"
           :year="overview?.year"
           :reading="readingBooks"
           :up-next="upNext"
           :recent="wallBooks"
           :initial-cover-count="overview?.recent.length ?? 0"
-          :pile-books="piles.all?.books ?? []"
+          :pile-books="shownPile('all') ?? []"
           :pile-size="dashboardSettings.pileSize"
           :shelf-books="shelfBooks"
           :shelf-complete="shelfComplete"
           :shelf-spines-only="dashboardSettings.shelfSpinesOnly"
           :library-art="dashboardSettings.libraryArt"
+          :reading-backdrop-opacity="dashboardSettings.readingBackdropOpacity"
           :wall-motion="dashboardSettings.wallMotion"
           :wall-drift-speed="dashboardSettings.wallDriftSpeed"
           @set-view="setView"

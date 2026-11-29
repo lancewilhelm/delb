@@ -33,6 +33,10 @@ Below that, **Your reading** has a card for Reading, To be read, and Finished. T
 
 The **⋯** menu in the Library view changes its art: Pile, Wall, or Shelf. Each card's **⋯** menu changes its card art: Collage, Fan, Stack, Shelf, Pile, or Wall. The Wall starts at a random cover from your recent books each time you open the dashboard. **Wall motion** in **Appearance → Dashboard** can make the Wall drift upward through more of your covers. Shelf stands the books' spines in a row. Turn on **Spine art only** to show only books that have spine art.
 
+Use **Settings → Appearance → Dashboard → Reading backdrop** to adjust the art behind books in progress on wide screens. Set it to **0%** for a clear background.
+
+To leave a book out of your dashboard, open its details and choose **Hide from dashboard** in the **Dashboard** row. Delb leaves the book out of artwork and lists for your account and still includes it in your totals. You can find it in **Books** or search and choose **Show on dashboard** to restore it.
+
 A Pile shows a random handful of the list's books, and you can drag them around. On dashboard cards, fewer books land closer to the center and their covers stay the same size. In **Appearance → Dashboard**, **Pile size** sets how many books each pile holds, up to 250. **Pile pour** lets you drop books one by one (**Staggered**), drop them **All at once**, or start with the books in place (**No pour**). **Pour speed** controls the staggered drop. When your system reduces motion, the books start in place in every mode.
 
 See the [dashboard reference](../developing/reference/dashboard.md) for list order and data rules.

@@ -19,6 +19,10 @@ The hero has no card or border. Its text sits on the page background, and the ar
 
 The wide layout reserves the same space for text and art in both views. In browsers with View Transitions, the dashboard crossfades when the reader selects either view. The switch is immediate with reduced motion enabled.
 
+**Appearance → Dashboard → Reading backdrop** sets the opacity of the softened Library art behind books in progress. The active device profile saves the percentage as `dashboard.readingBackdropOpacity`, which defaults to 18. A value of 0 makes the backdrop transparent. Narrow layouts omit the backdrop.
+
+The **Dashboard** control on book details writes the reader's private `dashboardHiddenBooks` preference. The preference applies to both device profiles. Overview lists, recent pages, and dashboard shelf art filter these IDs before limiting or sampling entries. Totals, facts, and year-in-reading summaries count all books the reader can see under their tag visibility rules. Books, search, the To be read queue, and personal Shelf pages retain the book.
+
 The author and series counts come from the books that the reader can see. A count of zero is left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.
 
 Each book in progress shows its cover, title, authors, when progress was last recorded, and its progress. The book opens its detail page. A **Read** button appears only when the book has an ebook file. When nothing is in progress, the Reading view shows the top three books of the To be read queue with their queue positions instead.
@@ -97,7 +101,9 @@ Unauthenticated requests return 401. An account whose tag visibility rules hide 
 
 `GET /api/dashboard/recent?offset=&spines=` pages through the same newest-first books after the overview's first 45, for a drifting wall or a Shelf. `spines=1` lists only books with spine artwork, from offset 0, for **Spine art only**. Each page holds up to 45 books, and a null `nextOffset` ends the list. An invalid offset, or a `spines` value other than `0` or `1`, returns 400.
 
-The shelf tiles use `GET /api/shelves?previews=25&pile=10`, with the reader's **Pile size** in place of 10. `previews=25` fills a Wall tile's 25 slots. `previews` accepts 1–25 and defaults to 4 (the Shelves page). Each preview includes the book's `spineRevision`, `pages`, `shelfWidth`, and `shelfHeight`. `pile` accepts 1–250; when it is present, each non-empty shelf includes a `pile` array of that many books picked at random. Without it the response has no `pile` field.
+The overview's `previewCounts` describes the books eligible for dashboard lists and samples. The original `counts` describes the books the reader can access.
+
+The shelf tiles use `GET /api/shelves?dashboard=1&previews=25&pile=10`, with the reader's **Pile size** in place of 10. `dashboard=1` filters the personal exclusions from previews and piles and returns the number of eligible books in `previewCount`. The shelf's `count` still includes every visible member. `previews=25` fills a Wall tile's 25 slots. `previews` accepts 1–25 and defaults to 4 (the Shelves page). Each preview includes the book's `spineRevision`, `pages`, `shelfWidth`, and `shelfHeight`. `pile` accepts 1–250. When it is present, each shelf with eligible books includes a random sample in `pile`.
 
 `GET /api/dashboard?shelf=&offset=` still returns counts and one paged shelf (`reading`, `finished` with a date, or `tbr`), twelve books per page. The dashboard page no longer uses it.
 

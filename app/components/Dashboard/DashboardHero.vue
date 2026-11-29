@@ -17,6 +17,7 @@ import {
   wallBookIndex,
   wallDriftPxPerSecond,
   DEFAULT_WALL_DRIFT_SPEED,
+  DEFAULT_READING_BACKDROP_OPACITY,
   AUTO_LIBRARY_PILE,
   AUTO_LIBRARY_PILE_NARROW,
   pileCoverHeight,
@@ -39,6 +40,8 @@ const props = defineProps<{
   /** Which view leads: the library, or the reader's own reading. */
   view: DashboardView;
   counts: DashboardCounts | null;
+  /** Library books eligible to appear in dashboard art. */
+  previewTotal?: number;
   facts?: DashboardFacts;
   year?: DashboardYear;
   /** Books in progress, most recent first. */
@@ -65,6 +68,7 @@ const props = defineProps<{
   shelfSpinesOnly?: boolean;
   /** Pile, Wall, or Shelf, from the reader's dashboard settings. */
   libraryArt: LibraryArtStyle;
+  readingBackdropOpacity?: number;
   /** Whether the wall drifts (Appearance → Dashboard). */
   wallMotion: WallMotion;
   /** Drift speed level, 1–10. */
@@ -95,13 +99,18 @@ const { canEditCatalog } = useAuth();
 
 const isReading = computed(() => props.view === 'reading');
 const total = computed(() => props.counts?.total ?? null);
+const previewTotal = computed(() => props.previewTotal ?? total.value ?? 0);
+const backdropOpacity = computed(
+  () =>
+    (props.readingBackdropOpacity ?? DEFAULT_READING_BACKDROP_OPACITY) / 100,
+);
 
 // A pile or a shelf looks natural at any size; the wall switches layout for
 // small libraries.
 const mode = computed(() => {
   if (!props.counts) return props.libraryArt;
   if (props.libraryArt === 'pile' && props.recent.length) return 'pile';
-  if (props.libraryArt === 'shelf' && props.counts.total) return 'shelf';
+  if (props.libraryArt === 'shelf' && previewTotal.value) return 'shelf';
   return heroArtMode(props.recent.length);
 });
 
@@ -188,8 +197,10 @@ watch(
     const needed =
       wallStart.value +
       (drift.rowStart.value + wallRows.value + 3) * wallCols.value;
-    const total = props.counts?.total ?? 0;
-    if (needed >= props.recent.length && props.recent.length < total)
+    if (
+      needed >= props.recent.length &&
+      props.recent.length < previewTotal.value
+    )
       emit('need-more');
   },
   { immediate: true },
@@ -212,6 +223,8 @@ const ghostPile = [
 const factParts = computed(() => libraryFactParts(props.facts));
 const libraryNote = computed(() => {
   if (!props.counts) return '';
+  if (props.counts.total && previewTotal.value === 0)
+    return 'All books are hidden from the dashboard.';
   if (mode.value === 'empty')
     return canEditCatalog.value
       ? 'Add a book or import a folder to start your library.'
@@ -238,6 +251,12 @@ const yearRuns = computed(() => yearInReadingRuns(props.year));
 const queueCount = computed(() => props.counts?.to_be_read ?? 0);
 const readingNote = computed(() => {
   if (!props.counts || props.reading.length) return '';
+  if (props.counts.reading)
+    return props.upNext.length
+      ? 'Books in progress are hidden. These are next in your queue.'
+      : 'Books in progress are hidden from the dashboard.';
+  if (!props.upNext.length && queueCount.value)
+    return 'Books in your queue are hidden from the dashboard.';
   return props.upNext.length
     ? 'Nothing in progress. These are next in your queue.'
     : 'Nothing in progress. Mark a book Reading or To be read and it shows up here.';
@@ -344,7 +363,12 @@ function count(value: number | null) {
     </div>
 
     <div class="hero-stage">
-      <div class="hero-art" aria-hidden="true" :inert="isReading || undefined">
+      <div
+        class="hero-art"
+        :style="{ '--reading-backdrop-opacity': backdropOpacity }"
+        aria-hidden="true"
+        :inert="isReading || undefined"
+      >
         <template v-if="mode === 'pile'">
           <!-- Wait for the hero's width, so a narrow pile drops only once. -->
           <DashboardPile
@@ -558,7 +582,7 @@ function count(value: number | null) {
   z-index: 0;
 }
 .is-reading .hero-art {
-  opacity: 0.18;
+  opacity: var(--reading-backdrop-opacity);
   filter: saturate(0.6) blur(1px);
   pointer-events: none;
 }

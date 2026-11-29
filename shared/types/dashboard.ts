@@ -70,6 +70,8 @@ export type DashboardListKey =
 /** `GET /api/dashboard/overview` response data. */
 export type DashboardOverview = {
   counts: DashboardCounts;
+  /** Counts used to size previews after the reader's dashboard exclusions. */
+  previewCounts?: DashboardCounts;
   /** Collection facts. Overviews cached before facts existed lack it. */
   facts?: DashboardFacts;
   /** The reader's year in reading. Older cached overviews lack it. */
