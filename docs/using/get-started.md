@@ -61,6 +61,8 @@ The palette also opens the custom theme editor and the grid and list field-order
 
 Open **Settings → Appearance → Font** and select a font, such as **Allo**, **Katagami Text**, or **Paper Mono**. You can also search for any of these fonts by name in the command palette. The interface updates immediately and your choice saves automatically.
 
+Under **Book title font** in the same group, choose **PT Serif** or **Noto Serif** to set book titles on the details page in a serif. **Interface font** keeps titles in your app font. In the command palette, search for **book title font**.
+
 When editing a book description, select **HTML** to see the source in Paper Mono.
 
 ## Adjust interface contrast

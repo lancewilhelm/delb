@@ -3,7 +3,7 @@ import { useBookViewFields } from '~/composables/useBookViewFields';
 import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useUiStore } from '~/stores/ui';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { fontFamilyOptions } from '~/utils/fontFamilies';
+import { bookTitleFonts, fontFamilyOptions } from '~/utils/fontFamilies';
 import { COVER_GLOSS_OPTIONS, type CoverGloss } from '~/utils/covers';
 import { debounce } from '~/utils/debounce';
 import { navigateTo } from '~/utils/navigation';
@@ -211,6 +211,11 @@ export function useCommandPalette() {
       label: 'font family',
       icon: 'ri:font-family',
       options: getFontFamilyOptions(),
+    },
+    {
+      label: 'book title font',
+      icon: 'lucide:heading',
+      options: getBookTitleFontOptions(),
     },
     {
       label: 'cover style',
@@ -773,6 +778,20 @@ function addCurrentThemeToFavorites() {
   userSettingsStore.updateSettings({
     favoriteThemes: [...(settings.favoriteThemes || []), theme],
   });
+}
+
+function getBookTitleFontOptions() {
+  const userSettingsStore = useUserSettingsStore();
+  return bookTitleFonts.map((font) => ({
+    label: font === 'interface' ? 'interface font titles' : `${font} titles`,
+    action: () => {
+      userSettingsStore.updateSettings({ bookTitleFont: font });
+      useUiStore().setCommandPaletteVisible(false);
+    },
+    active: computed(
+      () => userSettingsStore.activeSettings.bookTitleFont === font,
+    ),
+  }));
 }
 
 function getFontFamilyOptions() {
