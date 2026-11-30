@@ -272,7 +272,7 @@ async function copyRedirect() {
         Copy the client ID and client secret into the form below. Enter the
         Gmail address of the account that you will sign in with, then select
         <strong>Connect Gmail</strong>. Sign in to Google with that same
-        account. Gmail sends only from the account that you sign in with.
+        account. Gmail sends from the account that you sign in with.
       </li>
       <li>
         In Amazon’s Personal Document Settings, add that Gmail address to the

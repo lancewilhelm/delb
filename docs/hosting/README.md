@@ -77,20 +77,31 @@ The Docker image runs as non-root user `delb` (UID `1001`, GID `1001`) by defaul
 
 ## Send to Kindle
 
-Configure these environment variables on the Delb server or container, then restart it. Choose an SMTP relay that can send on behalf of the address you set in `DELB_KINDLE_FROM`.
+Delb can email a book to a reader's Kindle in two ways:
+
+- **The reader's Gmail.** Each reader connects their own Gmail account in **Settings → Connections → Kindle**. The host doesn't configure anything for it. Delb stores the reader's Google client secret and refresh token encrypted with a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable, because a new secret makes every reader connect Gmail again.
+- **The host's SMTP relay.** You configure one relay for the whole server with the variables below.
+
+A reader who has connected Gmail sends through Gmail. Otherwise Delb uses the SMTP relay when you have configured one. A reader with neither sees that Send to Kindle is not set up.
+
+Google sends each reader back to `<origin>/api/kindle/gmail/callback` after they connect, where `<origin>` is `BETTER_AUTH_URL`. Set `BETTER_AUTH_URL` to the address that readers use in their browser. Without it, Delb uses the address of each request. The settings page shows readers the exact address to register in Google Cloud.
+
+To configure the SMTP relay, set these environment variables on the Delb server or container, then restart it. Choose an SMTP relay that can send on behalf of the address you set in `DELB_KINDLE_FROM`.
 
 | Variable                         | Value                                                                                                                                                                              |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DELB_KINDLE_SMTP_HOST`          | Hostname of the SMTP relay. Leave it empty to disable email delivery.                                                                                                              |
+| `DELB_KINDLE_SMTP_HOST`          | Hostname of the SMTP relay. Leave it empty to disable SMTP delivery.                                                                                                               |
 | `DELB_KINDLE_SMTP_PORT`          | Defaults to `587` with required STARTTLS. Use `465` for implicit TLS. Other ports require STARTTLS.                                                                                |
 | `DELB_KINDLE_FROM`               | Single authorized sender email address.                                                                                                                                            |
 | `DELB_KINDLE_SMTP_USER`          | Username for SMTP PLAIN authentication over TLS. Omit it for a relay that authorizes the server without a login.                                                                   |
 | `DELB_KINDLE_SMTP_PASSWORD`      | Password or app password. Set it together with the username and keep it in the host's server-side environment or secrets configuration.                                            |
 | `DELB_KINDLE_MAX_ATTACHMENT_MIB` | Maximum size of the original file. Defaults to 17 MiB and accepts 1–34 MiB. Choose a value that fits your relay's message limit after base64 adds about 37% and MIME adds headers. |
 
-Each reader adds the configured sender to their Amazon approved list. See the [reader setup](../using/reading.md#send-a-book-to-kindle) and [Amazon's email requirements](https://digprjsurvey.amazon.com/csad/help/node/G7NECT4B4ZWHQ8WV).
+With the SMTP relay, each reader adds `DELB_KINDLE_FROM` to their Amazon approved list. With Gmail, each reader adds their own Gmail address. See the [reader setup](../using/reading.md#send-a-book-to-kindle) and [Amazon's email requirements](https://digprjsurvey.amazon.com/csad/help/node/G7NECT4B4ZWHQ8WV).
 
-The Kindle view is available at `/kindle` with or without SMTP. Serve it over the same reachable HTTPS address that you use for Delb.
+`DELB_TEST_GOOGLE_URL` is for testing only. It sends every Gmail request to a fake Google at that URL. Never set it on a real server.
+
+The Kindle view is available at `/kindle` with or without a sender. Serve it over the same reachable HTTPS address that you use for Delb.
 
 ## Initialize an installation
 

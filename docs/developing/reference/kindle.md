@@ -1,13 +1,43 @@
 # Kindle delivery and Kindle view
 
-Send to Kindle attaches the selected EPUB or PDF to an email for a single `@kindle.com` address. The read-only catalog checks apply to every send. The sender streams the file through a TLS-protected SMTP relay and reports when the relay accepts the message. Amazon handles document conversion and device delivery.
+Send to Kindle attaches the selected EPUB or PDF to an email for a single `@kindle.com` address. The read-only catalog checks apply to every send. Delb reports when the mail server accepts the message. Amazon handles document conversion and device delivery.
 
-| Endpoint                                                               | Behavior                                                                                                               |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/kindle`                                                      | Reports the configured attachment limit in bytes to a signed-in reader. Zero means that SMTP delivery is disabled.     |
-| `POST /api/books/{id}/send-to-kindle`                                  | Accepts a JSON object with `fileId` and an optional `email`. Uses the account's saved address when the email is empty. |
-| `POST /kindle/books/{id}/send`                                         | Runs the same delivery operation from an HTML form.                                                                    |
-| `GET /kindle/sign-in`, `POST /kindle/sign-in`, `POST /kindle/sign-out` | Use the same account credentials, session cookie, origin checks, and sign-in rate limit as the app.                    |
+Two senders implement `kindle.Sender` in `internal/kindle`. Each one takes a `kindle.Delivery`, which is one file for one recipient, and refuses a recipient that `kindle.ValidAddress` rejects. Both build the message with the same MIME writer.
+
+| Sender | Owner      | Used when                                                                   | Attachment limit                                    |
+| ------ | ---------- | --------------------------------------------------------------------------- | --------------------------------------------------- |
+| Gmail  | The reader | The reader has connected Gmail                                              | 23 MiB                                              |
+| SMTP   | The host   | The reader has not connected Gmail and the host set `DELB_KINDLE_SMTP_HOST` | `DELB_KINDLE_MAX_ATTACHMENT_MIB`, 17 MiB by default |
+
+| Endpoint                                                               | Behavior                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/kindle`                                                      | Reports the reader's `sender` (`gmail`, `smtp`, or empty), its `maxAttachmentBytes` (zero when there is no sender), and `gmail`: whether the server can store Gmail credentials, the connection status, address, client ID, and the redirect URI to register. |
+| `POST /api/kindle/gmail`                                               | Accepts a JSON object with `address`, `clientId`, and `clientSecret`, and returns Google's consent `url`. An empty `clientSecret` reuses the saved secret for the same client ID.                                                                             |
+| `GET /api/kindle/gmail/callback`                                       | Receives Google's redirect, finishes the connection, and redirects to `/settings/connections?gmail=` with `connected`, `denied`, `scope`, `expired`, or `failed`.                                                                                             |
+| `DELETE /api/kindle/gmail`                                             | Revokes the reader's grant at Google when it can, deletes the stored credentials, and returns `revoked`.                                                                                                                                                      |
+| `POST /api/books/{id}/send-to-kindle`                                  | Accepts a JSON object with `fileId` and an optional `email`. Uses the account's saved address when the email is empty.                                                                                                                                        |
+| `POST /kindle/books/{id}/send`                                         | Runs the same delivery operation from an HTML form.                                                                                                                                                                                                           |
+| `GET /kindle/sign-in`, `POST /kindle/sign-in`, `POST /kindle/sign-out` | Use the same account credentials, session cookie, origin checks, and sign-in rate limit as the app.                                                                                                                                                           |
+
+## Gmail delivery
+
+Each reader connects Gmail with an OAuth client that they create in their own Google Cloud project, because a self-hosted server can't ship a Google-verified app. `kindle.Gmail` in `internal/kindle/gmail.go` runs the connection and the sender.
+
+Delb limits the connection to sending at each layer:
+
+- **Request.** The consent URL asks for `https://www.googleapis.com/auth/gmail.send` alone. It sets `access_type=offline` and `prompt=consent` to receive a refresh token, and it doesn't set `include_granted_scopes`.
+- **Grant.** Delb parses the `scope` field of every token response, from the code exchange and from each refresh. When the set of scopes is not exactly `gmail.send`, Delb refuses the tokens. It stores nothing after an exchange and doesn't send after a refresh.
+- **Code.** Only the Kindle delivery operation calls the Gmail sender. The sender accepts a `kindle.Delivery`, not an arbitrary message, and refuses any recipient outside `@kindle.com`.
+
+The consent request uses PKCE with `S256`. Its `state` is random, works once, expires after ten minutes, and belongs to the reader's session. The redirect URI is `BETTER_AUTH_URL`'s origin, or the request's origin when it is unset, followed by `/api/kindle/gmail/callback`.
+
+The `kindle_gmail_connections` table has one row per reader, keyed by `user_id` with a cascading foreign key to `users`. It holds the sender address, client ID, encrypted client secret, encrypted refresh token, granted scope, and timestamps. `internal/secretbox` encrypts each credential with AES-256-GCM under a key derived from `BETTER_AUTH_SECRET`, with the reader's ID and the column as additional data. Access tokens stay in server memory. No API response contains the client secret or a token.
+
+The Gmail sender uploads the message to `users.messages.send` with `uploadType=media` and `Content-Type: message/rfc822`, and it sets the exact `Content-Length`. The message `From` is the address that the reader entered. Gmail sends from the signed-in account, so the settings guidance tells readers to enter that account's address. The limit is 23 MiB because personal Gmail accounts can send 25 MB of attachments and the API accepts messages up to 35 MB. A base64 message for a 23 MiB file is about 33 MB.
+
+Gmail answers that need the reader to act map to API errors. A refresh that Google rejects with `invalid_grant`, or a send that returns 401 or 403, asks the reader to reconnect. A refresh with a changed scope asks the reader to disconnect and connect again. A 400 says that Gmail refused the book. Each server process allows two concurrent Gmail sends and limits sustained attempts to ten per minute.
+
+`DELB_TEST_GOOGLE_URL` sends the auth, token, revoke, and send requests to the same paths under another origin. Tests use `internal/kindle/googletest`, and the `kindle-gmail.mjs` verify-delb journey runs its own fake.
 
 ## Kindle view
 
@@ -52,6 +82,6 @@ The root URL opens the Vue app. Its inline boot script sets `data-kindle` when t
 
 The server applies the same rule (`internal/kindle/browser.go`). A `GET` from an identified Kindle e-reader to `/`, `/login`, `/books`, `/books/{id}`, `/to-be-read`, `/shelves`, or `/shelves/{id}` redirects to the matching Kindle view page, unless the request carries the `delb-full-app` cookie. Any Kindle view page clears that cookie, so the view that the reader opened last stays the default. The full app's loading screen links to `/kindle` on identified Kindles. Readers using firmware with a generic user agent can enter `/kindle` directly.
 
-Catalog queries and delivery join `visible_books` for the signed-in reader. A delivery also verifies that the requested file belongs to the selected book. POST requests enforce the same trusted-origin rules as sign-in. The relay has a 60-second timeout, accepts two concurrent sends, and limits sustained send attempts to ten per minute per server process. Delb does not retry sending or store a delivery queue.
+Catalog queries and delivery join `visible_books` for the signed-in reader. A delivery also verifies that the requested file belongs to the selected book. POST requests enforce the same trusted-origin rules as sign-in. The SMTP relay has a 60-second timeout, accepts two concurrent sends, and limits sustained send attempts to ten per minute per server process. Delb does not retry sending or store a delivery queue.
 
 See the [hosting configuration](../../hosting/README.md#send-to-kindle) and [reader setup](../../using/reading.md#send-a-book-to-kindle).
