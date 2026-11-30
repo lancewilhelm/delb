@@ -61,6 +61,22 @@ To use the usual Delb app on the Kindle, select **Full app**. Delb then keeps op
 
 If your Kindle opens the full app without asking, its browser doesn't identify itself as a Kindle. Add `/kindle` to your Delb address to open the Kindle view.
 
+### Track your reading on the Kindle
+
+A book's page in the Kindle view has the same reading tools as the full app. Only you can see what you enter.
+
+- Under **My reading**, enter a page under **Log your page** and select **Save**. Change **of 342** to **%** to log a percentage instead. The date starts at today. Your latest progress and your progress history appear above and below the form.
+- Under **Rating and review**, select **Write a review** or **Edit review**. Select **Contains spoilers** if the review reveals the plot. To remove the review, clear the text and select **Save review**.
+- Under **Notes**, select **Add note**. The page starts at the last page that you logged. Select **Edit** on a note to change its text or to delete it.
+
+Reviews and notes are plain text. After you save, the page opens at the section that you changed.
+
+### Browse the catalog on the Kindle
+
+Select **More** in the Kindle view's top bar to open **Authors**, **Series**, **Publishers**, **Genres**, or **Tags**. Each list shows how many of its books you can see, and you can filter it by name. Select a name to see its books. A series lists its books in series order.
+
+On a book's page, the series, authors, publisher, genres, and tags link to these lists.
+
 ## Mark available copies
 
 On the book details page, use the physical copy and audiobook copy switches under **Files and copies**. Editors and Admins can change these marks. Everyone who can see the book sees the same marks. An unmarked copy does not mean that no copy exists. These marks do not add files or audiobook playback.

@@ -28,6 +28,24 @@ Home, like the dashboard, leaves books that the reader hid from the dashboard ou
 
 Covers load from `GET /api/books/{id}/cover` in the thumbnail size. The pages allow images and form posts only to the same origin, and they load no scripts or web fonts. Text uses Geist when the device has it and a system sans-serif otherwise.
 
+## Kindle reading and catalog pages
+
+These routes extend the Kindle view. They use the same layout, session check, and origin check as its other pages and forms.
+
+| Route                                                                                     | Behavior                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /kindle/books/{id}/progress`                                                        | Logs progress from `value`, `unit` (`page` or `percent`), and `date` (`YYYY-MM-DD`, today when empty). It checks the value like the app's form, then calls `RecordManualProgress`. |
+| `POST /kindle/books/{id}/review`                                                          | Saves `text` and the `spoilers` checkbox through the same write as `PUT /api/books/{id}/review`. Empty text clears the review.                                                     |
+| `POST /kindle/books/{id}/notes`                                                           | Adds a note from `text` and an optional `page`. A page is stored as `p. 41 — ` in front of the text, as the app's note form does.                                                  |
+| `POST /kindle/books/{id}/notes/{noteId}`, `POST /kindle/books/{id}/notes/{noteId}/delete` | Replaces a note's `text` or deletes the note through the same writes as `PUT` and `DELETE /api/books/{id}/notes/{noteId}`. Another reader's note returns 404.                      |
+| `GET /kindle/more`                                                                        | Links to the five catalog views, like the full app's **More** menu.                                                                                                                |
+| `GET /kindle/{authors,series,publishers,genres,tags}`                                     | Terms in pages of 12 as cover cards with book counts. `q` filters by name. The list and counts come from the query behind `GET /api/{kind}`.                                       |
+| `GET /kindle/{authors,series,publishers,genres,tags}/{id}`                                | The term's books, newest first. A series lists its books by series position. A term with no visible books returns 404.                                                             |
+
+The book page shows the reader's latest progress, the Log your page form, up to 50 history entries, the review, and the reader's notes. Reviews and notes are plain text that the templates escape. The forms change CRLF line breaks to LF, so text saved from the Kindle matches text saved from the app. Each form redirects to its section of the book page. The review and note editors are `<details>` elements, so they open without JavaScript.
+
+The catalog views use `visible_books` for the lists, the counts, and the term pages. A term whose books are all hidden from the reader does not appear. The top navigation adds **More** as a fifth item, which matches the full app's layout on narrow screens.
+
 ## Kindle detection
 
 The root URL opens the Vue app. Its inline boot script sets `data-kindle` when the browser reports a Kindle e-reader token. This includes the `Kindle Build/` signature used by some e-readers that also identify as Silk. The app uses a viewport fallback where dynamic viewport units are unavailable, skips decorative dashboard motion, and opens search with a solid background on identified Kindles.
