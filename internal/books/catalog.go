@@ -109,21 +109,71 @@ func (s *Service) handleListGenres(w http.ResponseWriter, r *http.Request) {
 	s.handleListEntities(w, r, entityGenres)
 }
 
-// Mirrors server/utils/books/entity-list.ts + entity-list-query.ts.
+// GET /api/authors, /api/publishers, /api/series, /api/tags, /api/genres
 func (s *Service) handleListEntities(w http.ResponseWriter, r *http.Request, kind entityKind) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	q := r.URL.Query()
-	limit := boundedIntStrict(q.Get("limit"), 50, 1, 100)
-	offset := boundedIntStrict(q.Get("offset"), 0, 0, 1000000000)
-	previewLimit := boundedIntStrict(q.Get("previewLimit"), 8, -1, math.MaxInt32)
-	artPreviews := q.Get("artPreviews") == "1"
-	if artPreviews {
-		// One tile uses at most the Wall's 5×5 grid of previews.
-		previewLimit = boundedIntStrict(q.Get("previewLimit"), 25, 0, 25)
+	query := entityListQuery{
+		Search:       strings.TrimSpace(q.Get("search")),
+		Limit:        boundedIntStrict(q.Get("limit"), 50, 1, 100),
+		Offset:       boundedIntStrict(q.Get("offset"), 0, 0, 1000000000),
+		PreviewLimit: boundedIntStrict(q.Get("previewLimit"), 8, -1, math.MaxInt32),
+		ArtPreviews:  q.Get("artPreviews") == "1",
 	}
-	search := strings.TrimSpace(q.Get("search"))
-	cfg := entityConfigs[kind]
+	if query.ArtPreviews {
+		// One tile uses at most the Wall's 5×5 grid of previews.
+		query.PreviewLimit = boundedIntStrict(q.Get("previewLimit"), 25, 0, 25)
+	}
+	out, hasMore, err := s.listEntities(r.Context(), userID, kind, query)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/"+string(kind)+" failed", "Failed to load "+string(kind), err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			string(kind): out,
+			"hasMore":    hasMore,
+		},
+	})
+}
 
+// entityListQuery selects a page of an entity list. PreviewLimit -1 means
+// every book. Without ArtPreviews, previews are only books with covers.
+type entityListQuery struct {
+	Search                      string
+	Limit, Offset, PreviewLimit int
+	ArtPreviews                 bool
+}
+
+type entityPreview struct {
+	ID                string   `json:"id"`
+	Title             string   `json:"title"`
+	CoverImagePath    *string  `json:"coverImagePath"`
+	CoverThumbnailURL string   `json:"coverThumbnailUrl"`
+	SeriesIndex       *float64 `json:"seriesIndex"`
+	UpdatedAt         string   `json:"updatedAt,omitempty"`
+	Pages             *int64   `json:"pages,omitempty"`
+	SpineRevision     *string  `json:"spineRevision,omitempty"`
+	ShelfWidth        *int64   `json:"shelfWidth,omitempty"`
+	ShelfHeight       *int64   `json:"shelfHeight,omitempty"`
+}
+
+// entitySummary is one author, publisher, series, tag, or genre with the
+// number of its books that the reader can see.
+type entitySummary struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	BookCount int             `json:"bookCount"`
+	Books     []entityPreview `json:"books"`
+}
+
+// listEntities lists the entities that have at least one book the reader
+// can see, in name order, and counts only those books. It mirrors
+// server/utils/books/entity-list.ts + entity-list-query.ts.
+func (s *Service) listEntities(ctx context.Context, userID string, kind entityKind, query entityListQuery) ([]entitySummary, bool, error) {
+	cfg := entityConfigs[kind]
+	limit, artPreviews, previewLimit := query.Limit, query.ArtPreviews, query.PreviewLimit
 	sqlQuery := `
 		WITH visible AS (
 			SELECT DISTINCT e.id, e.name, b.id AS book_id, b.title,
@@ -152,37 +202,17 @@ func (s *Service) handleListEntities(w http.ResponseWriter, r *http.Request, kin
 		ORDER BY s.name, s.id, r.position
 	`
 
-	rows, err := s.db.QueryContext(r.Context(), sqlQuery,
-		userID, TitleFilterGlob(search),
-		limit+1, offset, limit, artPreviews,
+	rows, err := s.db.QueryContext(ctx, sqlQuery,
+		userID, TitleFilterGlob(query.Search),
+		limit+1, query.Offset, limit, artPreviews,
 		artPreviews, previewLimit, previewLimit, artPreviews, artPreviews,
 	)
 	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/"+string(kind)+" failed", "Failed to load "+string(kind), err)
-		return
+		return nil, false, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	type previewBook struct {
-		ID                string   `json:"id"`
-		Title             string   `json:"title"`
-		CoverImagePath    *string  `json:"coverImagePath"`
-		CoverThumbnailURL string   `json:"coverThumbnailUrl"`
-		SeriesIndex       *float64 `json:"seriesIndex"`
-		UpdatedAt         string   `json:"updatedAt,omitempty"`
-		Pages             *int64   `json:"pages,omitempty"`
-		SpineRevision     *string  `json:"spineRevision,omitempty"`
-		ShelfWidth        *int64   `json:"shelfWidth,omitempty"`
-		ShelfHeight       *int64   `json:"shelfHeight,omitempty"`
-	}
-	type entityOut struct {
-		ID        string        `json:"id"`
-		Name      string        `json:"name"`
-		BookCount int           `json:"bookCount"`
-		Books     []previewBook `json:"books"`
-	}
-
-	byID := make(map[string]*entityOut)
+	byID := make(map[string]*entitySummary)
 	order := make([]string, 0)
 	for rows.Next() {
 		var (
@@ -199,16 +229,15 @@ func (s *Service) handleListEntities(w http.ResponseWriter, r *http.Request, kin
 			shelfHeight sql.NullInt64
 		)
 		if err := rows.Scan(&id, &name, &bookCount, &bookID, &title, &cover, &updatedAt, &seriesIndex, &pages, &spine, &shelfWidth, &shelfHeight); err != nil {
-			s.writeErrWithFallback(w, "GET /api/"+string(kind)+" scan failed", "Failed to load "+string(kind), err)
-			return
+			return nil, false, err
 		}
 		ent, ok := byID[id]
 		if !ok {
-			ent = &entityOut{
+			ent = &entitySummary{
 				ID:        id,
 				Name:      name,
 				BookCount: bookCount,
-				Books:     make([]previewBook, 0),
+				Books:     make([]entityPreview, 0),
 			}
 			byID[id] = ent
 			order = append(order, id)
@@ -216,7 +245,7 @@ func (s *Service) handleListEntities(w http.ResponseWriter, r *http.Request, kin
 		if !bookID.Valid || bookID.String == "" {
 			continue
 		}
-		preview := previewBook{
+		preview := entityPreview{
 			ID:            bookID.String,
 			Title:         title.String,
 			SeriesIndex:   nullFloat64Ptr(seriesIndex),
@@ -240,26 +269,18 @@ func (s *Service) handleListEntities(w http.ResponseWriter, r *http.Request, kin
 		ent.Books = append(ent.Books, preview)
 	}
 	if err := rows.Err(); err != nil {
-		s.writeErrWithFallback(w, "GET /api/"+string(kind)+" rows err", "Failed to load "+string(kind), err)
-		return
+		return nil, false, err
 	}
 
 	hasMore := len(order) > limit
 	if hasMore {
 		order = order[:limit]
 	}
-	out := make([]entityOut, len(order))
+	out := make([]entitySummary, len(order))
 	for i, id := range order {
 		out[i] = *byID[id]
 	}
-
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data": map[string]any{
-			string(kind): out,
-			"hasMore":    hasMore,
-		},
-	})
+	return out, hasMore, nil
 }
 
 func visibleEntitySQL(kind string) string {
