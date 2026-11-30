@@ -30,13 +30,21 @@ const (
 // kindleSite is a Delb server with one signed-up reader whose tag rules hide
 // one book. The reader's cookies live in client.
 type kindleSite struct {
-	t      *testing.T
-	db     *sql.DB
-	server *httptest.Server
-	client *http.Client
+	t       *testing.T
+	db      *sql.DB
+	server  *httptest.Server
+	client  *http.Client
+	library string
 }
 
 func newKindleSite(t *testing.T, smtp *kindle.SMTP) *kindleSite {
+	t.Helper()
+	return buildKindleSite(t, smtp, "")
+}
+
+// buildKindleSite also connects Gmail to the fake Google at googleURL when
+// googleURL is set.
+func buildKindleSite(t *testing.T, smtp *kindle.SMTP, googleURL string) *kindleSite {
 	t.Helper()
 	opened, err := db.Open(t.Context(), "file:"+filepath.Join(t.TempDir(), "kindle.db"))
 	if err != nil {
@@ -50,8 +58,13 @@ func newKindleSite(t *testing.T, smtp *kindle.SMTP) *kindleSite {
 	authSvc := auth.NewService(auth.ServiceOptions{
 		DB: opened.DB, Secret: "synthetic-kindle-0123456789abcdef0123456789", Logger: logger,
 	})
+	var gmail *kindle.Gmail
+	if googleURL != "" {
+		gmail = kindle.NewGmail(opened.DB, "synthetic-kindle-0123456789abcdef0123456789", kindle.GoogleEndpointsAt(googleURL), nil)
+	}
+	library := t.TempDir()
 	bookSvc := books.NewService(books.ServiceOptions{
-		DB: opened.DB, AuthService: authSvc, LibraryDir: t.TempDir(), Logger: logger, KindleSMTP: smtp,
+		DB: opened.DB, AuthService: authSvc, LibraryDir: library, Logger: logger, KindleSMTP: smtp, KindleGmail: gmail,
 	})
 	server := httptest.NewServer(httpapi.NewHandler(httpapi.RouterOptions{
 		AuthService: authSvc, Logger: logger, Services: []httpapi.RouteRegistrar{bookSvc},
@@ -64,7 +77,7 @@ func newKindleSite(t *testing.T, smtp *kindle.SMTP) *kindleSite {
 	if err != nil {
 		t.Fatal(err)
 	}
-	site := &kindleSite{t: t, db: opened.DB, server: server, client: &http.Client{
+	site := &kindleSite{t: t, db: opened.DB, server: server, library: library, client: &http.Client{
 		Jar: jar,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse

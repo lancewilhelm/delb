@@ -16,20 +16,14 @@ import (
 	"github.com/lancewilhelm/delb/internal/storage"
 )
 
-const kindleAccepted = "The mail server accepted the book. Sync your Kindle to check for delivery."
+const (
+	kindleAccepted      = "The mail server accepted the book. Sync your Kindle to check for delivery."
+	kindleNotConfigured = "Send to Kindle is not set up. Connect Gmail in the full app under Settings → Connections → Kindle, or ask your Delb host to configure email delivery"
+)
 
 type kindleDelivery struct {
 	FileID string `json:"fileId"`
 	Email  string `json:"email"`
-}
-
-func (s *Service) handleKindleAvailability(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	limit := int64(0)
-	if s.kindleSMTP != nil {
-		limit = s.kindleSMTP.MaxAttachmentBytes()
-	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"maxAttachmentBytes": limit})
 }
 
 func (s *Service) handleSendToKindle(w http.ResponseWriter, r *http.Request) {
@@ -74,11 +68,15 @@ func (s *Service) savedKindleEmail(ctx context.Context, userID string) (string, 
 }
 
 func (s *Service) sendToKindle(ctx context.Context, userID, bookID string, input kindleDelivery) error {
-	if s.kindleSMTP == nil {
-		return httpapi.NewError(http.StatusServiceUnavailable, "This Delb server has not configured Send to Kindle")
+	sender, _, err := s.kindleSender(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if sender == nil {
+		return httpapi.NewError(http.StatusServiceUnavailable, kindleNotConfigured)
 	}
 	var title, format, relativePath string
-	err := s.db.QueryRowContext(ctx, `
+	err = s.db.QueryRowContext(ctx, `
 		SELECT b.title, f.format, f.relative_path
 		FROM books b
 		JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
@@ -128,26 +126,33 @@ func (s *Service) sendToKindle(ctx context.Context, userID, bookID string, input
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return httpapi.NewError(http.StatusNotFound, "Book file is missing or empty")
 	}
-	limit := s.kindleSMTP.MaxAttachmentBytes()
+	limit := sender.MaxAttachmentBytes()
 	if info.Size() > limit {
-		return httpapi.NewError(http.StatusRequestEntityTooLarge, fmt.Sprintf("This book exceeds the server's %d MiB Kindle email limit", limit>>20))
+		return httpapi.NewError(http.StatusRequestEntityTooLarge, fmt.Sprintf("This book exceeds the %d MiB Kindle email limit", limit>>20))
 	}
 
 	// Keep the MIME header within the mail line limit, including encoded filenames.
 	titleRunes := []rune(title)
 	title = string(titleRunes[:min(len(titleRunes), 60)])
-	err = s.kindleSMTP.Send(ctx, kindle.Delivery{To: to, File: kindle.Attachment{
+	err = sender.Send(ctx, kindle.Delivery{To: to, File: kindle.Attachment{
 		Disposition: storage.BookDownloadDisposition(title, format),
 		ContentType: downloadMimeByFormat[format],
 		Size:        info.Size(),
 		Body:        file,
 	}})
-	if errors.Is(err, kindle.ErrBusy) {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, kindle.ErrBusy):
 		return httpapi.NewError(http.StatusTooManyRequests, "Kindle mail delivery is busy. Try again in a moment")
-	}
-	if err != nil {
+	case errors.Is(err, kindle.ErrGmailReconnect):
+		return httpapi.NewError(http.StatusConflict, "Gmail access expired or was revoked. Reconnect Gmail in Settings → Connections → Kindle")
+	case errors.Is(err, kindle.ErrGmailScope):
+		return httpapi.NewError(http.StatusConflict, "Google reported access beyond sending email, so Delb did not use it. Disconnect Gmail and connect it again with only the gmail.send scope")
+	case errors.Is(err, kindle.ErrGmailRejected):
+		return httpapi.NewError(http.StatusBadGateway, "Gmail refused the book. Check that the Gmail address in Kindle settings is the account that you connected")
+	default:
 		s.logger.WarnContext(ctx, "Kindle mail delivery failed", "error", err, "bookId", bookID)
 		return httpapi.NewError(http.StatusBadGateway, "Could not confirm that the mail server accepted the book. Check your Kindle library before trying again")
 	}
-	return nil
 }

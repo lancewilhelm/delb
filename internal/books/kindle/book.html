@@ -565,7 +565,11 @@
     </button>
   </form>
   {{ else }}
-  <p class="note">This Delb server has not configured Send to Kindle.</p>
+  <p class="note">
+    Send to Kindle is not set up for your account. Connect Gmail in the full
+    app under Settings → Connections → Kindle, or ask your Delb host to set up
+    email delivery.
+  </p>
   {{ end }}
 </section>
 {{ end }} {{ if not .Files }}

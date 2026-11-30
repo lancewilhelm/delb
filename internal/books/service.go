@@ -40,6 +40,7 @@ type ServiceOptions struct {
 	HTTPClient          *http.Client
 	GoogleBooksEndpoint string
 	KindleSMTP          *kindle.SMTP
+	KindleGmail         *kindle.Gmail
 }
 
 // Service implements all Phase 2B HTTP endpoints.
@@ -51,6 +52,7 @@ type Service struct {
 	httpClient          *http.Client
 	googleBooksEndpoint string
 	kindleSMTP          *kindle.SMTP
+	kindleGmail         *kindle.Gmail
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -82,6 +84,7 @@ func NewService(opts ServiceOptions) *Service {
 		httpClient:          httpClient,
 		googleBooksEndpoint: gbEndpoint,
 		kindleSMTP:          opts.KindleSMTP,
+		kindleGmail:         opts.KindleGmail,
 	}
 }
 
@@ -104,6 +107,9 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	s.registerKindleRoutes(mux)
 
 	mux.HandleFunc("GET /api/kindle", reqSess(s.handleKindleAvailability))
+	mux.HandleFunc("POST /api/kindle/gmail", reqSess(s.handleGmailConnect))
+	mux.HandleFunc("DELETE /api/kindle/gmail", reqSess(s.handleGmailDisconnect))
+	mux.HandleFunc("GET /api/kindle/gmail/callback", s.handleGmailCallback)
 	mux.HandleFunc("POST /api/books/{id}/send-to-kindle", reqSess(s.handleSendToKindle))
 
 	// Books uploads, covers, downloads, files

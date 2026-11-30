@@ -477,7 +477,7 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 	if err != nil {
 		return "", nil, err
 	}
-	send := kindleSendForm{Enabled: s.kindleSMTP != nil, URL: page.Card.Link + "/send"}
+	send := kindleSendForm{URL: page.Card.Link + "/send"}
 	for _, file := range files {
 		format := strings.ToLower(strings.TrimSpace(file.Format))
 		if !isSupportedBookFormat(format) {
@@ -493,7 +493,11 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 		}
 	}
 	if len(send.Files) > 0 {
-		if send.Enabled {
+		sender, _, err := s.kindleSender(ctx, userID)
+		if err != nil {
+			return "", nil, err
+		}
+		if send.Enabled = sender != nil; send.Enabled {
 			if send.Email, err = s.savedKindleEmail(ctx, userID); err != nil {
 				return "", nil, err
 			}

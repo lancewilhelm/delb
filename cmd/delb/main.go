@@ -188,6 +188,7 @@ func main() {
 		LibraryDir:  cfg.LibraryDir,
 		Logger:      rootLogger.With("component", "books"),
 		KindleSMTP:  kindleSMTP,
+		KindleGmail: kindle.NewGmail(opened.DB, cfg.AuthSecret, kindle.GoogleEndpointsAt(cfg.GoogleTestURL), nil),
 	})
 
 	bookshelfSvc := bookshelf.NewService(bookshelf.ServiceOptions{
