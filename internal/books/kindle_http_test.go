@@ -497,3 +497,92 @@ func TestKindleProgressReviewAndNotesBelongToTheReader(t *testing.T) {
 		t.Fatalf("delete left the notes %+v", left)
 	}
 }
+
+func TestKindleCatalogPagesCountOnlyVisibleBooks(t *testing.T) {
+	site := newKindleSite(t, nil)
+	site.exec(
+		`INSERT INTO books (id, title, sort_title, created_at, updated_at)
+		 VALUES ('prequel', 'Before the Ink', 'Before the Ink', 0, 0)`,
+		`INSERT INTO authors (id, name, created_at, updated_at)
+		 VALUES ('a-shared', 'Shared Author', 0, 0), ('a-hidden', 'Secret Author', 0, 0)`,
+		`INSERT INTO book_authors (book_id, author_id) VALUES ('visible', 'a-shared'), ('hidden', 'a-shared'), ('hidden', 'a-hidden')`,
+		`INSERT INTO series (id, name, created_at, updated_at)
+		 VALUES ('s-shared', 'Shared Series', 0, 0), ('s-hidden', 'Secret Series', 0, 0)`,
+		`UPDATE books SET series_id = 's-shared', series_index = 2 WHERE id = 'visible'`,
+		`UPDATE books SET series_id = 's-shared', series_index = 1.5 WHERE id = 'prequel'`,
+		`UPDATE books SET series_id = 's-shared', series_index = 0.5 WHERE id = 'hidden'`,
+		`INSERT INTO publishers (id, name, created_at, updated_at)
+		 VALUES ('p-shared', 'Shared Press', 0, 0), ('p-hidden', 'Secret Press', 0, 0)`,
+		`UPDATE books SET publisher_id = 'p-shared' WHERE id = 'visible'`,
+		`UPDATE books SET publisher_id = 'p-hidden' WHERE id = 'hidden'`,
+		`INSERT INTO genres (id, name, created_at, updated_at)
+		 VALUES ('g-shared', 'Shared Genre', 0, 0), ('g-hidden', 'Secret Genre', 0, 0)`,
+		`INSERT INTO book_genres (book_id, genre_id) VALUES ('visible', 'g-shared'), ('hidden', 'g-shared'), ('hidden', 'g-hidden')`,
+		`INSERT INTO tags (id, name, created_at, updated_at) VALUES ('t-shared', 'Shared Tag', 0, 0)`,
+		`INSERT INTO book_tags (book_id, tag_id) VALUES ('visible', 't-shared'), ('hidden', 't-shared')`,
+	)
+	pages := []string{"/kindle/more"}
+	for _, kind := range []string{"authors", "series", "publishers", "genres", "tags"} {
+		pages = append(pages, "/kindle/"+kind, "/kindle/"+kind+"/"+kind[:1]+"-shared")
+	}
+
+	site.signOut()
+	for _, path := range pages {
+		header, _ := site.do("GET", path, "", "", "", kindleAgent, 303)
+		if header.Get("Location") != "/kindle/sign-in" {
+			t.Fatalf("guest at %s went to %q, want the sign-in page", path, header.Get("Location"))
+		}
+	}
+
+	site.signIn()
+	for _, path := range pages {
+		html := site.page(path, 200)
+		if strings.Contains(html, "Hidden Book") || strings.Contains(html, "Secret") || strings.Contains(html, "Private") {
+			t.Fatalf("%s shows a hidden book or a term with only hidden books:\n%s", path, html)
+		}
+	}
+	more := site.page("/kindle/more", 200)
+	for _, kind := range []string{"authors", "series", "publishers", "genres", "tags"} {
+		if !strings.Contains(more, `href="/kindle/`+kind+`"`) {
+			t.Fatalf("More does not link to %s:\n%s", kind, more)
+		}
+		index := site.page("/kindle/"+kind, 200)
+		term := site.page("/kindle/"+kind+"/"+kind[:1]+"-shared", 200)
+		count := "1 book"
+		if kind == "series" {
+			count = "2 books"
+		}
+		for _, html := range []string{index, term} {
+			if !strings.Contains(html, "Shared") || !strings.Contains(html, ">"+count+"<") {
+				t.Fatalf("%s should show the shared term with %q:\n%s", kind, count, html)
+			}
+		}
+		if !strings.Contains(term, "Colour &amp; Ink") {
+			t.Fatalf("the %s page does not list the visible book:\n%s", kind, term)
+		}
+	}
+	for _, path := range []string{"/kindle/authors/a-hidden", "/kindle/series/s-hidden", "/kindle/publishers/p-hidden",
+		"/kindle/genres/g-hidden", "/kindle/tags/private-tag", "/kindle/tags/missing"} {
+		site.page(path, 404)
+	}
+
+	series := site.page("/kindle/series/s-shared", 200)
+	prequel, sequel := strings.Index(series, "Before the Ink"), strings.Index(series, "Colour &amp; Ink")
+	if prequel < 0 || sequel < prequel || !strings.Contains(series, `class="rank">1.5<`) {
+		t.Fatalf("the series page should list books by series position:\n%s", series)
+	}
+	if html := site.page("/kindle/authors?q=shared", 200); !strings.Contains(html, "Shared Author") {
+		t.Fatalf("the filter did not find the author:\n%s", html)
+	}
+	if html := site.page("/kindle/authors?q=nobody", 200); !strings.Contains(html, "No authors match") {
+		t.Fatalf("the filter did not narrow the list:\n%s", html)
+	}
+
+	book := site.page("/kindle/books/visible", 200)
+	for _, link := range []string{"/kindle/authors/a-shared", "/kindle/series/s-shared", "/kindle/publishers/p-shared",
+		"/kindle/genres/g-shared", "/kindle/tags/t-shared"} {
+		if !strings.Contains(book, `href="`+link+`"`) {
+			t.Fatalf("the book page does not link to %s:\n%s", link, book)
+		}
+	}
+}

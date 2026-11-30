@@ -39,6 +39,7 @@ var kindleNavItems = []struct {
 	{"books", "Books", "/kindle/books", "book"},
 	{"to-be-read", "To be read", "/kindle/to-be-read", "list-ordered"},
 	{"shelves", "Shelves", "/kindle/shelves", "library"},
+	{"more", "More", "/kindle/more", "ellipsis"},
 }
 
 type kindleNavLink struct {
@@ -106,14 +107,14 @@ var kindleNoticeSections = map[kindleNotice]string{
 
 var kindleBookRoute = kindlePage{"GET /kindle/books/{id}", "book", "books", (*Service).loadKindleBook}
 
-var kindlePages = []kindlePage{
+var kindlePages = append([]kindlePage{
 	{"GET /kindle", "home", "home", (*Service).loadKindleHome},
 	{"GET /kindle/books", "books", "books", (*Service).loadKindleBooks},
 	kindleBookRoute,
 	{"GET /kindle/to-be-read", "to_be_read", "to-be-read", (*Service).loadKindleQueue},
 	{"GET /kindle/shelves", "shelves", "shelves", (*Service).loadKindleShelves},
 	{"GET /kindle/shelves/{id}", "shelf", "shelves", (*Service).loadKindleShelf},
-}
+}, kindleBrowsePages()...)
 
 var kindleForms = []kindleForm{
 	{"POST /kindle/books/{id}/status", (*Service).kindleSaveStatus},
@@ -297,6 +298,12 @@ var kindleIcons = map[string]string{
 	"chevron-left":  `<path d="m15 18l-6-6l6-6"/>`,
 	"chevron-right": `<path d="m9 18l6-6l-6-6"/>`,
 	"monitor":       `<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8m-4-4v4"/>`,
+	"ellipsis":      `<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`,
+	"user":          `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`,
+	"layers":        `<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>`,
+	"building-2":    `<path d="M10 12h4m-4-4h4m0 13v-3a2 2 0 0 0-4 0v3"/><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"/><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/>`,
+	"shapes":        `<path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/><rect width="7" height="7" x="3" y="14" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>`,
+	"tag":           `<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>`,
 }
 
 func kindleIcon(name string) template.HTML {

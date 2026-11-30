@@ -18,10 +18,10 @@ import (
 
 // kindleCard is one book in a Kindle view list.
 type kindleCard struct {
-	Link, Title, Authors string
-	Cover                string // the cover thumbnail URL, or "" for Delb's title cover
-	Progress             *int   // the reader's latest progress in percent
-	Rank                 int    // the position in the To be read queue
+	ID, Link, Title, Authors string
+	Cover                    string // the cover thumbnail URL, or "" for Delb's title cover
+	Progress                 *int   // the reader's latest progress in percent
+	Rank                     string // the position in the To be read queue or the series
 }
 
 type kindlePager struct {
@@ -70,7 +70,7 @@ type kindleShelfPage struct {
 }
 
 type kindleFact struct {
-	Label, Value string
+	Label, Value, Link string
 }
 
 type kindleFile struct {
@@ -99,9 +99,10 @@ type kindleBookPage struct {
 	Progress     kindleProgress
 	Review       kindleReview
 	Notes        kindleNotes
-	Series       string
+	Series       *kindleChoice // the series, with the book's position
+	AuthorLinks  []kindleChoice
 	Description  []string
-	Genres, Tags string
+	Genres, Tags []kindleChoice
 	Facts        []kindleFact
 	Files        []kindleFile
 	Send         *kindleSendForm // nil when no file can go to a Kindle
@@ -152,7 +153,7 @@ func kindleCards(books []dashboardBook) []kindleCard {
 	cards := make([]kindleCard, len(books))
 	for i, book := range books {
 		cards[i] = kindleCard{
-			Link: kindleBookLink(book.ID), Title: book.Title, Authors: strings.Join(book.Authors, ", "),
+			ID: book.ID, Link: kindleBookLink(book.ID), Title: book.Title, Authors: strings.Join(book.Authors, ", "),
 		}
 		if book.CoverImagePath != nil {
 			cards[i].Cover = "/api/books/" + url.PathEscape(book.ID) + "/cover?variant=thumb&v=" + url.QueryEscape(book.UpdatedAt)
@@ -181,20 +182,27 @@ func kindlePageNumber(r *http.Request) (number, offset int) {
 }
 
 func kindlePaginate(r *http.Request, number int, cards []kindleCard) ([]kindleCard, kindlePager) {
+	hasNext := len(cards) > kindlePageSize
+	if hasNext {
+		cards = cards[:kindlePageSize]
+	}
+	return cards, kindlePagerFor(r, number, hasNext)
+}
+
+func kindlePagerFor(r *http.Request, number int, hasNext bool) kindlePager {
 	link := func(n int) string {
 		query := r.URL.Query()
 		query.Set("page", strconv.Itoa(n))
 		return r.URL.Path + "?" + query.Encode()
 	}
 	pager := kindlePager{Number: number}
-	if len(cards) > kindlePageSize {
-		cards = cards[:kindlePageSize]
+	if hasNext {
 		pager.Next = link(number + 1)
 	}
 	if number > 1 {
 		pager.Previous = link(number - 1)
 	}
-	return cards, pager
+	return pager
 }
 
 func kindleCount(n int, one, many string) string {
@@ -240,7 +248,7 @@ func (s *Service) loadKindleHome(r *http.Request, userID string) (string, any, e
 		*list.into = kindleCards(books)
 	}
 	for i := range page.UpNext {
-		page.UpNext[i].Rank = i + 1
+		page.UpNext[i].Rank = strconv.Itoa(i + 1)
 	}
 	return "Home", page, nil
 }
@@ -298,7 +306,7 @@ func (s *Service) loadKindleQueue(r *http.Request, userID string) (string, any, 
 	page := kindleQueuePage{Count: kindleCount(counts["to_be_read"], "book", "books")}
 	page.Books, page.Pager = kindlePaginate(r, number, cards)
 	for i := range page.Books {
-		page.Books[i].Rank = offset + i + 1
+		page.Books[i].Rank = strconv.Itoa(offset + i + 1)
 	}
 	return "To be read", page, nil
 }
@@ -384,18 +392,12 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 	page := kindleBookPage{Card: cards[0]}
 
 	var (
-		description, published, series, publisher, genres, tags, status sql.NullString
-		pages, rating                                                   sql.NullInt64
-		seriesIndex                                                     sql.NullFloat64
+		description, published, seriesID, series, publisherID, publisher, status sql.NullString
+		pages, rating                                                            sql.NullInt64
+		seriesIndex                                                              sql.NullFloat64
 	)
 	err = s.db.QueryRowContext(ctx, `
-		SELECT b.description, b.published, b.pages, s.name, b.series_index, p.name,
-			(SELECT group_concat(name, ' · ') FROM (
-				SELECT g.name FROM book_genres bg JOIN genres g ON g.id = bg.genre_id
-				WHERE bg.book_id = b.id ORDER BY g.name)),
-			(SELECT group_concat(name, ', ') FROM (
-				SELECT t.name FROM book_tags bt JOIN tags t ON t.id = bt.tag_id
-				WHERE bt.book_id = b.id ORDER BY t.name)),
+		SELECT b.description, b.published, b.pages, s.id, s.name, b.series_index, p.id, p.name,
 			ubs.status, br.rating
 		FROM books b
 		JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
@@ -404,14 +406,31 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 		LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = vb.user_id
 		LEFT JOIN book_ratings br ON br.book_id = b.id AND br.user_id = vb.user_id
 		WHERE b.id = ?
-	`, userID, id).Scan(&description, &published, &pages, &series, &seriesIndex, &publisher, &genres, &tags, &status, &rating)
+	`, userID, id).Scan(&description, &published, &pages, &seriesID, &series, &seriesIndex, &publisherID, &publisher, &status, &rating)
 	if err != nil {
 		return "", nil, err
 	}
 	if series.Valid {
-		page.Series = series.String
+		page.Series = &kindleChoice{Label: series.String, Link: kindleVocabularyOf(entitySeries).termLink(seriesID.String)}
 		if seriesIndex.Valid {
-			page.Series += ", book " + strconv.FormatFloat(seriesIndex.Float64, 'f', -1, 64)
+			page.Series.Label += ", book " + strconv.FormatFloat(seriesIndex.Float64, 'f', -1, 64)
+		}
+	}
+	// The book is visible, so each of its terms has a visible book and a page.
+	for _, terms := range []struct {
+		into  *[]kindleChoice
+		kind  entityKind
+		query string
+	}{
+		{&page.AuthorLinks, entityAuthors, `SELECT a.id, a.name FROM book_authors ba JOIN authors a ON a.id = ba.author_id
+			WHERE ba.book_id = ? ORDER BY ba.position IS NULL, ba.position, a.sort_name`},
+		{&page.Genres, entityGenres, `SELECT g.id, g.name FROM book_genres bg JOIN genres g ON g.id = bg.genre_id
+			WHERE bg.book_id = ? ORDER BY g.name`},
+		{&page.Tags, entityTags, `SELECT t.id, t.name FROM book_tags bt JOIN tags t ON t.id = bt.tag_id
+			WHERE bt.book_id = ? ORDER BY t.name`},
+	} {
+		if *terms.into, err = s.kindleTermLinks(ctx, terms.kind, terms.query, id); err != nil {
+			return "", nil, err
 		}
 	}
 	page.StatusURL, page.RatingURL = page.Card.Link+"/status", page.Card.Link+"/rating"
@@ -440,11 +459,14 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 		return "", nil, err
 	}
 	page.Description = plainParagraphs(description.String)
-	page.Genres, page.Tags = genres.String, tags.String
+	publisherLink := ""
+	if publisherID.Valid {
+		publisherLink = kindleVocabularyOf(entityPublishers).termLink(publisherID.String)
+	}
 	for _, fact := range []kindleFact{
-		{"Publisher", publisher.String},
-		{"Pages", strconv.FormatInt(pages.Int64, 10)},
-		{"Published", published.String},
+		{"Publisher", publisher.String, publisherLink},
+		{"Pages", strconv.FormatInt(pages.Int64, 10), ""},
+		{"Published", published.String, ""},
 	} {
 		if fact.Value != "" && fact.Value != "0" {
 			page.Facts = append(page.Facts, fact)

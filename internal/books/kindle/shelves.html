@@ -1,44 +1,6 @@
 {{ define "content" }}
-<style>
-  .shelves li {
-    border-bottom: 1px solid #ccc;
-  }
-  .shelves a {
-    display: block;
-    padding: 16px 0;
-    text-decoration: none;
-  }
-  .shelf-row {
-    display: flex;
-    max-width: 360px;
-    margin-bottom: 10px;
-  }
-  .shelf-row .cover {
-    flex: none;
-    width: 23%;
-    height: auto;
-    margin-right: 2.5%;
-    padding-top: 34.5%;
-  }
-  .shelf-name {
-    font-size: 21px;
-    font-weight: 600;
-  }
-</style>
 <h1 class="page-title">Shelves</h1>
 <p class="count">{{ .Count }}</p>
-<ul class="shelves">
-  {{ range .Shelves }}
-  <li>
-    <a href="{{ .Link }}"
-      >{{ if .Books }}<span class="shelf-row"
-        >{{ range .Books }}{{ template "cover" . }}{{ end }}</span
-      >{{ end }}<span class="shelf-name">{{ .Name }}</span>
-      <span class="card-meta">{{ .Count }}</span></a
-    >
-  </li>
-  {{ else }}
-  <li class="empty">You have no shelves yet. Create one in the full app.</li>
-  {{ end }}
-</ul>
-{{ end }}
+{{ if .Shelves }} {{ template "rows" .Shelves }} {{ else }}
+<p class="empty">You have no shelves yet. Create one in the full app.</p>
+{{ end }} {{ end }}

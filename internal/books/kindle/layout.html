@@ -366,6 +366,32 @@
         margin-top: 4px;
       }
 
+      /* Rows with up to four covers, used by Shelves and the catalog. */
+      .shelves li {
+        border-bottom: 1px solid #ccc;
+      }
+      .shelves a {
+        display: block;
+        padding: 16px 0;
+        text-decoration: none;
+      }
+      .shelf-row {
+        display: flex;
+        max-width: 360px;
+        margin-bottom: 10px;
+      }
+      .shelf-row .cover {
+        flex: none;
+        width: 23%;
+        height: auto;
+        margin-right: 2.5%;
+        padding-top: 34.5%;
+      }
+      .shelf-name {
+        font-size: 21px;
+        font-weight: 600;
+      }
+
       .pager {
         display: flex;
         align-items: center;
@@ -474,4 +500,17 @@
     >Next{{ icon "chevron-right" }}</a
   >{{ else }}<span class="pager-gap"></span>{{ end }}
 </nav>
-{{ end }} {{ end }}
+{{ end }} {{ end }} {{ define "rows" }}
+<ul class="shelves">
+  {{ range . }}
+  <li>
+    <a href="{{ .Link }}"
+      >{{ if .Books }}<span class="shelf-row"
+        >{{ range .Books }}{{ template "cover" . }}{{ end }}</span
+      >{{ end }}<span class="shelf-name">{{ .Name }}</span>
+      <span class="card-meta">{{ .Count }}</span></a
+    >
+  </li>
+  {{ end }}
+</ul>
+{{ end }}

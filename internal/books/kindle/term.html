@@ -1,0 +1,10 @@
+{{ define "content" }}
+<p>
+  <a class="button small" href="{{ .Back.Link }}"
+    >{{ icon "chevron-left" }}{{ .Back.Label }}</a
+  >
+</p>
+<h1 class="page-title">{{ .Name }}</h1>
+<p class="count">{{ .Count }}</p>
+{{ if .Numbered }} {{ template "queue" .Books }} {{ else }} {{ template "grid"
+.Books }} {{ end }} {{ template "pager" .Pager }} {{ end }}

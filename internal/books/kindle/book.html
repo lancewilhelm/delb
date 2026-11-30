@@ -189,6 +189,9 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+  .prose {
+    margin-top: 30px;
+  }
   .prose p {
     margin-bottom: 12px;
     line-height: 1.6;
@@ -196,8 +199,33 @@
   .topics {
     margin: 4px 0 8px;
   }
-  .topics span {
+  .topics p {
+    margin-right: 4px;
     color: #444;
+  }
+  .topics,
+  .topics ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .chip {
+    display: inline-block;
+    box-sizing: border-box;
+    min-height: 44px;
+    margin: 0 8px 8px 0;
+    padding: 9px 14px;
+    border: 1px solid #1b1b1b;
+    border-radius: 22px;
+    font-size: 16px;
+    line-height: 24px;
+    text-decoration: none;
+  }
+  .series a,
+  .authors a,
+  .facts a {
+    display: inline-block;
+    padding: 9px 0;
   }
   .book-section {
     margin-top: 30px;
@@ -245,12 +273,17 @@
 <section class="masthead" aria-label="Book">
   <div class="jacket">{{ template "cover" .Card }}</div>
   <div class="mast-text">
-    {{ if .Series }}
-    <p class="series">{{ .Series }}</p>
+    {{ with .Series }}
+    <p class="series"><a href="{{ .Link }}">{{ .Label }}</a></p>
     {{ end }}
     <h1>{{ .Card.Title }}</h1>
-    {{ if .Card.Authors }}
-    <p class="authors">{{ .Card.Authors }}</p>
+    {{ if .AuthorLinks }}
+    <p class="authors">
+      {{ range $i, $author := .AuthorLinks }}{{ if $i }}, {{ end }}<a
+        href="{{ $author.Link }}"
+        >{{ $author.Label }}</a
+      >{{ end }}
+    </p>
     {{ end }} {{ with .Card.Progress }}
     <span class="progress"><span style="width: {{ . }}%"></span></span>
     <p class="card-meta">{{ . }}% read</p>
@@ -464,15 +497,29 @@
   {{ end }}
 </section>
 
-{{ range .Description }}
-<div class="prose"><p>{{ . }}</p></div>
-{{ end }} {{ if or .Genres .Tags }}
-<p class="topics">
-  {{ .Genres }}{{ if and .Genres .Tags }} · {{ end }}{{ if .Tags }}<span
-    >Tagged</span
-  >
-  {{ .Tags }}{{ end }}
-</p>
+<div class="prose">
+  {{ range .Description }}
+  <p>{{ . }}</p>
+  {{ end }}
+</div>
+{{ if .Genres }}
+<div class="topics">
+  <p>Genres</p>
+  <ul>
+    {{ range .Genres }}
+    <li><a class="chip" href="{{ .Link }}">{{ .Label }}</a></li>
+    {{ end }}
+  </ul>
+</div>
+{{ end }} {{ if .Tags }}
+<div class="topics">
+  <p>Tagged</p>
+  <ul>
+    {{ range .Tags }}
+    <li><a class="chip" href="{{ .Link }}">{{ .Label }}</a></li>
+    {{ end }}
+  </ul>
+</div>
 {{ end }} {{ if .Facts }}
 <section class="book-section" aria-labelledby="edition">
   <h2 id="edition">This edition</h2>
@@ -480,7 +527,10 @@
     {{ range .Facts }}
     <div>
       <dt>{{ .Label }}</dt>
-      <dd>{{ .Value }}</dd>
+      <dd>
+        {{ if .Link }}<a href="{{ .Link }}">{{ .Value }}</a>{{ else }}{{ .Value
+        }}{{ end }}
+      </dd>
     </div>
     {{ end }}
   </dl>
