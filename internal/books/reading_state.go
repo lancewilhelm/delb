@@ -73,44 +73,36 @@ func (s *Service) handlePostRating(w http.ResponseWriter, r *http.Request) {
 		rating = &v
 	}
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
-	if err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/rating vis failed", "Failed to set rating", err)
+	if err := s.setBookRating(r.Context(), userID, bookID, rating); err != nil {
+		s.writeErrWithFallback(w, "POST /api/books/{id}/rating failed", "Failed to set rating", err)
 		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"rating": rating},
+	})
+}
+
+// setBookRating stores the reader's rating of a visible book in half stars
+// (1 to 10), or clears it when rating is nil.
+func (s *Service) setBookRating(ctx context.Context, userID, bookID string, rating *int) error {
+	visible, err := isBookVisibleToUser(ctx, s.db, userID, bookID)
+	if err != nil {
+		return err
 	}
 	if !visible {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
-		return
+		return httpapi.NewError(http.StatusNotFound, "Book not found")
 	}
-
 	if rating == nil {
-		if _, err := s.db.ExecContext(r.Context(), `
-			DELETE FROM book_ratings WHERE book_id = ? AND user_id = ?
-		`, bookID, userID); err != nil {
-			s.writeErrWithFallback(w, "POST /api/books/{id}/rating delete failed", "Failed to set rating", err)
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data":    map[string]any{"rating": nil},
-		})
-		return
+		_, err = s.db.ExecContext(ctx, `DELETE FROM book_ratings WHERE book_id = ? AND user_id = ?`, bookID, userID)
+		return err
 	}
-
-	now := time.Now().UTC().Unix()
-	if _, err := s.db.ExecContext(r.Context(), `
+	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO book_ratings (user_id, book_id, rating, updated_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(user_id, book_id) DO UPDATE SET rating = excluded.rating, updated_at = excluded.updated_at
-	`, userID, bookID, *rating, now); err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/rating upsert failed", "Failed to set rating", err)
-		return
-	}
-
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data":    map[string]any{"rating": *rating},
-	})
+	`, userID, bookID, *rating, time.Now().UTC().Unix())
+	return err
 }
 
 // GET /api/books/{id}/status
@@ -641,9 +633,16 @@ func parseFlexibleDateJSON(raw json.RawMessage) (present bool, sec *int64, inval
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return true, nil, true
 	}
+	sec, invalid = parseDateString(s)
+	return true, sec, invalid
+}
+
+// parseDateString reads a calendar date (YYYY-MM-DD, at local midnight) or a
+// timestamp. An empty string is no date.
+func parseDateString(s string) (sec *int64, invalid bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return true, nil, false
+		return nil, false
 	}
 	if m := ymdStrictRe.FindStringSubmatch(s); m != nil {
 		y, _ := strconv.Atoi(m[1])
@@ -651,15 +650,15 @@ func parseFlexibleDateJSON(raw json.RawMessage) (present bool, sec *int64, inval
 		d, _ := strconv.Atoi(m[3])
 		dt := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.Local)
 		v := dt.Unix()
-		return true, &v, false
+		return &v, false
 	}
 	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05", time.RFC1123, time.RFC1123Z} {
 		if dt, err := time.Parse(layout, s); err == nil {
 			v := dt.UTC().Unix()
-			return true, &v, false
+			return &v, false
 		}
 	}
-	return true, nil, true
+	return nil, true
 }
 
 // POST /api/books/{id}/status
@@ -1020,7 +1019,10 @@ type ManualProgressLog struct {
 	CreatedAt       string  `json:"createdAt"`
 }
 
-// RecordManualProgress mirrors server/utils/books/progress.ts recordManualProgress.
+// RecordManualProgress adds a manual entry to the reader's progress history
+// of a visible book. A page number sets the percent from the book's page
+// count. POST /api/books/{id}/progress-logs, the MCP tool, and the Kindle view
+// all log progress through it.
 func RecordManualProgress(
 	ctx context.Context,
 	db *sql.DB,
@@ -1030,6 +1032,12 @@ func RecordManualProgress(
 	occurredSec int64,
 	authorize func(tx *sql.Tx) error,
 ) (*ManualProgressLog, error) {
+	if progressPercent != nil && (*progressPercent < 0 || *progressPercent > 100) {
+		return nil, httpapi.NewError(http.StatusBadRequest, "progressPercent must be 0..100.")
+	}
+	if pageNumber != nil && *pageNumber < 0 {
+		return nil, httpapi.NewError(http.StatusBadRequest, "pageNumber must be >= 0.")
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -1625,10 +1633,6 @@ func (s *Service) handlePostProgressLog(w http.ResponseWriter, r *http.Request) 
 				httpapi.WriteError(w, http.StatusBadRequest, "Invalid progressPercent value.")
 				return
 			}
-			if parsed < 0 || parsed > 100 {
-				httpapi.WriteError(w, http.StatusBadRequest, "progressPercent must be 0..100.")
-				return
-			}
 			progressPercent = &parsed
 		}
 	}
@@ -1654,10 +1658,6 @@ func (s *Service) handlePostProgressLog(w http.ResponseWriter, r *http.Request) 
 				httpapi.WriteError(w, http.StatusBadRequest, "Invalid pageNumber value.")
 				return
 			}
-			if parsed < 0 {
-				httpapi.WriteError(w, http.StatusBadRequest, "pageNumber must be >= 0.")
-				return
-			}
 			v := int64(parsed)
 			pageNumber = &v
 		}
@@ -1675,75 +1675,24 @@ func (s *Service) handlePostProgressLog(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	tx, err := s.db.BeginTx(r.Context(), nil)
+	log, err := RecordManualProgress(r.Context(), s.db, userID, bookID, progressPercent, pageNumber, occurredSec, nil)
 	if err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/progress-logs tx failed", "Failed to create progress log", err)
+		s.writeErrWithFallback(w, "POST /api/books/{id}/progress-logs failed", "Failed to create progress log", err)
 		return
 	}
-	defer func() { _ = tx.Rollback() }()
-
-	var bookPages sql.NullInt64
-	err = tx.QueryRowContext(r.Context(), `
-		SELECT b.pages
-		FROM books b
-		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-		WHERE b.id = ?
-		LIMIT 1
-	`, userID, bookID).Scan(&bookPages)
-	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
-		return
-	}
-	if err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/progress-logs lookup failed", "Failed to create progress log", err)
-		return
-	}
-
-	if pageNumber != nil {
-		if !bookPages.Valid || bookPages.Int64 <= 0 {
-			httpapi.WriteError(w, http.StatusBadRequest, "This book has no page count. Add pages to log by page.")
-			return
-		}
-		if *pageNumber > bookPages.Int64 {
-			httpapi.WriteError(w, http.StatusBadRequest, fmt.Sprintf("pageNumber must be <= %d.", bookPages.Int64))
-			return
-		}
-		pct := (float64(*pageNumber) / float64(bookPages.Int64)) * 100.0
-		progressPercent = &pct
-	}
-	if progressPercent == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Provide progressPercent or pageNumber.")
-		return
-	}
-
-	logID := uuid.NewString()
-	createdSec := time.Now().UTC().Unix()
-	if _, err := tx.ExecContext(r.Context(), `
-		INSERT INTO user_book_progress_log (
-			id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
-		) VALUES (?, ?, ?, ?, ?, NULL, 'manual', ?, ?)
-	`, logID, userID, bookID, *progressPercent, pageNumber, occurredSec, createdSec); err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/progress-logs insert failed", "Failed to create progress log", err)
-		return
-	}
-	if err := tx.Commit(); err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/progress-logs commit failed", "Failed to create progress log", err)
-		return
-	}
-
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
 			"log": map[string]any{
-				"id":              logID,
+				"id":              log.ID,
 				"userId":          userID,
 				"bookId":          bookID,
-				"progressPercent": *progressPercent,
-				"pageNumber":      pageNumber,
+				"progressPercent": log.ProgressPercent,
+				"pageNumber":      log.PageNumber,
 				"location":        nil,
-				"source":          "manual",
-				"occurredAt":      formatUnixSecISO(occurredSec),
-				"createdAt":       formatUnixSecISO(createdSec),
+				"source":          log.Source,
+				"occurredAt":      log.OccurredAt,
+				"createdAt":       log.CreatedAt,
 			},
 		},
 	})

@@ -1,0 +1,8 @@
+{{ define "content" }}
+<h1 class="page-title">To be read</h1>
+<p class="count">{{ .Count }}</p>
+{{ if .Books }} {{ template "queue" .Books }} {{ else }}
+<p class="empty">
+  Your queue is empty. Set a book’s status to To be read to add it here.
+</p>
+{{ end }} {{ template "pager" .Pager }} {{ end }}

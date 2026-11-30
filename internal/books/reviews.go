@@ -99,52 +99,52 @@ func (s *Service) handleGetReview(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handlePutReview(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	bookID := strings.TrimSpace(r.PathValue("id"))
-	invalid := "A review must be text of at most 50,000 characters."
-
 	var body struct {
 		Text             *string `json:"text"`
 		ContainsSpoilers *bool   `json:"containsSpoilers"`
 	}
 	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil || body.Text == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, invalid)
-		return
-	}
-	text := strings.TrimSpace(*body.Text)
-	if utf16Len(text) > MaxReviewLength {
-		httpapi.WriteError(w, http.StatusBadRequest, invalid)
+		httpapi.WriteError(w, http.StatusBadRequest, invalidReview)
 		return
 	}
 	spoilers := body.ContainsSpoilers != nil && *body.ContainsSpoilers
-
-	tx, err := s.db.BeginTx(r.Context(), nil)
+	review, err := s.saveReview(r.Context(), userID, bookID, *body.Text, spoilers)
 	if err != nil {
-		s.writeErr(w, "PUT /api/books/{id}/review tx failed", err)
-		return
-	}
-	defer func() { _ = tx.Rollback() }()
-	visible, err := isBookVisibleToUser(r.Context(), tx, userID, bookID)
-	if err != nil {
-		s.writeErr(w, "PUT /api/books/{id}/review vis failed", err)
-		return
-	}
-	if !visible {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
-		return
-	}
-	if err := writeReview(r.Context(), tx, userID, bookID, text, spoilers, time.Now().UTC().Unix()); err != nil {
-		s.writeErr(w, "PUT /api/books/{id}/review write failed", err)
-		return
-	}
-	review, err := readReview(r.Context(), tx, userID, bookID)
-	if err != nil {
-		s.writeErr(w, "PUT /api/books/{id}/review read failed", err)
-		return
-	}
-	if err := tx.Commit(); err != nil {
-		s.writeErr(w, "PUT /api/books/{id}/review commit failed", err)
+		s.writeErr(w, "PUT /api/books/{id}/review failed", err)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": review})
+}
+
+const invalidReview = "A review must be text of at most 50,000 characters."
+
+// saveReview stores the reader's review of a visible book, or clears it when
+// the text is blank, and returns the stored review.
+func (s *Service) saveReview(ctx context.Context, userID, bookID, text string, spoilers bool) (ReviewDTO, error) {
+	text = strings.TrimSpace(text)
+	if utf16Len(text) > MaxReviewLength {
+		return ReviewDTO{}, httpapi.NewError(http.StatusBadRequest, invalidReview)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ReviewDTO{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
+	if err != nil {
+		return ReviewDTO{}, err
+	}
+	if !visible {
+		return ReviewDTO{}, httpapi.NewError(http.StatusNotFound, "Book not found")
+	}
+	if err := writeReview(ctx, tx, userID, bookID, text, spoilers, time.Now().UTC().Unix()); err != nil {
+		return ReviewDTO{}, err
+	}
+	review, err := readReview(ctx, tx, userID, bookID)
+	if err != nil {
+		return ReviewDTO{}, err
+	}
+	return review, tx.Commit()
 }
 
 func listNotes(ctx context.Context, db *sql.DB, userID, bookID string) ([]NoteDTO, error) {
@@ -171,36 +171,99 @@ func listNotes(ctx context.Context, db *sql.DB, userID, bookID string) ([]NoteDT
 	return out, rows.Err()
 }
 
+var errInvalidNote = httpapi.NewError(http.StatusBadRequest, "A note must be text of 1 to 10,000 characters.")
+
 func parseNoteText(r *http.Request) (string, error) {
-	invalid := httpapi.NewError(http.StatusBadRequest, "A note must be text of 1 to 10,000 characters.")
 	var body struct {
 		Text *string `json:"text"`
 	}
 	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil || body.Text == nil {
-		return "", invalid
+		return "", errInvalidNote
 	}
-	text := strings.TrimSpace(*body.Text)
+	return *body.Text, nil
+}
+
+// checkNote trims a note's text and checks it, then checks that the reader
+// can see the book.
+func (s *Service) checkNote(ctx context.Context, userID, bookID, text string) (string, error) {
+	text = strings.TrimSpace(text)
 	if text == "" || utf16Len(text) > MaxNoteLength {
-		return "", invalid
+		return "", errInvalidNote
 	}
-	return text, nil
+	return text, s.checkVisibleBook(ctx, userID, bookID)
+}
+
+func (s *Service) checkVisibleBook(ctx context.Context, userID, bookID string) error {
+	if bookID == "" {
+		return httpapi.NewError(http.StatusBadRequest, "Missing book id")
+	}
+	visible, err := isBookVisibleToUser(ctx, s.db, userID, bookID)
+	if err == nil && !visible {
+		err = httpapi.NewError(http.StatusNotFound, "Book not found")
+	}
+	return err
 }
 
 func (s *Service) requireVisibleBook(w http.ResponseWriter, r *http.Request, userID, bookID, logPrefix string) bool {
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
-		return false
-	}
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
-	if err != nil {
+	if err := s.checkVisibleBook(r.Context(), userID, bookID); err != nil {
 		s.writeErr(w, logPrefix+" vis failed", err)
 		return false
 	}
-	if !visible {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
-		return false
-	}
 	return true
+}
+
+// createNote adds a private note to a book that the reader can see.
+func (s *Service) createNote(ctx context.Context, userID, bookID, text string) (NoteDTO, error) {
+	text, err := s.checkNote(ctx, userID, bookID, text)
+	if err != nil {
+		return NoteDTO{}, err
+	}
+	now := time.Now().UTC().Unix()
+	note := NoteDTO{ID: uuid.NewString(), Text: text, CreatedAt: formatUnixSecISO(now), UpdatedAt: formatUnixSecISO(now)}
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO book_notes (id, user_id, book_id, text, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, note.ID, userID, bookID, text, now, now)
+	return note, err
+}
+
+// updateNote replaces the text of one of the reader's notes.
+func (s *Service) updateNote(ctx context.Context, userID, bookID, noteID, text string) (NoteDTO, error) {
+	text, err := s.checkNote(ctx, userID, bookID, text)
+	if err != nil {
+		return NoteDTO{}, err
+	}
+	now := time.Now().UTC().Unix()
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE book_notes SET text = ?, updated_at = ?
+		WHERE id = ? AND user_id = ? AND book_id = ?
+	`, text, now, noteID, userID, bookID)
+	if err != nil {
+		return NoteDTO{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return NoteDTO{}, httpapi.NewError(http.StatusNotFound, "Note not found")
+	}
+	var createdAt int64
+	_ = s.db.QueryRowContext(ctx, `SELECT created_at FROM book_notes WHERE id = ?`, noteID).Scan(&createdAt)
+	return NoteDTO{ID: noteID, Text: text, CreatedAt: formatUnixSecISO(createdAt), UpdatedAt: formatUnixSecISO(now)}, nil
+}
+
+// deleteNote removes one of the reader's notes.
+func (s *Service) deleteNote(ctx context.Context, userID, bookID, noteID string) error {
+	if err := s.checkVisibleBook(ctx, userID, bookID); err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `
+		DELETE FROM book_notes WHERE id = ? AND user_id = ? AND book_id = ?
+	`, noteID, userID, bookID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return httpapi.NewError(http.StatusNotFound, "Note not found")
+	}
+	return nil
 }
 
 // GET /api/books/{id}/notes
@@ -221,22 +284,14 @@ func (s *Service) handleListNotes(w http.ResponseWriter, r *http.Request) {
 // POST /api/books/{id}/notes
 func (s *Service) handleCreateNote(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
-	bookID := strings.TrimSpace(r.PathValue("id"))
 	text, err := parseNoteText(r)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
-	if !s.requireVisibleBook(w, r, userID, bookID, "POST /api/books/{id}/notes") {
-		return
-	}
-	now := time.Now().UTC().Unix()
-	note := NoteDTO{ID: uuid.NewString(), Text: text, CreatedAt: formatUnixSecISO(now), UpdatedAt: formatUnixSecISO(now)}
-	if _, err := s.db.ExecContext(r.Context(), `
-		INSERT INTO book_notes (id, user_id, book_id, text, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, note.ID, userID, bookID, text, now, now); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/notes insert failed", err)
+	note, err := s.createNote(r.Context(), userID, strings.TrimSpace(r.PathValue("id")), text)
+	if err != nil {
+		s.writeErr(w, "POST /api/books/{id}/notes failed", err)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": note})
@@ -245,53 +300,25 @@ func (s *Service) handleCreateNote(w http.ResponseWriter, r *http.Request) {
 // PUT /api/books/{id}/notes/{noteId}
 func (s *Service) handleUpdateNote(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
-	bookID := strings.TrimSpace(r.PathValue("id"))
-	noteID := strings.TrimSpace(r.PathValue("noteId"))
 	text, err := parseNoteText(r)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
-	if !s.requireVisibleBook(w, r, userID, bookID, "PUT /api/books/{id}/notes/{noteId}") {
-		return
-	}
-	now := time.Now().UTC().Unix()
-	res, err := s.db.ExecContext(r.Context(), `
-		UPDATE book_notes SET text = ?, updated_at = ?
-		WHERE id = ? AND user_id = ? AND book_id = ?
-	`, text, now, noteID, userID, bookID)
+	note, err := s.updateNote(r.Context(), userID, strings.TrimSpace(r.PathValue("id")), strings.TrimSpace(r.PathValue("noteId")), text)
 	if err != nil {
-		s.writeErr(w, "PUT /api/books/{id}/notes/{noteId} update failed", err)
+		s.writeErr(w, "PUT /api/books/{id}/notes/{noteId} failed", err)
 		return
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		httpapi.WriteError(w, http.StatusNotFound, "Note not found")
-		return
-	}
-	var createdAt int64
-	_ = s.db.QueryRowContext(r.Context(), `SELECT created_at FROM book_notes WHERE id = ?`, noteID).Scan(&createdAt)
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": NoteDTO{
-		ID: noteID, Text: text, CreatedAt: formatUnixSecISO(createdAt), UpdatedAt: formatUnixSecISO(now),
-	}})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": note})
 }
 
 // DELETE /api/books/{id}/notes/{noteId}
 func (s *Service) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
-	bookID := strings.TrimSpace(r.PathValue("id"))
-	noteID := strings.TrimSpace(r.PathValue("noteId"))
-	if !s.requireVisibleBook(w, r, userID, bookID, "DELETE /api/books/{id}/notes/{noteId}") {
-		return
-	}
-	res, err := s.db.ExecContext(r.Context(), `
-		DELETE FROM book_notes WHERE id = ? AND user_id = ? AND book_id = ?
-	`, noteID, userID, bookID)
+	err := s.deleteNote(r.Context(), userID, strings.TrimSpace(r.PathValue("id")), strings.TrimSpace(r.PathValue("noteId")))
 	if err != nil {
 		s.writeErr(w, "DELETE /api/books/{id}/notes/{noteId} failed", err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		httpapi.WriteError(w, http.StatusNotFound, "Note not found")
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true})

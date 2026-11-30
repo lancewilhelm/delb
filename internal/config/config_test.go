@@ -20,6 +20,7 @@ func TestConfigLoadDefaultsAndValidation(t *testing.T) {
 	t.Setenv("DELB_CODEX_AUTH_URL", "")
 	t.Setenv("DELB_CODEX_API_URL", "")
 	t.Setenv("DELB_AUTO_MIGRATE", "")
+	t.Setenv("DELB_TEST_GOOGLE_URL", "")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -74,5 +75,15 @@ func TestConfigLoadDefaultsAndValidation(t *testing.T) {
 	t.Setenv("DELB_CODEX_API_URL", "ftp://invalid.example")
 	if _, err := config.Load(); err == nil {
 		t.Fatal("expected error for invalid DELB_CODEX_API_URL scheme")
+	}
+	t.Setenv("DELB_CODEX_API_URL", "")
+
+	t.Setenv("DELB_TEST_GOOGLE_URL", "http://127.0.0.1:9997/")
+	if cfg, err = config.Load(); err != nil || cfg.GoogleTestURL != "http://127.0.0.1:9997" {
+		t.Fatalf("DELB_TEST_GOOGLE_URL = %q, %v", cfg.GoogleTestURL, err)
+	}
+	t.Setenv("DELB_TEST_GOOGLE_URL", "google.example")
+	if _, err := config.Load(); err == nil {
+		t.Fatal("expected error for a DELB_TEST_GOOGLE_URL without a scheme")
 	}
 }

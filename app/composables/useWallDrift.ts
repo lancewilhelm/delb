@@ -34,8 +34,14 @@ export function useWallDrift(options: {
 }) {
   const rowStart = ref(0);
   const reducedMotion = usePreferredReducedMotion();
+  const kindleBrowser =
+    typeof document !== 'undefined' &&
+    document.documentElement.hasAttribute('data-kindle');
   const active = computed(
-    () => options.enabled.value && reducedMotion.value !== 'reduce',
+    () =>
+      options.enabled.value &&
+      reducedMotion.value !== 'reduce' &&
+      !kindleBrowser,
   );
   let offset = 0;
   let pitch = 0;

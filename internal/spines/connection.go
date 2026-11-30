@@ -3,10 +3,6 @@ package spines
 import (
 	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -22,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/secretbox"
 )
 
 const (
@@ -99,77 +96,34 @@ func NewCodexManager(db *sql.DB, secret, authBaseURL, apiBaseURL string, client 
 	}
 }
 
-func (m *CodexManager) encryptionKey() ([]byte, error) {
-	if len(m.secret) < 32 {
+func (m *CodexManager) box() (*secretbox.Box, error) {
+	box, err := secretbox.New(m.secret, "delb-codex-image-v1")
+	if errors.Is(err, secretbox.ErrShortSecret) {
 		return nil, httpapi.NewError(http.StatusServiceUnavailable, "Set a persistent BETTER_AUTH_SECRET of at least 32 characters to connect ChatGPT.")
 	}
-	h := sha256.New()
-	_, _ = h.Write([]byte("delb-codex-image-v1\x00"))
-	_, _ = h.Write([]byte(m.secret))
-	return h.Sum(nil), nil
+	return box, err
 }
 
 // encryptTokens matches Node's aes-256-gcm format in server/utils/codex-image/connection.ts:
 // base64(iv[12] || authTag[16] || ciphertext) with AAD = "spine-generation".
 func (m *CodexManager) encryptTokens(tokens codexTokens) (string, error) {
-	key, err := m.encryptionKey()
+	box, err := m.box()
 	if err != nil {
-		return "", err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	iv := make([]byte, 12)
-	if _, err := io.ReadFull(rand.Reader, iv); err != nil {
 		return "", err
 	}
 	plaintext, err := json.Marshal(tokens)
 	if err != nil {
 		return "", err
 	}
-	sealed := gcm.Seal(nil, iv, plaintext, []byte(codexSharedID))
-	tagLen := gcm.Overhead()
-	ciphertext := sealed[:len(sealed)-tagLen]
-	tag := sealed[len(sealed)-tagLen:]
-
-	combined := make([]byte, 0, len(iv)+len(tag)+len(ciphertext))
-	combined = append(combined, iv...)
-	combined = append(combined, tag...)
-	combined = append(combined, ciphertext...)
-	return base64.StdEncoding.EncodeToString(combined), nil
+	return box.Seal(plaintext, codexSharedID)
 }
 
 func (m *CodexManager) decryptTokens(encoded string) (codexTokens, error) {
-	key, err := m.encryptionKey()
+	box, err := m.box()
 	if err != nil {
 		return codexTokens{}, err
 	}
-	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(raw) < 28 {
-		return codexTokens{}, errors.New("Invalid credential")
-	}
-	iv := raw[:12]
-	tag := raw[12:28]
-	ciphertext := raw[28:]
-
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return codexTokens{}, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return codexTokens{}, err
-	}
-	sealed := make([]byte, 0, len(ciphertext)+len(tag))
-	sealed = append(sealed, ciphertext...)
-	sealed = append(sealed, tag...)
-
-	plain, err := gcm.Open(nil, iv, sealed, []byte(codexSharedID))
+	plain, err := box.Open(encoded, codexSharedID)
 	if err != nil {
 		return codexTokens{}, errors.New("Invalid credential")
 	}
@@ -292,7 +246,7 @@ func (m *CodexManager) Disconnect(ctx context.Context) error {
 }
 
 func (m *CodexManager) StartConnection(ctx context.Context, userID, sessionID string, authorize func() error) (*StartConnectionResult, error) {
-	if _, err := m.encryptionKey(); err != nil {
+	if _, err := m.box(); err != nil {
 		return nil, err
 	}
 	generation := uuid.NewString()

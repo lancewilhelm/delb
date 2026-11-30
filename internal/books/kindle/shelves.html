@@ -1,0 +1,6 @@
+{{ define "content" }}
+<h1 class="page-title">Shelves</h1>
+<p class="count">{{ .Count }}</p>
+{{ if .Shelves }} {{ template "rows" .Shelves }} {{ else }}
+<p class="empty">You have no shelves yet. Create one in the full app.</p>
+{{ end }} {{ end }}

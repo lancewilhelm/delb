@@ -1,0 +1,24 @@
+{{ define "content" }}
+<style>
+  .more-list li {
+    border-bottom: 1px solid #ccc;
+  }
+  .more-list a {
+    display: flex;
+    align-items: center;
+    min-height: 60px;
+    font-size: 21px;
+    text-decoration: none;
+  }
+  .more-list .icon {
+    margin-right: 14px;
+  }
+</style>
+<h1 class="page-title">More</h1>
+<p class="count">Browse the library by</p>
+<ul class="more-list">
+  {{ range . }}
+  <li><a href="{{ .Link }}">{{ icon .Icon }}{{ .Label }}</a></li>
+  {{ end }}
+</ul>
+{{ end }}

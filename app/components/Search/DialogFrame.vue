@@ -61,7 +61,7 @@ function onKeydown(event: KeyboardEvent) {
         role="dialog"
         aria-modal="true"
         :aria-label="label"
-        class="flex flex-col backdrop-blur-lg bg-(--bg-color)/80 w-180 h-150 max-h-[calc(100dvh-2rem)] m-4 md:max-w-[80%] lg:max-w-[60%] rounded-lg shadow-lg border border-(--contrast-border-color) overflow-hidden"
+        class="search-dialog-panel flex flex-col backdrop-blur-lg bg-(--bg-color)/80 w-180 h-150 max-h-[calc(100dvh-2rem)] m-4 md:max-w-[80%] lg:max-w-[60%] rounded-lg shadow-lg border border-(--contrast-border-color) overflow-hidden"
         @keydown="onKeydown"
         @click.stop
       >
@@ -70,3 +70,15 @@ function onKeydown(event: KeyboardEvent) {
     </div>
   </Teleport>
 </template>
+
+<style>
+[data-kindle] .search-dialog-panel {
+  background: var(--bg-color);
+  backdrop-filter: none;
+}
+@supports not (height: 100dvh) {
+  [data-kindle] .search-dialog-panel {
+    max-height: calc(100vh - 2rem);
+  }
+}
+</style>

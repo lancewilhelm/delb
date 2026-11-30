@@ -27,27 +27,30 @@ var (
 	}
 
 	sensitiveCollapsed = map[string]struct{}{
-		"apikey":           {},
-		"xapikey":          {},
-		"setcookie":        {},
-		"privatekey":       {},
-		"clientsecret":     {},
-		"betterauthsecret": {},
-		"authsecret":       {},
-		"hardcovertoken":   {},
-		"accesstoken":      {},
-		"refreshtoken":     {},
-		"idtoken":          {},
-		"sessiontoken":     {},
-		"sessionid":        {},
-		"mcptoken":         {},
-		"authheader":       {},
+		"apikey":                {},
+		"xapikey":               {},
+		"setcookie":             {},
+		"privatekey":            {},
+		"clientsecret":          {},
+		"betterauthsecret":      {},
+		"authsecret":            {},
+		"hardcovertoken":        {},
+		"accesstoken":           {},
+		"refreshtoken":          {},
+		"idtoken":               {},
+		"sessiontoken":          {},
+		"sessionid":             {},
+		"mcptoken":              {},
+		"authheader":            {},
+		"codeverifier":          {},
+		"encryptedclientsecret": {},
+		"encryptedrefreshtoken": {},
 	}
 
 	bearerValueRe   = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}`)
 	mcpTokenRe      = regexp.MustCompile(`delb_mcp_[0-9a-fA-F-]+\.[A-Za-z0-9_-]+`)
 	sessionCookieRe = regexp.MustCompile(`(?i)(delb\.session_token|__Secure-delb\.session_token)=([^;\s,]+)`)
-	querySecretRe   = regexp.MustCompile(`(?i)(^|[?&;\s])(password|passwd|secret|token|api_key|apikey|access_token|refresh_token|id_token|session_token|key|auth|authorization|cookie)=([^&\s;]+)`)
+	querySecretRe   = regexp.MustCompile(`(?i)(^|[?&;\s])(password|passwd|secret|token|api_key|apikey|access_token|refresh_token|id_token|session_token|code_verifier|client_secret|key|auth|authorization|cookie)=([^&\s;]+)`)
 )
 
 // IsSensitiveKey reports whether an attribute or header/query key name refers

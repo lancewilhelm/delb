@@ -1,0 +1,458 @@
+// Journey: a reader connects Gmail for Send to Kindle in Settings, sends a book
+// from the full app and from the Kindle view, disconnects, and sees Delb
+// refuse a grant with an extra scope. Google is the only fake: a loopback
+// server in this script plays the consent screen and the token, revoke, and
+// Gmail send endpoints. Delb reaches it through DELB_TEST_GOOGLE_URL.
+//
+//   DELB_TEST_GOOGLE_URL=http://127.0.0.1:4399 scripts/launch.sh <run-name>
+//   scripts/drive.sh <run-name> kindle-gmail.mjs
+//
+// Set DELB_VERIFY_GOOGLE_PORT when 4399 is taken, and launch with that port.
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { base, journey, worktree } from '../cdp.mjs';
+
+const sendScope = 'https://www.googleapis.com/auth/gmail.send';
+const clientId = '12345-synthetic.apps.googleusercontent.com';
+const clientSecret = `GOCSPX-synthetic-${randomBytes(6).toString('hex')}`;
+const refreshToken = `synthetic-refresh-${randomBytes(6).toString('hex')}`;
+const gmailAddress = 'reader@example.invalid';
+const kindleAddress = 'reader@kindle.com';
+const kindleAgent =
+  'Mozilla/5.0 (X11; U; Linux armv7l like Android; en-us) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 Safari/537.36 Kindle Build/1.0';
+const googlePort = Number(process.env.DELB_VERIFY_GOOGLE_PORT || 4399);
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
+
+// The fake Google. It records every call so the journey can check side effects.
+const google = {
+  scope: sendScope,
+  challenge: '',
+  issued: new Set(),
+  consents: [],
+  tokens: [],
+  revoked: [],
+  messages: [],
+};
+const fake = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://127.0.0.1:${googlePort}`);
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = Buffer.concat(chunks);
+  const form = new URLSearchParams(body.toString());
+  const json = (status, value) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(value));
+  };
+  if (req.method === 'GET' && url.pathname === '/o/oauth2/v2/auth') {
+    const query = Object.fromEntries(url.searchParams);
+    google.consents.push(query);
+    google.challenge = query.code_challenge;
+    const back = new URL(query.redirect_uri);
+    back.search = new URLSearchParams({
+      code: 'synthetic-code',
+      state: query.state,
+      scope: query.scope,
+    });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    const esc = (s) =>
+      String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    res.end(`<!doctype html><title>Fake Google consent</title>
+<main style="font:16px system-ui;max-width:40rem;margin:3rem auto">
+<h1>Fake Google consent</h1><p>Synthetic stand-in for accounts.google.com.</p>
+<dl><dt>Client</dt><dd>${esc(query.client_id)}</dd><dt>Requested scope</dt><dd id="scope">${esc(query.scope)}</dd>
+<dt>Account</dt><dd>${esc(query.login_hint)}</dd></dl>
+<a id="allow" href="${esc(back)}" style="padding:.5rem 1rem;border:1px solid">Allow</a></main>`);
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/token') {
+    google.tokens.push(Object.fromEntries(form));
+    const grant = form.get('grant_type');
+    const verifier = b64url(
+      createHash('sha256')
+        .update(form.get('code_verifier') ?? '')
+        .digest(),
+    );
+    const ok =
+      form.get('client_id') === clientId &&
+      form.get('client_secret') === clientSecret &&
+      (grant === 'authorization_code'
+        ? form.get('code') === 'synthetic-code' && verifier === google.challenge
+        : grant === 'refresh_token' &&
+          form.get('refresh_token') === refreshToken &&
+          !google.revoked.includes(refreshToken));
+    if (!ok) return json(400, { error: 'invalid_grant' });
+    const access = `synthetic-access-${google.tokens.length}`;
+    google.issued.add(access);
+    return json(200, {
+      access_token: access,
+      expires_in: 3599,
+      scope: google.scope,
+      token_type: 'Bearer',
+      ...(grant === 'authorization_code'
+        ? { refresh_token: refreshToken }
+        : {}),
+    });
+  }
+  if (req.method === 'POST' && url.pathname === '/revoke') {
+    google.revoked.push(form.get('token'));
+    return json(200, {});
+  }
+  if (
+    req.method === 'POST' &&
+    url.pathname === '/upload/gmail/v1/users/me/messages/send'
+  ) {
+    const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+    if (!google.issued.has(token)) return json(401, { error: { code: 401 } });
+    google.messages.push({
+      uploadType: url.searchParams.get('uploadType'),
+      contentType: req.headers['content-type'],
+      contentLength: Number(req.headers['content-length']),
+      body,
+    });
+    return json(200, { id: `synthetic-${google.messages.length}` });
+  }
+  json(404, { error: 'not found' });
+});
+await new Promise((resolve) => fake.listen(googlePort, '127.0.0.1', resolve));
+
+// Decodes the single base64 attachment of a Gmail RFC 822 upload.
+function parseMessage(raw) {
+  const text = raw.toString('latin1');
+  const [head] = text.split('\r\n\r\n');
+  const header = (name) =>
+    head.match(new RegExp(`^${name}: (.*)$`, 'mi'))?.[1]?.trim();
+  const boundary = header('Content-Type').match(/boundary=("?)([^";]+)\1/)[2];
+  const part = text.split(`--${boundary}`)[1];
+  const encoded = part.slice(part.indexOf('\r\n\r\n') + 4);
+  return {
+    from: header('From'),
+    to: header('To'),
+    attachment: Buffer.from(encoded.replace(/\s+/g, ''), 'base64'),
+  };
+}
+
+function connectionRows() {
+  const db = new DatabaseSync(path.join(worktree, 'review/demo/synthetic.db'), {
+    readOnly: true,
+  });
+  try {
+    return db.prepare('SELECT * FROM kindle_gmail_connections').all();
+  } finally {
+    db.close();
+  }
+}
+
+const credentialValues = [clientSecret, refreshToken, 'synthetic-access-'];
+function assertNoCredential(text, where) {
+  for (const value of credentialValues)
+    assert.ok(!text.includes(value), `${where} contains ${value}`);
+}
+
+try {
+  await journey('kindle-gmail', {}, async (ui) => {
+    const { q, byText, call } = ui;
+
+    // Setup through the API: one reader account and one EPUB.
+    const signup = await fetch(base + '/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: `kindle-gmail-${randomBytes(3).toString('hex')}@example.invalid`,
+        name: 'Kindle Reader',
+        password: randomBytes(16).toString('hex'),
+      }),
+    });
+    assert.equal(signup.status, 200, await signup.clone().text());
+    const cookie = signup.headers
+      .getSetCookie()
+      .map((v) => v.split(';')[0])
+      .join('; ');
+    await call('Network.setCookies', {
+      cookies: cookie.split('; ').map((pair) => ({
+        name: pair.slice(0, pair.indexOf('=')),
+        value: pair.slice(pair.indexOf('=') + 1),
+        url: base,
+      })),
+    });
+    const epub = await readFile(
+      path.join(worktree, 'review/demo/ordinary.epub'),
+    );
+    const upload = new FormData();
+    upload.append(
+      'file',
+      new Blob([epub], { type: 'application/epub+zip' }),
+      'ordinary.epub',
+    );
+    const uploaded = await fetch(base + '/api/books/upload', {
+      method: 'POST',
+      headers: { Origin: base, Cookie: cookie },
+      body: upload,
+    });
+    assert.equal(uploaded.status, 200, await uploaded.clone().text());
+    const book = (await uploaded.json()).data.results.find(
+      (r) => r.success,
+    ).book;
+
+    // 1. Guidance and disclaimer.
+    await ui.navigate('/settings/connections');
+    await ui.until(
+      `document.body.innerText.includes('Send from your Gmail')`,
+      'Gmail section in Kindle settings',
+    );
+    const kindle = await ui.api('/api/kindle');
+    assert.equal(kindle.json.gmail.connected, false, kindle.text);
+    assert.equal(
+      kindle.json.gmail.redirectUri,
+      `${base}/api/kindle/gmail/callback`,
+    );
+    const page = await ui.evaluate('document.body.innerText');
+    for (const text of [
+      'Create a Google Cloud project',
+      'enable the Gmail API',
+      'Testing',
+      '7 days',
+      'In production',
+      'unverified app',
+      sendScope,
+      'Web application',
+      `${base}/api/kindle/gmail/callback`,
+      'Approved Personal Document E-mail List',
+      'lets an app send any email',
+      'can’t read your mail',
+      'encrypted on this Delb',
+      'isn’t affiliated with Google or Amazon',
+      'Not connected',
+    ])
+      assert.ok(page.includes(text), `settings page shows "${text}"`);
+    await ui.evaluate(
+      `document.querySelector('#kindle-gmail-heading').scrollIntoView({block:'start'})`,
+    );
+    await ui.proof('01-guidance-and-disclaimer');
+    await ui.evaluate(
+      `document.querySelector('[aria-label="Set up Gmail sending"]').scrollIntoView({block:'start'})`,
+    );
+    await ui.proof('02-guidance-steps');
+    ui.pass(
+      'settings: Kindle shows the Gmail steps, redirect URI, and disclaimer',
+      { redirectUri: kindle.json.gmail.redirectUri },
+    );
+
+    // 2. Enter the credentials and connect through the fake consent screen.
+    await ui.fill(q('input[placeholder="name@kindle.com"]'), kindleAddress);
+    await ui.click(byText('button', 'Save Kindle email'));
+    await ui.until(
+      `document.body.innerText.includes('Kindle email saved.')`,
+      'Kindle email saved',
+    );
+    await ui.fill(q('input[placeholder="you@gmail.com"]'), gmailAddress);
+    await ui.fill(
+      q('input[placeholder="1234-abc.apps.googleusercontent.com"]'),
+      clientId,
+    );
+    await ui.fill(q('input[type="password"]'), clientSecret);
+    await ui.proof('03-credentials-entered');
+    await ui.click(byText('button', 'Connect Gmail'));
+    await ui.until(
+      `location.host === '127.0.0.1:${googlePort}' && document.querySelector('#allow')`,
+      'fake Google consent screen',
+    );
+    await ui.proof('04-fake-google-consent');
+    const consent = google.consents.at(-1);
+    assert.equal(consent.scope, sendScope);
+    assert.equal(consent.code_challenge_method, 'S256');
+    assert.equal(consent.access_type, 'offline');
+    assert.equal(consent.prompt, 'consent');
+    assert.ok(!('include_granted_scopes' in consent));
+    assert.ok(consent.state.length >= 43);
+    ui.pass('connect: Delb asks Google for gmail.send only, with PKCE', {
+      scope: consent.scope,
+      redirectUri: consent.redirect_uri,
+    });
+    await ui.click(q('#allow'));
+
+    // 3. Connected.
+    await ui.until(
+      `location.origin === ${JSON.stringify(base)} && location.pathname === '/settings/connections' && document.body.innerText.includes('Connected as')`,
+      'back in settings and connected',
+    );
+    await ui.until(
+      `document.body.innerText.includes('Gmail is connected.') && !location.search.includes('gmail=')`,
+      'connected notice',
+    );
+    await ui.evaluate(
+      `document.querySelector('#kindle-gmail-heading').scrollIntoView({block:'start'})`,
+    );
+    await ui.proof('05-connected');
+    ui.pass('callback: settings show Connected as the Gmail address');
+
+    // 4. No secret in the API, and the row is encrypted at rest.
+    const after = await ui.api('/api/kindle');
+    assertNoCredential(after.text, 'GET /api/kindle');
+    assert.equal(after.json.sender, 'gmail');
+    assert.equal(after.json.gmail.connected, true);
+    assert.equal(after.json.gmail.address, gmailAddress);
+    assert.equal(after.json.maxAttachmentBytes, 23 * 1024 * 1024);
+    const rows = connectionRows();
+    assert.equal(rows.length, 1);
+    const stored = JSON.stringify(rows);
+    assertNoCredential(stored, 'kindle_gmail_connections');
+    assert.equal(rows[0].granted_scope, sendScope);
+    assert.equal(rows[0].client_id, clientId);
+    ui.pass('storage: API omits credentials and the DB row holds ciphertext', {
+      api: after.json,
+      row: {
+        ...rows[0],
+        encrypted_client_secret: `${rows[0].encrypted_client_secret.slice(0, 12)}… (${rows[0].encrypted_client_secret.length} chars)`,
+        encrypted_refresh_token: `${rows[0].encrypted_refresh_token.slice(0, 12)}… (${rows[0].encrypted_refresh_token.length} chars)`,
+      },
+    });
+
+    // 5. Send from the full app's book page.
+    await ui.navigate(`/books/${book.id}`);
+    await ui.until(byText('button', 'Send to Kindle'), 'Send to Kindle button');
+    await ui.click(byText('button', 'Send to Kindle'));
+    await ui.until(q('[aria-label="Send to Kindle"]'), 'Send to Kindle dialog');
+    await ui.until(
+      `document.querySelector('[aria-label="Send to Kindle"]').innerText.includes('Sends from your Gmail.')`,
+      'dialog names Gmail as the sender',
+    );
+    await ui.proof('06-full-app-send-dialog');
+    await ui.click(byText('button', 'Send book'));
+    await ui.until(
+      `document.querySelector('[aria-label="Send to Kindle"] [role=status]')?.innerText.includes('accepted the book')`,
+      'send confirmation',
+      20000,
+    );
+    await ui.proof('07-full-app-sent');
+    assert.equal(google.messages.length, 1);
+    const first = google.messages[0];
+    const firstMessage = parseMessage(first.body);
+    assert.equal(first.uploadType, 'media');
+    assert.equal(first.contentType, 'message/rfc822');
+    assert.equal(first.contentLength, first.body.length);
+    assert.equal(firstMessage.to, kindleAddress);
+    assert.equal(firstMessage.from, gmailAddress);
+    assert.equal(sha(firstMessage.attachment), sha(epub));
+    ui.pass('full app: Gmail received an RFC 822 message with the exact EPUB', {
+      to: firstMessage.to,
+      from: firstMessage.from,
+      bytes: firstMessage.attachment.length,
+      sha256: sha(firstMessage.attachment),
+    });
+
+    // 6. Send from the Kindle view on a Kindle.
+    await call('Emulation.setUserAgentOverride', { userAgent: kindleAgent });
+    await call('Emulation.setDeviceMetricsOverride', {
+      width: 632,
+      height: 840,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await ui.navigate(`/books/${book.id}`);
+    await ui.until(
+      `location.pathname === '/kindle/books/${book.id}'`,
+      'Kindle redirects to the Kindle view',
+    );
+    await ui.evaluate(
+      `document.querySelector('#send-to-kindle').scrollIntoView({block:'start'})`,
+    );
+    await ui.proof('08-kindle-view-send-form');
+    assert.equal(
+      await ui.evaluate(`document.querySelector('#kindle-email').value`),
+      kindleAddress,
+    );
+    await ui.click(byText('button', 'Send book'));
+    await ui.until(
+      `document.body.innerText.includes('accepted the book')`,
+      'Kindle view send confirmation',
+      20000,
+    );
+    await ui.proof('09-kindle-view-sent');
+    assert.equal(google.messages.length, 2);
+    const second = parseMessage(google.messages[1].body);
+    assert.equal(second.to, kindleAddress);
+    assert.equal(sha(second.attachment), sha(epub));
+    ui.pass(
+      'Kindle view: the send form delivers the exact EPUB through Gmail',
+      {
+        sha256: sha(second.attachment),
+      },
+    );
+
+    // 7. Disconnect.
+    await call('Emulation.setUserAgentOverride', { userAgent: '' });
+    await call('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await ui.navigate('/kindle/full-app');
+    await ui.navigate('/settings/connections');
+    await ui.until(
+      byText('button', 'Disconnect Gmail'),
+      'Disconnect Gmail button',
+    );
+    ui.onEvent((m) => {
+      if (m.method === 'Page.javascriptDialogOpening')
+        void call('Page.handleJavaScriptDialog', { accept: true });
+    });
+    await ui.click(byText('button', 'Disconnect Gmail'));
+    await ui.until(
+      `document.body.innerText.includes('Gmail is disconnected, and Google revoked')`,
+      'disconnected notice',
+    );
+    await ui.until(
+      `document.body.innerText.includes('Not connected')`,
+      'status shows Not connected',
+    );
+    await ui.evaluate(
+      `[...document.querySelectorAll('[role=status]')].find(el=>el.innerText.includes('Gmail is disconnected')).scrollIntoView({block:'center'})`,
+    );
+    await ui.proof('10-disconnected');
+    assert.deepEqual(google.revoked, [refreshToken]);
+    assert.equal(connectionRows().length, 0);
+    const gone = await ui.api('/api/kindle');
+    assert.equal(gone.json.gmail.connected, false);
+    assert.equal(gone.json.sender, '');
+    ui.pass('disconnect: Google got the revoke and the row is deleted', {
+      revoked: google.revoked.length,
+    });
+
+    // 8. A grant with an extra scope is refused.
+    google.scope = `${sendScope} https://www.googleapis.com/auth/gmail.readonly`;
+    await ui.fill(q('input[placeholder="you@gmail.com"]'), gmailAddress);
+    await ui.fill(
+      q('input[placeholder="1234-abc.apps.googleusercontent.com"]'),
+      clientId,
+    );
+    await ui.fill(q('input[type="password"]'), clientSecret);
+    await ui.click(byText('button', 'Connect Gmail'));
+    await ui.until(q('#allow'), 'fake Google consent screen');
+    await ui.click(q('#allow'));
+    await ui.until(
+      `document.querySelector('[role=alert]')?.innerText.includes('Google granted more than permission to send email')`,
+      'scope refusal error',
+    );
+    await ui.evaluate(
+      `document.querySelector('#kindle-gmail-heading').scrollIntoView({block:'start'})`,
+    );
+    await ui.proof('11-extra-scope-refused');
+    assert.equal(connectionRows().length, 0);
+    assert.equal((await ui.api('/api/kindle')).json.gmail.connected, false);
+    ui.pass('refusal: an extra scope shows the error and stores nothing');
+
+    assert.ok(
+      !ui.consoleLines.some((l) => l.startsWith('EXCEPTION')),
+      `no uncaught page exceptions:\n${ui.consoleLines.join('\n')}`,
+    );
+    ui.pass('no uncaught page exceptions during the journey');
+  });
+} finally {
+  fake.close();
+}

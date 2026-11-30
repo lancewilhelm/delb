@@ -1,0 +1,85 @@
+{{ define "content" }}
+<style>
+  .search {
+    margin: 8px 0 16px;
+  }
+  .search-row {
+    display: flex;
+  }
+  .search-row input {
+    flex: 1 1 auto;
+    width: auto;
+    margin-right: 8px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 20px;
+  }
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid #1b1b1b;
+    border-radius: 9px;
+  }
+  .segmented a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 42px;
+    padding: 0 14px;
+    border-radius: 6px;
+    font-size: 17px;
+    text-decoration: none;
+  }
+  .segmented a[aria-current='true'] {
+    background: #1b1b1b;
+    color: #fff;
+  }
+  .toolbar p {
+    margin: 8px 12px 8px 0;
+  }
+</style>
+<h1 class="page-title">Books</h1>
+<form class="search" method="get" action="/kindle/books" role="search">
+  <label for="q">Search by title or author</label>
+  <div class="search-row">
+    <input
+      id="q"
+      name="q"
+      type="search"
+      value="{{ .Search }}"
+      maxlength="128"
+    /><input type="hidden" name="sort" value="{{ .Sort }}" /><button
+      class="button primary"
+      type="submit"
+    >
+      {{ icon "search" }}Search
+    </button>
+  </div>
+</form>
+<div class="toolbar">
+  {{ if .Search }}
+  <p>
+    Results for “{{ .Search }}” ·
+    <a href="{{ .ClearLink }}">Clear search</a>
+  </p>
+  {{ end }}
+  <nav class="segmented" aria-label="Sort by">
+    {{ range .Sorts }}<a
+      href="{{ .Link }}"
+      {{
+      if
+      .Current
+      }}aria-current="true"
+      {{
+      end
+      }}
+      >{{ .Label }}</a
+    >{{ end }}
+  </nav>
+</div>
+{{ if .Books }} {{ template "grid" .Books }} {{ else }}
+<p class="empty">No books found.</p>
+{{ end }} {{ template "pager" .Pager }} {{ end }}

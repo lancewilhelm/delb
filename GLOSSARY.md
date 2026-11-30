@@ -93,6 +93,9 @@ The softened Library art behind books in progress on the wide Reading view. The 
 **Hide from dashboard**:
 A reader's personal choice to omit a book from dashboard artwork and lists while keeping it in dashboard totals and in Books.
 
+**Kindle view**:
+The simpler, server-rendered version of Delb for the E Ink browser on Kindle e-readers, at `/kindle`. Kindle e-readers open it by default until the reader chooses the full app.
+
 **Book view**:
 A presentation of books as a grid of cover cards, a list of rows, or a bookshelf.
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lancewilhelm/delb/internal/auth"
+	"github.com/lancewilhelm/delb/internal/kindle"
 )
 
 // RouteRegistrar is implemented by domain services that register their HTTP
@@ -36,7 +37,8 @@ type RouterOptions struct {
 //   - Handles all unknown /api/* paths directly in Go with a clean JSON 404.
 //   - Proxies non-API frontend paths (/, assets) to Upstream when configured
 //     (e.g. Vite HMR dev server), or serves the embedded SPA from WebFS in
-//     standalone production mode.
+//     standalone production mode. Kindle e-readers go to the Kindle view
+//     instead, unless the reader chose the full app.
 func NewHandler(opts RouterOptions) http.Handler {
 	mux := http.NewServeMux()
 	if opts.AuthService != nil {
@@ -56,9 +58,9 @@ func NewHandler(opts RouterOptions) http.Handler {
 
 	switch {
 	case opts.Upstream != nil:
-		mux.Handle("/", opts.Upstream)
+		mux.Handle("/", kindle.PreferKindleView(opts.Upstream))
 	case opts.WebFS != nil:
-		mux.Handle("/", NewSPAHandler(opts.WebFS))
+		mux.Handle("/", kindle.PreferKindleView(NewSPAHandler(opts.WebFS)))
 	default:
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(r.URL.Path, "/api/") {

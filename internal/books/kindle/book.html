@@ -1,0 +1,586 @@
+{{ define "content" }}
+<style>
+  .masthead {
+    display: flex;
+    align-items: flex-end;
+    margin: 8px 0 24px;
+  }
+  .jacket {
+    flex: none;
+    width: 38%;
+    max-width: 260px;
+    margin-right: 22px;
+  }
+  .mast-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .series {
+    margin-bottom: 4px;
+    font-size: 17px;
+    font-style: italic;
+  }
+  .mast-text h1 {
+    margin-bottom: 8px;
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    overflow-wrap: break-word;
+  }
+  .authors {
+    margin-bottom: 14px;
+  }
+  .actions a,
+  .actions form {
+    margin: 0 8px 8px 0;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .choices .button {
+    margin: 0 8px 8px 0;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .row input,
+  .row select {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    margin-right: 8px;
+  }
+  .row .button {
+    flex: none;
+  }
+  .row .unit {
+    flex: none;
+    padding: 0 8px 0 0;
+  }
+  .stars {
+    letter-spacing: 0.08em;
+  }
+  #my-reading + .choices,
+  .masthead + .book-section {
+    margin-bottom: 24px;
+  }
+  .latest {
+    display: flex;
+    align-items: flex-end;
+    margin: 18px 0 4px;
+  }
+  .big {
+    margin-right: 20px;
+    font-size: 54px;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 0.95;
+  }
+  .big small {
+    margin-left: 2px;
+    color: #444;
+    font-size: 24px;
+    letter-spacing: 0;
+  }
+  .log,
+  .rating {
+    margin-top: 18px;
+  }
+  .history {
+    width: 100%;
+    max-width: 30rem;
+    margin-top: 18px;
+    border-collapse: collapse;
+    font-size: 16px;
+  }
+  .history td {
+    padding: 6px 16px 6px 0;
+    border-bottom: 1px solid #ccc;
+    vertical-align: top;
+  }
+  .history .delta {
+    padding-right: 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .src {
+    color: #444;
+  }
+  details {
+    margin-top: 12px;
+  }
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  details[open] > summary {
+    margin-bottom: 8px;
+    background: #e2e2e2;
+  }
+  textarea {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid #555;
+    border-radius: 8px;
+    background: #fff;
+    color: #1b1b1b;
+    font: inherit;
+  }
+  .editor form {
+    margin-bottom: 8px;
+  }
+  .editor label {
+    margin-top: 10px;
+  }
+  .editor .button {
+    margin-top: 12px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    font-weight: 400;
+  }
+  .check input {
+    width: 24px;
+    min-height: 24px;
+    margin: 0 10px 0 0;
+  }
+  .page-input {
+    width: 8em;
+  }
+  .written {
+    max-width: 62ch;
+    margin-top: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+  .tally {
+    color: #444;
+    font-weight: 400;
+  }
+  .note-item {
+    display: flex;
+    padding: 6px 0 12px;
+    border-bottom: 1px solid #ccc;
+  }
+  .note-page {
+    flex: none;
+    width: 3.6em;
+    padding-top: 16px;
+    color: #444;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .note-body {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .prose {
+    margin-top: 30px;
+  }
+  .prose p {
+    margin-bottom: 12px;
+    line-height: 1.6;
+  }
+  .topics {
+    margin: 4px 0 8px;
+  }
+  .topics p {
+    margin-right: 4px;
+    color: #444;
+  }
+  .topics,
+  .topics ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .chip {
+    display: inline-block;
+    box-sizing: border-box;
+    min-height: 44px;
+    margin: 0 8px 8px 0;
+    padding: 9px 14px;
+    border: 1px solid #1b1b1b;
+    border-radius: 22px;
+    font-size: 16px;
+    line-height: 24px;
+    text-decoration: none;
+  }
+  .series a,
+  .authors a,
+  .facts a {
+    display: inline-block;
+    padding: 9px 0;
+  }
+  .book-section {
+    margin-top: 30px;
+  }
+  .book-section h2 {
+    margin-bottom: 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #1b1b1b;
+    font-size: 21px;
+    font-weight: 600;
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .facts div {
+    min-width: 40%;
+    margin: 0 24px 14px 0;
+  }
+  .facts dt {
+    color: #444;
+    font-size: 16px;
+  }
+  .book-form label {
+    margin-top: 12px;
+  }
+  .book-form .button {
+    margin-top: 16px;
+  }
+  .note {
+    margin-top: 12px;
+    color: #444;
+    font-size: 17px;
+  }
+  @media (max-width: 420px) {
+    .masthead {
+      display: block;
+    }
+    .jacket {
+      width: 55%;
+      margin: 0 0 18px;
+    }
+  }
+</style>
+<section class="masthead" aria-label="Book">
+  <div class="jacket">{{ template "cover" .Card }}</div>
+  <div class="mast-text">
+    {{ with .Series }}
+    <p class="series"><a href="{{ .Link }}">{{ .Label }}</a></p>
+    {{ end }}
+    <h1>{{ .Card.Title }}</h1>
+    {{ if .AuthorLinks }}
+    <p class="authors">
+      {{ range $i, $author := .AuthorLinks }}{{ if $i }}, {{ end }}<a
+        href="{{ $author.Link }}"
+        >{{ $author.Label }}</a
+      >{{ end }}
+    </p>
+    {{ end }} {{ with .Card.Progress }}
+    <span class="progress"><span style="width: {{ . }}%"></span></span>
+    <p class="card-meta">{{ . }}% read</p>
+    {{ end }}
+    <div class="actions">
+      {{ range .Files }}<a class="button primary" href="{{ .Download }}"
+        >{{ icon "download" }}{{ .Label }}</a
+      >{{ end }} {{ if .Send }}<a class="button" href="#send-to-kindle"
+        >{{ icon "send" }}Send to Kindle</a
+      >{{ end }}
+    </div>
+  </div>
+</section>
+
+<section class="book-section" aria-labelledby="my-reading">
+  <h2 id="my-reading">My reading</h2>
+  <form class="choices" method="post" action="{{ .StatusURL }}">
+    {{ range .Statuses }}<button
+      class="button"
+      type="submit"
+      name="status"
+      value="{{ .Value }}"
+      aria-pressed="{{ if .Current }}true{{ else }}false{{ end }}"
+    >
+      {{ .Label }}</button
+    >{{ end }}
+  </form>
+  {{ with .Progress }} {{ if .Percent }}
+  <div class="latest">
+    <p class="big">
+      <span class="sr-only">Latest progress: </span>{{ .Percent }}<small
+        >%</small
+      >
+    </p>
+    <p>{{ .Where }}</p>
+  </div>
+  {{ else }}
+  <p class="note">No pages logged yet.</p>
+  {{ end }}
+  <form class="log" method="post" action="{{ .URL }}">
+    <label for="log-value"
+      >{{ if .Pages }}Log your page{{ else }}Log your progress{{ end }}</label
+    >
+    <div class="row">
+      <input
+        id="log-value"
+        name="value"
+        type="number"
+        min="0"
+        step="any"
+        inputmode="decimal"
+        placeholder="{{ .Placeholder }}"
+      />{{ if .Pages }}<select name="unit" aria-label="Progress unit">
+        <option value="page" selected>of {{ .Pages }}</option>
+        <option value="percent">%</option></select
+      >{{ else }}<input type="hidden" name="unit" value="percent" /><span
+        class="unit"
+        >%</span
+      >{{ end }}
+    </div>
+    <div class="row">
+      <label class="sr-only" for="log-date">Date</label>
+      <input id="log-date" name="date" type="date" value="{{ .Today }}" />
+      <button class="button primary" type="submit">Save</button>
+    </div>
+  </form>
+  {{ if .History }}
+  <table class="history">
+    <caption class="sr-only">
+      Progress history
+    </caption>
+    {{ range .History }} {{ template "progress-entry" . }} {{ end }}
+  </table>
+  {{ if .Older }}
+  <details class="more">
+    <summary class="button small">{{ .MoreLabel }}</summary>
+    <table class="history">
+      <caption class="sr-only">
+        Older progress
+      </caption>
+      {{ range .Older }} {{ template "progress-entry" . }} {{ end }}
+    </table>
+  </details>
+  {{ end }} {{ end }} {{ end }}
+</section>
+
+<section class="book-section" aria-labelledby="review">
+  <h2 id="review">Rating and review</h2>
+  <form class="rating" method="post" action="{{ .RatingURL }}">
+    <label for="rating"
+      >Your rating{{ if .Rating }}: <span class="stars">{{ .Rating }}</span>{{
+      end }}</label
+    >
+    <div class="row">
+      <select id="rating" name="rating">
+        {{ range .Ratings }}
+        <option value="{{ .Value }}" {{ if .Current }}selected{{ end }}>
+          {{ .Label }}
+        </option>
+        {{ end }}
+      </select>
+      <button class="button primary" type="submit">Save rating</button>
+    </div>
+  </form>
+  {{ with .Review }} {{ if .Text }} {{ if .Spoilers }}
+  <details class="spoiler">
+    <summary class="button small">Show review with spoilers</summary>
+    <p class="written">{{ .Text }}</p>
+  </details>
+  {{ else }}
+  <p class="written">{{ .Text }}</p>
+  {{ end }}
+  <p class="card-meta">
+    {{ if .Spoilers }}Contains spoilers · {{ end }}Updated {{ .Updated }}
+  </p>
+  {{ end }}
+  <details class="editor">
+    <summary class="button small">
+      {{ if .Text }}Edit review{{ else }}Write a review{{ end }}
+    </summary>
+    <form method="post" action="{{ .URL }}">
+      <label for="review-text">Review</label>
+      <textarea
+        id="review-text"
+        name="text"
+        rows="8"
+        maxlength="50000"
+        placeholder="Only you can see your review."
+      >
+{{ .Text }}</textarea>
+      <label class="check"
+        ><input
+          type="checkbox"
+          name="spoilers"
+          {{
+          if
+          .Spoilers
+          }}checked{{
+          end
+          }}
+        />Contains spoilers</label
+      >
+      <button class="button primary" type="submit">Save review</button>
+    </form>
+  </details>
+  {{ end }}
+</section>
+
+<section class="book-section" aria-labelledby="notes">
+  <h2 id="notes">
+    Notes{{ if .Notes.Items }}
+    <span class="tally">{{ len .Notes.Items }}</span>{{ end }}
+  </h2>
+  {{ with .Notes }} {{ range .Items }}
+  <div class="note-item">
+    <p class="note-page">{{ .Page }}</p>
+    <div class="note-body">
+      <p class="written">{{ .Body }}</p>
+      <p class="card-meta">{{ .Date }}</p>
+      <details class="editor">
+        <summary class="button small">Edit</summary>
+        <form method="post" action="{{ .EditURL }}">
+          <label for="note-{{ .ID }}">Edit note</label>
+          <textarea
+            id="note-{{ .ID }}"
+            name="text"
+            rows="4"
+            maxlength="10000"
+            required
+          >
+{{ .Text }}</textarea>
+          <button class="button primary" type="submit">Save note</button>
+        </form>
+        <form method="post" action="{{ .DeleteURL }}">
+          <button class="button" type="submit">Delete note</button>
+        </form>
+      </details>
+    </div>
+  </div>
+  {{ else }}
+  <p class="note">
+    Notes are private to you. Add one with a page number to find the passage
+    again.
+  </p>
+  {{ end }}
+  <details class="editor">
+    <summary class="button small">Add note</summary>
+    <form method="post" action="{{ .URL }}">
+      <label for="new-note">Note</label>
+      <textarea
+        id="new-note"
+        name="text"
+        rows="4"
+        maxlength="10000"
+        required
+        placeholder="Only you can see your notes."
+      ></textarea>
+      <label for="note-page">Page</label>
+      <input
+        id="note-page"
+        class="page-input"
+        name="page"
+        type="number"
+        min="1"
+        step="1"
+        value="{{ .Page }}"
+      />
+      <button class="button primary" type="submit">Save note</button>
+    </form>
+  </details>
+  {{ end }}
+</section>
+
+<div class="prose">
+  {{ range .Description }}
+  <p>{{ . }}</p>
+  {{ end }}
+</div>
+{{ if .Genres }}
+<div class="topics">
+  <p>Genres</p>
+  <ul>
+    {{ range .Genres }}
+    <li><a class="chip" href="{{ .Link }}">{{ .Label }}</a></li>
+    {{ end }}
+  </ul>
+</div>
+{{ end }} {{ if .Tags }}
+<div class="topics">
+  <p>Tagged</p>
+  <ul>
+    {{ range .Tags }}
+    <li><a class="chip" href="{{ .Link }}">{{ .Label }}</a></li>
+    {{ end }}
+  </ul>
+</div>
+{{ end }} {{ if .Facts }}
+<section class="book-section" aria-labelledby="edition">
+  <h2 id="edition">This edition</h2>
+  <dl class="facts">
+    {{ range .Facts }}
+    <div>
+      <dt>{{ .Label }}</dt>
+      <dd>
+        {{ if .Link }}<a href="{{ .Link }}">{{ .Value }}</a>{{ else }}{{ .Value
+        }}{{ end }}
+      </dd>
+    </div>
+    {{ end }}
+  </dl>
+</section>
+{{ end }} {{ with .Send }}
+<section
+  class="book-section"
+  id="send-to-kindle"
+  aria-labelledby="send-heading"
+>
+  <h2 id="send-heading">Send to Kindle</h2>
+  {{ if .Enabled }}
+  <form class="book-form" method="post" action="{{ .URL }}">
+    <label for="fileId">Book file</label>
+    <select id="fileId" name="fileId">
+      {{ range .Files }}
+      <option value="{{ .ID }}">{{ .Label }}</option>
+      {{ end }}
+    </select>
+    <label for="kindle-email">Kindle email</label>
+    <input
+      id="kindle-email"
+      name="email"
+      type="email"
+      required
+      maxlength="254"
+      value="{{ .Email }}"
+      placeholder="name@kindle.com"
+    />
+    <button class="button primary" type="submit">
+      {{ icon "send" }}Send book
+    </button>
+  </form>
+  {{ else }}
+  <p class="note">
+    Send to Kindle is not set up for your account. Connect Gmail in the full app
+    under Settings → Connections → Kindle, or ask your Delb host to set up email
+    delivery.
+  </p>
+  {{ end }}
+</section>
+{{ end }} {{ if not .Files }}
+<p class="note">This book has no ebook file.</p>
+{{ end }} {{ end }} {{ define "progress-entry" }}
+<tr>
+  <td>{{ .Date }}</td>
+  <td>
+    {{ .Where }}{{ if .Source }}<span class="src"> · {{ .Source }}</span>{{ end
+    }}
+  </td>
+  <td class="delta">{{ .Delta }}</td>
+</tr>
+{{ end }}

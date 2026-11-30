@@ -1,0 +1,41 @@
+{{ define "content" }}
+<style>
+  .search {
+    margin: 8px 0 16px;
+  }
+  .search-row {
+    display: flex;
+  }
+  .search-row input {
+    flex: 1 1 auto;
+    width: auto;
+    margin-right: 8px;
+  }
+</style>
+<p>
+  <a class="button small" href="/kindle/more">{{ icon "chevron-left" }}More</a>
+</p>
+<h1 class="page-title">{{ .Title }}</h1>
+<form class="search" method="get" action="{{ .Path }}" role="search">
+  <label for="q">Filter {{ .Noun }}</label>
+  <div class="search-row">
+    <input
+      id="q"
+      name="q"
+      type="search"
+      value="{{ .Search }}"
+      maxlength="128"
+    /><button class="button primary" type="submit">
+      {{ icon "search" }}Filter
+    </button>
+  </div>
+</form>
+{{ if .Search }}
+<p class="count">
+  Results for “{{ .Search }}” · <a href="{{ .ClearLink }}">Clear filter</a>
+</p>
+{{ end }} {{ if .Terms }} {{ template "grid" .Terms }} {{ else if .Search }}
+<p class="empty">No {{ .Noun }} match “{{ .Search }}”.</p>
+{{ else }}
+<p class="empty">No {{ .Noun }} found in the library.</p>
+{{ end }} {{ template "pager" .Pager }} {{ end }}

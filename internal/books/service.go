@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/kindle"
 	"github.com/lancewilhelm/delb/internal/library"
 )
 
@@ -38,6 +39,8 @@ type ServiceOptions struct {
 	Logger              *slog.Logger
 	HTTPClient          *http.Client
 	GoogleBooksEndpoint string
+	KindleSMTP          *kindle.SMTP
+	KindleGmail         *kindle.Gmail
 }
 
 // Service implements all Phase 2B HTTP endpoints.
@@ -48,6 +51,8 @@ type Service struct {
 	logger              *slog.Logger
 	httpClient          *http.Client
 	googleBooksEndpoint string
+	kindleSMTP          *kindle.SMTP
+	kindleGmail         *kindle.Gmail
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -78,6 +83,8 @@ func NewService(opts ServiceOptions) *Service {
 		logger:              logger,
 		httpClient:          httpClient,
 		googleBooksEndpoint: gbEndpoint,
+		kindleSMTP:          opts.KindleSMTP,
+		kindleGmail:         opts.KindleGmail,
 	}
 }
 
@@ -96,6 +103,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/books/{id}", reqSess(s.handleGetBook))
 	mux.HandleFunc("PUT /api/books/{id}", reqSess(s.handleUpdateBook))
 	mux.HandleFunc("DELETE /api/books/{id}", reqSess(s.handleDeleteBook))
+
+	s.registerKindleRoutes(mux)
+
+	mux.HandleFunc("GET /api/kindle", reqSess(s.handleKindleAvailability))
+	mux.HandleFunc("POST /api/kindle/gmail", reqSess(s.handleGmailConnect))
+	mux.HandleFunc("DELETE /api/kindle/gmail", reqSess(s.handleGmailDisconnect))
+	mux.HandleFunc("GET /api/kindle/gmail/callback", s.handleGmailCallback)
+	mux.HandleFunc("POST /api/books/{id}/send-to-kindle", reqSess(s.handleSendToKindle))
 
 	// Books uploads, covers, downloads, files
 	mux.HandleFunc("POST /api/books/upload", reqSess(s.handleUploadBooks))

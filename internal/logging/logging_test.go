@@ -361,3 +361,20 @@ func TestTimeRangeQuery(t *testing.T) {
 		t.Fatalf("expected 0 entries after window, got %d", empty.Total)
 	}
 }
+
+func TestGmailCredentialNamesAreRedacted(t *testing.T) {
+	for _, key := range []string{"encrypted_client_secret", "encrypted_refresh_token", "clientSecret", "code_verifier", "refresh_token"} {
+		if !logging.IsSensitiveKey(key) {
+			t.Errorf("IsSensitiveKey(%q) = false", key)
+		}
+	}
+	got := logging.SanitizeString("POST /token code_verifier=v123&client_secret=s456&refresh_token=r789")
+	for _, leaked := range []string{"v123", "s456", "r789"} {
+		if strings.Contains(got, leaked) {
+			t.Errorf("SanitizeString leaked %q: %s", leaked, got)
+		}
+	}
+	if got := logging.SanitizeQuery("state=s&code=c&scope=x"); strings.Contains(got, "code=c") {
+		t.Errorf("SanitizeQuery leaked the authorization code: %s", got)
+	}
+}

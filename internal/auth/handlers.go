@@ -148,8 +148,16 @@ func (s *Service) authenticate(w http.ResponseWriter, r *http.Request, disableRe
 }
 
 func (s *Service) checkRateLimit(w http.ResponseWriter, r *http.Request, bucket string) bool {
+	if err := s.rateLimitError(w, r, bucket); err != nil {
+		writeAPIError(w, err)
+		return false
+	}
+	return true
+}
+
+func (s *Service) rateLimitError(w http.ResponseWriter, r *http.Request, bucket string) *APIError {
 	if s.limiter == nil {
-		return true
+		return nil
 	}
 	ip := clientIP(r)
 	key := bucket + ":" + ip
@@ -162,14 +170,13 @@ func (s *Service) checkRateLimit(w http.ResponseWriter, r *http.Request, bucket 
 		)
 		w.Header().Set("X-Retry-After", strconv.Itoa(retryAfter))
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
-		writeAPIError(w, &APIError{
+		return &APIError{
 			Status:  http.StatusTooManyRequests,
 			Code:    "TOO_MANY_REQUESTS",
 			Message: "Too many requests. Please try again later.",
-		})
-		return false
+		}
 	}
-	return true
+	return nil
 }
 
 func (s *Service) handleGetSession(w http.ResponseWriter, r *http.Request) {
@@ -212,69 +219,73 @@ func (s *Service) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	email := strings.ToLower(strings.TrimSpace(body.Email))
+	response, err := s.signInWithPassword(w, r, body.Email, body.Password)
+	if err != nil {
+		writeAPIError(w, err)
+		return
+	}
+	response.Redirect = body.CallbackURL != nil && *body.CallbackURL != ""
+	response.URL = body.CallbackURL
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Service) signInWithPassword(w http.ResponseWriter, r *http.Request, inputEmail, password string) (*SignInResponse, *APIError) {
+	email := strings.ToLower(strings.TrimSpace(inputEmail))
 	if !isValidEmail(email) {
-		writeAPIError(w, &APIError{
+		return nil, &APIError{
 			Status:  http.StatusBadRequest,
 			Code:    "INVALID_EMAIL",
 			Message: "Invalid email",
-		})
-		return
+		}
 	}
-	if len(body.Password) == 0 || len(body.Password) > maxPasswordLength {
-		writeAPIError(w, &APIError{
+	if len(password) == 0 || len(password) > maxPasswordLength {
+		return nil, &APIError{
 			Status:  http.StatusBadRequest,
 			Code:    "PASSWORD_TOO_LONG",
 			Message: "Invalid password",
-		})
-		return
+		}
 	}
 
 	user, err := s.store.FindUserByEmail(r.Context(), email)
 	if err != nil {
 		s.logger.Error("sign-in lookup failed", "error", err)
-		writeInternalError(w)
-		return
+		return nil, internalError()
 	}
 
 	if user == nil {
 		// Timing mitigation matching Better Auth.
-		_, _ = HashPassword(body.Password)
+		_, _ = HashPassword(password)
 		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "unknown_account", "remoteIp", clientIP(r))
-		writeAPIError(w, &APIError{
+		return nil, &APIError{
 			Status:  http.StatusUnauthorized,
 			Code:    "INVALID_EMAIL_OR_PASSWORD",
 			Message: "Invalid email or password",
-		})
-		return
+		}
 	}
 
 	storedHash, hasAccount, err := s.store.FindCredentialPassword(r.Context(), user.ID)
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "sign-in credential lookup failed", "error", err)
-		writeInternalError(w)
-		return
+		return nil, internalError()
 	}
 	if !hasAccount {
-		_, _ = HashPassword(body.Password)
+		_, _ = HashPassword(password)
 		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "missing_credential", "userId", user.ID, "remoteIp", clientIP(r))
-		writeAPIError(w, &APIError{
+		return nil, &APIError{
 			Status:  http.StatusUnauthorized,
 			Code:    "INVALID_EMAIL_OR_PASSWORD",
 			Message: "Invalid email or password",
-		})
-		return
+		}
 	}
 
-	matched, err := VerifyPassword(storedHash, body.Password)
+	matched, err := VerifyPassword(storedHash, password)
 	if err != nil || !matched {
 		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "invalid_password", "userId", user.ID, "remoteIp", clientIP(r))
-		writeAPIError(w, &APIError{
+		return nil, &APIError{
 			Status:  http.StatusUnauthorized,
 			Code:    "INVALID_EMAIL_OR_PASSWORD",
 			Message: "Invalid email or password",
-		})
-		return
+		}
 	}
 
 	if user.Banned {
@@ -288,20 +299,18 @@ func (s *Service) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
 		}
 		if user.Banned {
 			s.logger.WarnContext(r.Context(), "sign-in rejected for banned user", "userId", user.ID, "remoteIp", clientIP(r))
-			writeAPIError(w, &APIError{
+			return nil, &APIError{
 				Status:  http.StatusForbidden,
 				Code:    "BANNED_USER",
 				Message: bannedUserDefaultMessage,
-			})
-			return
+			}
 		}
 	}
 
 	sess, err := s.store.CreateSession(r.Context(), user.ID, clientIP(r), r.UserAgent())
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "sign-in session creation failed", "error", err)
-		writeInternalError(w)
-		return
+		return nil, internalError()
 	}
 
 	logging.SetRequestUserID(r.Context(), user.ID)
@@ -309,13 +318,7 @@ func (s *Service) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
 
 	SetSessionCookie(w, r, s.baseURL, s.secret, sess.Token, SessionExpiresInSecs)
 
-	resp := SignInResponse{
-		Redirect: body.CallbackURL != nil && *body.CallbackURL != "",
-		Token:    sess.Token,
-		URL:      body.CallbackURL,
-		User:     *user,
-	}
-	writeJSON(w, http.StatusOK, resp)
+	return &SignInResponse{Token: sess.Token, User: *user}, nil
 }
 
 func (s *Service) handleSignUpEmail(w http.ResponseWriter, r *http.Request) {
@@ -400,6 +403,11 @@ func (s *Service) handleSignOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.SignOut(w, r)
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+}
+
+func (s *Service) SignOut(w http.ResponseWriter, r *http.Request) {
 	token, _ := ReadSessionCookie(r, s.secret)
 	if token != "" {
 		if err := s.store.DeleteSession(r.Context(), token); err != nil {
@@ -409,7 +417,6 @@ func (s *Service) handleSignOut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ClearSessionCookie(w, r, s.baseURL)
-	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
@@ -1243,9 +1250,13 @@ func writeAPIError(w http.ResponseWriter, err *APIError) {
 }
 
 func writeInternalError(w http.ResponseWriter) {
-	writeAPIError(w, &APIError{
+	writeAPIError(w, internalError())
+}
+
+func internalError() *APIError {
+	return &APIError{
 		Status:  http.StatusInternalServerError,
 		Code:    "INTERNAL_SERVER_ERROR",
 		Message: "Internal server error",
-	})
+	}
 }

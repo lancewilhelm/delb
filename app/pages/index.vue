@@ -169,6 +169,7 @@ function setView(next: DashboardView) {
   if (
     typeof document === 'undefined' ||
     !document.startViewTransition ||
+    document.documentElement.hasAttribute('data-kindle') ||
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
   ) {
     viewTransition = undefined;

@@ -35,6 +35,82 @@ Scroll continuously between pages, use the page controls to jump, and use the pl
 
 ![PDF reader with page navigation and zoom](../images/pdf-reader.png)
 
+## Send a book to Kindle
+
+Delb sends books to your Kindle by email. It sends from your own Gmail account when you connect one. Otherwise it uses the mail relay that your Delb host configured, if there is one.
+
+1. Find your device's Send to Kindle email under **Manage Your Content and Devices → Preferences → Personal Document Settings** in Amazon.
+2. In Delb, open **Settings → Connections → Kindle** and save your device's email address.
+3. Choose a sender:
+   - To send from your Gmail, follow [Connect Gmail](#connect-gmail).
+   - To use your host's relay, add the sender address that your Delb host gives you to Amazon's **Approved Personal Document E-mail List**. The host needs to [configure a mail relay](../hosting/README.md#send-to-kindle) first.
+4. Open a book with an EPUB or PDF and select **Send to Kindle**. Choose the file and confirm the address.
+5. When Delb says that the mail server accepted the book, connect your Kindle to Wi-Fi and sync. Amazon can take time to process the file and may email you if it needs confirmation.
+
+Gmail sends files up to 23 MiB. The host's relay has its own limit, which the **Send to Kindle** dialog shows. For larger files, download the EPUB or PDF on a phone or computer and upload it through [Amazon Send to Kindle](https://www.amazon.com/sendtokindle).
+
+### Connect Gmail
+
+You create your own Google sign-in for Delb in a free Google Cloud project. Delb then asks Google for one permission, `gmail.send`, and nothing else.
+
+Before you connect, know these things:
+
+- Google's `gmail.send` permission lets an app send any email as you.
+- Delb asks for that permission alone. It can't read your mail, and it uses the permission only to send the books that you choose to your Kindle address.
+- Delb stores your client secret and Gmail token encrypted on the Delb server. Anyone who runs the server and holds its secret key could use them.
+- You can revoke access at any time with **Disconnect Gmail** in Delb, or on [Google's third-party apps and services page](https://myaccount.google.com/connections).
+- Delb isn't affiliated with Google or Amazon.
+
+To connect Gmail:
+
+1. [Create a Google Cloud project](https://console.cloud.google.com/projectcreate).
+2. In that project, [enable the Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com).
+3. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), set up the consent screen with the user type **External**. Add your Gmail address as a test user.
+4. On the [Audience page](https://console.cloud.google.com/auth/audience), select **Publish app** so that the publishing status is **In production**. While the status is **Testing**, Google ends the connection after 7 days. In production, Google shows an "unverified app" warning when you connect. That warning is expected for an app that only you use.
+5. On the [Data access page](https://console.cloud.google.com/auth/scopes), add only the `https://www.googleapis.com/auth/gmail.send` scope.
+6. On the [Clients page](https://console.cloud.google.com/auth/clients), create a client with the application type **Web application**. Under **Authorized redirect URIs**, add the address that Delb shows in **Settings → Connections → Kindle**. Select **Copy** in Delb to copy it.
+7. In Delb, enter your Gmail address, the client ID, and the client secret. Select **Connect Gmail**.
+8. Sign in to Google with the same Gmail account. On the unverified app warning, select **Advanced** and continue. Allow Delb to send email.
+9. In Amazon's Personal Document Settings, add your Gmail address to the **Approved Personal Document E-mail List**. See [Amazon's instructions](https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H).
+
+Delb returns you to **Settings → Connections → Kindle**, which shows **Connected as** your Gmail address. Gmail sends from the account that you signed in with, so enter that account's address in Delb.
+
+If Google grants any permission besides `gmail.send`, Delb refuses the connection and saves nothing. Remove the extra scopes from your Google Cloud project and connect again. If Delb later says that Gmail access expired or was revoked, select **Reconnect Gmail**. Leave the client secret empty to reuse the saved one.
+
+To stop sending from Gmail, select **Disconnect Gmail**. Delb asks Google to revoke its access and deletes your saved client secret and token. Deleting your Delb account deletes them too.
+
+### Use the Kindle browser
+
+On your Kindle, open **Web Browser** from the home menu and enter your Delb address. Delb opens the Kindle view, a simpler version of Delb made for E Ink screens. Sign in with your usual Delb account. You can bookmark the address.
+
+The Kindle view has the main parts of Delb:
+
+- **Home** shows the books that you are reading, your next books to read, and recently added books.
+- **Books** shows covers that you can search by title or author and sort by date added or title. Use **Previous** and **Next** to move between pages.
+- A book's page shows its details. Under **My reading**, choose a status and a rating. Download the EPUB or PDF, or send it to your Kindle.
+- **To be read** lists your TBR queue in order.
+- **Shelves** lists your Shelves and their books.
+
+To use the usual Delb app on the Kindle, select **Full app**. Delb then keeps opening the full app on that Kindle. To go back, open the **Open the Kindle view** link on the full app's loading screen or enter `/kindle` after your Delb address. Some Kindles cannot run the full app. When the browser identifies itself as a Kindle, the full app starts the dashboard without the cover drop and wall animations.
+
+If your Kindle opens the full app without asking, its browser doesn't identify itself as a Kindle. Add `/kindle` to your Delb address to open the Kindle view.
+
+### Track your reading on the Kindle
+
+A book's page in the Kindle view has the same reading tools as the full app. Only you can see what you enter.
+
+- Under **My reading**, enter a page under **Log your page** and select **Save**. Change **of 342** to **%** to log a percentage instead. The date starts at today. Your latest progress and your progress history appear above and below the form.
+- Under **Rating and review**, select **Write a review** or **Edit review**. Select **Contains spoilers** if the review reveals the plot. To remove the review, clear the text and select **Save review**.
+- Under **Notes**, select **Add note**. The page starts at the last page that you logged. Select **Edit** on a note to change its text or to delete it.
+
+Reviews and notes are plain text. After you save, the page opens at the section that you changed.
+
+### Browse the catalog on the Kindle
+
+Select **More** in the Kindle view's top bar to open **Authors**, **Series**, **Publishers**, **Genres**, or **Tags**. Each list shows how many of its books you can see, and you can filter it by name. Select a name to see its books. A series lists its books in series order.
+
+On a book's page, the series, authors, publisher, genres, and tags link to these lists.
+
 ## Mark available copies
 
 On the book details page, use the physical copy and audiobook copy switches under **Files and copies**. Editors and Admins can change these marks. Everyone who can see the book sees the same marks. An unmarked copy does not mean that no copy exists. These marks do not add files or audiobook playback.

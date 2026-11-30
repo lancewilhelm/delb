@@ -6,6 +6,19 @@ import (
 	"strings"
 )
 
+func (s *Service) ValidateCSRF(r *http.Request) *APIError {
+	return ValidateCSRF(r, s.baseURL, s.trustedOrigins)
+}
+
+// PublicOrigin is the origin that browsers use for Delb: BETTER_AUTH_URL's
+// origin when it is set, and the request's own origin otherwise.
+func (s *Service) PublicOrigin(r *http.Request) string {
+	if origin := normalizeOrigin(s.baseURL); origin != "" {
+		return origin
+	}
+	return requestOrigin(r)
+}
+
 // ValidateCSRF mirrors Better Auth's originCheckMiddleware + formCsrfMiddleware:
 //   - Safe methods (GET, HEAD, OPTIONS) pass.
 //   - State-changing requests with cookies MUST carry a trusted Origin or Referer.

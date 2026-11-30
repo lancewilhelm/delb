@@ -33,6 +33,7 @@ type Config struct {
 	UpstreamURL      string
 	CodexAuthURL     string
 	CodexAPIURL      string
+	GoogleTestURL    string
 	LogLevel         slog.Level
 	LogFormat        logging.Format
 	LogDir           string
@@ -109,6 +110,16 @@ func Load() (Config, error) {
 		}
 	}
 
+	// DELB_TEST_GOOGLE_URL points Gmail connections at a fake Google for tests
+	// and the verification demo. Production leaves it unset.
+	googleTestURL := strings.TrimRight(strings.TrimSpace(os.Getenv("DELB_TEST_GOOGLE_URL")), "/")
+	if googleTestURL != "" {
+		u, err := url.Parse(googleTestURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("invalid DELB_TEST_GOOGLE_URL %q", googleTestURL)
+		}
+	}
+
 	autoMigrate := true
 	if raw := strings.TrimSpace(os.Getenv("DELB_AUTO_MIGRATE")); raw != "" {
 		lower := strings.ToLower(raw)
@@ -146,6 +157,7 @@ func Load() (Config, error) {
 		UpstreamURL:      upstreamURL,
 		CodexAuthURL:     codexAuthURL,
 		CodexAPIURL:      codexAPIURL,
+		GoogleTestURL:    googleTestURL,
 		LogLevel:         parseLogLevel(os.Getenv("LOG_LEVEL")),
 		LogFormat:        logging.ParseFormat(os.Getenv("LOG_FORMAT")),
 		LogDir:           logDir,

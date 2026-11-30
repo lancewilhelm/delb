@@ -148,6 +148,7 @@ export interface MobileSettingsConfig {
 export interface UserSettings extends BaseUserSettings {
   /** Dashboard-only book exclusions shared across device profiles. */
   dashboardHiddenBooks: Record<string, true>;
+  kindleEmail: string;
   mobile: MobileSettingsConfig;
 }
 
@@ -216,6 +217,7 @@ function getDefaultSettings(): UserSettings {
   return {
     ...base,
     dashboardHiddenBooks: {},
+    kindleEmail: '',
     mobile: {
       enabled: false,
       searchButton: true,
@@ -431,6 +433,8 @@ function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
   return {
     ...merged,
     ...normalizedBase,
+    kindleEmail:
+      typeof merged.kindleEmail === 'string' ? merged.kindleEmail : '',
     dashboardHiddenBooks: Object.fromEntries(
       Object.entries(
         isPlainObject(merged.dashboardHiddenBooks)
@@ -449,7 +453,7 @@ function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
 }
 
 function getBaseSettings(settings: UserSettings): BaseUserSettings {
-  const { dashboardHiddenBooks, mobile, ...base } = settings;
+  const { dashboardHiddenBooks, kindleEmail, mobile, ...base } = settings;
   return base;
 }
 
@@ -726,6 +730,15 @@ export const useUserSettingsStore = defineStore(
       }
     }
 
+    async function saveKindleEmail(email: string) {
+      editBase ??= cloneValue(settings.value);
+      settings.value = { ...settings.value, kindleEmail: email };
+      updatedAt.value = nextSettingsRevision(updatedAt.value);
+      synced.value = false;
+      await push();
+      if (!synced.value) throw new Error('Could not save the Kindle email');
+    }
+
     function setMobileEnabled(
       enabled: boolean,
       opts?: { immediate?: boolean },
@@ -892,6 +905,7 @@ export const useUserSettingsStore = defineStore(
       updateSettingAtPath,
       dashboardHiddenBooksSaving,
       setDashboardBookHidden,
+      saveKindleEmail,
       settingRef,
       mobileSettingRef,
       setMobileEnabled,
