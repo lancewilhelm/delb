@@ -49,6 +49,16 @@ Open `/login`, enter your email and password, and select **Login**. Delb restore
 
 If a form reports an error, correct the named field and submit again. A failed registration does not establish that an account or usable session exists.
 
+## Install Delb as an app
+
+You can add Delb to your home screen or dock so that it opens in its own window with the Delb icon.
+
+- **iPhone or iPad (Safari):** select **Share**, then **Add to Home Screen**.
+- **Android (Chrome):** open the browser menu and select **Install app** or **Add to Home screen**.
+- **Desktop (Chrome or Edge):** select the install icon in the address bar, or open the browser menu and select **Install Delb**.
+
+Browsers offer installation only when Delb is served over HTTPS, or from `localhost`. The installed app is the same web app: it needs a connection to your Delb server and does not work offline.
+
 ## Change appearance from the command palette
 
 1. Press **Command+Shift+P** on a Mac or **Ctrl+Shift+P** on another computer.
