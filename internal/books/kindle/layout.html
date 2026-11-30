@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ .Title }} · Delb</title>
+    <style>
+      body {
+        background: white;
+        color: black;
+        font: 18px/1.45 sans-serif;
+        margin: 0 auto;
+        max-width: 40em;
+        padding: 1em;
+      }
+      header,
+      nav,
+      form,
+      section {
+        margin-bottom: 1em;
+      }
+      header {
+        border-bottom: 2px solid black;
+        padding-bottom: 0.5em;
+      }
+      h1 {
+        font-size: 1.5em;
+        line-height: 1.2;
+      }
+      h2 {
+        font-size: 1.15em;
+      }
+      a {
+        color: #142f59;
+      }
+      a,
+      button,
+      input,
+      select {
+        padding: 0.5em;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        max-width: 100%;
+        border: 1px solid black;
+      }
+      button {
+        background: black;
+        color: white;
+      }
+      input,
+      select,
+      label {
+        display: block;
+        margin-bottom: 0.5em;
+      }
+      input {
+        box-sizing: border-box;
+        width: 100%;
+      }
+      ul {
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        border-bottom: 1px solid #777;
+        padding: 0.5em 0;
+      }
+      li a {
+        display: block;
+      }
+      li span {
+        display: block;
+        padding: 0 0.5em 0.25em;
+      }
+      .alert {
+        border: 2px solid black;
+        padding: 0.5em;
+      }
+      .links a {
+        display: inline-block;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="links">
+      <strong><a href="/kindle">Delb</a></strong>
+      <a href="/">Full site</a>
+    </header>
+    <main>
+      <h1>{{ .Title }}</h1>
+      {{ if .Error }}
+      <p class="alert" role="alert">{{ .Error }}</p>
+      {{ end }} {{ if .Notice }}
+      <p class="alert" role="status">{{ .Notice }}</p>
+      {{ end }} {{ template "content" .Page }} {{ if .Reader }}
+      <form method="post" action="/kindle/sign-out">
+        <button type="submit">Sign out</button>
+      </form>
+      {{ end }}
+    </main>
+  </body>
+</html>

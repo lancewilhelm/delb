@@ -1,0 +1,21 @@
+{{ define "content" }}
+<form method="post" action="/kindle/sign-in">
+  <label for="email">Delb email</label>
+  <input
+    id="email"
+    name="email"
+    type="email"
+    required
+    autocomplete="username"
+  />
+  <label for="password">Password</label>
+  <input
+    id="password"
+    name="password"
+    type="password"
+    required
+    autocomplete="current-password"
+  />
+  <button type="submit">Sign in</button>
+</form>
+{{ end }}

@@ -101,12 +101,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/books/{id}", reqSess(s.handleUpdateBook))
 	mux.HandleFunc("DELETE /api/books/{id}", reqSess(s.handleDeleteBook))
 
-	mux.HandleFunc("GET /kindle", s.handleKindleLibrary)
-	mux.HandleFunc("GET /kindle/books/{id}", s.handleKindleBook)
-	mux.HandleFunc("POST /kindle/books/{id}/send", s.handleKindleSend)
-	mux.HandleFunc("GET /kindle/sign-in", s.handleKindleSignIn)
-	mux.HandleFunc("POST /kindle/sign-in", s.handleKindleSignIn)
-	mux.HandleFunc("POST /kindle/sign-out", s.handleKindleSignOut)
+	s.registerKindleRoutes(mux)
 
 	mux.HandleFunc("GET /api/kindle", reqSess(s.handleKindleAvailability))
 	mux.HandleFunc("POST /api/books/{id}/send-to-kindle", reqSess(s.handleSendToKindle))

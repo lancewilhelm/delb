@@ -1,0 +1,26 @@
+{{ define "content" }}
+<form method="get" action="/kindle">
+  <label for="q">Search by title or author</label>
+  <input id="q" name="q" type="search" value="{{ .Search }}" maxlength="128" />
+  <button type="submit">Search</button>
+</form>
+{{ if .Search }}
+<p><a href="/kindle">Clear search</a></p>
+{{ end }}
+<ul>
+  {{ range .Books }}
+  <li>
+    <a href="{{ .Link }}">{{ .Title }}</a>{{ if .Authors }}<span
+      >{{ .Authors }}</span
+    >{{ end }}
+  </li>
+  {{ else }}
+  <li>No books found.</li>
+  {{ end }}
+</ul>
+{{ if or .Previous .Next }}
+<nav class="links" aria-label="Pages">
+  {{ if .Previous }}<a href="{{ .Previous }}">Previous page</a>{{ end }} {{ if
+  .Next }}<a href="{{ .Next }}">Next page</a>{{ end }}
+</nav>
+{{ end }} {{ end }}

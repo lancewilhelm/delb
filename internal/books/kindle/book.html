@@ -1,0 +1,39 @@
+{{ define "content" }} {{ if .Book.Authors }}
+<p>{{ .Book.Authors }}</p>
+{{ end }} {{ if .SendFiles }}
+<section>
+  <h2>Send to Kindle</h2>
+  {{ if .MailEnabled }}
+  <form method="post" action="{{ .SendURL }}">
+    <label for="fileId">Book file</label>
+    <select id="fileId" name="fileId">
+      {{ range .SendFiles }}
+      <option value="{{ .ID }}">{{ .Label }}</option>
+      {{ end }}
+    </select>
+    <label for="kindle-email">Kindle email</label>
+    <input
+      id="kindle-email"
+      name="email"
+      type="email"
+      required
+      maxlength="254"
+      value="{{ .Email }}"
+      placeholder="name@kindle.com"
+    />
+    <button type="submit">Send book</button>
+  </form>
+  {{ else }}
+  <p>This Delb server has not configured Send to Kindle.</p>
+  {{ end }}
+</section>
+{{ end }} {{ if .Files }}
+<section class="links">
+  <h2>Download</h2>
+  {{ range .Files }}<a href="{{ .Download }}">{{ .Label }}</a>{{ end }}
+</section>
+{{ else }}
+<p>This book has no ebook file.</p>
+{{ end }}
+<nav class="links"><a href="/kindle">Back to library</a></nav>
+{{ end }}
