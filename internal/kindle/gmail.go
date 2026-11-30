@@ -321,8 +321,16 @@ func (s *gmailSender) Send(ctx context.Context, delivery Delivery) error {
 		return err
 	}
 	body, writer := io.Pipe()
-	defer body.Close()
-	go func() { _ = writer.CloseWithError(msg.writeTo(writer, delivery.File.Body)) }()
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		_ = writer.CloseWithError(msg.writeTo(writer, delivery.File.Body))
+	}()
+	// The writer reads the caller's file, so it must stop before Send returns.
+	defer func() {
+		_ = body.Close()
+		<-written
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.endpoints.Send+"?uploadType=media", body)
 	if err != nil {
 		return err

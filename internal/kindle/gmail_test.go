@@ -403,3 +403,19 @@ func TestGmailReusesTheSavedSecretOnlyForTheSameClient(t *testing.T) {
 		t.Fatalf("reader-b reused reader-a's secret: %v", err)
 	}
 }
+
+func TestGmailAsksToReconnectAfterGoogleRevokesTheGrant(t *testing.T) {
+	f := newGmailFixture(t)
+	f.connect("reader-a")
+	sender, _ := f.gmail.Sender(t.Context(), "reader-a")
+	if !f.gmail.revoke(t.Context(), googletest.RefreshToken) {
+		t.Fatal("the fake did not revoke")
+	}
+	f.clock = f.clock.Add(2 * time.Hour)
+	err := sender.Send(t.Context(), Delivery{To: "reader@kindle.com", File: Attachment{
+		Disposition: "attachment", ContentType: "application/pdf", Size: 3, Body: strings.NewReader("pdf"),
+	}})
+	if !errors.Is(err, ErrGmailReconnect) {
+		t.Fatalf("send after Google revoked the grant = %v, want ErrGmailReconnect", err)
+	}
+}
