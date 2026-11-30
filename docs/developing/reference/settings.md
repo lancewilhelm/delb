@@ -15,7 +15,7 @@ The [user settings store](../../../app/stores/userSettings.ts) includes a deskto
 
 ## Kindle
 
-`kindleEmail` is an optional account setting shared across desktop and mobile profiles and the [Kindle browser view](kindle.md). Readers set or clear it under **Settings → Connections → Kindle**. Delb stores it in the existing account settings document. The SMTP sender and credentials come from [server configuration](../../hosting/README.md#send-to-kindle).
+`kindleEmail` is an optional account setting shared across desktop and mobile profiles and the [Kindle view](kindle.md#kindle-view). Readers set or clear it under **Settings → Connections → Kindle**. Delb stores it in the existing account settings document. The SMTP sender and credentials come from [server configuration](../../hosting/README.md#send-to-kindle).
 
 ## Command palette
 

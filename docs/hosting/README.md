@@ -90,7 +90,7 @@ Configure these environment variables on the Delb server or container, then rest
 
 Each reader adds the configured sender to their Amazon approved list. See the [reader setup](../using/reading.md#send-a-book-to-kindle) and [Amazon's email requirements](https://digprjsurvey.amazon.com/csad/help/node/G7NECT4B4ZWHQ8WV).
 
-The Kindle browser view is available at `/kindle` with or without SMTP. Serve it over the same reachable HTTPS address that you use for Delb.
+The Kindle view is available at `/kindle` with or without SMTP. Serve it over the same reachable HTTPS address that you use for Delb.
 
 ## Initialize an installation
 

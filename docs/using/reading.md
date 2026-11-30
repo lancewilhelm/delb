@@ -47,11 +47,19 @@ For files that exceed your host's email limit, download the EPUB or PDF on a pho
 
 ### Use the Kindle browser
 
-On your Kindle, open **Web Browser** from the home menu and enter your Delb address. Delb opens the full app. When the browser identifies itself as a Kindle, Delb starts the dashboard without the cover drop and wall animations.
+On your Kindle, open **Web Browser** from the home menu and enter your Delb address. Delb opens the Kindle view, a simpler version of Delb made for E Ink screens. Sign in with your usual Delb account. You can bookmark the address.
 
-If the full app fails to load, add `/kindle` to your Delb address to open and bookmark the basic Kindle view.
+The Kindle view has the main parts of Delb:
 
-Sign in with your usual Delb account. Search for a title or author, open a book, then choose a download or send it to your Kindle. The Kindle browser view uses simple pages with standard links and forms. The **Full site** link opens the usual Delb app.
+- **Home** shows the books that you are reading, your next books to read, and recently added books.
+- **Books** shows covers that you can search by title or author and sort by date added or title. Use **Previous** and **Next** to move between pages.
+- A book's page shows its details. Under **My reading**, choose a status and a rating. Download the EPUB or PDF, or send it to your Kindle.
+- **To be read** lists your TBR queue in order.
+- **Shelves** lists your Shelves and their books.
+
+To use the usual Delb app on the Kindle, select **Full app**. Delb then keeps opening the full app on that Kindle. To go back, open the **Open the Kindle view** link on the full app's loading screen or enter `/kindle` after your Delb address. Some Kindles cannot run the full app. When the browser identifies itself as a Kindle, the full app starts the dashboard without the cover drop and wall animations.
+
+If your Kindle opens the full app without asking, its browser doesn't identify itself as a Kindle. Add `/kindle` to your Delb address to open the Kindle view.
 
 ## Mark available copies
 
