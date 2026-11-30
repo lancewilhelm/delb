@@ -1164,7 +1164,9 @@ const { copy } = useClipboard();
     </div>
 
     <div class="flex flex-col w-full h-full p-4 pt-2 sm:pt-4 overflow-auto">
-      <div class="flex items-center gap-4 mb-4 text-(--contrast-main-color)">
+      <div
+        class="flex items-center gap-4 mb-2 sm:mb-4 text-(--contrast-main-color)"
+      >
         <Icon
           v-tooltip="'Go back'"
           class="opacity-80 hover:opacity-100 text-3xl cursor-pointer"
@@ -1195,7 +1197,7 @@ const { copy } = useClipboard();
                   !spineFailed
                 "
                 class="detail-artwork"
-                :style="{ gridTemplateColumns: `${spineRatio}fr 0.666667fr` }"
+                :style="{ gridTemplateColumns: `${spineRatio * 1.5}fr 1fr` }"
               >
                 <div
                   class="detail-spine rounded-sm shadow-md"
@@ -1245,16 +1247,17 @@ const { copy } = useClipboard();
               <div id="edit-byline"></div
             ></template>
             <template v-else>
+              <RouterLink
+                v-if="book.series"
+                :to="`/series/${book.series.id}`"
+                class="italic"
+                >{{ book.series.name
+                }}<template v-if="book.series.index != null"
+                  >, book {{ book.series.index }}</template
+                ></RouterLink
+              >
               <div class="title-line">
                 <h1>{{ book.title }}</h1>
-                <button
-                  v-if="canEditBook"
-                  class="edit-link"
-                  aria-label="Edit book details"
-                  @click="startEditing"
-                >
-                  <Icon name="lucide:pencil" />Edit
-                </button>
               </div>
               <div class="byline">
                 <span v-if="book.authors?.length"
@@ -1264,12 +1267,6 @@ const { copy } = useClipboard();
                       a.name
                     }}</RouterLink></template
                   ></span
-                >
-                <RouterLink v-if="book.series" :to="`/series/${book.series.id}`"
-                  >{{ book.series.name
-                  }}<template v-if="book.series.index != null"
-                    >, book {{ book.series.index }}</template
-                  ></RouterLink
                 >
               </div>
             </template>
@@ -1404,6 +1401,15 @@ const { copy } = useClipboard();
               :finished-at="book.userStatusFinishedAt"
             />
 
+            <button
+              v-if="canEditBook"
+              class="bd-btn line"
+              aria-label="Edit book details"
+              @click="startEditing"
+            >
+              <Icon name="lucide:pencil" />Edit
+            </button>
+
             <span v-if="statusSaving || statusErrorMessage" role="status">{{
               statusSaving ? 'Saving…' : statusErrorMessage
             }}</span>
@@ -1429,9 +1435,6 @@ const { copy } = useClipboard();
               My reading
             </button>
           </div>
-          <span v-else class="text-sm opacity-75"
-            >Save or cancel to switch views.</span
-          >
         </div>
         <BookProgressLog
           v-if="logOpen"
@@ -1679,84 +1682,91 @@ const { copy } = useClipboard();
             </div>
           </section>
         </section>
-        <section v-show="view === 'reading'" class="detail-spread">
+        <section
+          v-show="view === 'reading'"
+          class="detail-spread reading-spread"
+        >
           <div class="fields">
-            <BooksBookProgressHistory
-              :book-id="bookId"
-              :refresh-key="progressHistoryRevision"
-              :pages="book.pages"
-              :started="book.userStatus === 'reading' ? startedAtInput : ''"
-              :status-label="statusLabel"
-              @latest="latestProgress = $event"
-            >
-              <template v-if="!book.userStatus" #empty>
-                <p class="empty-reading">
-                  You haven’t started this one, and it isn’t in your To be read
-                  queue.
-                </p>
-                <div class="bd-row mt-3">
-                  <button
-                    type="button"
-                    class="bd-btn primary small"
-                    :disabled="statusSaving"
-                    @click="saveStatus('reading')"
-                  >
-                    <Icon name="lucide:book-open" aria-hidden="true" />Start
-                    reading
-                  </button>
-                  <button
-                    type="button"
-                    class="bd-btn line small"
-                    :disabled="statusSaving"
-                    @click="saveStatus('to_be_read')"
-                  >
-                    <Icon name="lucide:bookmark" aria-hidden="true" />Add to To
-                    be read
-                  </button>
-                </div>
-              </template>
-              <template #log>
-                <BookProgressLog
-                  v-if="!logOpen"
-                  :key="book.id"
-                  :book-id="book.id"
-                  :pages="book.pages"
-                  :latest-page="latestProgress?.pageNumber"
-                  @logged="onProgressLogged"
-                />
-              </template>
-            </BooksBookProgressHistory>
-            <!-- Progress sync -->
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div class="flex items-center justify-end gap-3">
-                <label class="bd-toggle"
-                  ><input
-                    v-model="progressSyncEnabledValue"
-                    type="checkbox"
-                    class="sr-only"
-                    :disabled="progressSyncSaving"
-                    @change="() => saveProgressSync(progressSyncEnabledValue)"
+            <section class="reading-progress" aria-label="Reading progress">
+              <BooksBookProgressHistory
+                :book-id="bookId"
+                :refresh-key="progressHistoryRevision"
+                :pages="book.pages"
+                :started="book.userStatus === 'reading' ? startedAtInput : ''"
+                :status-label="statusLabel"
+                @latest="latestProgress = $event"
+              >
+                <template v-if="!book.userStatus" #empty>
+                  <p class="empty-reading">
+                    You haven’t started this one, and it isn’t in your To be
+                    read queue.
+                  </p>
+                  <div class="bd-row mt-3">
+                    <button
+                      type="button"
+                      class="bd-btn primary small"
+                      :disabled="statusSaving"
+                      @click="saveStatus('reading')"
+                    >
+                      <Icon name="lucide:book-open" aria-hidden="true" />Start
+                      reading
+                    </button>
+                    <button
+                      type="button"
+                      class="bd-btn line small"
+                      :disabled="statusSaving"
+                      @click="saveStatus('to_be_read')"
+                    >
+                      <Icon name="lucide:bookmark" aria-hidden="true" />Add to
+                      To be read
+                    </button>
+                  </div>
+                </template>
+                <template #log>
+                  <BookProgressLog
+                    v-if="!logOpen"
+                    :key="book.id"
+                    :book-id="book.id"
+                    :pages="book.pages"
+                    :latest-page="latestProgress?.pageNumber"
+                    @logged="onProgressLogged"
                   />
-                  <span class="bd-track" aria-hidden="true"></span
-                  ><span>Update progress from Delb’s reader</span>
-                </label>
+                </template>
+              </BooksBookProgressHistory>
+              <!-- Progress sync -->
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div class="flex items-center justify-end gap-3">
+                  <label class="bd-toggle"
+                    ><input
+                      v-model="progressSyncEnabledValue"
+                      type="checkbox"
+                      class="sr-only"
+                      :disabled="progressSyncSaving"
+                      @change="() => saveProgressSync(progressSyncEnabledValue)"
+                    />
+                    <span class="bd-track" aria-hidden="true"></span
+                    ><span>Update progress from Delb’s reader</span>
+                  </label>
 
-                <div class="text-xs opacity-70">
-                  <span v-if="progressSyncSaving">Saving...</span>
-                  <span
-                    v-else-if="progressSyncErrorMessage"
-                    class="text-(--contrast-error-color)"
-                  >
-                    {{ progressSyncErrorMessage }}
-                  </span>
+                  <div class="text-xs opacity-70">
+                    <span v-if="progressSyncSaving">Saving...</span>
+                    <span
+                      v-else-if="progressSyncErrorMessage"
+                      class="text-(--contrast-error-color)"
+                    >
+                      {{ progressSyncErrorMessage }}
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-            <BooksBookNotes
-              :key="`notes-${book.id}`"
-              :book-id="book.id"
-              :current-page="latestProgress?.pageNumber"
-            />
+            </section>
+            <section class="reading-notes">
+              <BooksBookNotes
+                :key="`notes-${book.id}`"
+                :book-id="book.id"
+                :current-page="latestProgress?.pageNumber"
+              />
+            </section>
           </div>
           <aside class="fields">
             <!-- Rating -->
@@ -2143,7 +2153,7 @@ const { copy } = useClipboard();
   grid-template-rows: 1fr auto auto;
   gap: 0 clamp(2rem, 4vw, 3.5rem);
   align-items: end;
-  padding: 1rem 0;
+  padding: 0 0 1rem;
 }
 .jacket {
   grid-area: art;
@@ -2165,7 +2175,6 @@ const { copy } = useClipboard();
 }
 .title-line,
 .byline,
-.edit-link,
 .mast-actions,
 .mode-divider,
 .mode-switch {
@@ -2209,13 +2218,6 @@ h1 {
   text-decoration: underline;
   text-underline-offset: 0.2em;
   text-decoration-color: var(--contrast-border-color);
-}
-.edit-link {
-  flex: none;
-  white-space: nowrap;
-  gap: 6px;
-  font-size: 0.875rem;
-  padding: 6px;
 }
 .mast-progress {
   grid-area: progress;
@@ -2309,6 +2311,19 @@ progress::-moz-progress-bar {
 }
 .book-spread:has(.catalog-description) .file-section {
   margin-top: 36px;
+  padding-top: 26px;
+  border-top: 1px solid var(--bd-line);
+}
+/* My reading: progress, logging, and reader sync form one group; notes follow
+   under the same hairline that separates sections in the Book view. */
+.reading-progress {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.reading-notes {
+  min-width: 0;
+  margin-top: 20px;
   padding-top: 26px;
   border-top: 1px solid var(--bd-line);
 }
@@ -2429,13 +2444,18 @@ progress::-moz-progress-bar {
    that padding. Lift the strip into the padding so nothing shows above it. */
 .save-strip {
   --strip-lift: 0.5rem;
-  border-bottom: 1px solid var(--bd-line);
   position: sticky;
   top: calc(-1 * var(--strip-lift));
   margin-top: calc(-1 * var(--strip-lift));
   padding-top: var(--strip-lift);
-  background: var(--bg-color);
   z-index: 20;
+  /* Reserve the line's height, then paint the background and the line out to
+     both edges of the scroll area. Painting past the box with
+     border-image-outset adds no scrollbar, and the scroll area clips it at its
+     edges, while the controls stay in the content column. */
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(to top, var(--bd-line) 1px, var(--bg-color) 1px)
+    fill 0 / 0 / 0 100vmax;
 }
 @media (min-width: 640px) {
   .save-strip {
@@ -2486,9 +2506,7 @@ progress::-moz-progress-bar {
   font-size: 0.95rem;
 }
 #edit-title :deep(input) {
-  padding: 2px 8px;
-  margin: 0 -8px;
-  width: calc(100% + 16px);
+  padding: 2px 0px 2px 2px;
 }
 #edit-description :deep(.description-toolbar-btn) {
   min-width: 34px;
@@ -2542,6 +2560,13 @@ progress::-moz-progress-bar {
   .book-spread:has(.catalog-description) .file-section {
     margin-top: 0;
   }
+  /* Once the rating column stacks under Notes, divide them like the other
+     sections (8px plus the 28px grid gap matches the 36px above Notes). */
+  .reading-spread > aside {
+    margin-top: 8px;
+    padding-top: 26px;
+    border-top: 1px solid var(--bd-line);
+  }
 }
 @media (max-width: 699px) {
   .masthead {
@@ -2554,16 +2579,39 @@ progress::-moz-progress-bar {
     --cover-width: min(48vw, 188px);
     max-width: 59vw;
   }
+  /* Beside the cover, the actions share the cover's height instead of
+     setting it. contain: size keeps the column from growing the row, so a
+     long list of actions can't push the cover down and open a gap above it. */
   .mast-actions {
-    flex-direction: column;
-    align-items: stretch;
+    position: relative;
+    display: grid;
+    grid-auto-rows: minmax(0, 1fr);
+    align-self: stretch;
+    gap: 6px;
     margin: 0;
+    contain: size;
   }
+  .mast-actions > *,
   .mast-actions > a,
   .mast-actions > button,
-  .mast-actions :deep(button[aria-haspopup='menu']) {
+  .mast-actions > .mast-status,
+  .mast-actions > div > button,
+  .mast-actions :deep(> div > button[aria-haspopup='menu']) {
     width: 100%;
+    height: 100%;
+    min-height: 0;
     justify-content: center;
+    padding-block: 0;
+  }
+  /* Saving and error notes would take a row; show them under the column. */
+  .mast-actions > [role='status'] {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    height: auto;
+    width: auto;
+    margin-top: 4px;
+    font-size: 0.78rem;
   }
   .mast-progress {
     max-width: none;

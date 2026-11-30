@@ -298,7 +298,6 @@ onBeforeUnmount(() => {
 }
 .pace {
   margin-top: 14px;
-  max-width: 56ch;
   color: var(--bd-sub, var(--contrast-sub-color));
 }
 .pace b {

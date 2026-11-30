@@ -81,7 +81,7 @@ Select **Shelves** in the navigation, then select **Create Shelf** and enter a n
 
 Open a Shelf and select **Add books**. Search by title, author, or ISBN, or browse your library. You can select books across searches before adding them. Books already on the Shelf are marked. You can also select books in the Books view and choose **Actions > Add to Shelf**.
 
-On a book's detail page, **My Shelves** shows the personal Shelves containing it. Select the pencil to add or remove it from your Shelves, or select a Shelf name to open it. If you have no Shelves yet, use **Create a Shelf** to make one.
+On a book's detail page, open **My reading**. Under **Shelves**, each of your personal Shelves appears as a button, and the Shelves that contain the book show a check mark. Select a Shelf to add or remove the book. **New shelf** creates a Shelf with the book on it, and **Manage** opens your Shelves.
 
 Use the view controls to switch between a grid, a list, and a visual bookshelf. New books are placed after the existing books in the visual view. Select **Edit shelves** to arrange them. Positions and orientations belong to the Shelf. A book's spine size and artwork belong to the book and are shared wherever it appears. Only Editors and Admins can change its size.
 

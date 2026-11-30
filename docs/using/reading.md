@@ -4,7 +4,7 @@ Sign in and open a visible book's detail page. Reading status, ratings, reviews,
 
 Use **Book** below the jacket for the description, edition details, files, and copies. **My reading** shows your progress history, dates, rating, review, notes, and shelves. A book marked **Reading** opens in **My reading**. You can read, download, share, change status, or log progress from either view.
 
-Editors can select **Edit** beside the title to change catalog fields in place. **Save** applies the draft. **Cancel** lets you discard it or keep editing. Personal reading actions save independently. Under **Files and copies**, **Add a format** attaches a file and **Replace** changes the selected file in the same format. Both ask for confirmation.
+Editors can select **Edit**, after **Share** in the book's actions, to change catalog fields in place. **Save** applies the draft. **Cancel** lets you discard it or keep editing. Personal reading actions save independently. Under **Files and copies**, **Add a format** attaches a file and **Replace** changes the selected file in the same format. Both ask for confirmation.
 
 Choose **Settings → Appearance → Font → Book title font** to use PT Serif or Noto Serif for titles on the details page. You can also search for **book title font** in the command palette. The default follows your interface font.
 

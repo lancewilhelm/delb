@@ -2136,7 +2136,7 @@ watch(
               <button
                 v-if="inline"
                 type="button"
-                class="text-sm"
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
                 :disabled="saving"
                 @click="backToBook()"
               >
