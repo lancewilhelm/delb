@@ -28,6 +28,15 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
   <div
     class="z-140 flex justify-between items-center h-[calc(2.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] app-header bg-(--sub-alt-color) border-b border-(--contrast-border-color)"
   >
+    <!--
+      iOS takes the status bar color from a fixed element at the top of the
+      page. Pseudo-elements do not count, so this must be a real element.
+    -->
+    <div
+      aria-hidden="true"
+      class="fixed top-0 inset-x-0 h-px z-140 pointer-events-none bg-(--sub-alt-color)"
+    />
+
     <!-- Left: app/home -->
     <div class="flex items-center gap-3 sm:gap-4 px-2 app-header-left">
       <RouterLink
