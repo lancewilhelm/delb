@@ -14,8 +14,9 @@ const presetCanvasColors = Object.fromEntries(
 export function buildSpaBootScript(): string {
   return `(function () {
   var ua = typeof navigator === 'undefined' ? '' : (navigator.userAgent || '');
-  if (/(^|[ (;])Kindle(\\/[0-9]|[ );]|$)/i.test(ua) &&
-      !/Silk\\/|Kindle Fire/i.test(ua)) {
+  var kindleBuild = /(^|[ (;])Kindle Build\\/[0-9]/i.test(ua);
+  var kindleProduct = /(^|[ (;])Kindle(\\/[0-9]|[ );]|$)/i.test(ua);
+  if (kindleBuild || (kindleProduct && !/Silk\\/|Kindle Fire/i.test(ua))) {
     document.documentElement.setAttribute('data-kindle', '');
   }
   try {

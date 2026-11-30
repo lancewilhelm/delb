@@ -200,6 +200,20 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
     runBoot({ userAgent: 'Mozilla/5.0 Silk/130 Kindle Fire' }).kindle,
     false,
   );
+  assert.equal(
+    runBoot({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 9; Kindle Build/1.0) AppleWebKit/537.36 (KHTML, like Gecko) Silk/80.4.14 like Chrome/80.0.3987.119 Safari/537.36',
+    }).kindle,
+    true,
+  );
+  assert.equal(
+    runBoot({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 11; KFTRWI Build/RS8321) AppleWebKit/537.36 Silk/130.3 Safari/537.36',
+    }).kindle,
+    false,
+  );
   assert.equal(runBoot({}).kindle, false);
 
   // Default system mode (light + dark)

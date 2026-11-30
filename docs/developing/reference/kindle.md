@@ -11,7 +11,7 @@ Send to Kindle attaches the selected EPUB or PDF to an email for a single `@kind
 | `POST /kindle/books/{id}/send`                                         | Runs the same delivery operation from an HTML form.                                                                    |
 | `GET /kindle/sign-in`, `POST /kindle/sign-in`, `POST /kindle/sign-out` | Use the same account credentials, session cookie, origin checks, and sign-in rate limit as the app.                    |
 
-The root URL opens the Vue app. Its inline boot script sets `data-kindle` when the browser reports a Kindle token, excluding Fire and Silk. The app uses a viewport fallback where dynamic viewport units are unavailable, skips decorative dashboard motion, and opens search with a solid background on identified Kindles.
+The root URL opens the Vue app. Its inline boot script sets `data-kindle` when the browser reports a Kindle e-reader token. This includes the `Kindle Build/` signature used by some e-readers that also identify as Silk. The app uses a viewport fallback where dynamic viewport units are unavailable, skips decorative dashboard motion, and opens search with a solid background on identified Kindles.
 
 The basic Kindle view at `/kindle` renders in Go and works with standard forms and links. The full app's loading screen links to it on identified Kindles. Readers using firmware with a generic user agent can enter `/kindle` directly.
 
