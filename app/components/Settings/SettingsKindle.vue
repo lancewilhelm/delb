@@ -52,7 +52,7 @@ async function save() {
   <SettingsUIGroup title="Kindle" icon="lucide:book-open">
     <div class="flex flex-col gap-3">
       <p>
-        <a href="/kindle" class="underline">Open the Kindle browser view</a>
+        <a href="/kindle" class="underline">Open the Kindle view</a>
       </p>
       <p v-if="availability === 'disabled'">
         Your Delb host can enable Send to Kindle by configuring an SMTP relay.

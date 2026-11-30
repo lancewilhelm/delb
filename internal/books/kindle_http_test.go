@@ -297,3 +297,46 @@ func TestKindleReadingFormsChangeTheReadersData(t *testing.T) {
 		t.Fatalf("clearing left status %q and rating %q", status, rating)
 	}
 }
+
+func TestKindleViewIsTheDefaultOnKindlesUntilTheReaderChoosesTheFullApp(t *testing.T) {
+	site := newKindleSite(t, nil)
+	home := func(agent string) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), "GET", site.server.URL+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("User-Agent", agent)
+		resp, err := site.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if location := resp.Header.Get("Location"); location != "" {
+			return location
+		}
+		body, _ := io.ReadAll(resp.Body)
+		return string(body)
+	}
+
+	if got := home(kindleAgent); got != "/kindle" {
+		t.Fatalf("a Kindle opening / got %q, want the Kindle view", got)
+	}
+	const desktop = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+	if got := home(desktop); got != "regular app" {
+		t.Fatalf("a desktop browser opening / got %q, want the full app", got)
+	}
+
+	header, _ := site.do("GET", "/kindle/full-app", "", "", "", kindleAgent, 303)
+	if header.Get("Location") != "/" {
+		t.Fatalf("Full app went to %q", header.Get("Location"))
+	}
+	if got := home(kindleAgent); got != "regular app" {
+		t.Fatalf("after choosing the full app, / got %q", got)
+	}
+
+	site.page("/kindle", 200)
+	if got := home(kindleAgent); got != "/kindle" {
+		t.Fatalf("after opening the Kindle view again, / got %q", got)
+	}
+}

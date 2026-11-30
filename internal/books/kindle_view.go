@@ -10,6 +10,7 @@ import (
 
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/kindle"
 )
 
 //go:embed kindle/*.html
@@ -123,6 +124,11 @@ func (s *Service) registerKindleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /kindle/sign-in", s.handleKindleSignIn)
 	mux.HandleFunc("POST /kindle/sign-in", s.handleKindleSignIn)
 	mux.HandleFunc("POST /kindle/sign-out", s.handleKindleSignOut)
+	mux.HandleFunc("GET /kindle/full-app", func(w http.ResponseWriter, r *http.Request) {
+		kindle.ChooseFullApp(w)
+		w.Header().Set("Cache-Control", "private, no-store")
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	})
 	for _, page := range kindlePages {
 		mux.HandleFunc(page.pattern, func(w http.ResponseWriter, r *http.Request) {
 			if session := s.kindleSession(w, r); session != nil {
@@ -159,8 +165,11 @@ func (s *Service) serveKindlePage(w http.ResponseWriter, r *http.Request, sessio
 	})
 }
 
+// kindleSession returns the signed-in reader, or redirects a guest to sign
+// in. Opening the Kindle view makes it the default on a Kindle again.
 func (s *Service) kindleSession(w http.ResponseWriter, r *http.Request) *auth.SessionWithUser {
 	w.Header().Set("Cache-Control", "private, no-store")
+	kindle.ChooseKindleView(w, r)
 	session, err := s.auth.Authenticate(w, r)
 	if err != nil {
 		s.kindlePageError(w, r, nil, err)
@@ -174,6 +183,7 @@ func (s *Service) kindleSession(w http.ResponseWriter, r *http.Request) *auth.Se
 
 func (s *Service) handleKindleSignIn(w http.ResponseWriter, r *http.Request) {
 	view := kindleView{Title: "Sign in"}
+	kindle.ChooseKindleView(w, r)
 	if r.Method == http.MethodPost {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if err := s.auth.SignInForm(w, r); err != nil {
