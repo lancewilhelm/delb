@@ -45,15 +45,16 @@ const busy = ref(false);
 const message = ref('');
 const error = ref('');
 const copied = ref(false);
+const heading = ref<HTMLElement | null>(null);
+const outcome = ref<{ text: string; error: boolean } | null>(null);
 const secretSaved = computed(
   () => props.status.connected && clientId.value === props.status.clientId,
 );
 
 onMounted(() => {
-  const outcome = outcomes[String(route.query.gmail ?? '')];
-  if (!outcome) return;
-  if (outcome.error) error.value = outcome.text;
-  else message.value = outcome.text;
+  outcome.value = outcomes[String(route.query.gmail ?? '')] ?? null;
+  if (!outcome.value) return;
+  heading.value?.scrollIntoView({ block: 'start' });
   const { gmail: _, ...query } = route.query;
   void router.replace({ query });
 });
@@ -66,6 +67,7 @@ function failure(cause: unknown, fallback: string) {
 
 async function connect() {
   busy.value = true;
+  outcome.value = null;
   message.value = '';
   error.value = '';
   try {
@@ -88,6 +90,7 @@ async function disconnect() {
   if (!confirm('Disconnect Gmail? Delb will stop sending from this account.'))
     return;
   busy.value = true;
+  outcome.value = null;
   message.value = '';
   error.value = '';
   try {
@@ -122,7 +125,7 @@ async function copyRedirect() {
     aria-labelledby="kindle-gmail-heading"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 id="kindle-gmail-heading" class="text-lg font-semibold">
+      <h3 id="kindle-gmail-heading" ref="heading" class="text-lg font-semibold">
         Send from your Gmail
       </h3>
       <p role="status" class="text-sm">
@@ -132,6 +135,13 @@ async function copyRedirect() {
         <template v-else>Not connected</template>
       </p>
     </div>
+    <p
+      v-if="outcome"
+      :role="outcome.error ? 'alert' : 'status'"
+      class="p-3 rounded-lg border border-(--contrast-border-color)"
+    >
+      {{ outcome.text }}
+    </p>
     <p>
       Connect your own Gmail account, and Delb sends your Kindle deliveries from
       it. You create the Google sign-in yourself, so you need a free Google

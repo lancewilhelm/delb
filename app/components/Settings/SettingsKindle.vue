@@ -109,7 +109,6 @@ async function save() {
         </form>
         <SettingsKindleGmail
           v-if="kindle.gmail"
-          :key="String(kindle.gmail.connected) + kindle.gmail.clientId"
           :status="kindle.gmail"
           @changed="load"
         />
