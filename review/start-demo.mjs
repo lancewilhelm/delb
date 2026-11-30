@@ -15,7 +15,9 @@ if (
 
 const goBin = process.env.DELB_GO_BIN || path.resolve('bin/delb');
 if (!existsSync(goBin)) {
-  throw new Error(`Standalone Go binary not found at ${goBin}. Run \`pnpm build\` first.`);
+  throw new Error(
+    `Standalone Go binary not found at ${goBin}. Run \`pnpm build\` first.`,
+  );
 }
 
 await mkdir('.review-home', { recursive: true });
@@ -33,6 +35,10 @@ const env = {
   HOST: host,
   PORT: port,
   NODE_ENV: 'production',
+  // Test only: a loopback fake of Google for Gmail delivery checks.
+  ...(process.env.DELB_TEST_GOOGLE_URL
+    ? { DELB_TEST_GOOGLE_URL: process.env.DELB_TEST_GOOGLE_URL }
+    : {}),
 };
 const child = spawn(goBin, [], { env, stdio: 'inherit' });
 for (const signal of ['SIGINT', 'SIGTERM'])
