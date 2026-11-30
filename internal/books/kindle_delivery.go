@@ -148,7 +148,7 @@ func (s *Service) sendToKindle(ctx context.Context, userID, bookID string, input
 	case errors.Is(err, kindle.ErrGmailReconnect):
 		return httpapi.NewError(http.StatusConflict, "Gmail access expired or was revoked. Reconnect Gmail in Settings → Connections → Kindle")
 	case errors.Is(err, kindle.ErrGmailScope):
-		return httpapi.NewError(http.StatusConflict, "Google reported access beyond sending email, so Delb did not use it. Disconnect Gmail and connect it again with only the gmail.send scope")
+		return httpapi.NewError(http.StatusConflict, "Google reported access beyond sending email, so Delb revoked it and removed the connection. Connect Gmail again with only the gmail.send scope")
 	case errors.Is(err, kindle.ErrGmailRejected):
 		return httpapi.NewError(http.StatusBadGateway, "Gmail refused the book. Check that the Gmail address in Kindle settings is the account that you connected")
 	default:
