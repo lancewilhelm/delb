@@ -78,12 +78,30 @@ const (
 	kindleSent        kindleNotice = "sent"
 	kindleStatusSaved kindleNotice = "status"
 	kindleRatingSaved kindleNotice = "rating"
+
+	kindleProgressSaved kindleNotice = "progress"
+	kindleReviewSaved   kindleNotice = "review"
+	kindleNoteSaved     kindleNotice = "note"
+	kindleNoteDeleted   kindleNotice = "note-deleted"
 )
 
 var kindleNotices = map[kindleNotice]string{
 	kindleSent:        kindleAccepted,
 	kindleStatusSaved: "Your status is saved.",
 	kindleRatingSaved: "Your rating is saved.",
+
+	kindleProgressSaved: "Your progress is saved.",
+	kindleReviewSaved:   "Your review is saved.",
+	kindleNoteSaved:     "Your note is saved.",
+	kindleNoteDeleted:   "Your note is deleted.",
+}
+
+// kindleNoticeSections are the book page sections that a form returns to.
+var kindleNoticeSections = map[kindleNotice]string{
+	kindleProgressSaved: "my-reading",
+	kindleReviewSaved:   "review",
+	kindleNoteSaved:     "notes",
+	kindleNoteDeleted:   "notes",
 }
 
 var kindleBookRoute = kindlePage{"GET /kindle/books/{id}", "book", "books", (*Service).loadKindleBook}
@@ -100,6 +118,11 @@ var kindlePages = []kindlePage{
 var kindleForms = []kindleForm{
 	{"POST /kindle/books/{id}/status", (*Service).kindleSaveStatus},
 	{"POST /kindle/books/{id}/rating", (*Service).kindleSaveRating},
+	{"POST /kindle/books/{id}/progress", (*Service).kindleLogProgress},
+	{"POST /kindle/books/{id}/review", (*Service).kindleSaveReview},
+	{"POST /kindle/books/{id}/notes", (*Service).kindleAddNote},
+	{"POST /kindle/books/{id}/notes/{noteId}", (*Service).kindleEditNote},
+	{"POST /kindle/books/{id}/notes/{noteId}/delete", (*Service).kindleDeleteNote},
 	{"POST /kindle/books/{id}/send", (*Service).kindleSend},
 }
 
@@ -219,7 +242,8 @@ func (s *Service) handleKindleForm(w http.ResponseWriter, r *http.Request, form 
 		s.renderKindleError(w, r, session, err.Status, err.Message)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	// A review holds up to 50,000 characters, so a form may be large.
+	r.Body = http.MaxBytesReader(w, r.Body, httpapi.DefaultMaxBodyBytes)
 	if err := r.ParseForm(); err != nil {
 		s.renderKindleError(w, r, session, http.StatusBadRequest, "Invalid form")
 		return
@@ -232,7 +256,11 @@ func (s *Service) handleKindleForm(w http.ResponseWriter, r *http.Request, form 
 	case err != nil:
 		s.kindlePageError(w, r, session, err)
 	default:
-		http.Redirect(w, r, "/kindle/books/"+url.PathEscape(r.PathValue("id"))+"?done="+string(notice), http.StatusSeeOther)
+		target := "/kindle/books/" + url.PathEscape(r.PathValue("id")) + "?done=" + string(notice)
+		if section := kindleNoticeSections[notice]; section != "" {
+			target += "#" + section
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	}
 }
 

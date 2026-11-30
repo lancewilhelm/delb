@@ -96,6 +96,9 @@ type kindleBookPage struct {
 	RatingURL    string
 	Ratings      []kindleOption
 	Rating       string // the reader's rating as stars, or ""
+	Progress     kindleProgress
+	Review       kindleReview
+	Notes        kindleNotes
 	Series       string
 	Description  []string
 	Genres, Tags string
@@ -425,6 +428,16 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 	}
 	if rating.Valid {
 		page.Rating = kindleStars(int(rating.Int64))
+	}
+	var latestPage *int64
+	if page.Progress, latestPage, err = s.loadKindleProgress(ctx, userID, id, page.Card.Link); err != nil {
+		return "", nil, err
+	}
+	if page.Review, err = s.loadKindleReview(ctx, userID, id, page.Card.Link); err != nil {
+		return "", nil, err
+	}
+	if page.Notes, err = s.loadKindleNotes(ctx, userID, id, page.Card.Link, latestPage); err != nil {
+		return "", nil, err
 	}
 	page.Description = plainParagraphs(description.String)
 	page.Genres, page.Tags = genres.String, tags.String

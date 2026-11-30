@@ -340,3 +340,160 @@ func TestKindleViewIsTheDefaultOnKindlesUntilTheReaderChoosesTheFullApp(t *testi
 		t.Fatalf("after opening the Kindle view again, / got %q", got)
 	}
 }
+
+func TestKindleProgressReviewAndNotesBelongToTheReader(t *testing.T) {
+	site := newKindleSite(t, nil)
+	site.exec(
+		`UPDATE books SET pages = 320 WHERE id = 'visible'`,
+		`INSERT INTO users (id, name, email, email_verified, created_at, updated_at, role)
+		 VALUES ('other', 'Other reader', 'other@example.invalid', 0, 0, 0, 'reader')`,
+		`INSERT INTO book_notes (id, user_id, book_id, text, created_at, updated_at)
+		 VALUES ('their-note', 'other', 'visible', 'Another reader wrote this note', 0, 0)`,
+		`INSERT INTO user_book_reviews (user_id, book_id, text, contains_spoilers, created_at, updated_at)
+		 VALUES ('other', 'visible', 'Another reader wrote this review', 0, 0, 0)`,
+	)
+	api := func(path string, into any) {
+		t.Helper()
+		_, body := site.do("GET", path, "", "", "", "", 200)
+		if err := json.Unmarshal([]byte(body), into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type progressEntry struct {
+		ProgressPercent float64 `json:"progressPercent"`
+		PageNumber      *int    `json:"pageNumber"`
+		OccurredDate    string  `json:"occurredDate"`
+	}
+	progress := func() (latest *progressEntry, history []progressEntry) {
+		t.Helper()
+		var out struct {
+			Data struct {
+				Latest  *progressEntry  `json:"latest"`
+				History []progressEntry `json:"history"`
+			} `json:"data"`
+		}
+		api("/api/books/visible/progress", &out)
+		return out.Data.Latest, out.Data.History
+	}
+	type note struct {
+		ID, Text string
+	}
+	notes := func() []note {
+		t.Helper()
+		var out struct {
+			Data []note `json:"data"`
+		}
+		api("/api/books/visible/notes", &out)
+		return out.Data
+	}
+	review := func() (text string, spoilers bool) {
+		t.Helper()
+		var out struct {
+			Data struct {
+				Text             string `json:"text"`
+				ContainsSpoilers bool   `json:"containsSpoilers"`
+			} `json:"data"`
+		}
+		api("/api/books/visible/review", &out)
+		return out.Data.Text, out.Data.ContainsSpoilers
+	}
+
+	// Log your page: by page on a chosen date, then by percent today.
+	header := site.post("/kindle/books/visible/progress", url.Values{"value": {"120"}, "unit": {"page"}, "date": {"2026-11-02"}}, 303)
+	if header.Get("Location") != "/kindle/books/visible?done=progress#my-reading" {
+		t.Fatalf("progress form redirected to %q", header.Get("Location"))
+	}
+	if latest, _ := progress(); latest == nil || latest.PageNumber == nil || *latest.PageNumber != 120 ||
+		latest.ProgressPercent != 37.5 || latest.OccurredDate != "2026-11-02" {
+		t.Fatalf("after logging page 120 the API reports %+v", latest)
+	}
+	site.post("/kindle/books/visible/progress", url.Values{"value": {"50"}, "unit": {"percent"}, "date": {""}}, 303)
+	if latest, history := progress(); latest == nil || latest.ProgressPercent != 50 || latest.PageNumber != nil || len(history) != 2 {
+		t.Fatalf("after logging 50%% the API reports %+v and %d entries", latest, len(history))
+	}
+	html := site.page("/kindle/books/visible?done=progress", 200)
+	for _, want := range []string{"Your progress is saved.", "Latest progress: </span>50<small", "Page 120", "Manually logged", "&#43;12.5%"} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("book page is missing %q:\n%s", want, html)
+		}
+	}
+
+	// The review is plain text: markup is stored as typed and shown escaped.
+	site.post("/kindle/books/visible/review", url.Values{"text": {"  A <b>bold</b> claim.\r\nSecond line.  "}, "spoilers": {"on"}}, 303)
+	if text, spoilers := review(); text != "A <b>bold</b> claim.\nSecond line." || !spoilers {
+		t.Fatalf("the API reads the review as %q with spoilers %v", text, spoilers)
+	}
+
+	// Notes: add one at a page, edit it, and see only the reader's own.
+	header = site.post("/kindle/books/visible/notes", url.Values{"text": {"Lovely passage."}, "page": {"41"}}, 303)
+	if header.Get("Location") != "/kindle/books/visible?done=note#notes" {
+		t.Fatalf("note form redirected to %q", header.Get("Location"))
+	}
+	added := notes()
+	if len(added) != 1 || added[0].Text != "p. 41 — Lovely passage." {
+		t.Fatalf("the API lists the notes %+v", added)
+	}
+	site.post("/kindle/books/visible/notes/"+added[0].ID, url.Values{"text": {"p. 41 — Edited passage."}}, 303)
+	if edited := notes(); len(edited) != 1 || edited[0].Text != "p. 41 — Edited passage." {
+		t.Fatalf("after the edit the API lists %+v", edited)
+	}
+	html = site.page("/kindle/books/visible", 200)
+	for _, want := range []string{"A &lt;b&gt;bold&lt;/b&gt; claim.\nSecond line.", "Contains spoilers", "p. 41", "Edited passage."} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("book page is missing %q:\n%s", want, html)
+		}
+	}
+	if strings.Contains(html, "<b>bold") || strings.Contains(html, "Another reader") {
+		t.Fatalf("book page shows markup or another reader's writing:\n%s", html)
+	}
+
+	// Forms from another site, bad values, other readers' notes, and hidden
+	// books change nothing.
+	for _, path := range []string{"progress", "review", "notes", "notes/" + added[0].ID, "notes/" + added[0].ID + "/delete"} {
+		site.do("POST", "/kindle/books/visible/"+path, formType, "value=10&unit=page&text=x", "https://elsewhere.example.invalid", kindleAgent, 403)
+	}
+	for _, form := range []url.Values{
+		{"value": {""}, "unit": {"page"}},
+		{"value": {"12.5"}, "unit": {"page"}},
+		{"value": {"321"}, "unit": {"page"}},
+		{"value": {"-1"}, "unit": {"page"}},
+		{"value": {"101"}, "unit": {"percent"}},
+		{"value": {"NaN"}, "unit": {"percent"}},
+		{"value": {"10"}, "unit": {"page"}, "date": {"someday"}},
+	} {
+		site.post("/kindle/books/visible/progress", form, 400)
+	}
+	site.post("/kindle/books/visible/review", url.Values{"text": {strings.Repeat("x", 50001)}}, 400)
+	site.post("/kindle/books/visible/notes", url.Values{"text": {"   "}, "page": {"3"}}, 400)
+	site.post("/kindle/books/visible/notes", url.Values{"text": {"A note"}, "page": {"0"}}, 400)
+	site.post("/kindle/books/visible/notes/"+added[0].ID, url.Values{"text": {" "}}, 400)
+	site.post("/kindle/books/visible/notes/their-note", url.Values{"text": {"Taken over"}}, 404)
+	site.post("/kindle/books/visible/notes/their-note/delete", nil, 404)
+	site.post("/kindle/books/hidden/progress", url.Values{"value": {"10"}, "unit": {"percent"}}, 404)
+	site.post("/kindle/books/hidden/review", url.Values{"text": {"Hidden thoughts"}}, 404)
+	site.post("/kindle/books/hidden/notes", url.Values{"text": {"Hidden note"}}, 404)
+	if _, history := progress(); len(history) != 2 {
+		t.Fatalf("rejected forms changed the progress history to %d entries", len(history))
+	}
+	if text, _ := review(); text != "A <b>bold</b> claim.\nSecond line." {
+		t.Fatalf("rejected forms changed the review to %q", text)
+	}
+	var stray int
+	if err := site.db.QueryRowContext(t.Context(), `SELECT
+		(SELECT COUNT(*) FROM user_book_progress_log WHERE book_id = 'hidden') +
+		(SELECT COUNT(*) FROM user_book_reviews WHERE book_id = 'hidden') +
+		(SELECT COUNT(*) FROM book_notes WHERE book_id = 'hidden') +
+		(SELECT COUNT(*) FROM book_notes WHERE id = 'their-note' AND text = 'Another reader wrote this note')`).Scan(&stray); err != nil || stray != 1 {
+		t.Fatalf("hidden or other readers' rows changed: count %d, err %v", stray, err)
+	}
+
+	// An empty review clears it, and Delete removes the note.
+	site.post("/kindle/books/visible/review", url.Values{"text": {""}}, 303)
+	site.post("/kindle/books/visible/notes/"+added[0].ID+"/delete", nil, 303)
+	if text, _ := review(); text != "" {
+		t.Fatalf("clearing left the review %q", text)
+	}
+	if left := notes(); len(left) != 0 {
+		t.Fatalf("delete left the notes %+v", left)
+	}
+}
