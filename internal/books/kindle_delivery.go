@@ -136,12 +136,12 @@ func (s *Service) sendToKindle(ctx context.Context, userID, bookID string, input
 	// Keep the MIME header within the mail line limit, including encoded filenames.
 	titleRunes := []rune(title)
 	title = string(titleRunes[:min(len(titleRunes), 60)])
-	err = s.kindleSMTP.Send(ctx, to, kindle.Attachment{
+	err = s.kindleSMTP.Send(ctx, kindle.Delivery{To: to, File: kindle.Attachment{
 		Disposition: storage.BookDownloadDisposition(title, format),
 		ContentType: downloadMimeByFormat[format],
 		Size:        info.Size(),
 		Body:        file,
-	})
+	}})
 	if errors.Is(err, kindle.ErrBusy) {
 		return httpapi.NewError(http.StatusTooManyRequests, "Kindle mail delivery is busy. Try again in a moment")
 	}

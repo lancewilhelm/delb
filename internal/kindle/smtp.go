@@ -3,31 +3,20 @@ package kindle
 import (
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"errors"
-	"fmt"
-	"io"
-	"mime"
-	"mime/multipart"
 	"net"
 	"net/mail"
 	"net/smtp"
-	"net/textproto"
 	"os"
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/time/rate"
 )
-
-var ErrBusy = errors.New("Kindle mail delivery is busy")
 
 type SMTP struct {
 	host, port, from, username, password string
 	maxBytes                             int64
-	slots                                chan struct{}
-	limit                                *rate.Limiter
+	throttle                             throttle
 	tlsConfig                            *tls.Config
 }
 
@@ -64,7 +53,7 @@ func LoadSMTP() (*SMTP, error) {
 	return &SMTP{
 		host: host, port: strconv.Itoa(portNumber), from: from,
 		username: username, password: password, maxBytes: limit << 20,
-		slots: make(chan struct{}, 2), limit: rate.NewLimiter(rate.Every(6*time.Second), 3),
+		throttle:  newThrottle(),
 		tlsConfig: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
 	}, nil
 }
@@ -87,31 +76,21 @@ func SupportedFormat(format string) bool {
 
 func (s *SMTP) MaxAttachmentBytes() int64 { return s.maxBytes }
 
-type Attachment struct {
-	Disposition string
-	ContentType string
-	Size        int64
-	Body        io.Reader
-}
-
-func (s *SMTP) Send(ctx context.Context, to string, file Attachment) error {
-	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	default:
-		return ErrBusy
+func (s *SMTP) Send(ctx context.Context, delivery Delivery) error {
+	if !ValidAddress(delivery.To) {
+		return ErrNotKindle
 	}
-
-	if !s.limit.Allow() {
-		return ErrBusy
+	release, err := s.throttle.acquire()
+	if err != nil {
+		return err
 	}
+	defer release()
 
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	var dialer net.Dialer
 	addr := net.JoinHostPort(s.host, s.port)
 	var conn net.Conn
-	var err error
 	if s.port == "465" {
 		conn, err = (&tls.Dialer{NetDialer: &dialer, Config: s.tlsConfig}).DialContext(ctx, "tcp", addr)
 	} else {
@@ -141,58 +120,18 @@ func (s *SMTP) Send(ctx context.Context, to string, file Attachment) error {
 	if err := client.Mail(s.from); err != nil {
 		return errors.New("submit SMTP sender")
 	}
-	if err := client.Rcpt(to); err != nil {
+	if err := client.Rcpt(delivery.To); err != nil {
 		return errors.New("submit SMTP recipient")
 	}
 	body, err := client.Data()
 	if err != nil {
 		return errors.New("begin SMTP message")
 	}
-	if err := writeMessage(body, s.from, to, file); err != nil {
+	if err := newMessage(s.from, delivery).writeTo(body, delivery.File.Body); err != nil {
 		return errors.New("write SMTP attachment")
 	}
 	if err := body.Close(); err != nil {
 		return errors.New("SMTP message acceptance unconfirmed")
 	}
 	return nil
-}
-
-func writeMessage(out io.Writer, from, to string, file Attachment) error {
-	message := multipart.NewWriter(out)
-	contentType := mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": message.Boundary()})
-	if _, err := fmt.Fprintf(out, "From: %s\r\nTo: %s\r\nDate: %s\r\nSubject: Send to Kindle\r\nMIME-Version: 1.0\r\nContent-Type: %s\r\n\r\n",
-		from, to, time.Now().Format(time.RFC1123Z), contentType); err != nil {
-		return err
-	}
-	part, err := message.CreatePart(textproto.MIMEHeader{
-		"Content-Type":              {file.ContentType},
-		"Content-Disposition":       {file.Disposition},
-		"Content-Transfer-Encoding": {"base64"},
-	})
-	if err != nil {
-		return err
-	}
-	// Encode 57 bytes at a time to keep MIME lines at or below 76 characters.
-	// A chunk of whole lines amortizes reads from disk and writes to the relay.
-	var raw [57 * 128]byte
-	var encoded [78 * 128]byte
-	for remaining := file.Size; remaining > 0; {
-		n := int(min(int64(len(raw)), remaining))
-		if _, err := io.ReadFull(file.Body, raw[:n]); err != nil {
-			return err
-		}
-		written := 0
-		for start := 0; start < n; start += 57 {
-			line := raw[start:min(start+57, n)]
-			base64.StdEncoding.Encode(encoded[written:], line)
-			written += base64.StdEncoding.EncodedLen(len(line))
-			encoded[written], encoded[written+1] = '\r', '\n'
-			written += 2
-		}
-		if _, err := part.Write(encoded[:written]); err != nil {
-			return err
-		}
-		remaining -= int64(n)
-	}
-	return message.Close()
 }

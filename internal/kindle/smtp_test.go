@@ -87,16 +87,16 @@ func TestSMTPDeliversAttachmentOverSTARTTLS(t *testing.T) {
 
 	sender := &SMTP{
 		host: host, port: port, from: from, username: user, password: password,
-		slots: make(chan struct{}, 2), limit: rate.NewLimiter(rate.Inf, 1),
+		throttle:  throttle{slots: make(chan struct{}, 2), limit: rate.NewLimiter(rate.Inf, 1)},
 		tlsConfig: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: roots},
 	}
 	content := bytes.Repeat([]byte("Synthetic ebook attachment.\x00\xff"), 1000)
-	if err := sender.Send(t.Context(), to, Attachment{
+	if err := sender.Send(t.Context(), Delivery{To: to, File: Attachment{
 		Disposition: `attachment; filename="Example.epub"`,
 		ContentType: "application/epub+zip",
 		Size:        int64(len(content)),
 		Body:        bytes.NewReader(content),
-	}); err != nil {
+	}}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 	if err := <-relay; err != nil {
