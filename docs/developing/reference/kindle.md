@@ -26,7 +26,7 @@ Each reader connects Gmail with an OAuth client that they create in their own Go
 Delb limits the connection to sending at each layer:
 
 - **Request.** The consent URL asks for `https://www.googleapis.com/auth/gmail.send` alone. It sets `access_type=offline` and `prompt=consent` to receive a refresh token, and it doesn't set `include_granted_scopes`.
-- **Grant.** Delb parses the `scope` field of every token response, from the code exchange and from each refresh. When the set of scopes is not exactly `gmail.send`, Delb refuses the tokens. It stores nothing after an exchange and doesn't send after a refresh.
+- **Grant.** Delb parses the `scope` field of every token response, from the code exchange and from each refresh. When the set of scopes is not exactly `gmail.send`, Delb refuses the tokens and revokes that grant at Google. After an exchange, it stores nothing. After a refresh, it deletes the stored connection and doesn't send.
 - **Code.** Only the Kindle delivery operation calls the Gmail sender. The sender accepts a `kindle.Delivery`, not an arbitrary message, and refuses any recipient outside `@kindle.com`.
 
 The consent request uses PKCE with `S256`. Its `state` is random, works once, expires after ten minutes, and belongs to the reader's session. The redirect URI is `BETTER_AUTH_URL`'s origin, or the request's origin when it is unset, followed by `/api/kindle/gmail/callback`.
@@ -35,7 +35,7 @@ The `kindle_gmail_connections` table has one row per reader, keyed by `user_id` 
 
 The Gmail sender uploads the message to `users.messages.send` with `uploadType=media` and `Content-Type: message/rfc822`, and it sets the exact `Content-Length`. The message `From` is the address that the reader entered. Gmail sends from the signed-in account, so the settings guidance tells readers to enter that account's address. The limit is 23 MiB because personal Gmail accounts can send 25 MB of attachments and the API accepts messages up to 35 MB. A base64 message for a 23 MiB file is about 33 MB.
 
-Gmail answers that need the reader to act map to API errors. A refresh that Google rejects with `invalid_grant`, or a send that returns 401 or 403, asks the reader to reconnect. A refresh with a changed scope asks the reader to disconnect and connect again. A 400 says that Gmail refused the book. Each server process allows two concurrent Gmail sends and limits sustained attempts to ten per minute.
+Gmail answers that need the reader to act map to API errors. A refresh that Google rejects with `invalid_grant`, or a send that returns 401 or 403, asks the reader to reconnect. A refresh with a changed scope removes the connection and asks the reader to connect again. A 400 says that Gmail refused the book. Each server process allows two concurrent Gmail sends and limits sustained attempts to ten per minute.
 
 `DELB_TEST_GOOGLE_URL` sends the auth, token, revoke, and send requests to the same paths under another origin. Tests use `internal/kindle/googletest`, and the `kindle-gmail.mjs` verify-delb journey runs its own fake.
 

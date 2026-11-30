@@ -360,7 +360,7 @@ func (s *gmailSender) Send(ctx context.Context, delivery Delivery) error {
 }
 
 // accessToken returns a cached access token or refreshes one. A refresh whose
-// scope is not gmail.send alone is refused.
+// scope is not gmail.send alone is refused, revoked, and deleted.
 func (g *Gmail) accessToken(ctx context.Context, userID string) (string, error) {
 	g.mu.Lock()
 	cached, ok := g.tokens[userID]
@@ -381,6 +381,14 @@ func (g *Gmail) accessToken(ctx context.Context, userID string) (string, error) 
 		"client_id":     {saved.clientID},
 		"client_secret": {saved.clientSecret},
 	})
+	if errors.Is(err, ErrGmailScope) {
+		// The grant changed under Delb and is now revoked. Drop the
+		// connection so the reader reconnects with gmail.send alone.
+		if _, dropErr := g.db.ExecContext(ctx, `DELETE FROM kindle_gmail_connections WHERE user_id = ?`, userID); dropErr != nil {
+			return "", dropErr
+		}
+		return "", err
+	}
 	if err != nil {
 		return "", err
 	}
@@ -443,7 +451,7 @@ type tokenResponse struct {
 }
 
 // requestToken posts to Google's token endpoint and parses the answer. It
-// refuses any response whose scope is not exactly gmail.send.
+// refuses and revokes any grant whose scope is not exactly gmail.send.
 func (g *Gmail) requestToken(ctx context.Context, form url.Values) (tokenResponse, error) {
 	var token tokenResponse
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -475,6 +483,13 @@ func (g *Gmail) requestToken(ctx context.Context, form url.Values) (tokenRespons
 		return token, ErrGmailExchange
 	}
 	if !onlyGmailSend(token.Scope) {
+		// Revoking either token ends the whole grant, so Delb never keeps
+		// access wider than gmail.send, even unused.
+		grant := token.RefreshToken
+		if grant == "" {
+			grant = token.AccessToken
+		}
+		g.revoke(ctx, grant)
 		return tokenResponse{}, ErrGmailScope
 	}
 	if token.ExpiresIn <= 0 {

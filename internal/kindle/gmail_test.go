@@ -204,6 +204,9 @@ func TestGmailRefusesTokensWithAnyOtherScope(t *testing.T) {
 		if f.rows() != 0 {
 			t.Fatalf("scope %q: stored a connection", scope)
 		}
+		if _, revoked, _ := f.google.Snapshot(); len(revoked) != 1 {
+			t.Fatalf("scope %q: revoked %v, want the refused grant revoked", scope, revoked)
+		}
 		if sender, err := f.gmail.Sender(t.Context(), "reader-a"); sender != nil || err != nil {
 			t.Fatalf("scope %q: Sender = %v, %v", scope, sender, err)
 		}
@@ -348,8 +351,11 @@ func TestGmailRefreshesAndRefusesARefreshWithAChangedScope(t *testing.T) {
 	if err := send(); !errors.Is(err, ErrGmailScope) {
 		t.Fatalf("send after a widened refresh = %v, want ErrGmailScope", err)
 	}
-	if _, _, messages := f.google.Snapshot(); len(messages) != 1 {
-		t.Fatalf("Gmail received %d messages, want 1", len(messages))
+	if _, revoked, messages := f.google.Snapshot(); len(messages) != 1 || len(revoked) != 1 {
+		t.Fatalf("Gmail received %d messages and revoked %v, want 1 message and the widened grant revoked", len(messages), revoked)
+	}
+	if f.rows() != 0 {
+		t.Fatal("kept the connection after a widened refresh")
 	}
 }
 
