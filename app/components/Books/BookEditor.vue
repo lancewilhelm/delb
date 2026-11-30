@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onClickOutside } from '@vueuse/core';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
@@ -46,6 +47,7 @@ const props = withDefaults(
   defineProps<{
     mode?: 'edit' | 'create';
     bookId?: string | null;
+    inline?: boolean;
   }>(),
   {
     mode: 'edit',
@@ -315,6 +317,7 @@ const coverSourceUrl = computed(() => {
 });
 
 // Cover upload UI
+const coverToolsOpen = ref(false);
 const coverFileInput = ref<HTMLInputElement | null>(null);
 const selectedCoverFile = ref<File | null>(null);
 const coverPreviewUrl = ref<string | null>(null);
@@ -1013,6 +1016,7 @@ function setSuccess(msg: string) {
   errorMessage.value = null;
 }
 
+let originalPayload: Record<string, unknown> = {};
 function bookToForm(b: Book) {
   form.title = b.title ?? '';
 
@@ -1074,6 +1078,7 @@ function bookToForm(b: Book) {
   publisherSuggestOpen.value = false;
   seriesSuggestions.value = [];
   seriesSuggestOpen.value = false;
+  originalPayload = buildPayload();
 }
 
 async function loadBook({ silent = false }: { silent?: boolean } = {}) {
@@ -1142,7 +1147,7 @@ function normalizeSeriesIndex(input: string): number | null {
   const v = (input ?? '').trim();
   if (!v.length) return null;
   const n = Number(v);
-  if (Number.isNaN(n)) {
+  if (!Number.isFinite(n)) {
     throw new Error('Series index must be a number.');
   }
   return n;
@@ -1172,6 +1177,29 @@ function normalizePagesOrNull(input: string): number | null {
   return n;
 }
 
+function addIdentifier() {
+  const type = normalizeIdentifierType(identifierTypeInput.value);
+  const value = normalizeIdentifierValue(identifierValueInput.value, type);
+  if (!type || !value) {
+    setError('Enter both an identifier type and a value.');
+    return false;
+  }
+  const rows = parseIdentifierRows(form.identifiers);
+  if (rows.some((row) => row.type === type)) {
+    setError(
+      'Remove the existing identifier of this type before adding its replacement.',
+    );
+    return false;
+  }
+  form.identifiers = serializeIdentifierRows([...rows, { type, value }]);
+  identifierTypeInput.value = '';
+  identifierValueInput.value = '';
+  return true;
+}
+function moveAuthorEarlier(index: number) {
+  const moved = authorChips.value.splice(index, 1)[0];
+  if (moved) authorChips.value.splice(index - 1, 0, moved);
+}
 function commitPendingChips() {
   const committedAuthors = chipCommitOnEnter(
     authorChips.value,
@@ -1222,6 +1250,10 @@ function buildPayload() {
 }
 
 function validateRequiredFields(payload: ReturnType<typeof buildPayload>) {
+  if (String(form.pages).trim() && payload.pages === null) {
+    setError('Enter a whole number of pages, or clear the field.');
+    return false;
+  }
   if (!payload.title) {
     setError('Title is required.');
     return false;
@@ -1244,6 +1276,11 @@ async function createBook(options?: {
   successMessage.value = null;
 
   try {
+    if (
+      (identifierTypeInput.value.trim() || identifierValueInput.value.trim()) &&
+      !addIdentifier()
+    )
+      return false;
     commitPendingChips();
     const payload = buildPayload();
 
@@ -1309,26 +1346,42 @@ async function updateBook(options?: {
   successMessage.value = null;
 
   try {
+    if (
+      (identifierTypeInput.value.trim() || identifierValueInput.value.trim()) &&
+      !addIdentifier()
+    )
+      return false;
     commitPendingChips();
     const payload = buildPayload();
 
     if (!validateRequiredFields(payload)) return false;
 
-    const res = await fetch(`/api/books/${encodeURIComponent(book.value.id)}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
+    const changes = Object.fromEntries(
+      Object.entries(payload).filter(
+        ([key, value]) =>
+          JSON.stringify(value) !== JSON.stringify(originalPayload[key]),
+      ),
+    );
+    if (Object.keys(changes).length) {
+      const res = await fetch(
+        `/api/books/${encodeURIComponent(book.value.id)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(changes),
+        },
+      );
 
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      setError(text || `Failed to save (${res.status}).`);
-      return false;
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        setError(text || `Failed to save (${res.status}).`);
+        return false;
+      }
+      originalPayload = payload;
     }
-
     // Book, cover, and spine are separate writes; retain a failed spine draft for retry.
     await uploadPendingCoverIfAny();
     try {
@@ -1499,7 +1552,11 @@ defineExpose({
 
 onBeforeRouteLeave(() => confirmLeaveIfNeeded());
 onBeforeRouteUpdate((to, from) => {
-  if (to.params.id === from.params.id) return true;
+  if (
+    to.params.id === from.params.id &&
+    (!props.inline || to.query.edit === from.query.edit)
+  )
+    return true;
   return confirmLeaveIfNeeded();
 });
 
@@ -1514,6 +1571,12 @@ function unloadWarning(event: BeforeUnloadEvent) {
 function backToBook(options?: { skipUnsavedWarning?: boolean }) {
   if (options?.skipUnsavedWarning) {
     allowNextRouteLeave = true;
+  }
+  if (props.inline) {
+    const query = { ...router.currentRoute.value.query };
+    delete query.edit;
+    void router.replace({ query });
+    return;
   }
   if (activeBookId.value) {
     const targetPath = `/books/${encodeURIComponent(activeBookId.value)}`;
@@ -1565,6 +1628,29 @@ function closeMetadataSearch() {
 }
 
 const globalSettingsStore = useGlobalSettingsStore();
+
+// In the inline editor, one Find metadata menu offers a manual search and an
+// automatic fill from the default provider.
+const metadataMenuOpen = ref(false);
+const metadataMenuRef = ref<HTMLElement | null>(null);
+onClickOutside(metadataMenuRef, () => {
+  metadataMenuOpen.value = false;
+});
+const metadataProviderLabel = computed(() => {
+  const provider =
+    globalSettingsStore.settings.metadataProvider ?? 'googleBooks';
+  if (provider === 'googleBooks') return 'Google Books';
+  if (provider === 'hardcover') return 'Hardcover';
+  return provider;
+});
+function chooseMetadataSearch() {
+  metadataMenuOpen.value = false;
+  openMetadataSearch();
+}
+function chooseAutoFetch() {
+  metadataMenuOpen.value = false;
+  void handleAutoFetchMetadata();
+}
 
 async function handleAutoFetchMetadata() {
   if (autoFetchingMetadata.value) return;
@@ -1627,7 +1713,7 @@ async function handleAutoFetchMetadata() {
         ? top.identifiers
             .map((x) => {
               if (!x || x.type !== 'hardcover') return null;
-              const v = normalizeIdentifierValue(x.value ?? '');
+              const v = normalizeIdentifierValue(x.value ?? '', x.type);
               if (!v) return null;
               return { type: 'HARDCOVER', identifier: v };
             })
@@ -1865,7 +1951,36 @@ async function handleMetadataSelect(selection: MetadataImportSelection) {
   }
 }
 
+function editorShortcut(event: KeyboardEvent) {
+  if (
+    !props.inline ||
+    !(event.target instanceof Element) ||
+    !event.target.closest('.book-detail') ||
+    event.defaultPrevented ||
+    leaveConfirmOpen.value ||
+    spineModalOpen.value ||
+    metadataSearchOpen.value
+  )
+    return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    if (!saveDisabled.value && hasUnsavedChanges.value) void save();
+  } else if (
+    event.key === 'Escape' &&
+    !saving.value &&
+    ![
+      authorSuggestOpen,
+      genreSuggestOpen,
+      tagSuggestOpen,
+      seriesSuggestOpen,
+      publisherSuggestOpen,
+    ].some((open) => open.value)
+  ) {
+    backToBook();
+  }
+}
 onMounted(() => {
+  window.addEventListener('keydown', editorShortcut);
   window.addEventListener('beforeunload', unloadWarning);
 
   if (isCreateMode.value) {
@@ -1879,6 +1994,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', editorShortcut);
   window.removeEventListener('beforeunload', unloadWarning);
   if (pendingLeaveResolve) {
     resolvePendingLeave(false);
@@ -1895,59 +2011,161 @@ watch(
 </script>
 
 <template>
-  <div class="flex flex-col w-full h-full overflow-hidden">
+  <div
+    :class="inline ? 'contents' : 'flex flex-col w-full h-full overflow-hidden'"
+  >
     <!-- Header -->
-    <AppHeader class="w-full" />
+    <AppHeader v-if="!inline" class="w-full" />
 
     <!-- View selector -->
-    <div class="px-2 shrink-0 border-b border-(--contrast-border-color)">
+    <div
+      v-if="!inline"
+      class="px-2 shrink-0 border-b border-(--contrast-border-color)"
+    >
       <ViewSelectorDropdown />
     </div>
 
     <!-- Content -->
-    <div class="w-full h-full p-4 overflow-auto">
-      <div
-        class="flex items-center justify-between gap-2 mb-4 text-(--contrast-main-color)"
+    <div :class="inline ? 'contents' : 'w-full h-full p-4 overflow-auto'">
+      <Teleport
+        defer
+        :disabled="!inline"
+        :to="inline ? '#edit-controls' : 'body'"
       >
-        <!-- Back button -->
-        <Icon
-          v-tooltip="backTooltip"
-          name="lucide:arrow-left"
-          class="text-3xl opacity-80 hover:opacity-100 cursor-pointer self-start"
-          @click="backToBook()"
-        />
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 mb-4 text-(--contrast-main-color)"
+        >
+          <!-- Back button -->
+          <Icon
+            v-if="!inline"
+            v-tooltip="backTooltip"
+            name="lucide:arrow-left"
+            class="text-3xl opacity-80 hover:opacity-100 cursor-pointer self-start"
+            @click="backToBook()"
+          />
 
-        <!-- Metadata header -->
-        <div v-if="book" class="flex items-center justify-between gap-4">
-          <div class="min-w-0">
-            <div v-if="book.id" class="text-sm opacity-70">
-              ID: <span class="font-mono">{{ book.id }}</span>
+          <!-- Metadata header -->
+          <span v-if="inline" class="text-sm font-semibold">
+            {{
+              saving
+                ? 'Saving book details…'
+                : hasUnsavedChanges
+                  ? 'Unsaved changes'
+                  : 'Editing book details'
+            }}
+          </span>
+          <div v-if="book" class="flex items-center justify-between gap-4">
+            <div v-if="!inline" class="min-w-0">
+              <div v-if="book.id" class="text-sm opacity-70">
+                ID: <span class="font-mono">{{ book.id }}</span>
+              </div>
+              <div v-else class="text-sm opacity-70">New book</div>
             </div>
-            <div v-else class="text-sm opacity-70">New book</div>
-          </div>
 
-          <div class="flex gap-2 shrink-0">
-            <button
-              class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
-              type="button"
-              :disabled="saving || spineEditor?.busy"
-              @click="resetForm"
-            >
-              Reset
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <div
+                v-if="inline"
+                ref="metadataMenuRef"
+                class="relative"
+                @keydown.esc="metadataMenuOpen = false"
+              >
+                <button
+                  type="button"
+                  class="bd-btn quiet small"
+                  aria-haspopup="menu"
+                  :aria-expanded="metadataMenuOpen"
+                  :disabled="autoFetchingMetadata"
+                  @click="metadataMenuOpen = !metadataMenuOpen"
+                >
+                  <Icon
+                    :name="
+                      autoFetchingMetadata
+                        ? 'lucide:loader-circle'
+                        : 'lucide:search'
+                    "
+                    :class="
+                      autoFetchingMetadata ? 'motion-safe:animate-spin' : ''
+                    "
+                    aria-hidden="true"
+                  />
+                  {{ autoFetchingMetadata ? 'Filling…' : 'Find metadata' }}
+                  <Icon
+                    name="lucide:chevron-down"
+                    aria-hidden="true"
+                    class="opacity-70"
+                  />
+                </button>
+                <div
+                  v-if="metadataMenuOpen"
+                  role="menu"
+                  aria-label="Find metadata"
+                  class="metadata-menu absolute right-0 top-full z-50 mt-1 w-64 overflow-hidden rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="metadata-menu-item"
+                    @click="chooseMetadataSearch"
+                  >
+                    <Icon name="lucide:search" aria-hidden="true" />
+                    <span
+                      ><b>Search manually</b
+                      ><small
+                        >Compare matches and choose which fields to
+                        import.</small
+                      ></span
+                    >
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="metadata-menu-item"
+                    @click="chooseAutoFetch"
+                  >
+                    <Icon name="lucide:wand-sparkles" aria-hidden="true" />
+                    <span
+                      ><b>Fill automatically</b
+                      ><small
+                        >Use the best match from
+                        {{ metadataProviderLabel }}.</small
+                      ></span
+                    >
+                  </button>
+                </div>
+              </div>
+              <button
+                v-if="inline"
+                type="button"
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
+                :disabled="saving"
+                @click="backToBook()"
+              >
+                Cancel
+              </button>
+              <button
+                v-if="!inline"
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
+                type="button"
+                :disabled="saving || spineEditor?.busy"
+                @click="resetForm"
+              >
+                Reset
+              </button>
 
-            <button
-              class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90! text-sm disabled:opacity-60 disabled:cursor-not-allowed"
-              type="button"
-              :disabled="saveDisabled"
-              @click="save()"
-            >
-              <span v-if="saving">Saving...</span>
-              <span v-else>{{ saveLabel }}</span>
-            </button>
+              <button
+                class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90! text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                type="button"
+                :disabled="saveDisabled || (inline && !hasUnsavedChanges)"
+                @click="save()"
+              >
+                <span v-if="saving">Saving...</span>
+                <span v-else>{{ saveLabel }}</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+        <button v-if="inline && !book" @click="backToBook()">Cancel</button>
+      </Teleport>
 
       <div v-if="loading" class="text-sm opacity-80">Loading...</div>
 
@@ -1965,467 +2183,419 @@ watch(
         class="flex flex-col md:flex-row gap-6 items-start justify-center"
       >
         <!-- Left column: cover preview + upload -->
-        <div
-          class="flex flex-col justify-center items-center w-full sm:w-80 shrink-0 self-center md:self-start"
+        <Teleport
+          defer
+          :disabled="!inline"
+          :to="inline ? '#edit-jacket' : 'body'"
         >
-          <div class="relative w-50 sm:w-full flex items-stretch gap-1">
+          <div
+            class="edit-cover-tools flex flex-col justify-center items-center w-full sm:w-80 shrink-0 self-center md:self-start"
+          >
             <div
-              v-if="!isCreateMode && activeBookId"
-              class="edit-spine-preview relative shrink-0 overflow-hidden rounded-sm bg-(--sub-alt-color) shadow-md"
-              :class="{
-                'spine-gloss':
-                  !!spineEditor?.source &&
-                  userSettingsStore.activeSettings.coverStyle.detailSpineGloss,
-              }"
-              :style="{
-                width: `${Math.max(10, Math.min(45, ((spineEditor?.aspect ?? 1 / 3) / ((spineEditor?.aspect ?? 1 / 3) + 2 / 3)) * 100))}%`,
-              }"
-              :aria-label="
-                spineEditor?.source
-                  ? `Spine for ${displayTitle}`
-                  : 'No spine artwork'
-              "
+              class="edit-jacket-images relative w-50 sm:w-full flex items-stretch gap-1"
             >
-              <img
-                v-if="spineEditor?.source"
-                :src="spineEditor.source"
-                :style="spineEditor.previewStyle"
-                alt=""
-                class="absolute max-w-none!"
-                @load="spineEditor?.imageLoaded($event)"
-              />
               <div
-                v-else
-                class="absolute inset-0 flex items-center justify-center text-xs opacity-60 [writing-mode:vertical-rl] p-2"
-              >
-                {{ displayTitle || 'Spine' }}
-              </div>
-            </div>
-            <div class="relative min-w-0 flex-1">
-              <BookCover
-                :src="coverPreviewUrl ?? coverSourceUrl"
-                :fallback-src="coverPreviewUrl ? null : coverThumbUrl"
-                :show-resolution="true"
-                :alt="`Cover for ${displayTitle}`"
-                :title="displayTitle"
-                class="w-full!"
-              />
-              <div
-                v-if="spineEditor?.generating"
-                aria-hidden="true"
-                class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-sm bg-black/65 text-sm font-medium text-white"
-              >
-                <Icon
-                  name="lucide:loader-circle"
-                  class="text-3xl motion-safe:animate-spin"
-                  aria-hidden="true"
-                />
-                <span>Generating spine…</span>
-              </div>
-            </div>
-          </div>
-
-          <input
-            ref="coverFileInput"
-            class="hidden"
-            type="file"
-            accept="image/*"
-            @change="onCoverFileChange"
-          />
-
-          <div class="flex flex-wrap gap-1 pt-2 justify-center">
-            <button
-              v-if="!isCreateMode && activeBookId"
-              class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60"
-              type="button"
-              :disabled="saving"
-              @click="spineModalOpen = true"
-            >
-              <Icon name="lucide:book-open" class="scale-125" />
-              Edit spine
-            </button>
-            <button
-              v-tooltip="'Upload cover from computer'"
-              class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
-              type="button"
-              :disabled="saving || coverUrlLoading"
-              @click="pickCoverFile"
-            >
-              <Icon name="lucide:image-up" class="scale-135" />
-              Upload
-            </button>
-
-            <button
-              v-if="selectedCoverFile || coverResetPending"
-              v-tooltip="'Reset cover to original'"
-              class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2!"
-              type="button"
-              :disabled="saving"
-              @click="resetCoverPreview"
-            >
-              <Icon name="ri:reset-left-line" class="scale-135" />
-              Reset
-            </button>
-
-            <button
-              v-tooltip="'Clear current cover'"
-              class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed!"
-              type="button"
-              :disabled="
-                saving || coverUploading || coverUrlLoading || !coverThumbUrl
-              "
-              @click="resetSavedCover"
-            >
-              <Icon name="lucide:x" class="scale-135" />
-              Clear
-            </button>
-          </div>
-
-          <div class="w-full pt-3">
-            <div class="text-xs opacity-70 mb-1 text-left">
-              Or fetch cover from URL
-            </div>
-            <div class="flex gap-2">
-              <input
-                v-model="coverUrlInput"
-                class="min-w-0 flex-1 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                type="url"
-                placeholder="https://example.com/cover.jpg"
-                :disabled="saving || coverUploading"
-                @keydown.enter.prevent="previewCoverFromUrl"
-              />
-              <button
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
-                type="button"
-                :disabled="
-                  saving ||
-                  coverUploading ||
-                  coverUrlLoading ||
-                  !coverUrlInput.trim()
+                v-if="
+                  !isCreateMode &&
+                  activeBookId &&
+                  (!inline || spineEditor?.source || spineEditor?.changed)
                 "
-                @click="previewCoverFromUrl"
+                class="edit-spine-preview relative shrink-0 overflow-hidden rounded-sm bg-(--sub-alt-color) shadow-md"
+                :class="{
+                  'spine-gloss':
+                    !!spineEditor?.source &&
+                    userSettingsStore.activeSettings.coverStyle
+                      .detailSpineGloss,
+                }"
+                :style="{
+                  width: `${Math.max(10, Math.min(45, ((spineEditor?.aspect ?? 1 / 3) / ((spineEditor?.aspect ?? 1 / 3) + 2 / 3)) * 100))}%`,
+                }"
+                :aria-label="
+                  spineEditor?.source
+                    ? `Spine for ${displayTitle}`
+                    : 'No spine artwork'
+                "
               >
-                <Icon
-                  :name="
-                    coverUrlLoading ? 'lucide:loader-circle' : 'lucide:download'
-                  "
-                  :class="[coverUrlLoading ? 'animate-spin' : '', 'scale-135']"
+                <img
+                  v-if="spineEditor?.source"
+                  :src="spineEditor.source"
+                  :style="spineEditor.previewStyle"
+                  alt=""
+                  class="absolute max-w-none!"
+                  @load="spineEditor?.imageLoaded($event)"
                 />
-                {{ coverUrlLoading ? 'Fetching...' : 'Fetch' }}
+                <div
+                  v-else
+                  class="absolute inset-0 flex items-center justify-center text-xs opacity-60 [writing-mode:vertical-rl] p-2"
+                >
+                  {{ displayTitle || 'Spine' }}
+                </div>
+              </div>
+              <div class="relative min-w-0 flex-1">
+                <BookCover
+                  :src="coverPreviewUrl ?? coverSourceUrl"
+                  :fallback-src="coverPreviewUrl ? null : coverThumbUrl"
+                  :show-resolution="!inline"
+                  :alt="`Cover for ${displayTitle}`"
+                  :title="displayTitle"
+                  class="w-full!"
+                />
+                <button
+                  v-if="inline"
+                  class="absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/75 px-3 py-2 text-xs text-white"
+                  type="button"
+                  :aria-expanded="coverToolsOpen"
+                  @click="coverToolsOpen = !coverToolsOpen"
+                >
+                  <Icon name="lucide:image-up" aria-hidden="true" /> Change
+                  cover
+                </button>
+                <div
+                  v-if="spineEditor?.generating"
+                  aria-hidden="true"
+                  class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-sm bg-black/65 text-sm font-medium text-white"
+                >
+                  <Icon
+                    name="lucide:loader-circle"
+                    class="text-3xl motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>Generating spine…</span>
+                </div>
+              </div>
+            </div>
+
+            <input
+              ref="coverFileInput"
+              class="hidden"
+              type="file"
+              accept="image/*"
+              @change="onCoverFileChange"
+            />
+
+            <div class="flex flex-wrap gap-1 pt-2 justify-center">
+              <button
+                v-if="!isCreateMode && activeBookId"
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60"
+                type="button"
+                :disabled="saving"
+                @click="spineModalOpen = true"
+              >
+                <Icon name="lucide:book-open" class="scale-125" />
+                Edit spine
               </button>
             </div>
+            <div v-show="!inline || coverToolsOpen" class="w-full">
+              <div class="flex flex-wrap gap-1 pt-2 justify-center">
+                <button
+                  v-tooltip="'Upload cover from computer'"
+                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                  type="button"
+                  :disabled="saving || coverUrlLoading"
+                  @click="pickCoverFile"
+                >
+                  <Icon name="lucide:image-up" class="scale-135" />
+                  Upload
+                </button>
 
-            <div
-              v-if="coverUrlInput.trim()"
-              class="text-xs opacity-60 mt-1 text-left"
-            >
-              This only previews until you click Save.
+                <button
+                  v-if="selectedCoverFile || coverResetPending"
+                  v-tooltip="'Reset cover to original'"
+                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2!"
+                  type="button"
+                  :disabled="saving"
+                  @click="resetCoverPreview"
+                >
+                  <Icon name="ri:reset-left-line" class="scale-135" />
+                  Reset
+                </button>
+
+                <button
+                  v-tooltip="'Clear current cover'"
+                  class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed!"
+                  type="button"
+                  :disabled="
+                    saving ||
+                    coverUploading ||
+                    coverUrlLoading ||
+                    !coverThumbUrl
+                  "
+                  @click="resetSavedCover"
+                >
+                  <Icon name="lucide:x" class="scale-135" />
+                  Clear
+                </button>
+              </div>
+
+              <div class="w-full pt-3">
+                <div class="text-xs opacity-70 mb-1 text-left">
+                  Or fetch cover from URL
+                </div>
+                <div class="flex gap-2">
+                  <input
+                    v-model="coverUrlInput"
+                    class="min-w-0 flex-1 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
+                    type="url"
+                    placeholder="https://example.com/cover.jpg"
+                    :disabled="saving || coverUploading"
+                    @keydown.enter.prevent="previewCoverFromUrl"
+                  />
+                  <button
+                    class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                    type="button"
+                    :disabled="
+                      saving ||
+                      coverUploading ||
+                      coverUrlLoading ||
+                      !coverUrlInput.trim()
+                    "
+                    @click="previewCoverFromUrl"
+                  >
+                    <Icon
+                      :name="
+                        coverUrlLoading
+                          ? 'lucide:loader-circle'
+                          : 'lucide:download'
+                      "
+                      :class="[
+                        coverUrlLoading ? 'animate-spin' : '',
+                        'scale-135',
+                      ]"
+                    />
+                    {{ coverUrlLoading ? 'Fetching...' : 'Fetch' }}
+                  </button>
+                </div>
+
+                <div
+                  v-if="coverUrlInput.trim()"
+                  class="text-xs opacity-60 mt-1 text-left"
+                >
+                  This only previews until you click Save.
+                </div>
+              </div>
+
+              <div
+                v-if="selectedCoverFile"
+                class="text-xs opacity-70 pt-2 text-center break-all"
+              >
+                Selected: {{ selectedCoverFile.name }}
+              </div>
+
+              <div class="text-xs opacity-60 pt-2 text-center">
+                The original and thumbnail are stored next to the book. New
+                covers are also embedded in every EPUB file.
+              </div>
             </div>
+            <SpineArtworkEditor
+              v-if="!isCreateMode && activeBookId"
+              :key="activeBookId"
+              ref="spineEditor"
+              :book-id="activeBookId"
+              :has-cover="!!book?.coverImagePath"
+              :cover-pending="!!selectedCoverFile || coverResetPending"
+              :disabled="saving"
+              :open="spineModalOpen"
+              @close="if (!leaveConfirmOpen) spineModalOpen = false;"
+            />
           </div>
-
-          <div
-            v-if="selectedCoverFile"
-            class="text-xs opacity-70 pt-2 text-center break-all"
-          >
-            Selected: {{ selectedCoverFile.name }}
-          </div>
-
-          <div class="text-xs opacity-60 pt-2 text-center">
-            The original and thumbnail are stored next to the book. New covers
-            are also embedded in every EPUB file.
-          </div>
-          <SpineArtworkEditor
-            v-if="!isCreateMode && activeBookId"
-            :key="activeBookId"
-            ref="spineEditor"
-            :book-id="activeBookId"
-            :has-cover="!!book?.coverImagePath"
-            :cover-pending="!!selectedCoverFile || coverResetPending"
-            :disabled="saving"
-            :open="spineModalOpen"
-            @close="if (!leaveConfirmOpen) spineModalOpen = false;"
-          />
-        </div>
+        </Teleport>
 
         <!-- Right column: metadata fields -->
         <div class="min-w-0 flex flex-col gap-4 grow max-w-3xl">
-          <div
-            v-if="errorMessage"
-            role="alert"
-            class="text-sm text-(--contrast-error-color)"
+          <Teleport
+            defer
+            :disabled="!inline"
+            :to="inline ? '#edit-controls' : 'body'"
           >
-            {{ errorMessage }}
-          </div>
-          <div
-            v-if="successMessage"
-            class="text-sm [--contrast-status-color:var(--color-green-600)] contrast-status"
-          >
-            {{ successMessage }}
-          </div>
+            <div
+              v-if="errorMessage"
+              role="alert"
+              class="text-sm text-(--contrast-error-color)"
+            >
+              {{ errorMessage }}
+            </div>
+            <div
+              v-if="successMessage"
+              class="text-sm [--contrast-status-color:var(--color-green-600)] contrast-status"
+            >
+              {{ successMessage }}
+            </div>
+          </Teleport>
 
           <!-- Metadata form -->
           <div class="grid gap-4">
-            <!-- Title -->
-            <div class="grid gap-2">
-              <div class="flex items-center gap-1">
-                <label
-                  class="text-sm opacity-70"
-                  :class="
-                    titleMissing ||
-                    form.title.trim() !== (book.title ?? '').trim()
-                      ? 'text-(--contrast-error-color)'
-                      : ''
-                  "
-                  >Title</label
-                >
-                <span
-                  v-if="titleMissing"
-                  class="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-(--error-color) text-(--contrast-error-color)"
-                >
-                  Required
-                </span>
-                <Icon
-                  v-if="form.title.trim() !== (book.title ?? '').trim()"
-                  v-tooltip="'Reset title'"
-                  name="ri:reset-left-line"
-                  class="text-(--contrast-error-color) cursor-pointer text-sm"
-                  @click="form.title = (book.title ?? '').trim()"
+            <Teleport
+              defer
+              :disabled="!inline"
+              :to="inline ? '#edit-title' : 'body'"
+            >
+              <!-- Title -->
+              <div class="grid gap-2">
+                <div class="flex items-center gap-1">
+                  <label
+                    class="text-sm opacity-70"
+                    :class="
+                      titleMissing ||
+                      form.title.trim() !== (book.title ?? '').trim()
+                        ? 'text-(--contrast-error-color)'
+                        : ''
+                    "
+                    >Title</label
+                  >
+                  <span
+                    v-if="titleMissing"
+                    class="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-(--error-color) text-(--contrast-error-color)"
+                  >
+                    Required
+                  </span>
+                  <Icon
+                    v-if="form.title.trim() !== (book.title ?? '').trim()"
+                    v-tooltip="'Reset title'"
+                    name="ri:reset-left-line"
+                    class="text-(--contrast-error-color) cursor-pointer text-sm"
+                    @click="form.title = (book.title ?? '').trim()"
+                  />
+                </div>
+                <input
+                  v-model="form.title"
+                  class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                  aria-label="Title"
+                  type="text"
+                  placeholder="Title"
                 />
               </div>
-              <input
-                v-model="form.title"
-                class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                type="text"
-                placeholder="Title"
-              />
-            </div>
-
-            <!-- Authors -->
-            <div class="grid gap-2">
-              <div class="flex items-center gap-1">
-                <label
-                  class="text-sm opacity-70"
-                  :class="
-                    authorsMissing ||
-                    authorChips
-                      .map((c) => c.name)
-                      .join(', ')
-                      .trim() !==
+            </Teleport>
+            <Teleport
+              defer
+              :disabled="!inline"
+              :to="inline ? '#edit-byline' : 'body'"
+            >
+              <!-- Authors -->
+              <div class="grid gap-2">
+                <div class="flex items-center gap-1">
+                  <label
+                    class="text-sm opacity-70"
+                    :class="
+                      authorsMissing ||
+                      authorChips
+                        .map((c) => c.name)
+                        .join(', ')
+                        .trim() !==
+                        (book.authors ?? [])
+                          .map((a) => a.name)
+                          .join(', ')
+                          .trim()
+                        ? 'text-(--contrast-error-color)'
+                        : ''
+                    "
+                    >Authors</label
+                  >
+                  <span
+                    v-if="authorsMissing"
+                    class="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-(--error-color) text-(--contrast-error-color)"
+                  >
+                    Required
+                  </span>
+                  <Icon
+                    v-if="
+                      authorChips
+                        .map((c) => c.name)
+                        .join(', ')
+                        .trim() !==
                       (book.authors ?? [])
                         .map((a) => a.name)
                         .join(', ')
                         .trim()
-                      ? 'text-(--contrast-error-color)'
-                      : ''
-                  "
-                  >Authors</label
-                >
-                <span
-                  v-if="authorsMissing"
-                  class="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-(--error-color) text-(--contrast-error-color)"
-                >
-                  Required
-                </span>
-                <Icon
-                  v-if="
-                    authorChips
-                      .map((c) => c.name)
-                      .join(', ')
-                      .trim() !==
-                    (book.authors ?? [])
-                      .map((a) => a.name)
-                      .join(', ')
-                      .trim()
-                  "
-                  v-tooltip="'Reset authors'"
-                  name="ri:reset-left-line"
-                  class="text-(--contrast-error-color) cursor-pointer text-sm"
-                  @click="
-                    authorChips = (book.authors ?? []).map((a) => ({
-                      id: a.id,
-                      name: a.name,
-                    }));
-                    authorInput = '';
-                    authorSuggestions = [];
-                    authorSuggestOpen = false;
-                  "
-                />
-              </div>
-
-              <!-- Selected author chips -->
-              <div v-if="authorChips.length" class="flex flex-wrap gap-2">
-                <UiChip
-                  v-for="(c, i) in authorChips"
-                  :key="(c.id ?? c.name) + ':' + i"
-                  :label="c.name"
-                  @remove="authorChips = chipRemove(authorChips, i)"
-                />
-              </div>
-
-              <!-- Author input + suggestions -->
-              <div class="relative">
-                <input
-                  v-model="authorInput"
-                  class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                  type="text"
-                  placeholder="Type an author name… (comma to create chips)"
-                  @keydown.enter.prevent="
-                    (() => {
-                      const committed = chipCommitOnEnter(
-                        authorChips,
-                        authorInput,
-                      );
-                      if (committed.committed) {
-                        authorChips = committed.chips;
-                        authorInput = committed.input;
-                        authorSuggestOpen = false;
-                      }
-                    })()
-                  "
-                  @keydown.esc="
-                    (() => {
+                    "
+                    v-tooltip="'Reset authors'"
+                    name="ri:reset-left-line"
+                    class="text-(--contrast-error-color) cursor-pointer text-sm"
+                    @click="
+                      authorChips = (book.authors ?? []).map((a) => ({
+                        id: a.id,
+                        name: a.name,
+                      }));
+                      authorInput = '';
                       authorSuggestions = [];
                       authorSuggestOpen = false;
-                    })()
-                  "
-                  @focus="authorSuggestOpen = !!authorSuggestions.length"
-                />
-
-                <div
-                  v-if="
-                    authorSuggestOpen &&
-                    (authorSearching || authorSuggestions.length)
-                  "
-                  class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                >
-                  <div
-                    v-if="authorSearching"
-                    class="px-3 py-2 text-sm opacity-70"
-                  >
-                    Searching…
-                  </div>
-
-                  <div
-                    v-for="s in authorSuggestions"
-                    :key="s.id"
-                    type="button"
-                    class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                    @click="
-                      authorChips = chipAddFromSuggestion(authorChips, s);
-                      authorInput = '';
-                      authorSuggestOpen = false;
-                    "
-                  >
-                    {{ s.name }}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Description -->
-            <div class="grid gap-2">
-              <div class="flex items-center gap-1">
-                <label
-                  class="text-sm opacity-70"
-                  :class="
-                    form.description.trim() !== (book.description ?? '').trim()
-                      ? 'text-(--contrast-error-color)'
-                      : ''
-                  "
-                  >Description</label
-                >
-                <Icon
-                  v-if="
-                    form.description.trim() !== (book.description ?? '').trim()
-                  "
-                  v-tooltip="'Reset description'"
-                  name="ri:reset-left-line"
-                  class="text-(--contrast-error-color) cursor-pointer text-sm"
-                  @click="form.description = (book.description ?? '').trim()"
-                />
-              </div>
-              <BookDescriptionEditor
-                v-model="form.description"
-                placeholder="Description"
-              />
-            </div>
-
-            <!-- Series Details -->
-            <div class="grid sm:grid-cols-2 gap-4">
-              <!-- Series -->
-              <div class="grid gap-2">
-                <div class="flex items-center gap-1">
-                  <label
-                    class="text-sm opacity-70"
-                    :class="
-                      form.series.trim() !== (book.series?.name ?? '').trim()
-                        ? 'text-(--contrast-error-color)'
-                        : ''
-                    "
-                    >Series</label
-                  >
-                  <Icon
-                    v-if="
-                      form.series.trim() !== (book.series?.name ?? '').trim()
-                    "
-                    v-tooltip="'Reset series'"
-                    name="ri:reset-left-line"
-                    class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="
-                      form.series = (book.series?.name ?? '').trim();
-                      seriesInput = form.series;
                     "
                   />
                 </div>
 
+                <!-- Selected author chips -->
+                <div v-if="authorChips.length" class="flex flex-wrap gap-2">
+                  <span
+                    v-for="(c, i) in authorChips"
+                    :key="(c.id ?? c.name) + ':' + i"
+                    class="inline-flex items-center"
+                  >
+                    <button
+                      v-if="i"
+                      type="button"
+                      :aria-label="'Move ' + c.name + ' earlier'"
+                      @click="moveAuthorEarlier(i)"
+                    >
+                      <Icon name="lucide:arrow-left" />
+                    </button>
+                    <UiChip
+                      :label="c.name"
+                      @remove="authorChips = chipRemove(authorChips, i)"
+                  /></span>
+                </div>
+
+                <!-- Author input + suggestions -->
                 <div class="relative">
                   <input
-                    v-model="form.series"
+                    v-model="authorInput"
                     class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    aria-label="Add an author"
                     type="text"
-                    placeholder="Series name"
-                    @input="seriesInput = form.series"
+                    placeholder="Type an author name… (comma to create chips)"
+                    @keydown.enter.prevent="
+                      (() => {
+                        const committed = chipCommitOnEnter(
+                          authorChips,
+                          authorInput,
+                        );
+                        if (committed.committed) {
+                          authorChips = committed.chips;
+                          authorInput = committed.input;
+                          authorSuggestOpen = false;
+                        }
+                      })()
+                    "
                     @keydown.esc="
                       (() => {
-                        seriesSuggestions = [];
-                        seriesSuggestOpen = false;
+                        authorSuggestions = [];
+                        authorSuggestOpen = false;
                       })()
                     "
-                    @focus="
-                      (() => {
-                        seriesFocused = true;
-                        seriesSuggestOpen = !!seriesSuggestions.length;
-                      })()
-                    "
-                    @blur="
-                      (() => {
-                        seriesFocused = false;
-                        seriesSuggestOpen = false;
-                      })()
-                    "
+                    @focus="authorSuggestOpen = !!authorSuggestions.length"
                   />
 
                   <div
                     v-if="
-                      seriesSuggestOpen &&
-                      (seriesSearching || seriesSuggestions.length)
+                      authorSuggestOpen &&
+                      (authorSearching || authorSuggestions.length)
                     "
                     class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
                   >
                     <div
-                      v-if="seriesSearching"
+                      v-if="authorSearching"
                       class="px-3 py-2 text-sm opacity-70"
                     >
                       Searching…
                     </div>
 
                     <div
-                      v-for="s in seriesSuggestions"
+                      v-for="s in authorSuggestions"
                       :key="s.id"
+                      type="button"
                       class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                      @pointerdown.prevent="
-                        form.series = s.name;
-                        seriesSuggestOpen = false;
+                      @click="
+                        authorChips = chipAddFromSuggestion(authorChips, s);
+                        authorInput = '';
+                        authorSuggestOpen = false;
                       "
                     >
                       {{ s.name }}
@@ -2433,346 +2603,287 @@ watch(
                   </div>
                 </div>
               </div>
-
-              <!-- Series Index -->
+            </Teleport>
+            <Teleport
+              defer
+              :disabled="!inline"
+              :to="inline ? '#edit-description' : 'body'"
+            >
+              <!-- Description -->
               <div class="grid gap-2">
                 <div class="flex items-center gap-1">
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.seriesIndex.trim() !==
-                      ((book.series?.index ?? '') + '').trim()
+                      form.description.trim() !==
+                      (book.description ?? '').trim()
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
+                    >Description</label
                   >
-                    Series Index
-                    <span class="opacity-60">(number)</span>
-                  </label>
                   <Icon
                     v-if="
-                      form.seriesIndex.trim() !==
-                      ((book.series?.index ?? '') + '').trim()
+                      form.description.trim() !==
+                      (book.description ?? '').trim()
                     "
-                    v-tooltip="'Reset series index'"
+                    v-tooltip="'Reset description'"
+                    name="ri:reset-left-line"
+                    class="text-(--contrast-error-color) cursor-pointer text-sm"
+                    @click="form.description = (book.description ?? '').trim()"
+                  />
+                </div>
+                <BookDescriptionEditor
+                  v-model="form.description"
+                  placeholder="Description"
+                />
+              </div>
+            </Teleport>
+            <Teleport
+              defer
+              :disabled="!inline"
+              :to="inline ? '#edit-byline' : 'body'"
+            >
+              <!-- Series Details -->
+              <div
+                class="grid gap-4"
+                :class="inline ? 'edit-series-row' : 'sm:grid-cols-2'"
+              >
+                <!-- Series -->
+                <div class="grid gap-2">
+                  <div class="flex items-center gap-1">
+                    <label
+                      class="text-sm opacity-70"
+                      :class="
+                        form.series.trim() !== (book.series?.name ?? '').trim()
+                          ? 'text-(--contrast-error-color)'
+                          : ''
+                      "
+                      >Series</label
+                    >
+                    <Icon
+                      v-if="
+                        form.series.trim() !== (book.series?.name ?? '').trim()
+                      "
+                      v-tooltip="'Reset series'"
+                      name="ri:reset-left-line"
+                      class="text-(--contrast-error-color) cursor-pointer text-sm"
+                      @click="
+                        form.series = (book.series?.name ?? '').trim();
+                        seriesInput = form.series;
+                      "
+                    />
+                  </div>
+
+                  <div class="relative">
+                    <input
+                      v-model="form.series"
+                      class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                      aria-label="Series"
+                      type="text"
+                      placeholder="Series name"
+                      @input="seriesInput = form.series"
+                      @keydown.esc="
+                        (() => {
+                          seriesSuggestions = [];
+                          seriesSuggestOpen = false;
+                        })()
+                      "
+                      @focus="
+                        (() => {
+                          seriesFocused = true;
+                          seriesSuggestOpen = !!seriesSuggestions.length;
+                        })()
+                      "
+                      @blur="
+                        (() => {
+                          seriesFocused = false;
+                          seriesSuggestOpen = false;
+                        })()
+                      "
+                    />
+
+                    <div
+                      v-if="
+                        seriesSuggestOpen &&
+                        (seriesSearching || seriesSuggestions.length)
+                      "
+                      class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
+                    >
+                      <div
+                        v-if="seriesSearching"
+                        class="px-3 py-2 text-sm opacity-70"
+                      >
+                        Searching…
+                      </div>
+
+                      <div
+                        v-for="s in seriesSuggestions"
+                        :key="s.id"
+                        class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
+                        @pointerdown.prevent="
+                          form.series = s.name;
+                          seriesSuggestOpen = false;
+                        "
+                      >
+                        {{ s.name }}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Series Index -->
+                <div class="grid gap-2">
+                  <div class="flex items-center gap-1">
+                    <label
+                      class="text-sm opacity-70"
+                      :class="
+                        form.seriesIndex.trim() !==
+                        ((book.series?.index ?? '') + '').trim()
+                          ? 'text-(--contrast-error-color)'
+                          : ''
+                      "
+                    >
+                      Series Index
+                      <span class="opacity-60">(number)</span>
+                    </label>
+                    <Icon
+                      v-if="
+                        form.seriesIndex.trim() !==
+                        ((book.series?.index ?? '') + '').trim()
+                      "
+                      v-tooltip="'Reset series index'"
+                      name="ri:reset-left-line"
+                      class="text-(--contrast-error-color) cursor-pointer text-sm"
+                      @click="
+                        form.seriesIndex = (
+                          (book.series?.index ?? '') + ''
+                        ).trim()
+                      "
+                    />
+                  </div>
+                  <input
+                    v-model="form.seriesIndex"
+                    class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    aria-label="Series number"
+                    type="text"
+                    inputmode="decimal"
+                    :placeholder="inline ? '#' : '(blank to clear)'"
+                  />
+                </div>
+              </div>
+            </Teleport>
+            <Teleport
+              defer
+              :disabled="!inline"
+              :to="inline ? '#edit-description' : 'body'"
+            >
+              <!-- Genres -->
+              <div class="grid gap-2">
+                <div class="flex items-center gap-1">
+                  <label
+                    class="text-sm opacity-70"
+                    :class="
+                      genreChips
+                        .map((c) => c.name)
+                        .join(', ')
+                        .trim() !==
+                      (book.genres ?? [])
+                        .map((g) => g.name)
+                        .join(', ')
+                        .trim()
+                        ? 'text-(--contrast-error-color)'
+                        : ''
+                    "
+                    >Genres</label
+                  >
+                  <Icon
+                    v-if="
+                      genreChips
+                        .map((c) => c.name)
+                        .join(', ')
+                        .trim() !==
+                      (book.genres ?? [])
+                        .map((g) => g.name)
+                        .join(', ')
+                        .trim()
+                    "
+                    v-tooltip="'Reset genres'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
                     @click="
-                      form.seriesIndex = (
-                        (book.series?.index ?? '') + ''
-                      ).trim()
-                    "
-                  />
-                </div>
-                <input
-                  v-model="form.seriesIndex"
-                  class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                  type="text"
-                  inputmode="decimal"
-                  placeholder="(blank to clear)"
-                />
-              </div>
-            </div>
-
-            <!-- Genres -->
-            <div class="grid gap-2">
-              <div class="flex items-center gap-1">
-                <label
-                  class="text-sm opacity-70"
-                  :class="
-                    genreChips
-                      .map((c) => c.name)
-                      .join(', ')
-                      .trim() !==
-                    (book.genres ?? [])
-                      .map((g) => g.name)
-                      .join(', ')
-                      .trim()
-                      ? 'text-(--contrast-error-color)'
-                      : ''
-                  "
-                  >Genres</label
-                >
-                <Icon
-                  v-if="
-                    genreChips
-                      .map((c) => c.name)
-                      .join(', ')
-                      .trim() !==
-                    (book.genres ?? [])
-                      .map((g) => g.name)
-                      .join(', ')
-                      .trim()
-                  "
-                  v-tooltip="'Reset genres'"
-                  name="ri:reset-left-line"
-                  class="text-(--contrast-error-color) cursor-pointer text-sm"
-                  @click="
-                    genreChips = (book.genres ?? []).map((g) => ({
-                      id: g.id,
-                      name: g.name,
-                    }));
-                    genreInput = '';
-                    genreSuggestions = [];
-                    genreSuggestOpen = false;
-                  "
-                />
-              </div>
-
-              <!-- Selected genre chips -->
-              <div v-if="genreChips.length" class="flex flex-wrap gap-2">
-                <UiChip
-                  v-for="(c, i) in genreChips"
-                  :key="(c.id ?? c.name) + ':' + i"
-                  :label="c.name"
-                  @remove="genreChips = chipRemove(genreChips, i)"
-                />
-              </div>
-
-              <!-- Genre input + suggestions -->
-              <div class="relative">
-                <input
-                  v-model="genreInput"
-                  class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                  type="text"
-                  placeholder="Type genres… (comma to create chips)"
-                  @keydown.enter.prevent="
-                    (() => {
-                      const committed = chipCommitOnEnter(
-                        genreChips,
-                        genreInput,
-                      );
-                      if (committed.committed) {
-                        genreChips = committed.chips;
-                        genreInput = committed.input;
-                        genreSuggestOpen = false;
-                      }
-                    })()
-                  "
-                  @keydown.esc="
-                    (() => {
+                      genreChips = (book.genres ?? []).map((g) => ({
+                        id: g.id,
+                        name: g.name,
+                      }));
+                      genreInput = '';
                       genreSuggestions = [];
                       genreSuggestOpen = false;
-                    })()
-                  "
-                  @focus="genreSuggestOpen = !!genreSuggestions.length"
-                />
-
-                <div
-                  v-if="
-                    genreSuggestOpen &&
-                    (genreSearching || genreSuggestions.length)
-                  "
-                  class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                >
-                  <div
-                    v-if="genreSearching"
-                    class="px-3 py-2 text-sm opacity-70"
-                  >
-                    Searching…
-                  </div>
-
-                  <div
-                    v-for="s in genreSuggestions"
-                    :key="s.id"
-                    class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                    @click="
-                      genreChips = chipAddFromSuggestion(genreChips, s);
-                      genreInput = '';
-                      genreSuggestOpen = false;
-                    "
-                  >
-                    {{ s.name }}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tags -->
-            <div class="grid gap-2">
-              <div class="flex items-center gap-1">
-                <label
-                  class="text-sm opacity-70"
-                  :class="
-                    tagChips
-                      .map((c) => c.name)
-                      .join(', ')
-                      .trim() !==
-                    (book.tags ?? [])
-                      .map((t) => t.name)
-                      .join(', ')
-                      .trim()
-                      ? 'text-(--contrast-error-color)'
-                      : ''
-                  "
-                  >Tags</label
-                >
-                <Icon
-                  v-if="
-                    tagChips
-                      .map((c) => c.name)
-                      .join(', ')
-                      .trim() !==
-                    (book.tags ?? [])
-                      .map((t) => t.name)
-                      .join(', ')
-                      .trim()
-                  "
-                  v-tooltip="'Reset tags'"
-                  name="ri:reset-left-line"
-                  class="text-(--contrast-error-color) cursor-pointer text-sm"
-                  @click="
-                    tagChips = (book.tags ?? []).map((t) => ({
-                      id: t.id,
-                      name: t.name,
-                    }));
-                    tagInput = '';
-                    tagSuggestions = [];
-                    tagSuggestOpen = false;
-                  "
-                />
-              </div>
-
-              <!-- Selected tag chips -->
-              <div v-if="tagChips.length" class="flex flex-wrap gap-2">
-                <UiChip
-                  v-for="(c, i) in tagChips"
-                  :key="(c.id ?? c.name) + ':' + i"
-                  :label="c.name"
-                  @remove="tagChips = chipRemove(tagChips, i)"
-                />
-              </div>
-
-              <!-- Tag input + suggestions -->
-              <div class="relative">
-                <input
-                  v-model="tagInput"
-                  class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                  type="text"
-                  placeholder="Type tags… (comma to create chips)"
-                  @keydown.enter.prevent="
-                    (() => {
-                      const committed = chipCommitOnEnter(tagChips, tagInput);
-                      if (committed.committed) {
-                        tagChips = committed.chips;
-                        tagInput = committed.input;
-                        tagSuggestOpen = false;
-                      }
-                    })()
-                  "
-                  @keydown.esc="
-                    (() => {
-                      tagSuggestions = [];
-                      tagSuggestOpen = false;
-                    })()
-                  "
-                  @focus="tagSuggestOpen = !!tagSuggestions.length"
-                />
-
-                <div
-                  v-if="
-                    tagSuggestOpen && (tagSearching || tagSuggestions.length)
-                  "
-                  class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                >
-                  <div v-if="tagSearching" class="px-3 py-2 text-sm opacity-70">
-                    Searching…
-                  </div>
-
-                  <div
-                    v-for="s in tagSuggestions"
-                    :key="s.id"
-                    class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                    @click="
-                      tagChips = chipAddFromSuggestion(tagChips, s);
-                      tagInput = '';
-                      tagSuggestOpen = false;
-                    "
-                  >
-                    {{ s.name }}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Publishing details -->
-            <div class="grid sm:grid-cols-2 gap-4">
-              <!-- Publisher -->
-              <div class="grid gap-2">
-                <div class="flex items-center gap-1">
-                  <label
-                    class="text-sm opacity-70"
-                    :class="
-                      form.publisher.trim() !==
-                      (book.publisher?.name ?? '').trim()
-                        ? 'text-(--contrast-error-color)'
-                        : ''
-                    "
-                    >Publisher</label
-                  >
-                  <Icon
-                    v-if="
-                      form.publisher.trim() !==
-                      (book.publisher?.name ?? '').trim()
-                    "
-                    v-tooltip="'Reset publisher'"
-                    name="ri:reset-left-line"
-                    class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="
-                      form.publisher = (book.publisher?.name ?? '').trim();
-                      publisherInput = form.publisher;
                     "
                   />
                 </div>
 
+                <!-- Selected genre chips -->
+                <div v-if="genreChips.length" class="flex flex-wrap gap-2">
+                  <UiChip
+                    v-for="(c, i) in genreChips"
+                    :key="(c.id ?? c.name) + ':' + i"
+                    :label="c.name"
+                    @remove="genreChips = chipRemove(genreChips, i)"
+                  />
+                </div>
+
+                <!-- Genre input + suggestions -->
                 <div class="relative">
                   <input
-                    v-model="form.publisher"
+                    v-model="genreInput"
                     class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
                     type="text"
-                    placeholder="Publisher name"
-                    @input="publisherInput = form.publisher"
+                    placeholder="Type genres… (comma to create chips)"
+                    @keydown.enter.prevent="
+                      (() => {
+                        const committed = chipCommitOnEnter(
+                          genreChips,
+                          genreInput,
+                        );
+                        if (committed.committed) {
+                          genreChips = committed.chips;
+                          genreInput = committed.input;
+                          genreSuggestOpen = false;
+                        }
+                      })()
+                    "
                     @keydown.esc="
                       (() => {
-                        publisherSuggestions = [];
-                        publisherSuggestOpen = false;
+                        genreSuggestions = [];
+                        genreSuggestOpen = false;
                       })()
                     "
-                    @focus="
-                      (() => {
-                        publisherFocused = true;
-                        publisherSuggestOpen = !!publisherSuggestions.length;
-                      })()
-                    "
-                    @blur="
-                      (() => {
-                        publisherFocused = false;
-                        publisherSuggestOpen = false;
-                      })()
-                    "
+                    @focus="genreSuggestOpen = !!genreSuggestions.length"
                   />
 
                   <div
                     v-if="
-                      publisherSuggestOpen &&
-                      (publisherSearching || publisherSuggestions.length)
+                      genreSuggestOpen &&
+                      (genreSearching || genreSuggestions.length)
                     "
                     class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
                   >
                     <div
-                      v-if="publisherSearching"
+                      v-if="genreSearching"
                       class="px-3 py-2 text-sm opacity-70"
                     >
                       Searching…
                     </div>
 
                     <div
-                      v-for="s in publisherSuggestions"
+                      v-for="s in genreSuggestions"
                       :key="s.id"
                       class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                      @pointerdown.prevent="
-                        form.publisher = s.name;
-                        publisherSuggestOpen = false;
+                      @click="
+                        genreChips = chipAddFromSuggestion(genreChips, s);
+                        genreInput = '';
+                        genreSuggestOpen = false;
                       "
                     >
                       {{ s.name }}
@@ -2781,260 +2892,451 @@ watch(
                 </div>
               </div>
 
-              <!-- Published -->
+              <!-- Tags -->
               <div class="grid gap-2">
                 <div class="flex items-center gap-1">
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.published.trim() !==
-                      (formatDateOnly(book.published ?? '') || '').trim()
+                      tagChips
+                        .map((c) => c.name)
+                        .join(', ')
+                        .trim() !==
+                      (book.tags ?? [])
+                        .map((t) => t.name)
+                        .join(', ')
+                        .trim()
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
-                    >Published</label
+                    >Tags</label
                   >
                   <Icon
                     v-if="
-                      form.published.trim() !==
-                      (formatDateOnly(book.published ?? '') || '').trim()
+                      tagChips
+                        .map((c) => c.name)
+                        .join(', ')
+                        .trim() !==
+                      (book.tags ?? [])
+                        .map((t) => t.name)
+                        .join(', ')
+                        .trim()
                     "
-                    v-tooltip="'Reset published date'"
+                    v-tooltip="'Reset tags'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
                     @click="
-                      form.published = (
-                        formatDateOnly(book.published ?? '') || ''
-                      ).trim()
+                      tagChips = (book.tags ?? []).map((t) => ({
+                        id: t.id,
+                        name: t.name,
+                      }));
+                      tagInput = '';
+                      tagSuggestions = [];
+                      tagSuggestOpen = false;
                     "
                   />
                 </div>
-                <input
-                  v-model="form.published"
-                  class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                  type="date"
-                  placeholder="YYYY-MM-DD"
-                />
-              </div>
-            </div>
 
-            <!-- Identifiers (structured editor) -->
-            <div class="grid gap-2">
-              <div class="flex items-center gap-1">
-                <label
-                  class="text-sm opacity-70"
-                  :class="
-                    form.identifiers.trim() !==
-                    (
-                      serializeIdentifierRows(book.identifiers ?? []) || ''
-                    ).trim()
-                      ? 'text-(--contrast-error-color)'
-                      : ''
-                  "
-                  >Identifiers</label
-                >
-                <Icon
-                  v-if="
-                    form.identifiers.trim() !==
-                    (
-                      serializeIdentifierRows(book.identifiers ?? []) || ''
-                    ).trim()
-                  "
-                  v-tooltip="'Reset identifiers'"
-                  name="ri:reset-left-line"
-                  class="text-(--contrast-error-color) cursor-pointer text-sm"
-                  @click="
-                    form.identifiers = (
-                      serializeIdentifierRows(book.identifiers ?? []) || ''
-                    ).trim();
-                    identifierTypeInput = '';
-                    identifierValueInput = '';
-                  "
-                />
-              </div>
+                <!-- Selected tag chips -->
+                <div v-if="tagChips.length" class="flex flex-wrap gap-2">
+                  <UiChip
+                    v-for="(c, i) in tagChips"
+                    :key="(c.id ?? c.name) + ':' + i"
+                    :label="c.name"
+                    @remove="tagChips = chipRemove(tagChips, i)"
+                  />
+                </div>
 
-              <div
-                v-if="parseIdentifierRows(form.identifiers).length"
-                class="grid gap-2"
-              >
-                <div
-                  v-for="(row, idx) in parseIdentifierRows(form.identifiers)"
-                  :key="row.type + ':' + row.value + ':' + idx"
-                  class="flex items-center gap-2"
-                >
-                  <div
-                    class="px-2 py-1 rounded border border-(--contrast-border-color) text-xs font-mono opacity-80"
-                  >
-                    {{ row.type }}
-                  </div>
-                  <div
-                    class="flex-1 min-w-0 px-2 py-1 rounded border border-(--contrast-border-color) text-xs font-mono opacity-90 truncate"
-                  >
-                    {{ row.value }}
-                  </div>
-                  <button
-                    type="button"
-                    class="px-2 py-1 rounded border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-xs"
-                    title="Remove"
-                    @click="
+                <!-- Tag input + suggestions -->
+                <div class="relative">
+                  <input
+                    v-model="tagInput"
+                    class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    type="text"
+                    placeholder="Type tags… (comma to create chips)"
+                    @keydown.enter.prevent="
                       (() => {
-                        const rows = parseIdentifierRows(form.identifiers);
-                        rows.splice(idx, 1);
-                        form.identifiers = serializeIdentifierRows(rows);
+                        const committed = chipCommitOnEnter(tagChips, tagInput);
+                        if (committed.committed) {
+                          tagChips = committed.chips;
+                          tagInput = committed.input;
+                          tagSuggestOpen = false;
+                        }
                       })()
                     "
+                    @keydown.esc="
+                      (() => {
+                        tagSuggestions = [];
+                        tagSuggestOpen = false;
+                      })()
+                    "
+                    @focus="tagSuggestOpen = !!tagSuggestions.length"
+                  />
+
+                  <div
+                    v-if="
+                      tagSuggestOpen && (tagSearching || tagSuggestions.length)
+                    "
+                    class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
                   >
-                    <Icon name="lucide:x" class="scale-110" />
+                    <div
+                      v-if="tagSearching"
+                      class="px-3 py-2 text-sm opacity-70"
+                    >
+                      Searching…
+                    </div>
+
+                    <div
+                      v-for="s in tagSuggestions"
+                      :key="s.id"
+                      class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
+                      @click="
+                        tagChips = chipAddFromSuggestion(tagChips, s);
+                        tagInput = '';
+                        tagSuggestOpen = false;
+                      "
+                    >
+                      {{ s.name }}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Teleport>
+            <Teleport
+              defer
+              :disabled="!inline"
+              :to="inline ? '#edit-edition' : 'body'"
+            >
+              <!-- Publishing details -->
+              <div class="grid gap-4" :class="{ 'sm:grid-cols-2': !inline }">
+                <!-- Publisher -->
+                <div class="grid gap-2">
+                  <div class="flex items-center gap-1">
+                    <label
+                      class="text-sm opacity-70"
+                      :class="
+                        form.publisher.trim() !==
+                        (book.publisher?.name ?? '').trim()
+                          ? 'text-(--contrast-error-color)'
+                          : ''
+                      "
+                      >Publisher</label
+                    >
+                    <Icon
+                      v-if="
+                        form.publisher.trim() !==
+                        (book.publisher?.name ?? '').trim()
+                      "
+                      v-tooltip="'Reset publisher'"
+                      name="ri:reset-left-line"
+                      class="text-(--contrast-error-color) cursor-pointer text-sm"
+                      @click="
+                        form.publisher = (book.publisher?.name ?? '').trim();
+                        publisherInput = form.publisher;
+                      "
+                    />
+                  </div>
+
+                  <div class="relative">
+                    <input
+                      v-model="form.publisher"
+                      class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                      type="text"
+                      placeholder="Publisher name"
+                      @input="publisherInput = form.publisher"
+                      @keydown.esc="
+                        (() => {
+                          publisherSuggestions = [];
+                          publisherSuggestOpen = false;
+                        })()
+                      "
+                      @focus="
+                        (() => {
+                          publisherFocused = true;
+                          publisherSuggestOpen = !!publisherSuggestions.length;
+                        })()
+                      "
+                      @blur="
+                        (() => {
+                          publisherFocused = false;
+                          publisherSuggestOpen = false;
+                        })()
+                      "
+                    />
+
+                    <div
+                      v-if="
+                        publisherSuggestOpen &&
+                        (publisherSearching || publisherSuggestions.length)
+                      "
+                      class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
+                    >
+                      <div
+                        v-if="publisherSearching"
+                        class="px-3 py-2 text-sm opacity-70"
+                      >
+                        Searching…
+                      </div>
+
+                      <div
+                        v-for="s in publisherSuggestions"
+                        :key="s.id"
+                        class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
+                        @pointerdown.prevent="
+                          form.publisher = s.name;
+                          publisherSuggestOpen = false;
+                        "
+                      >
+                        {{ s.name }}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Published -->
+                <div class="grid gap-2">
+                  <div class="flex items-center gap-1">
+                    <label
+                      class="text-sm opacity-70"
+                      :class="
+                        form.published.trim() !==
+                        (formatDateOnly(book.published ?? '') || '').trim()
+                          ? 'text-(--contrast-error-color)'
+                          : ''
+                      "
+                      >Published</label
+                    >
+                    <Icon
+                      v-if="
+                        form.published.trim() !==
+                        (formatDateOnly(book.published ?? '') || '').trim()
+                      "
+                      v-tooltip="'Reset published date'"
+                      name="ri:reset-left-line"
+                      class="text-(--contrast-error-color) cursor-pointer text-sm"
+                      @click="
+                        form.published = (
+                          formatDateOnly(book.published ?? '') || ''
+                        ).trim()
+                      "
+                    />
+                  </div>
+                  <input
+                    v-model="form.published"
+                    class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    type="text"
+                    placeholder="YYYY, YYYY-MM, or YYYY-MM-DD"
+                  />
+                </div>
+              </div>
+
+              <!-- Identifiers (structured editor) -->
+              <div class="grid gap-2">
+                <div class="flex items-center gap-1">
+                  <label
+                    class="text-sm opacity-70"
+                    :class="
+                      form.identifiers.trim() !==
+                      (
+                        serializeIdentifierRows(book.identifiers ?? []) || ''
+                      ).trim()
+                        ? 'text-(--contrast-error-color)'
+                        : ''
+                    "
+                    >Identifiers</label
+                  >
+                  <Icon
+                    v-if="
+                      form.identifiers.trim() !==
+                      (
+                        serializeIdentifierRows(book.identifiers ?? []) || ''
+                      ).trim()
+                    "
+                    v-tooltip="'Reset identifiers'"
+                    name="ri:reset-left-line"
+                    class="text-(--contrast-error-color) cursor-pointer text-sm"
+                    @click="
+                      form.identifiers = (
+                        serializeIdentifierRows(book.identifiers ?? []) || ''
+                      ).trim();
+                      identifierTypeInput = '';
+                      identifierValueInput = '';
+                    "
+                  />
+                </div>
+
+                <div
+                  v-if="parseIdentifierRows(form.identifiers).length"
+                  class="grid gap-2"
+                >
+                  <div
+                    v-for="(row, idx) in parseIdentifierRows(form.identifiers)"
+                    :key="row.type + ':' + row.value + ':' + idx"
+                    class="flex items-center gap-2"
+                  >
+                    <div
+                      class="px-2 py-1 rounded border border-(--contrast-border-color) text-xs font-mono opacity-80"
+                    >
+                      {{ row.type }}
+                    </div>
+                    <div
+                      class="flex-1 min-w-0 px-2 py-1 rounded border border-(--contrast-border-color) text-xs font-mono opacity-90 truncate"
+                    >
+                      {{ row.value }}
+                    </div>
+                    <button
+                      type="button"
+                      class="px-2 py-1 rounded border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-xs"
+                      title="Remove"
+                      @click="
+                        (() => {
+                          const rows = parseIdentifierRows(form.identifiers);
+                          rows.splice(idx, 1);
+                          form.identifiers = serializeIdentifierRows(rows);
+                        })()
+                      "
+                    >
+                      <Icon name="lucide:x" class="scale-110" />
+                    </button>
+                  </div>
+                </div>
+
+                <div class="flex gap-2">
+                  <input
+                    v-model="identifierTypeInput"
+                    class="w-28 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm font-mono"
+                    type="text"
+                    placeholder="type"
+                  />
+                  <input
+                    v-model="identifierValueInput"
+                    class="flex-1 min-w-0 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm font-mono"
+                    type="text"
+                    placeholder="value"
+                    @keydown.enter.prevent="addIdentifier()"
+                  />
+                  <button
+                    type="button"
+                    class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
+                    @click="addIdentifier()"
+                  >
+                    Add
                   </button>
                 </div>
               </div>
 
+              <!-- Pages -->
+              <div class="grid gap-2">
+                <div class="flex items-center gap-1">
+                  <label
+                    class="text-sm opacity-70"
+                    :class="
+                      form.pages.trim() !== ((book.pages ?? '') + '').trim()
+                        ? 'text-(--contrast-error-color)'
+                        : ''
+                    "
+                    >Pages</label
+                  >
+                  <Icon
+                    v-if="
+                      form.pages.trim() !== ((book.pages ?? '') + '').trim()
+                    "
+                    v-tooltip="'Reset pages'"
+                    name="ri:reset-left-line"
+                    class="text-(--contrast-error-color) cursor-pointer text-sm"
+                    @click="form.pages = ((book.pages ?? '') + '').trim()"
+                  />
+                </div>
+                <input
+                  :value="form.pages"
+                  class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputmode="numeric"
+                  placeholder="e.g. 465"
+                  @input="
+                    (() => {
+                      const el = $event.target as HTMLInputElement | null;
+                      if (!el) return;
+
+                      // Keep pages as a string in `form`, but only allow digits.
+                      // This avoids Vue/DOM number-input quirks where v-model may not update as expected.
+                      const next = (el.value ?? '').replace(/[^\d]/g, '');
+                      form.pages = next;
+                    })()
+                  "
+                />
+              </div>
+
+              <!-- Language -->
+              <div class="grid gap-2">
+                <div class="flex items-center gap-1">
+                  <label
+                    class="text-sm opacity-70"
+                    :class="
+                      form.language.trim() !== (book.language ?? '').trim()
+                        ? 'text-(--contrast-error-color)'
+                        : ''
+                    "
+                    >Language</label
+                  >
+                  <Icon
+                    v-if="form.language.trim() !== (book.language ?? '').trim()"
+                    v-tooltip="'Reset language'"
+                    name="ri:reset-left-line"
+                    class="text-(--contrast-error-color) cursor-pointer text-sm"
+                    @click="form.language = (book.language ?? '').trim()"
+                  />
+                </div>
+                <input
+                  v-model="form.language"
+                  class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                  type="text"
+                  placeholder="e.g. en"
+                />
+              </div>
+            </Teleport>
+            <Teleport
+              defer
+              :disabled="!inline"
+              :to="inline ? '#edit-tools' : 'body'"
+            >
+              <!-- Metadata Search Buttons -->
               <div class="flex gap-2">
-                <input
-                  v-model="identifierTypeInput"
-                  class="w-28 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm font-mono"
-                  type="text"
-                  placeholder="type"
-                />
-                <input
-                  v-model="identifierValueInput"
-                  class="flex-1 min-w-0 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm font-mono"
-                  type="text"
-                  placeholder="value"
-                  @keydown.enter.prevent="
-                    (() => {
-                      const t = normalizeIdentifierType(identifierTypeInput);
-                      const v = normalizeIdentifierValue(identifierValueInput);
-                      if (!t || !v) return;
-                      const rows = parseIdentifierRows(form.identifiers);
-                      rows.push({ type: t, value: v });
-                      form.identifiers = serializeIdentifierRows(rows);
-                      identifierValueInput = '';
-                    })()
-                  "
-                />
+                <!-- Metadata Search Button -->
                 <button
+                  v-if="!inline"
                   type="button"
-                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
-                  @click="
-                    (() => {
-                      const t = normalizeIdentifierType(identifierTypeInput);
-                      const v = normalizeIdentifierValue(identifierValueInput);
-                      if (!t || !v) return;
-                      const rows = parseIdentifierRows(form.identifiers);
-                      rows.push({ type: t, value: v });
-                      form.identifiers = serializeIdentifierRows(rows);
-                      identifierValueInput = '';
-                    })()
-                  "
+                  class="w-full border border-(--contrast-border-color) p-2 gap-2"
+                  @click="openMetadataSearch"
                 >
-                  Add
+                  <Icon name="lucide:search" class="text-xl" />
+                  <span>Search for Metadata</span>
+                </button>
+
+                <!-- Auto-fetch Metadata Button (inline mode uses the Find metadata menu) -->
+                <button
+                  v-if="!inline"
+                  type="button"
+                  class="w-full border border-(--contrast-border-color) p-2 gap-2 flex-col"
+                  :disabled="autoFetchingMetadata"
+                  @click="handleAutoFetchMetadata"
+                >
+                  <div class="flex items-center gap-2">
+                    <Icon name="lucide:dices" class="text-xl" />
+                    <span>{{
+                      autoFetchingMetadata ? 'Auto-fetching…' : 'Auto-fetch'
+                    }}</span>
+                  </div>
+                  <span class="flex gap-1 text-xs opacity-70"
+                    >From
+                    {{ globalSettingsStore.settings.metadataProvider }}
+                    (default)</span
+                  >
                 </button>
               </div>
-            </div>
-
-            <!-- Pages -->
-            <div class="grid gap-2">
-              <div class="flex items-center gap-1">
-                <label
-                  class="text-sm opacity-70"
-                  :class="
-                    form.pages.trim() !== ((book.pages ?? '') + '').trim()
-                      ? 'text-(--contrast-error-color)'
-                      : ''
-                  "
-                  >Pages</label
-                >
-                <Icon
-                  v-if="form.pages.trim() !== ((book.pages ?? '') + '').trim()"
-                  v-tooltip="'Reset pages'"
-                  name="ri:reset-left-line"
-                  class="text-(--contrast-error-color) cursor-pointer text-sm"
-                  @click="form.pages = ((book.pages ?? '') + '').trim()"
-                />
-              </div>
-              <input
-                :value="form.pages"
-                class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-                placeholder="e.g. 465"
-                @input="
-                  (() => {
-                    const el = $event.target as HTMLInputElement | null;
-                    if (!el) return;
-
-                    // Keep pages as a string in `form`, but only allow digits.
-                    // This avoids Vue/DOM number-input quirks where v-model may not update as expected.
-                    const next = (el.value ?? '').replace(/[^\d]/g, '');
-                    form.pages = next;
-                  })()
-                "
-              />
-            </div>
-
-            <!-- Language -->
-            <div class="grid gap-2">
-              <div class="flex items-center gap-1">
-                <label
-                  class="text-sm opacity-70"
-                  :class="
-                    form.language.trim() !== (book.language ?? '').trim()
-                      ? 'text-(--contrast-error-color)'
-                      : ''
-                  "
-                  >Language</label
-                >
-                <Icon
-                  v-if="form.language.trim() !== (book.language ?? '').trim()"
-                  v-tooltip="'Reset language'"
-                  name="ri:reset-left-line"
-                  class="text-(--contrast-error-color) cursor-pointer text-sm"
-                  @click="form.language = (book.language ?? '').trim()"
-                />
-              </div>
-              <input
-                v-model="form.language"
-                class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                type="text"
-                placeholder="e.g. en"
-              />
-            </div>
-
-            <!-- Metadata Search Buttons -->
-            <div class="flex gap-2">
-              <!-- Metadata Search Button -->
-              <button
-                type="button"
-                class="w-full border border-(--contrast-border-color) p-2 gap-2"
-                @click="openMetadataSearch"
-              >
-                <Icon name="lucide:search" class="text-xl" />
-                <span>Search for Metadata</span>
-              </button>
-
-              <!-- Auto-feetch Metadata Button -->
-              <button
-                type="button"
-                class="w-full border border-(--contrast-border-color) p-2 gap-2 flex-col"
-                :disabled="autoFetchingMetadata"
-                @click="handleAutoFetchMetadata"
-              >
-                <div class="flex items-center gap-2">
-                  <Icon name="lucide:dices" class="text-xl" />
-                  <span>{{
-                    autoFetchingMetadata ? 'Auto-fetching…' : 'Auto-fetch'
-                  }}</span>
-                </div>
-                <span class="flex gap-1 text-xs opacity-70"
-                  >From
-                  {{ globalSettingsStore.settings.metadataProvider }}
-                  (default)</span
-                >
-              </button>
-            </div>
+            </Teleport>
           </div>
         </div>
       </div>
@@ -3115,3 +3417,42 @@ watch(
     </ModalWindow>
   </div>
 </template>
+
+<style scoped>
+.metadata-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 0;
+  text-align: left;
+  color: var(--contrast-text-color);
+  font-size: 0.875rem;
+}
+.metadata-menu-item + .metadata-menu-item {
+  border-top: 1px solid var(--contrast-sub-alt-border-color);
+}
+.metadata-menu-item:hover,
+.metadata-menu-item:focus-visible {
+  background: color-mix(in oklab, var(--sub-alt-color) 45%, var(--bg-color));
+}
+.metadata-menu-item > svg {
+  flex: none;
+  margin-top: 2px;
+  opacity: 0.75;
+}
+.metadata-menu-item span {
+  display: grid;
+  gap: 2px;
+}
+.metadata-menu-item b {
+  font-weight: 600;
+}
+.metadata-menu-item small {
+  font-size: 0.78rem;
+  color: var(--contrast-sub-color);
+  line-height: 1.35;
+}
+</style>

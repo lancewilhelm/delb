@@ -863,7 +863,7 @@ onBeforeUnmount(() => {
     padding: 16px 16px 48px;
   }
   .dashboard-section-head {
-    margin-top: 36px;
+    margin-top: 26px;
   }
   /* Recently added scrolls sideways on phones rather than shrinking covers. */
   .dashboard-recent {

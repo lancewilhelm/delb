@@ -1372,7 +1372,8 @@ const progressEventTimeSQL = `CASE
 	ELSE occurred_at
 END`
 
-const progressHistoryOrderSQL = progressEventTimeSQL + ` DESC, occurred_at DESC, created_at DESC, id DESC`
+// Timestamps are stored to the second. Use insertion order for logs with the same timestamps.
+const progressHistoryOrderSQL = progressEventTimeSQL + ` DESC, occurred_at DESC, created_at DESC, rowid DESC`
 
 type progressLogRow struct {
 	id              string

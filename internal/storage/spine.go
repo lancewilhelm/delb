@@ -161,10 +161,10 @@ func ResolveBookStorageDir(ctx context.Context, db *sql.DB, libraryRoot, bookID 
 	return NormalizePosix(relDirPosix), absDir, nil
 }
 
-// WriteBookSpineFiles writes spine files atomically inside targetDirAbs using
+// WriteBookAssetFiles writes book assets atomically inside targetDirAbs using
 // Delb's journaled asset transaction (recovering via RecoverBookCovers on crash).
 // Callers must hold the book storage lock before calling this function.
-func WriteBookSpineFiles(
+func WriteBookAssetFiles(
 	ctx context.Context,
 	db *sql.DB,
 	libraryRoot string,

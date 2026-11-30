@@ -191,9 +191,14 @@ test('book progress renders latest, history, reloads, and reports failed request
     assert.equal(calls[0], '/api/books/book%2Fone/progress');
     assert.match(
       view.text(),
-      /Latest progress:.*25.0%.*Page 30.*2026-11-17.*Manually logged/,
+      /Latest progress:.*25\s*%.*Page\s*30.*Nov 17.*Manually logged/,
     );
-    assert.match(view.text(), /Progress history \(1\)/);
+    assert.ok(
+      view.find(
+        (el) =>
+          el.type === 'ol' && el.props['aria-label'] === 'Progress history',
+      ),
+    );
     fail = true;
     await view
       .find(
@@ -247,8 +252,8 @@ test('a slower progress response cannot replace a newer refresh', async () => {
     await settle();
     pending[0](result(10));
     await settle();
-    assert.match(view.text(), /65.0%/);
-    assert.doesNotMatch(view.text(), /10.0%/);
+    assert.match(view.text(), /65\s*%/);
+    assert.doesNotMatch(view.text(), /10\s*%/);
   } finally {
     view.app.unmount();
     globalThis.window = previousWindow;

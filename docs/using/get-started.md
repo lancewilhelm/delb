@@ -37,7 +37,7 @@ Use **Settings → Appearance → Dashboard → Reading backdrop** to adjust the
 
 To leave a book out of your dashboard, open its details and choose **Hide from dashboard** in the **Dashboard** row. Delb leaves the book out of artwork and lists for your account and still includes it in your totals. You can find it in **Books** or search and choose **Show on dashboard** to restore it.
 
-A Pile shows a random handful of the list's books, and you can drag them around. On dashboard cards, fewer books land closer to the center and their covers stay the same size. In **Appearance → Dashboard**, **Pile size** sets how many books each pile holds, up to 250. **Pile pour** lets you drop books one by one (**Staggered**), drop them **All at once**, or start with the books in place (**No pour**). **Pour speed** controls the staggered drop. When your system reduces motion, the books start in place in every mode.
+A Pile shows a random handful of the list's books, and you can drag them around. On dashboard cards, fewer books land closer to the center and their covers stay the same size. In **Appearance → Dashboard**, **Pile size** sets how many books each pile holds, up to 250. **Pile pour** lets you drop books one by one (**Staggered**), drop them **All at once**, or start with the books in place (**No pour**, the default). **Pour speed** controls the staggered drop. When your system reduces motion, the books start in place in every mode.
 
 See the [dashboard reference](../developing/reference/dashboard.md) for list order and data rules.
 
@@ -60,6 +60,8 @@ The palette also opens the custom theme editor and the grid and list field-order
 ## Change the app font
 
 Open **Settings → Appearance → Font** and select a font, such as **Allo**, **Katagami Text**, or **Paper Mono**. You can also search for any of these fonts by name in the command palette. The interface updates immediately and your choice saves automatically.
+
+Under **Book title font** in the same group, choose **PT Serif** or **Noto Serif** to set book titles on the details page in a serif. **Interface font** keeps titles in your app font. In the command palette, search for **book title font**.
 
 When editing a book description, select **HTML** to see the source in Paper Mono.
 

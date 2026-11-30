@@ -29,6 +29,8 @@ This keeps initial paint fast without server-side rendering while still reconcil
 
 The `fontFamily` setting belongs to the active desktop or mobile profile and defaults to Nunito. The [font list](../../../app/utils/fontFamilies.ts) supplies the Appearance picker, command palette, and boot script.
 
+`bookTitleFont` belongs to the active desktop or mobile profile. It applies to the details heading and its inline title field. It accepts PT Serif and Noto Serif, and defaults to the interface font.
+
 Delb bundles the official WOFF2 files for [Allo 1.1.1](https://github.com/joshpuckett/allo/tree/b37d6d19b638fae82d8bc000571882af2fbf0d62), the Latin, Greek, and Cyrillic build of [Katagami Text 1.6](https://katagami.kevinliu.studio/), and [Paper Mono](https://github.com/paper-design/paper-mono/tree/74fc5537cc1f7b39aa8cccfa7dd3822e17143cca). The book description editor also uses Paper Mono for HTML source. The [font license notices](../../../public/licenses/fonts/) ship with the app.
 
 ## Fixed and system appearance
@@ -90,7 +92,7 @@ See [book view design record](../../archive/book-view-settings.md), [system arch
 
 `dashboard.pileSize` is `auto` or a whole number from 1 to 250, and defaults to `auto`. **Pile size** in **Appearance → Dashboard** sets it: **Auto**, or **Custom** with the **Books per pile** slider. It sets how many books every pile holds, in the Library view and on Pile tiles; `auto` keeps 24 in the Library view (20 on narrow screens) and 10 on a tile. Numbers are rounded and clamped; other values fall back to `auto`.
 
-`dashboard.pilePourMode` is `staggered`, `together`, or `none` and defaults to `staggered`. **Pile pour** in **Appearance → Dashboard** sets it for the Library view and Pile tiles. The system's reduced-motion preference skips the drop in every mode.
+`dashboard.pilePourMode` is `staggered`, `together`, or `none` and defaults to `none`. **Pile pour** in **Appearance → Dashboard** sets it for the Library view and Pile tiles. The system's reduced-motion preference skips the drop in every mode.
 
 `dashboard.pourSpeed` is a whole number from 1 to 10 and defaults to 5. **Pour speed** in **Appearance → Dashboard** sets it while **Staggered** is selected. Delb saves the speed when another mode is selected. The default pours a pile in at most 2.5 seconds; each level scales that time by 5 ÷ level, so 10 takes half as long and 1 five times as long. Other values are rounded and clamped; non-numbers fall back to 5.
 

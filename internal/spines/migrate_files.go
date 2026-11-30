@@ -116,7 +116,7 @@ func MigrateDBSpinesToFiles(
 				{TargetPath: filepath.Join(absDir, sourceName), Data: origBytes},
 			}
 
-			return storage.WriteBookSpineFiles(ctx, db, libraryDir, row.bookID, absDir, files, nil, func(opID string) error {
+			return storage.WriteBookAssetFiles(ctx, db, libraryDir, row.bookID, absDir, files, nil, func(opID string) error {
 				tx, err := db.BeginTx(ctx, nil)
 				if err != nil {
 					return err

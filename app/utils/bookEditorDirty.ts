@@ -70,10 +70,12 @@ export function normalizeIdentifierType(input: string): string {
   return (input ?? '').toString().trim().toLowerCase();
 }
 
-export function normalizeIdentifierValue(input: string): string {
+export function normalizeIdentifierValue(input: string, type = 'isbn'): string {
   // Keep lean: trim and strip spaces/hyphens for ISBN values if pasted formatted.
   const value = (input ?? '').toString().trim();
-  return value.replace(/[\s-]+/g, '');
+  return /^isbn(?:[_-]?(?:10|13))?$/i.test(type)
+    ? value.replace(/[\s-]+/g, '')
+    : value;
 }
 
 export function parseIdentifierRows(input: string): BookIdentifierRow[] {
@@ -88,7 +90,7 @@ export function parseIdentifierRows(input: string): BookIdentifierRow[] {
     const idx = line.indexOf(':');
     if (idx > 0) {
       const type = normalizeIdentifierType(line.slice(0, idx));
-      const value = normalizeIdentifierValue(line.slice(idx + 1));
+      const value = normalizeIdentifierValue(line.slice(idx + 1), type);
       if (type && value) rows.push({ type, value });
       continue;
     }
@@ -114,7 +116,7 @@ export function serializeIdentifierRows(rows: BookIdentifierRow[]): string {
   return (rows ?? [])
     .map((row) => {
       const type = normalizeIdentifierType(row.type);
-      const value = normalizeIdentifierValue(row.value);
+      const value = normalizeIdentifierValue(row.value, type);
       return type && value ? `${type}:${value}` : '';
     })
     .filter((entry) => entry.length > 0)

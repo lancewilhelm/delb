@@ -2,6 +2,10 @@
 
 Delb searches Google Books and Hardcover through server endpoints. The Add book dialog imports complete records; the book editor can apply selected fields. See [Add books](../../using/add-books.md) for user steps.
 
+The book details route opens the shared editor in place with `?edit=1`. Existing links to `/books/:id/edit` redirect there. Metadata saves send only changed fields. Editing keeps the existing cover and spine storage workflows and unsaved-change guard. Reading data uses its own endpoints.
+
+`POST /api/books/:id/files` adds an absent format. `PUT /api/books/:id/files/:fileId` replaces the selected file with a file of the same format. Both require catalog edit access and one multipart file. Successful writes use the book storage lock and journal, assign a new file ID, and preserve the other formats and catalog metadata.
+
 ## Provider availability
 
 | Provider     | Search endpoint                                  | Configuration                                               |
@@ -61,3 +65,5 @@ Cover storage and ebook embedding are separate operations. A stored cover can be
 - [Core request flows](../core-workflows.md#add-a-book) and [verification record](../documentation-status.md).
 
 The synthetic demo blocks outbound requests. Source inspection and supplied-record imports do not establish successful live Google Books/Hardcover searches or cover downloads.
+
+The book detail response includes the date each file was added and its size when the file is readable. The details page displays both beside the filename.

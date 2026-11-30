@@ -82,28 +82,12 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/books/:id/edit',
     name: 'books-id-edit',
-    component: () => import('~/pages/books/[id]/edit.vue'),
-    meta: userOnly,
-    beforeEnter: async (to) => {
-      const auth = useAuth();
-      await auth.fetchSession();
-
-      const bookId = String(to.params.id || '');
-      if (!bookId) return { path: '/', replace: true };
-
-      try {
-        const res = await $fetch<{
-          success?: boolean;
-          data?: { book?: { canEdit?: boolean } };
-        }>(`/api/books/${encodeURIComponent(bookId)}`, { method: 'GET' });
-
-        if (!res.data?.book?.canEdit) {
-          return { path: '/', replace: true };
-        }
-      } catch {
-        return { path: '/', replace: true };
-      }
-    },
+    redirect: (to) => ({
+      name: 'books-id',
+      params: to.params,
+      query: { ...to.query, edit: '1' },
+      hash: to.hash,
+    }),
   },
   {
     path: '/books/:id/read',

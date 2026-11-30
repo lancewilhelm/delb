@@ -145,6 +145,7 @@ function createPalette() {
     searchPaletteOptions,
     themesList: [{ name: 'paper' }, { name: 'night' }],
     fontFamilyOptions: ['Nunito'],
+    bookTitleFonts: ['interface', 'PT Serif', 'Noto Serif'],
     COVER_GLOSS_OPTIONS,
     DEFAULT_APPEARANCE_CONTRAST: 100,
     MIN_APPEARANCE_CONTRAST: 50,

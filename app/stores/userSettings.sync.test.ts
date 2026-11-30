@@ -7,6 +7,7 @@ import { transformSync } from 'esbuild';
 import { createPinia, defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { normalizeCustomTheme } from '../utils/customTheme';
+import { normalizeBookTitleFont } from '../utils/fontFamilies';
 import {
   DEFAULT_APPEARANCE_CONTRAST,
   normalizeAppearanceContrast,
@@ -58,6 +59,7 @@ function createStore(
     normalizeCustomTheme,
     DEFAULT_APPEARANCE_CONTRAST,
     normalizeAppearanceContrast,
+    normalizeBookTitleFont,
     defaultThemePreference,
     normalizeThemePreference,
     defaultDashboardSettings,

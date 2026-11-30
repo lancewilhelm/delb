@@ -221,9 +221,9 @@ test('pour speed is a 1–10 level; 5 keeps the default pour', () => {
   assert.equal(pourTimeScale(1), 5, 'the slowest takes five times as long');
 });
 
-test('pile pour mode preserves the saved speed and defaults to staggered', () => {
-  assert.equal(normalizeDashboardSettings({}).pilePourMode, 'staggered');
-  for (const mode of ['together', 'none']) {
+test('pile pour mode preserves the saved speed and defaults to no pour', () => {
+  assert.equal(normalizeDashboardSettings({}).pilePourMode, 'none');
+  for (const mode of ['staggered', 'together']) {
     const settings = normalizeDashboardSettings({
       pilePourMode: mode,
       pourSpeed: 8,
@@ -233,7 +233,7 @@ test('pile pour mode preserves the saved speed and defaults to staggered', () =>
   }
   assert.equal(
     normalizeDashboardSettings({ pilePourMode: 'invalid' }).pilePourMode,
-    'staggered',
+    'none',
   );
 });
 

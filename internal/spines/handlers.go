@@ -448,7 +448,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 		}
 		stale := s.existingAbsPaths(prevOrigPath)
 
-		return storage.WriteBookSpineFiles(r.Context(), s.db, s.libraryDir, bookID, absDir, files, stale, func(opID string) error {
+		return storage.WriteBookAssetFiles(r.Context(), s.db, s.libraryDir, bookID, absDir, files, stale, func(opID string) error {
 			tx, err := s.db.BeginTx(r.Context(), nil)
 			if err != nil {
 				return err

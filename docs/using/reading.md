@@ -2,6 +2,12 @@
 
 Sign in and open a visible book's detail page. Reading status, ratings, reviews, notes, position, and progress belong to your account, even when the book is shared.
 
+Use **Book** below the jacket for the description, edition details, files, and copies. **My reading** shows your progress history, dates, rating, review, notes, and shelves. A book marked **Reading** opens in **My reading**. You can read, download, share, change status, or log progress from either view.
+
+Editors can select **Edit**, after **Share** in the book's actions, to change catalog fields in place. **Save** applies the draft. **Cancel** lets you discard it or keep editing. Personal reading actions save independently. Under **Files and copies**, **Add a format** attaches a file and **Replace** changes the selected file in the same format. Both ask for confirmation.
+
+Choose **Settings → Appearance → Font → Book title font** to use PT Serif or Noto Serif for titles on the details page. You can also search for **book title font** in the command palette. The default follows your interface font.
+
 ## Read an EPUB
 
 1. Open a book with an EPUB file.
@@ -31,7 +37,7 @@ Scroll continuously between pages, use the page controls to jump, and use the pl
 
 ## Mark available copies
 
-On the book details page, select **Physical** or **Audiobook** under **Copies**. Editors and Admins can change these marks. Everyone who can see the book sees the same marks. An unmarked copy does not mean that no copy exists. These marks do not add files or audiobook playback.
+On the book details page, use the physical copy and audiobook copy switches under **Files and copies**. Editors and Admins can change these marks. Everyone who can see the book sees the same marks. An unmarked copy does not mean that no copy exists. These marks do not add files or audiobook playback.
 
 To update several books, select them in **Books**, then choose **Actions → Set copies**. For each copy type, choose **Mark available**, **Clear mark**, or **Leave unchanged**, then select **Apply**. Delb reports how many books it skipped because you could not edit them.
 
@@ -99,13 +105,13 @@ Print the downloaded PNG at **100% / Actual size** (turn off "Fit to page"). The
 
 ## Write a review and keep notes
 
-The book detail page has a **Review** and a **Notes** section under **Rating**. Only you can see them.
+Open **My reading** to find **Review** beside your rating and **Notes** below your progress. Only you can see them. Enter an optional page number when adding a note to include the page reference in its text.
 
 1. Select **Write a review**, or select your existing review to edit it.
 2. Select **Contains spoilers** if the review reveals the plot. Delb then hides the review until you select **Show review with spoilers**.
 3. Select **Save**. To remove the review, clear the text and save.
 
-A book has one review per reader and can have several notes. Select **Add a private note** to add one. Each note has **Edit** and **Delete** links. A note is a good place for details such as who borrowed the book. If saving fails, the editor keeps your draft for retry.
+A book has one review per reader and can have several notes. Select **Add note** to add one. Each note has **Edit** and **Delete** links. A note is a good place for details such as who borrowed the book. If saving fails, the editor keeps your draft for retry.
 
 To bring reviews and notes from Goodreads, see [import from Goodreads](import-goodreads.md).
 
