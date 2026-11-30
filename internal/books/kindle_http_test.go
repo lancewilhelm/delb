@@ -2,6 +2,7 @@ package books_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -232,4 +234,66 @@ func TestKindleSendToKindle(t *testing.T) {
 	site.do("POST", "/kindle/books/visible/send", formType, "fileId=visible-file", "https://elsewhere.example.invalid", kindleAgent, 403)
 	site.signOut()
 	site.do("GET", "/api/kindle", "", "", "", "", 401)
+}
+
+func TestKindleReadingFormsChangeTheReadersData(t *testing.T) {
+	site := newKindleSite(t, nil)
+	reading := func() (status, rating string) {
+		t.Helper()
+		_, body := site.do("GET", "/api/books/visible", "", "", "", "", 200)
+		var book struct {
+			Data struct {
+				Book struct {
+					UserStatus *string `json:"userStatus"`
+					UserRating *int    `json:"userRating"`
+				} `json:"book"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(body), &book); err != nil {
+			t.Fatal(err)
+		}
+		if book.Data.Book.UserStatus != nil {
+			status = *book.Data.Book.UserStatus
+		}
+		if book.Data.Book.UserRating != nil {
+			rating = strconv.Itoa(*book.Data.Book.UserRating)
+		}
+		return status, rating
+	}
+
+	header := site.post("/kindle/books/visible/status", url.Values{"status": {"reading"}}, 303)
+	if header.Get("Location") != "/kindle/books/visible?done=status" {
+		t.Fatalf("status form redirected to %q", header.Get("Location"))
+	}
+	site.post("/kindle/books/visible/rating", url.Values{"rating": {"7"}}, 303)
+	if status, rating := reading(); status != "reading" || rating != "7" {
+		t.Fatalf("after the forms the API reports status %q and rating %q", status, rating)
+	}
+	html := site.page("/kindle/books/visible?done=status", 200)
+	if !strings.Contains(html, "Your status is saved.") || !strings.Contains(html, "★★★½") {
+		t.Fatalf("book page does not show the saved reading data:\n%s", html)
+	}
+
+	// Forms from another site, bad values, and hidden books change nothing.
+	site.do("POST", "/kindle/books/visible/status", formType, "status=finished", "https://elsewhere.example.invalid", kindleAgent, 403)
+	site.do("POST", "/kindle/books/visible/rating", formType, "rating=2", "", kindleAgent, 403)
+	site.post("/kindle/books/visible/status", url.Values{"status": {"lost"}}, 400)
+	site.post("/kindle/books/visible/rating", url.Values{"rating": {"11"}}, 400)
+	site.post("/kindle/books/hidden/status", url.Values{"status": {"reading"}}, 404)
+	site.post("/kindle/books/hidden/rating", url.Values{"rating": {"4"}}, 404)
+	if status, rating := reading(); status != "reading" || rating != "7" {
+		t.Fatalf("rejected forms changed the data: status %q, rating %q", status, rating)
+	}
+	var hidden int
+	if err := site.db.QueryRowContext(t.Context(), `SELECT
+		(SELECT COUNT(*) FROM user_book_status WHERE book_id = 'hidden') +
+		(SELECT COUNT(*) FROM book_ratings WHERE book_id = 'hidden')`).Scan(&hidden); err != nil || hidden != 0 {
+		t.Fatalf("hidden book has %d reading rows (err %v)", hidden, err)
+	}
+
+	site.post("/kindle/books/visible/status", url.Values{"status": {""}}, 303)
+	site.post("/kindle/books/visible/rating", url.Values{"rating": {"0"}}, 303)
+	if status, rating := reading(); status != "" || rating != "" {
+		t.Fatalf("clearing left status %q and rating %q", status, rating)
+	}
 }

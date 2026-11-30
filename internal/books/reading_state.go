@@ -73,44 +73,36 @@ func (s *Service) handlePostRating(w http.ResponseWriter, r *http.Request) {
 		rating = &v
 	}
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
-	if err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/rating vis failed", "Failed to set rating", err)
+	if err := s.setBookRating(r.Context(), userID, bookID, rating); err != nil {
+		s.writeErrWithFallback(w, "POST /api/books/{id}/rating failed", "Failed to set rating", err)
 		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"rating": rating},
+	})
+}
+
+// setBookRating stores the reader's rating of a visible book in half stars
+// (1 to 10), or clears it when rating is nil.
+func (s *Service) setBookRating(ctx context.Context, userID, bookID string, rating *int) error {
+	visible, err := isBookVisibleToUser(ctx, s.db, userID, bookID)
+	if err != nil {
+		return err
 	}
 	if !visible {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
-		return
+		return httpapi.NewError(http.StatusNotFound, "Book not found")
 	}
-
 	if rating == nil {
-		if _, err := s.db.ExecContext(r.Context(), `
-			DELETE FROM book_ratings WHERE book_id = ? AND user_id = ?
-		`, bookID, userID); err != nil {
-			s.writeErrWithFallback(w, "POST /api/books/{id}/rating delete failed", "Failed to set rating", err)
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data":    map[string]any{"rating": nil},
-		})
-		return
+		_, err = s.db.ExecContext(ctx, `DELETE FROM book_ratings WHERE book_id = ? AND user_id = ?`, bookID, userID)
+		return err
 	}
-
-	now := time.Now().UTC().Unix()
-	if _, err := s.db.ExecContext(r.Context(), `
+	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO book_ratings (user_id, book_id, rating, updated_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(user_id, book_id) DO UPDATE SET rating = excluded.rating, updated_at = excluded.updated_at
-	`, userID, bookID, *rating, now); err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/rating upsert failed", "Failed to set rating", err)
-		return
-	}
-
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data":    map[string]any{"rating": *rating},
-	})
+	`, userID, bookID, *rating, time.Now().UTC().Unix())
+	return err
 }
 
 // GET /api/books/{id}/status

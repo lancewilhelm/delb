@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/kindle"
@@ -82,8 +83,19 @@ type kindleSendForm struct {
 	Files      []kindleFile
 }
 
+// kindleOption is one choice in a form, with the reader's current value marked.
+type kindleOption struct {
+	Value, Label string
+	Current      bool
+}
+
 type kindleBookPage struct {
 	Card         kindleCard
+	StatusURL    string
+	Statuses     []kindleOption
+	RatingURL    string
+	Ratings      []kindleOption
+	Rating       string // the reader's rating as stars, or ""
 	Series       string
 	Description  []string
 	Genres, Tags string
@@ -93,6 +105,24 @@ type kindleBookPage struct {
 }
 
 const kindlePageSize = 12
+
+// kindleStatuses are the reading statuses in the full app's order.
+var kindleStatuses = []struct{ value, label string }{
+	{"", "No status"},
+	{"to_be_read", "To be read"},
+	{"reading", "Reading"},
+	{"finished", "Finished"},
+	{"dnf", "DNF"},
+}
+
+// kindleStars writes a rating in half stars (1 to 10) as stars.
+func kindleStars(halfStars int) string {
+	stars := strings.Repeat("★", halfStars/2)
+	if halfStars%2 == 1 {
+		stars += "½"
+	}
+	return stars
+}
 
 // kindleSorts are the Books page orders, a subset of the full app's sorts.
 var kindleSorts = []struct {
@@ -351,9 +381,9 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 	page := kindleBookPage{Card: cards[0]}
 
 	var (
-		description, published, series, publisher, genres, tags sql.NullString
-		pages                                                   sql.NullInt64
-		seriesIndex                                             sql.NullFloat64
+		description, published, series, publisher, genres, tags, status sql.NullString
+		pages, rating                                                   sql.NullInt64
+		seriesIndex                                                     sql.NullFloat64
 	)
 	err = s.db.QueryRowContext(ctx, `
 		SELECT b.description, b.published, b.pages, s.name, b.series_index, p.name,
@@ -362,13 +392,16 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 				WHERE bg.book_id = b.id ORDER BY g.name)),
 			(SELECT group_concat(name, ', ') FROM (
 				SELECT t.name FROM book_tags bt JOIN tags t ON t.id = bt.tag_id
-				WHERE bt.book_id = b.id ORDER BY t.name))
+				WHERE bt.book_id = b.id ORDER BY t.name)),
+			ubs.status, br.rating
 		FROM books b
 		JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
 		LEFT JOIN series s ON s.id = b.series_id
 		LEFT JOIN publishers p ON p.id = b.publisher_id
+		LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = vb.user_id
+		LEFT JOIN book_ratings br ON br.book_id = b.id AND br.user_id = vb.user_id
 		WHERE b.id = ?
-	`, userID, id).Scan(&description, &published, &pages, &series, &seriesIndex, &publisher, &genres, &tags)
+	`, userID, id).Scan(&description, &published, &pages, &series, &seriesIndex, &publisher, &genres, &tags, &status, &rating)
 	if err != nil {
 		return "", nil, err
 	}
@@ -377,6 +410,21 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 		if seriesIndex.Valid {
 			page.Series += ", book " + strconv.FormatFloat(seriesIndex.Float64, 'f', -1, 64)
 		}
+	}
+	page.StatusURL, page.RatingURL = page.Card.Link+"/status", page.Card.Link+"/rating"
+	for _, option := range kindleStatuses {
+		page.Statuses = append(page.Statuses, kindleOption{
+			Value: option.value, Label: option.label, Current: option.value == status.String,
+		})
+	}
+	page.Ratings = []kindleOption{{Value: "0", Label: "No rating", Current: rating.Int64 == 0}}
+	for half := 1; half <= 10; half++ {
+		page.Ratings = append(page.Ratings, kindleOption{
+			Value: strconv.Itoa(half), Label: kindleStars(half), Current: int64(half) == rating.Int64,
+		})
+	}
+	if rating.Valid {
+		page.Rating = kindleStars(int(rating.Int64))
 	}
 	page.Description = plainParagraphs(description.String)
 	page.Genres, page.Tags = genres.String, tags.String
@@ -418,6 +466,37 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 		page.Send = &send
 	}
 	return page.Card.Title, page, nil
+}
+
+// kindleSaveStatus changes the reader's status through the same transition
+// as POST /api/books/{id}/status, which also keeps the reading dates and the
+// To be read queue in order.
+func (s *Service) kindleSaveStatus(r *http.Request, userID string) (kindleNotice, error) {
+	var change statusChange
+	change.statusSet = true
+	if value := r.PostForm.Get("status"); value != "" {
+		if !isValidBookStatus(value) {
+			return "", httpapi.NewError(http.StatusBadRequest, "Choose a reading status")
+		}
+		change.status = &value
+	}
+	result, err := transitionBookStatuses(r.Context(), s.db, userID, []string{r.PathValue("id")}, change, time.Now())
+	if err == nil && len(result.rows) == 0 {
+		err = httpapi.NewError(http.StatusNotFound, "Book not found")
+	}
+	return kindleStatusSaved, err
+}
+
+func (s *Service) kindleSaveRating(r *http.Request, userID string) (kindleNotice, error) {
+	halfStars, err := strconv.Atoi(r.PostForm.Get("rating"))
+	if err != nil || halfStars < 0 || halfStars > 10 {
+		return "", httpapi.NewError(http.StatusBadRequest, "Choose a rating")
+	}
+	var rating *int
+	if halfStars > 0 {
+		rating = &halfStars
+	}
+	return kindleRatingSaved, s.setBookRating(r.Context(), userID, r.PathValue("id"), rating)
 }
 
 func (s *Service) kindleSend(r *http.Request, userID string) (kindleNotice, error) {

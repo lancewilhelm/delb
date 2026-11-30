@@ -73,10 +73,16 @@ type kindleForm struct {
 // kindleNotice is the confirmation that a book page shows after a form.
 type kindleNotice string
 
-const kindleSent kindleNotice = "sent"
+const (
+	kindleSent        kindleNotice = "sent"
+	kindleStatusSaved kindleNotice = "status"
+	kindleRatingSaved kindleNotice = "rating"
+)
 
 var kindleNotices = map[kindleNotice]string{
-	kindleSent: kindleAccepted,
+	kindleSent:        kindleAccepted,
+	kindleStatusSaved: "Your status is saved.",
+	kindleRatingSaved: "Your rating is saved.",
 }
 
 var kindleBookRoute = kindlePage{"GET /kindle/books/{id}", "book", "books", (*Service).loadKindleBook}
@@ -91,6 +97,8 @@ var kindlePages = []kindlePage{
 }
 
 var kindleForms = []kindleForm{
+	{"POST /kindle/books/{id}/status", (*Service).kindleSaveStatus},
+	{"POST /kindle/books/{id}/rating", (*Service).kindleSaveRating},
 	{"POST /kindle/books/{id}/send", (*Service).kindleSend},
 }
 

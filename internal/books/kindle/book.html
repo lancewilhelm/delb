@@ -39,6 +39,31 @@
     display: flex;
     flex-wrap: wrap;
   }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .choices .button {
+    margin: 0 8px 8px 0;
+  }
+  .rating {
+    margin-top: 14px;
+  }
+  .rating-row {
+    display: flex;
+  }
+  .rating-row select {
+    flex: 1 1 auto;
+    width: auto;
+    margin-right: 8px;
+  }
+  .stars {
+    letter-spacing: 0.08em;
+  }
+  #my-reading + .choices,
+  .masthead + .book-section {
+    margin-bottom: 24px;
+  }
   .prose p {
     margin-bottom: 12px;
     line-height: 1.6;
@@ -113,6 +138,37 @@
       >{{ end }}
     </div>
   </div>
+</section>
+
+<section class="book-section" aria-labelledby="my-reading">
+  <h2 id="my-reading">My reading</h2>
+  <form class="choices" method="post" action="{{ .StatusURL }}">
+    {{ range .Statuses }}<button
+      class="button"
+      type="submit"
+      name="status"
+      value="{{ .Value }}"
+      aria-pressed="{{ if .Current }}true{{ else }}false{{ end }}"
+    >
+      {{ .Label }}</button
+    >{{ end }}
+  </form>
+  <form class="rating" method="post" action="{{ .RatingURL }}">
+    <label for="rating"
+      >Your rating{{ if .Rating }}: <span class="stars">{{ .Rating }}</span>{{
+      end }}</label
+    >
+    <div class="rating-row">
+      <select id="rating" name="rating">
+        {{ range .Ratings }}
+        <option value="{{ .Value }}" {{ if .Current }}selected{{ end }}>
+          {{ .Label }}
+        </option>
+        {{ end }}
+      </select>
+      <button class="button primary" type="submit">Save rating</button>
+    </div>
+  </form>
 </section>
 
 {{ range .Description }}
