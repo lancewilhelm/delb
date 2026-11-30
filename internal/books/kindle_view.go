@@ -29,6 +29,31 @@ type kindleView struct {
 // kindleNav names the top navigation item that a page belongs to.
 type kindleNav string
 
+// kindleNavItems mirror the full app's main views that the Kindle view has.
+var kindleNavItems = []struct {
+	nav               kindleNav
+	label, href, icon string
+}{
+	{"home", "Home", "/kindle", "house"},
+	{"books", "Books", "/kindle/books", "book"},
+	{"to-be-read", "To be read", "/kindle/to-be-read", "list-ordered"},
+	{"shelves", "Shelves", "/kindle/shelves", "library"},
+}
+
+type kindleNavLink struct {
+	Label, Href, Icon string
+	Current           bool
+}
+
+// NavLinks lists the top navigation with the page's own item marked.
+func (v kindleView) NavLinks() []kindleNavLink {
+	links := make([]kindleNavLink, len(kindleNavItems))
+	for i, item := range kindleNavItems {
+		links[i] = kindleNavLink{Label: item.label, Href: item.href, Icon: item.icon, Current: item.nav == v.Nav}
+	}
+	return links
+}
+
 // kindlePage is a GET route of the Kindle view. load returns the page title
 // and the model for the page template.
 type kindlePage struct {
@@ -54,21 +79,31 @@ var kindleNotices = map[kindleNotice]string{
 	kindleSent: kindleAccepted,
 }
 
-var kindleBookPage = kindlePage{"GET /kindle/books/{id}", "book", "", (*Service).kindleBook}
+var kindleBookRoute = kindlePage{"GET /kindle/books/{id}", "book", "books", (*Service).loadKindleBook}
 
 var kindlePages = []kindlePage{
-	{"GET /kindle", "library", "", (*Service).kindleLibrary},
-	kindleBookPage,
+	{"GET /kindle", "home", "home", (*Service).loadKindleHome},
+	{"GET /kindle/books", "books", "books", (*Service).loadKindleBooks},
+	kindleBookRoute,
+	{"GET /kindle/to-be-read", "to_be_read", "to-be-read", (*Service).loadKindleQueue},
+	{"GET /kindle/shelves", "shelves", "shelves", (*Service).loadKindleShelves},
+	{"GET /kindle/shelves/{id}", "shelf", "shelves", (*Service).loadKindleShelf},
 }
 
 var kindleForms = []kindleForm{
 	{"POST /kindle/books/{id}/send", (*Service).kindleSend},
 }
 
-var kindleTemplates = parseKindleTemplates("sign_in", "error", "library", "book")
+var kindleTemplates = func() map[string]*template.Template {
+	names := []string{"sign_in", "error"}
+	for _, page := range kindlePages {
+		names = append(names, page.template)
+	}
+	return parseKindleTemplates(names...)
+}()
 
 func parseKindleTemplates(names ...string) map[string]*template.Template {
-	layout := template.Must(template.ParseFS(kindleFS, "kindle/layout.html"))
+	layout := template.Must(template.New("layout.html").Funcs(template.FuncMap{"icon": kindleIcon}).ParseFS(kindleFS, "kindle/layout.html"))
 	out := make(map[string]*template.Template, len(names))
 	for _, name := range names {
 		out[name] = template.Must(template.Must(layout.Clone()).ParseFS(kindleFS, "kindle/"+name+".html"))
@@ -97,7 +132,7 @@ func (s *Service) registerKindleRoutes(mux *http.ServeMux) {
 func (s *Service) renderKindle(w http.ResponseWriter, r *http.Request, status int, name string, view kindleView) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.WriteHeader(status)
 	if err := kindleTemplates[name].ExecuteTemplate(w, "layout.html", view); err != nil {
 		s.logger.ErrorContext(r.Context(), "render Kindle view", "error", err)
@@ -175,7 +210,7 @@ func (s *Service) handleKindleForm(w http.ResponseWriter, r *http.Request, form 
 	var requestError *httpapi.HTTPError
 	switch {
 	case errors.As(err, &requestError):
-		s.serveKindlePage(w, r, session, kindleBookPage, requestError.Status, requestError.Message)
+		s.serveKindlePage(w, r, session, kindleBookRoute, requestError.Status, requestError.Message)
 	case err != nil:
 		s.kindlePageError(w, r, session, err)
 	default:
@@ -202,4 +237,26 @@ func (s *Service) kindlePageError(w http.ResponseWriter, r *http.Request, sessio
 		s.logger.ErrorContext(r.Context(), "Kindle view request failed", "error", err)
 		s.renderKindleError(w, r, session, http.StatusInternalServerError, "Delb could not load this page")
 	}
+}
+
+// kindleIcons are Lucide icons, the set that the full app uses.
+var kindleIcons = map[string]string{
+	"house":         `<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`,
+	"book":          `<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>`,
+	"list-ordered":  `<path d="M11 5h10m-10 7h10m-10 7h10M4 4h1v5M4 9h2m.5 11H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02"/>`,
+	"library":       `<path d="m16 6l4 14M12 6v14M8 8v12M4 4v16"/>`,
+	"search":        `<path d="m21 21l-4.34-4.34"/><circle cx="11" cy="11" r="8"/>`,
+	"download":      `<path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10l5 5l5-5"/>`,
+	"send":          `<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11zm7.318-19.539l-10.94 10.939"/>`,
+	"chevron-left":  `<path d="m15 18l-6-6l6-6"/>`,
+	"chevron-right": `<path d="m9 18l6-6l-6-6"/>`,
+	"monitor":       `<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8m-4-4v4"/>`,
+}
+
+func kindleIcon(name string) template.HTML {
+	body, ok := kindleIcons[name]
+	if !ok {
+		panic("unknown Kindle view icon " + name)
+	}
+	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`)
 }

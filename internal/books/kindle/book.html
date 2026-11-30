@@ -1,13 +1,153 @@
-{{ define "content" }} {{ if .Book.Authors }}
-<p>{{ .Book.Authors }}</p>
-{{ end }} {{ if .SendFiles }}
-<section>
-  <h2>Send to Kindle</h2>
-  {{ if .MailEnabled }}
-  <form method="post" action="{{ .SendURL }}">
+{{ define "content" }}
+<style>
+  .masthead {
+    display: flex;
+    align-items: flex-end;
+    margin: 8px 0 24px;
+  }
+  .jacket {
+    flex: none;
+    width: 38%;
+    max-width: 260px;
+    margin-right: 22px;
+  }
+  .mast-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .series {
+    margin-bottom: 4px;
+    font-size: 17px;
+    font-style: italic;
+  }
+  .mast-text h1 {
+    margin-bottom: 8px;
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    overflow-wrap: break-word;
+  }
+  .authors {
+    margin-bottom: 14px;
+  }
+  .actions a,
+  .actions form {
+    margin: 0 8px 8px 0;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .prose p {
+    margin-bottom: 12px;
+    line-height: 1.6;
+  }
+  .topics {
+    margin: 4px 0 8px;
+  }
+  .topics span {
+    color: #444;
+  }
+  .book-section {
+    margin-top: 30px;
+  }
+  .book-section h2 {
+    margin-bottom: 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #1b1b1b;
+    font-size: 21px;
+    font-weight: 600;
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .facts div {
+    min-width: 40%;
+    margin: 0 24px 14px 0;
+  }
+  .facts dt {
+    color: #444;
+    font-size: 16px;
+  }
+  .book-form label {
+    margin-top: 12px;
+  }
+  .book-form .button {
+    margin-top: 16px;
+  }
+  .note {
+    margin-top: 12px;
+    color: #444;
+    font-size: 17px;
+  }
+  @media (max-width: 420px) {
+    .masthead {
+      display: block;
+    }
+    .jacket {
+      width: 55%;
+      margin: 0 0 18px;
+    }
+  }
+</style>
+<section class="masthead" aria-label="Book">
+  <div class="jacket">{{ template "cover" .Card }}</div>
+  <div class="mast-text">
+    {{ if .Series }}
+    <p class="series">{{ .Series }}</p>
+    {{ end }}
+    <h1>{{ .Card.Title }}</h1>
+    {{ if .Card.Authors }}
+    <p class="authors">{{ .Card.Authors }}</p>
+    {{ end }} {{ with .Card.Progress }}
+    <span class="progress"><span style="width: {{ . }}%"></span></span>
+    <p class="card-meta">{{ . }}% read</p>
+    {{ end }}
+    <div class="actions">
+      {{ range .Files }}<a class="button primary" href="{{ .Download }}"
+        >{{ icon "download" }}{{ .Label }}</a
+      >{{ end }} {{ if .Send }}<a class="button" href="#send-to-kindle"
+        >{{ icon "send" }}Send to Kindle</a
+      >{{ end }}
+    </div>
+  </div>
+</section>
+
+{{ range .Description }}
+<div class="prose"><p>{{ . }}</p></div>
+{{ end }} {{ if or .Genres .Tags }}
+<p class="topics">
+  {{ .Genres }}{{ if and .Genres .Tags }} · {{ end }}{{ if .Tags }}<span
+    >Tagged</span
+  >
+  {{ .Tags }}{{ end }}
+</p>
+{{ end }} {{ if .Facts }}
+<section class="book-section" aria-labelledby="edition">
+  <h2 id="edition">This edition</h2>
+  <dl class="facts">
+    {{ range .Facts }}
+    <div>
+      <dt>{{ .Label }}</dt>
+      <dd>{{ .Value }}</dd>
+    </div>
+    {{ end }}
+  </dl>
+</section>
+{{ end }} {{ with .Send }}
+<section
+  class="book-section"
+  id="send-to-kindle"
+  aria-labelledby="send-heading"
+>
+  <h2 id="send-heading">Send to Kindle</h2>
+  {{ if .Enabled }}
+  <form class="book-form" method="post" action="{{ .URL }}">
     <label for="fileId">Book file</label>
     <select id="fileId" name="fileId">
-      {{ range .SendFiles }}
+      {{ range .Files }}
       <option value="{{ .ID }}">{{ .Label }}</option>
       {{ end }}
     </select>
@@ -21,19 +161,14 @@
       value="{{ .Email }}"
       placeholder="name@kindle.com"
     />
-    <button type="submit">Send book</button>
+    <button class="button primary" type="submit">
+      {{ icon "send" }}Send book
+    </button>
   </form>
   {{ else }}
-  <p>This Delb server has not configured Send to Kindle.</p>
+  <p class="note">This Delb server has not configured Send to Kindle.</p>
   {{ end }}
 </section>
-{{ end }} {{ if .Files }}
-<section class="links">
-  <h2>Download</h2>
-  {{ range .Files }}<a href="{{ .Download }}">{{ .Label }}</a>{{ end }}
-</section>
-{{ else }}
-<p>This book has no ebook file.</p>
-{{ end }}
-<nav class="links"><a href="/kindle">Back to library</a></nav>
-{{ end }}
+{{ end }} {{ if not .Files }}
+<p class="note">This book has no ebook file.</p>
+{{ end }} {{ end }}

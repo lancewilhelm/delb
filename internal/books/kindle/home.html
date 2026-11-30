@@ -1,0 +1,97 @@
+{{ define "content" }}
+<style>
+  .hero {
+    padding: 12px 0 4px;
+  }
+  .hero-count {
+    line-height: 1;
+  }
+  .hero-count strong {
+    font-size: 88px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+  }
+  .hero-count span {
+    margin-left: 8px;
+    color: #444;
+    font-size: 26px;
+  }
+  .hero-facts {
+    margin: 12px 0 18px;
+    color: #444;
+  }
+  .reading li {
+    margin-bottom: 18px;
+  }
+  .reading a {
+    display: flex;
+    align-items: center;
+    text-decoration: none;
+  }
+  .reading .reading-cover {
+    flex: none;
+    width: 112px;
+    margin-right: 18px;
+  }
+  .reading .reading-text {
+    flex: 1 1 auto;
+  }
+  .reading .queue-title {
+    margin-bottom: 4px;
+  }
+</style>
+<h1 class="sr-only">Home</h1>
+<section class="hero" aria-label="Library">
+  <p class="hero-count">
+    <strong>{{ .Total }}</strong
+    ><span>{{ if eq .Total 1 }}book{{ else }}books{{ end }}</span>
+  </p>
+  <p class="hero-facts">{{ .Facts }}</p>
+  <a class="button primary" href="/kindle/books">Browse all books</a>
+</section>
+
+{{ if .Reading }}
+<section aria-labelledby="home-reading">
+  <div class="section-head">
+    <h2 id="home-reading">Currently reading</h2>
+  </div>
+  <ul class="reading">
+    {{ range .Reading }}
+    <li>
+      <a href="{{ .Link }}"
+        ><span class="reading-cover">{{ template "cover" . }}</span
+        ><span class="reading-text"
+          ><span class="queue-title">{{ .Title }}</span>{{ if .Authors }}<span
+            class="card-meta"
+            >{{ .Authors }}</span
+          >{{ end }}{{ with .Progress }}<span class="progress"
+            ><span style="width: {{ . }}%"></span></span
+          ><span class="card-meta">{{ . }}% read</span>{{ end }}</span
+        ></a
+      >
+    </li>
+    {{ end }}
+  </ul>
+</section>
+{{ end }} {{ if .UpNext }}
+<section aria-labelledby="home-next">
+  <div class="section-head">
+    <h2 id="home-next">Up next</h2>
+    <a href="/kindle/to-be-read">Open queue</a>
+  </div>
+  {{ template "queue" .UpNext }}
+</section>
+{{ end }} {{ if .Recent }}
+<section aria-labelledby="home-recent">
+  <div class="section-head">
+    <h2 id="home-recent">Recently added</h2>
+    <a href="/kindle/books">View all</a>
+  </div>
+  {{ template "grid" .Recent }}
+</section>
+{{ else }}
+<p class="empty">
+  Your library has no books yet. Add books in the full app, then open this page
+  again.
+</p>
+{{ end }} {{ end }}

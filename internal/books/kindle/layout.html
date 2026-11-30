@@ -3,103 +3,473 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{{ .Title }} · Delb</title>
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>{{ if .Title }}{{ .Title }} · {{ end }}Delb</title>
     <style>
+      /* E Ink first: one light palette from Delb's default theme on white
+         paper, no motion, no hover-only controls, and nothing fixed. The
+         CSS avoids variables, gap on flex, aspect-ratio, and :has so that
+         older Kindle browsers lay it out the same way. */
+      html {
+        background: #fff;
+        color: #1b1b1b;
+        -webkit-text-size-adjust: 100%;
+      }
       body {
-        background: white;
-        color: black;
-        font: 18px/1.45 sans-serif;
-        margin: 0 auto;
-        max-width: 40em;
-        padding: 1em;
-      }
-      header,
-      nav,
-      form,
-      section {
-        margin-bottom: 1em;
-      }
-      header {
-        border-bottom: 2px solid black;
-        padding-bottom: 0.5em;
-      }
-      h1 {
-        font-size: 1.5em;
-        line-height: 1.2;
-      }
-      h2 {
-        font-size: 1.15em;
+        margin: 0;
+        font:
+          18px/1.5 Geist,
+          'Amazon Ember',
+          'Helvetica Neue',
+          Helvetica,
+          Arial,
+          sans-serif;
       }
       a {
-        color: #142f59;
+        color: inherit;
       }
-      a,
-      button,
-      input,
-      select {
-        padding: 0.5em;
-      }
-      button,
-      input,
-      select {
-        font: inherit;
-        max-width: 100%;
-        border: 1px solid black;
-      }
-      button {
-        background: black;
-        color: white;
-      }
-      input,
-      select,
-      label {
-        display: block;
-        margin-bottom: 0.5em;
-      }
-      input {
-        box-sizing: border-box;
-        width: 100%;
-      }
-      ul {
+      h1,
+      h2,
+      p,
+      ol,
+      ul,
+      dl,
+      dd {
+        margin: 0;
         padding: 0;
+      }
+      ol,
+      ul {
         list-style: none;
       }
-      li {
-        border-bottom: 1px solid #777;
-        padding: 0.5em 0;
+      a:focus,
+      button:focus,
+      input:focus,
+      select:focus {
+        outline: 3px solid #1b1b1b;
+        outline-offset: 2px;
       }
-      li a {
-        display: block;
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
       }
-      li span {
-        display: block;
-        padding: 0 0.5em 0.25em;
+      .icon {
+        flex: none;
+        vertical-align: middle;
       }
-      .alert {
-        border: 2px solid black;
-        padding: 0.5em;
+
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 16px;
+        border-bottom: 1px solid #1b1b1b;
       }
-      .links a {
+      .wordmark {
         display: inline-block;
+        padding: 4px 0;
+        font-size: 30px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+        text-decoration: none;
+      }
+      .top-actions {
+        display: flex;
+        align-items: center;
+      }
+      .top-actions form,
+      .top-actions a {
+        margin-left: 8px;
+      }
+      .tabs {
+        display: flex;
+        border-bottom: 1px solid #1b1b1b;
+      }
+      .tabs a {
+        display: flex;
+        flex: 1 1 auto;
+        align-items: center;
+        justify-content: center;
+        min-height: 52px;
+        padding: 0 8px;
+        font-size: 17px;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .tabs a .icon {
+        margin-right: 6px;
+      }
+      .tabs a[aria-current='page'] {
+        background: #e2e2e2;
+        box-shadow: inset 0 -4px 0 #1b1b1b;
+        font-weight: 600;
+      }
+      main {
+        box-sizing: border-box;
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 16px 16px 40px;
+      }
+      .footer {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 14px 16px 32px;
+        border-top: 1px solid #bbb;
+        color: #444;
+        font-size: 16px;
+      }
+
+      .button {
+        display: inline-flex;
+        box-sizing: border-box;
+        align-items: center;
+        justify-content: center;
+        min-height: 48px;
+        padding: 0 16px;
+        border: 1px solid #1b1b1b;
+        border-radius: 8px;
+        background: #fff;
+        color: #1b1b1b;
+        font: inherit;
+        font-size: 17px;
+        font-weight: 500;
+        line-height: 1.2;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .button .icon {
+        margin-right: 8px;
+      }
+      .button.primary,
+      .button[aria-pressed='true'] {
+        background: #1b1b1b;
+        color: #fff;
+      }
+      .button.small {
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 16px;
+      }
+      .flash {
+        margin: 0 0 16px;
+        padding: 12px 14px;
+        border: 2px solid #1b1b1b;
+        border-radius: 8px;
+      }
+      .flash.error {
+        border-color: #883333;
+        color: #883333;
+      }
+      label {
+        display: block;
+        margin: 0 0 6px;
+        font-weight: 500;
+      }
+      input,
+      select {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 48px;
+        margin: 0;
+        padding: 0 12px;
+        border: 1px solid #555;
+        border-radius: 8px;
+        background: #fff;
+        color: #1b1b1b;
+        font: inherit;
+      }
+
+      .page-title {
+        margin: 8px 0 2px;
+        font:
+          400 40px/1.15 'PT Serif',
+          'Noto Serif',
+          Georgia,
+          serif;
+      }
+      .count {
+        margin-bottom: 18px;
+        color: #444;
+        font-size: 17px;
+        font-style: italic;
+      }
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        margin: 32px 0 14px;
+      }
+      .section-head h2 {
+        font-size: 21px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .section-head a {
+        display: inline-block;
+        padding: 10px 0 10px 12px;
+        color: #444;
+        font-size: 17px;
+      }
+      .empty {
+        margin: 24px 0;
+        color: #444;
+      }
+
+      /* Covers: a 2:3 jacket with Delb's spine line. Books without an image
+         get Delb's title cover. */
+      .cover {
+        display: block;
+        position: relative;
+        height: 0;
+        padding-top: 150%;
+        overflow: hidden;
+        border-radius: 2px 5px 5px 2px;
+        background: #e2e2e2;
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
+      }
+      .cover img {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .cover:after {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 5%;
+        width: 3%;
+        border-left: 2px solid rgba(255, 255, 255, 0.3);
+        border-right: 1px solid rgba(0, 0, 0, 0.18);
+      }
+      .no-cover {
+        display: flex;
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        align-items: center;
+        justify-content: center;
+        padding: 0 9% 0 16%;
+        overflow: hidden;
+        font:
+          italic 400 18px/1.2 Georgia,
+          'Times New Roman',
+          serif;
+        text-align: center;
+        overflow-wrap: break-word;
+      }
+      .grid {
+        display: flex;
+        flex-wrap: wrap;
+        margin: 0 -8px;
+        font-size: 0;
+      }
+      .grid > li {
+        display: inline-block;
+        box-sizing: border-box;
+        width: 33.333%;
+        padding: 0 8px 26px;
+        font-size: 18px;
+        vertical-align: top;
+      }
+      .card {
+        display: block;
+        text-decoration: none;
+      }
+      .card-title {
+        display: block;
+        max-height: 2.6em;
+        margin-top: 10px;
+        overflow: hidden;
+        font-size: 17px;
+        font-weight: 500;
+        line-height: 1.3;
+      }
+      .card-meta {
+        display: block;
+        color: #444;
+        font-size: 16px;
+        line-height: 1.35;
+      }
+      .progress {
+        display: block;
+        max-width: 360px;
+        height: 8px;
+        margin: 8px 0 4px;
+        overflow: hidden;
+        border: 1px solid #1b1b1b;
+        border-radius: 5px;
+      }
+      .progress span {
+        display: block;
+        height: 100%;
+        background: #1b1b1b;
+      }
+      @media (max-width: 420px) {
+        .grid > li {
+          width: 50%;
+        }
+      }
+      @media (min-width: 760px) {
+        .grid > li {
+          width: 25%;
+        }
+      }
+      @media (min-width: 1000px) {
+        .grid > li {
+          width: 16.666%;
+        }
+      }
+
+      /* A ranked row with a small cover, used by Up next and To be read. */
+      .queue li {
+        border-bottom: 1px solid #ccc;
+      }
+      .queue a {
+        display: flex;
+        align-items: center;
+        min-height: 64px;
+        padding: 12px 0;
+        text-decoration: none;
+      }
+      .rank {
+        flex: none;
+        width: 1.6em;
+        color: #444;
+        font-size: 22px;
+      }
+      .queue-cover {
+        flex: none;
+        width: 72px;
+        margin-right: 16px;
+      }
+      .queue-title {
+        display: block;
+        font:
+          400 23px/1.2 'PT Serif',
+          'Noto Serif',
+          Georgia,
+          serif;
+      }
+      .queue .card-meta {
+        margin-top: 4px;
+      }
+
+      .pager {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 12px;
+      }
+      .pager .button {
+        width: 38%;
+      }
+      .pager .button .icon {
+        margin: 0 4px;
+      }
+      .pager-gap {
+        width: 38%;
+      }
+      .pager-page {
+        color: #444;
+      }
+
+      @media print {
+        .top,
+        .tabs,
+        .footer {
+          display: none;
+        }
       }
     </style>
   </head>
   <body>
-    <header class="links">
-      <strong><a href="/kindle">Delb</a></strong>
-      <a href="/">Full site</a>
+    {{ if .Reader }}
+    <header class="top">
+      <a class="wordmark" href="/kindle">Delb</a>
+      <div class="top-actions">
+        <a class="button small" href="/">{{ icon "monitor" }}Full app</a>
+        <form method="post" action="/kindle/sign-out">
+          <button class="button small" type="submit">Sign out</button>
+        </form>
+      </div>
     </header>
+    <nav class="tabs" aria-label="Main">
+      {{ range .NavLinks }}<a
+        href="{{ .Href }}"
+        {{
+        if
+        .Current
+        }}aria-current="page"
+        {{
+        end
+        }}
+        >{{ icon .Icon }}{{ .Label }}</a
+      >{{ end }}
+    </nav>
+    {{ end }}
     <main>
-      <h1>{{ .Title }}</h1>
       {{ if .Error }}
-      <p class="alert" role="alert">{{ .Error }}</p>
+      <p class="flash error" role="alert">{{ .Error }}</p>
       {{ end }} {{ if .Notice }}
-      <p class="alert" role="status">{{ .Notice }}</p>
-      {{ end }} {{ template "content" .Page }} {{ if .Reader }}
-      <form method="post" action="/kindle/sign-out">
-        <button type="submit">Sign out</button>
-      </form>
-      {{ end }}
+      <p class="flash" role="status">{{ .Notice }}</p>
+      {{ end }} {{ template "content" .Page }}
     </main>
+    {{ if .Reader }}
+    <footer class="footer">Signed in as {{ .Reader }}</footer>
+    {{ end }}
   </body>
 </html>
+{{ define "cover" }}<span class="cover"
+  >{{ if .Cover }}<img src="{{ .Cover }}" alt="" width="200" height="300" />{{
+  else }}<span class="no-cover">{{ .Title }}</span>{{ end }}</span
+>{{ end }} {{ define "grid" }}
+<ul class="grid">
+  {{ range . }}
+  <li>
+    <a class="card" href="{{ .Link }}"
+      >{{ template "cover" . }}<span class="card-title">{{ .Title }}</span>{{ if
+      .Authors }}<span class="card-meta">{{ .Authors }}</span>{{ end }}</a
+    >
+  </li>
+  {{ end }}
+</ul>
+{{ end }} {{ define "queue" }}
+<ol class="queue">
+  {{ range . }}
+  <li>
+    <a href="{{ .Link }}"
+      ><span class="rank">{{ .Rank }}</span
+      ><span class="queue-cover">{{ template "cover" . }}</span
+      ><span
+        ><span class="queue-title">{{ .Title }}</span>{{ if .Authors }}<span
+          class="card-meta"
+          >{{ .Authors }}</span
+        >{{ end }}</span
+      ></a
+    >
+  </li>
+  {{ end }}
+</ol>
+{{ end }} {{ define "pager" }} {{ if or .Previous .Next }}
+<nav class="pager" aria-label="Pages">
+  {{ if .Previous }}<a class="button" href="{{ .Previous }}"
+    >{{ icon "chevron-left" }}Previous</a
+  >{{ else }}<span class="pager-gap"></span>{{ end }}
+  <span class="pager-page">Page {{ .Number }}</span>
+  {{ if .Next }}<a class="button" href="{{ .Next }}"
+    >Next{{ icon "chevron-right" }}</a
+  >{{ else }}<span class="pager-gap"></span>{{ end }}
+</nav>
+{{ end }} {{ end }}

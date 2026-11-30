@@ -1,6 +1,7 @@
 package books_test
 
 import (
+	"database/sql"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,7 +20,22 @@ import (
 	"github.com/lancewilhelm/delb/internal/kindle"
 )
 
-func TestKindleRoutesShareSessionsAndVisibility(t *testing.T) {
+const (
+	kindleAgent = "Mozilla/5.0 (X11; U; Linux armv7l like Android; en-us) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 Safari/537.36 Kindle Build/1.0"
+	formType    = "application/x-www-form-urlencoded"
+)
+
+// kindleSite is a Delb server with one signed-up reader whose tag rules hide
+// one book. The reader's cookies live in client.
+type kindleSite struct {
+	t      *testing.T
+	db     *sql.DB
+	server *httptest.Server
+	client *http.Client
+}
+
+func newKindleSite(t *testing.T, smtp *kindle.SMTP) *kindleSite {
+	t.Helper()
 	opened, err := db.Open(t.Context(), "file:"+filepath.Join(t.TempDir(), "kindle.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -28,18 +44,6 @@ func TestKindleRoutesShareSessionsAndVisibility(t *testing.T) {
 	if _, err := db.Migrate(t.Context(), opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatal(err)
 	}
-
-	t.Setenv("DELB_KINDLE_SMTP_HOST", "127.0.0.1")
-	t.Setenv("DELB_KINDLE_SMTP_PORT", "587")
-	t.Setenv("DELB_KINDLE_FROM", "books@example.invalid")
-	t.Setenv("DELB_KINDLE_SMTP_USER", "")
-	t.Setenv("DELB_KINDLE_SMTP_PASSWORD", "")
-	t.Setenv("DELB_KINDLE_MAX_ATTACHMENT_MIB", "17")
-	smtp, err := kindle.LoadSMTP()
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authSvc := auth.NewService(auth.ServiceOptions{
 		DB: opened.DB, Secret: "synthetic-kindle-0123456789abcdef0123456789", Logger: logger,
@@ -54,106 +58,178 @@ func TestKindleRoutesShareSessionsAndVisibility(t *testing.T) {
 		}),
 	}))
 	t.Cleanup(server.Close)
-
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{
+	site := &kindleSite{t: t, db: opened.DB, server: server, client: &http.Client{
 		Jar: jar,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
-	}
-	request := func(method, path, contentType, body, origin, agent string, want int) (http.Header, string) {
-		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Content-Type", contentType)
-		req.Header.Set("Origin", origin)
-		req.Header.Set("User-Agent", agent)
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		raw, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp.StatusCode != want {
-			t.Fatalf("%s %s returned %d, want %d: %s", method, path, resp.StatusCode, want, raw)
-		}
-		return resp.Header, string(raw)
-	}
-
-	const kindleAgent = "Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/535 Safari/535 Kindle/5.0"
-	_, home := request("GET", "/", "", "", "", kindleAgent, 200)
-	if home != "regular app" {
-		t.Fatalf("Kindle should open the regular app, got %q", home)
-	}
-	header, _ := request("GET", "/kindle", "", "", "", "", 303)
-	if header.Get("Location") != "/kindle/sign-in" {
-		t.Fatalf("guest redirect: %v", header)
-	}
-	request("POST", "/api/auth/sign-up/email", "application/json",
+	}}
+	site.do("POST", "/api/auth/sign-up/email", "application/json",
 		`{"name":"Example reader","email":"reader@example.invalid","password":"SyntheticPassword123!"}`, server.URL, "", 200)
-	request("POST", "/api/auth/sign-out", "application/json", "", server.URL, "", 200)
-
-	request("GET", "/api/kindle", "", "", "", "", 401)
-
-	const formType = "application/x-www-form-urlencoded"
-	signIn := url.Values{"email": {"reader@example.invalid"}, "password": {"SyntheticPassword123!"}}.Encode()
-	request("POST", "/kindle/sign-in", formType, signIn, "", kindleAgent, 403)
-	request("POST", "/kindle/sign-in", formType, signIn, server.URL, kindleAgent, 303)
-	request("GET", "/api/kindle", "", "", "", "", 200)
-
-	for _, statement := range []string{
+	site.exec(
 		`UPDATE users SET role = 'reader' WHERE email = 'reader@example.invalid'`,
 		`INSERT INTO tags (id, name, created_at, updated_at) VALUES ('private-tag', 'Private', 0, 0)`,
 		`INSERT INTO user_tag_rules (user_id, tag_id, mode, created_at)
 		 SELECT id, 'private-tag', 'block', 0 FROM users WHERE email = 'reader@example.invalid'`,
-		`INSERT INTO books (id, title, sort_title, created_at, updated_at)
-		 VALUES ('visible', 'Colour & Ink', 'Colour & Ink', 0, 0), ('hidden', 'Hidden Book', 'Hidden Book', 0, 0)`,
+		`INSERT INTO books (id, title, sort_title, description, created_at, updated_at)
+		 VALUES ('visible', 'Colour & Ink', 'Colour & Ink', '<p>First <b>part</b>.</p><script>alert(1)</script><p>Second &amp; last.</p>', 0, 0),
+		        ('hidden', 'Hidden Book', 'Hidden Book', NULL, 0, 0)`,
 		`INSERT INTO book_tags (book_id, tag_id) VALUES ('hidden', 'private-tag')`,
 		`INSERT INTO book_files (id, book_id, format, relative_path, created_at)
 		 VALUES ('visible-file', 'visible', 'epub', 'visible/book.epub', 0),
 		        ('unsupported-file', 'visible', 'mobi', 'visible/book.mobi', 0),
 		        ('hidden-file', 'hidden', 'epub', 'hidden/book.epub', 0)`,
-		`INSERT INTO user_settings (user_id, settings, updated_at)
-		  SELECT id, '{"kindleEmail":"reader@kindle.com"}', 1 FROM users WHERE email = 'reader@example.invalid'`,
-	} {
-		if _, err := opened.DB.ExecContext(t.Context(), statement); err != nil {
-			t.Fatal(err)
+	)
+	return site
+}
+
+func (s *kindleSite) exec(statements ...string) {
+	s.t.Helper()
+	for _, statement := range statements {
+		if _, err := s.db.ExecContext(s.t.Context(), statement); err != nil {
+			s.t.Fatal(err)
 		}
 	}
+}
 
-	_, html := request("GET", "/kindle", "", "", "", kindleAgent, 200)
-	if !strings.Contains(html, "Colour &amp; Ink") || strings.Contains(html, "Hidden Book") || strings.Contains(html, "<script") {
-		t.Fatalf("unexpected Kindle library HTML: %s", html)
+// do sends one request and fails the test unless the response has status want.
+func (s *kindleSite) do(method, path, contentType, body, origin, agent string, want int) (http.Header, string) {
+	s.t.Helper()
+	req, err := http.NewRequestWithContext(s.t.Context(), method, s.server.URL+path, strings.NewReader(body))
+	if err != nil {
+		s.t.Fatal(err)
 	}
-	_, html = request("GET", "/kindle?q=missing", "", "", "", kindleAgent, 200)
-	if !strings.Contains(html, "No books found") {
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Origin", origin)
+	req.Header.Set("User-Agent", agent)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if resp.StatusCode != want {
+		s.t.Fatalf("%s %s returned %d, want %d: %s", method, path, resp.StatusCode, want, raw)
+	}
+	return resp.Header, string(raw)
+}
+
+func (s *kindleSite) page(path string, want int) string {
+	s.t.Helper()
+	_, html := s.do("GET", path, "", "", "", kindleAgent, want)
+	return html
+}
+
+func (s *kindleSite) post(path string, form url.Values, want int) http.Header {
+	s.t.Helper()
+	header, _ := s.do("POST", path, formType, form.Encode(), s.server.URL, kindleAgent, want)
+	return header
+}
+
+func (s *kindleSite) signIn() {
+	s.t.Helper()
+	s.post("/kindle/sign-in", url.Values{"email": {"reader@example.invalid"}, "password": {"SyntheticPassword123!"}}, 303)
+}
+
+func (s *kindleSite) signOut() {
+	s.t.Helper()
+	s.post("/kindle/sign-out", nil, 303)
+}
+
+func TestKindlePagesShowOnlyVisibleBooksToTheReader(t *testing.T) {
+	site := newKindleSite(t, nil)
+	site.exec(
+		`INSERT INTO user_book_status (user_id, book_id, status, updated_at, tbr_rank)
+		 SELECT id, book, 'to_be_read', 0, rank FROM users, (SELECT 'visible' AS book, 1 AS rank UNION SELECT 'hidden', 2)`,
+		`INSERT INTO personal_shelves (id, owner_id, name, created_at)
+		 SELECT 'mine', id, 'Winter reading', 0 FROM users`,
+		`INSERT INTO personal_shelf_books (shelf_id, book_id, added_at) VALUES ('mine', 'visible', 0), ('mine', 'hidden', 0)`,
+		`INSERT INTO users (id, name, email, email_verified, created_at, updated_at, role)
+		 VALUES ('other', 'Other reader', 'other@example.invalid', 0, 0, 0, 'reader')`,
+		`INSERT INTO personal_shelves (id, owner_id, name, created_at) VALUES ('theirs', 'other', 'Not yours', 0)`,
+	)
+	pages := []string{"/kindle", "/kindle/books", "/kindle/books/visible", "/kindle/to-be-read", "/kindle/shelves", "/kindle/shelves/mine"}
+
+	site.signOut()
+	for _, path := range pages {
+		header, _ := site.do("GET", path, "", "", "", kindleAgent, 303)
+		if header.Get("Location") != "/kindle/sign-in" {
+			t.Fatalf("guest at %s went to %q, want the sign-in page", path, header.Get("Location"))
+		}
+	}
+	if html := site.page("/kindle/sign-in", 200); !strings.Contains(html, `action="/kindle/sign-in"`) {
+		t.Fatalf("sign-in page has no form: %s", html)
+	}
+
+	site.signIn()
+	for _, path := range pages {
+		html := site.page(path, 200)
+		if !strings.Contains(html, "Colour &amp; Ink") || strings.Contains(html, "Hidden Book") || strings.Contains(html, "<script") {
+			t.Fatalf("%s should list only the visible book:\n%s", path, html)
+		}
+	}
+	site.page("/kindle/books/hidden", 404)
+	site.page("/kindle/shelves/theirs", 404)
+
+	if html := site.page("/kindle/books?q=missing", 200); !strings.Contains(html, "No books found") {
 		t.Fatalf("search did not filter the list: %s", html)
 	}
-	_, html = request("GET", "/kindle/books/visible", "", "", "", kindleAgent, 200)
-	if !strings.Contains(html, "reader@kindle.com") || !strings.Contains(html, "visible-file") {
+	if html := site.page("/kindle/books?q=colour", 200); !strings.Contains(html, "Colour &amp; Ink") {
+		t.Fatalf("search did not find the title: %s", html)
+	}
+	book := site.page("/kindle/books/visible", 200)
+	for _, want := range []string{"<p>First part.</p>", "<p>Second &amp; last.</p>"} {
+		if !strings.Contains(book, want) {
+			t.Fatalf("description should render as plain paragraphs, missing %q:\n%s", want, book)
+		}
+	}
+	if strings.Contains(book, "alert(1)") || strings.Contains(book, "<b>") {
+		t.Fatalf("description markup reached the page:\n%s", book)
+	}
+}
+
+func TestKindleSendToKindle(t *testing.T) {
+	t.Setenv("DELB_KINDLE_SMTP_HOST", "127.0.0.1")
+	t.Setenv("DELB_KINDLE_SMTP_PORT", "587")
+	t.Setenv("DELB_KINDLE_FROM", "books@example.invalid")
+	t.Setenv("DELB_KINDLE_SMTP_USER", "")
+	t.Setenv("DELB_KINDLE_SMTP_PASSWORD", "")
+	t.Setenv("DELB_KINDLE_MAX_ATTACHMENT_MIB", "17")
+	smtp, err := kindle.LoadSMTP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := newKindleSite(t, smtp)
+	site.exec(`INSERT INTO user_settings (user_id, settings, updated_at)
+		SELECT id, '{"kindleEmail":"reader@kindle.com"}', 1 FROM users WHERE email = 'reader@example.invalid'`)
+	site.signOut()
+	site.do("GET", "/api/kindle", "", "", "", "", 401)
+
+	signIn := url.Values{"email": {"reader@example.invalid"}, "password": {"SyntheticPassword123!"}}.Encode()
+	site.do("POST", "/kindle/sign-in", formType, signIn, "", kindleAgent, 403)
+	site.signIn()
+	site.do("GET", "/api/kindle", "", "", "", "", 200)
+
+	if html := site.page("/kindle/books/visible", 200); !strings.Contains(html, "reader@kindle.com") || !strings.Contains(html, "visible-file") {
 		t.Fatalf("missing the Kindle send form: %s", html)
 	}
-	request("GET", "/kindle/books/hidden", "", "", "", kindleAgent, 404)
-
 	api := func(bookID, payload string, status int) {
 		t.Helper()
-		request("POST", "/api/books/"+bookID+"/send-to-kindle", "application/json", payload, server.URL, "", status)
+		site.do("POST", "/api/books/"+bookID+"/send-to-kindle", "application/json", payload, site.server.URL, "", status)
 	}
 	api("visible", `{"fileId":"hidden-file"}`, 404)
 	api("hidden", `{"fileId":"hidden-file"}`, 404)
 	api("visible", `{"fileId":"unsupported-file"}`, 400)
 	api("visible", `{"fileId":"visible-file","email":"reader@example.invalid"}`, 400)
 	api("visible", `{"fileId":"visible-file"}`, 404)
-	request("POST", "/kindle/books/visible/send", formType, "fileId=visible-file", "https://elsewhere.example.invalid", kindleAgent, 403)
-	request("POST", "/kindle/sign-out", formType, "", server.URL, kindleAgent, 303)
-	request("GET", "/api/kindle", "", "", "", "", 401)
+	site.do("POST", "/kindle/books/visible/send", formType, "fileId=visible-file", "https://elsewhere.example.invalid", kindleAgent, 403)
+	site.signOut()
+	site.do("GET", "/api/kindle", "", "", "", "", 401)
 }

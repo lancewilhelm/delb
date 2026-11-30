@@ -1,0 +1,11 @@
+{{ define "content" }}
+<p>
+  <a class="button small" href="/kindle/shelves"
+    >{{ icon "chevron-left" }}Shelves</a
+  >
+</p>
+<h1 class="page-title">{{ .Name }}</h1>
+<p class="count">{{ .Count }}</p>
+{{ if .Books }} {{ template "grid" .Books }} {{ else }}
+<p class="empty">This shelf has no books that you can see.</p>
+{{ end }} {{ template "pager" .Pager }} {{ end }}

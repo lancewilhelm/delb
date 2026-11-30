@@ -1,21 +1,52 @@
 {{ define "content" }}
-<form method="post" action="/kindle/sign-in">
-  <label for="email">Delb email</label>
-  <input
-    id="email"
-    name="email"
-    type="email"
-    required
-    autocomplete="username"
-  />
-  <label for="password">Password</label>
-  <input
-    id="password"
-    name="password"
-    type="password"
-    required
-    autocomplete="current-password"
-  />
-  <button type="submit">Sign in</button>
-</form>
+<style>
+  .sign-in {
+    max-width: 360px;
+    margin: 48px auto 0;
+  }
+  .sign-in .wordmark {
+    display: block;
+    margin-bottom: 28px;
+    font-size: 76px;
+    text-align: center;
+  }
+  .sign-in label {
+    margin-top: 14px;
+  }
+  .sign-in .button {
+    width: 100%;
+    margin-top: 22px;
+  }
+  .sign-in p {
+    margin-top: 24px;
+    color: #444;
+    font-size: 16px;
+    text-align: center;
+  }
+</style>
+<div class="sign-in">
+  <h1 class="wordmark">Delb</h1>
+  <form method="post" action="/kindle/sign-in">
+    <label for="email">Email</label>
+    <input
+      id="email"
+      name="email"
+      type="email"
+      placeholder="email"
+      required
+      autocomplete="username"
+    />
+    <label for="password">Password</label>
+    <input
+      id="password"
+      name="password"
+      type="password"
+      placeholder="password"
+      required
+      autocomplete="current-password"
+    />
+    <button class="button primary" type="submit">Login</button>
+  </form>
+  <p>Kindle view</p>
+</div>
 {{ end }}

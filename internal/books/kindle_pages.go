@@ -1,8 +1,13 @@
 package books
 
 import (
+	"context"
+	"database/sql"
+	"html"
+	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -10,99 +15,386 @@ import (
 	"github.com/lancewilhelm/delb/internal/kindle"
 )
 
-type kindleBookLink struct {
+// kindleCard is one book in a Kindle view list.
+type kindleCard struct {
 	Link, Title, Authors string
+	Cover                string // the cover thumbnail URL, or "" for Delb's title cover
+	Progress             *int   // the reader's latest progress in percent
+	Rank                 int    // the position in the To be read queue
+}
+
+type kindlePager struct {
+	Previous, Next string
+	Number         int
+}
+
+type kindleChoice struct {
+	Label, Link string
+	Current     bool
+}
+
+type kindleHomePage struct {
+	Total                   int
+	Facts                   string
+	Reading, UpNext, Recent []kindleCard
+}
+
+type kindleBooksPage struct {
+	Search, Sort, ClearLink string
+	Sorts                   []kindleChoice
+	Books                   []kindleCard
+	Pager                   kindlePager
+}
+
+type kindleQueuePage struct {
+	Count string
+	Books []kindleCard
+	Pager kindlePager
+}
+
+type kindleShelf struct {
+	Link, Name, Count string
+	Books             []kindleCard
+}
+
+type kindleShelvesPage struct {
+	Count   string
+	Shelves []kindleShelf
+}
+
+type kindleShelfPage struct {
+	Name, Count string
+	Books       []kindleCard
+	Pager       kindlePager
+}
+
+type kindleFact struct {
+	Label, Value string
 }
 
 type kindleFile struct {
 	ID, Label, Download string
 }
 
-type kindleLibraryPage struct {
-	Search         string
-	Books          []kindleBookLink
-	Previous, Next string
+type kindleSendForm struct {
+	Enabled    bool
+	URL, Email string
+	Files      []kindleFile
 }
 
-type kindleBookDetail struct {
-	Book        kindleBookLink
-	Files       []kindleFile
-	SendFiles   []kindleFile
-	MailEnabled bool
-	SendURL     string
-	Email       string
+type kindleBookPage struct {
+	Card         kindleCard
+	Series       string
+	Description  []string
+	Genres, Tags string
+	Facts        []kindleFact
+	Files        []kindleFile
+	Send         *kindleSendForm // nil when no file can go to a Kindle
 }
 
-const kindlePageSize = 24
+const kindlePageSize = 12
 
-const kindleAuthorSQL = `COALESCE((SELECT group_concat(a.name, ', ') FROM book_authors ba
-	JOIN authors a ON a.id = ba.author_id WHERE ba.book_id = b.id), '')`
+// kindleSorts are the Books page orders, a subset of the full app's sorts.
+var kindleSorts = []struct {
+	key, label, order string
+}{
+	{"added", "Date added", dashboardRecentOrder},
+	{"title", "Title", `b.sort_title ASC, b.id ASC`},
+}
 
-func (s *Service) kindleLibrary(r *http.Request, userID string) (string, any, error) {
+func dashboardListOrder(key string) string {
+	for _, list := range dashboardStatusLists {
+		if list.key == key {
+			return list.orderBy
+		}
+	}
+	panic("unknown dashboard list " + key)
+}
+
+func kindleBookLink(id string) string {
+	return "/kindle/books/" + url.PathEscape(id)
+}
+
+func kindleCards(books []dashboardBook) []kindleCard {
+	cards := make([]kindleCard, len(books))
+	for i, book := range books {
+		cards[i] = kindleCard{
+			Link: kindleBookLink(book.ID), Title: book.Title, Authors: strings.Join(book.Authors, ", "),
+		}
+		if book.CoverImagePath != nil {
+			cards[i].Cover = "/api/books/" + url.PathEscape(book.ID) + "/cover?variant=thumb&v=" + url.QueryEscape(book.UpdatedAt)
+		}
+		if book.Progress != nil {
+			percent := int(math.Round(*book.Progress))
+			cards[i].Progress = &percent
+		}
+	}
+	return cards
+}
+
+// kindleCardsFor lists the visible books that match filterSQL.
+func (s *Service) kindleCardsFor(ctx context.Context, userID, filterSQL string, filterArgs []any, orderSQL string, limit, offset int) ([]kindleCard, error) {
+	visClause, visArgs := dashboardVisibility(userID)
+	books, err := s.queryDashboardBooks(ctx, userID, visClause, visArgs, filterSQL, filterArgs, orderSQL, limit, int64(offset))
+	return kindleCards(books), err
+}
+
+// kindlePageNumber reads the page number and returns it with the list offset.
+// Lists ask for one book past the page so that kindlePaginate can tell
+// whether a next page exists.
+func kindlePageNumber(r *http.Request) (number, offset int) {
+	number = clampIntQuery(r.URL.Query().Get("page"), 1, 100_000, 1)
+	return number, (number - 1) * kindlePageSize
+}
+
+func kindlePaginate(r *http.Request, number int, cards []kindleCard) ([]kindleCard, kindlePager) {
+	link := func(n int) string {
+		query := r.URL.Query()
+		query.Set("page", strconv.Itoa(n))
+		return r.URL.Path + "?" + query.Encode()
+	}
+	pager := kindlePager{Number: number}
+	if len(cards) > kindlePageSize {
+		cards = cards[:kindlePageSize]
+		pager.Next = link(number + 1)
+	}
+	if number > 1 {
+		pager.Previous = link(number - 1)
+	}
+	return cards, pager
+}
+
+func kindleCount(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+func (s *Service) loadKindleHome(r *http.Request, userID string) (string, any, error) {
+	ctx := r.Context()
+	visClause, visArgs := dashboardVisibility(userID)
+	counts, err := s.dashboardCounts(ctx, userID, visClause, visArgs)
+	if err != nil {
+		return "", nil, err
+	}
+	facts, err := s.dashboardLibraryFacts(ctx, visClause, visArgs)
+	if err != nil {
+		return "", nil, err
+	}
+	page := kindleHomePage{
+		Total: counts["total"],
+		Facts: kindleCount(facts.Authors, "author", "authors") + " · " + kindleCount(facts.Series, "series", "series"),
+	}
+	// Like the dashboard, the lists leave out books that the reader hid from it.
+	previewClause, previewArgs, err := s.dashboardPreviewVisibility(ctx, userID)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, list := range []struct {
+		into          *[]kindleCard
+		filter, order string
+		limit         int
+	}{
+		{&page.Reading, `ubs.status = 'reading'`, dashboardListOrder("reading"), 6},
+		{&page.UpNext, `ubs.status = 'to_be_read'`, dashboardListOrder("to_be_read"), 5},
+		{&page.Recent, `1 = 1`, dashboardRecentOrder, 6},
+	} {
+		books, err := s.queryDashboardBooks(ctx, userID, previewClause, previewArgs, list.filter, nil, list.order, list.limit, 0)
+		if err != nil {
+			return "", nil, err
+		}
+		*list.into = kindleCards(books)
+	}
+	for i := range page.UpNext {
+		page.UpNext[i].Rank = i + 1
+	}
+	return "Home", page, nil
+}
+
+const kindleSearchSQL = `(? = '' OR b.title GLOB ? OR EXISTS (
+	SELECT 1 FROM book_authors ba JOIN authors a ON a.id = ba.author_id
+	WHERE ba.book_id = b.id AND a.name GLOB ?
+))`
+
+func (s *Service) loadKindleBooks(r *http.Request, userID string) (string, any, error) {
 	query := r.URL.Query()
 	search := strings.TrimSpace(query.Get("q"))
 	if len(search) > 512 {
 		return "", nil, httpapi.NewError(http.StatusBadRequest, "Search terms are too long")
 	}
-	pageNum := clampIntQuery(query.Get("page"), 1, 100_000, 1)
-	page := kindleLibraryPage{Search: search}
+	sort := kindleSorts[0]
+	for _, option := range kindleSorts {
+		if option.key == query.Get("sort") {
+			sort = option
+		}
+	}
+	page := kindleBooksPage{Search: search, Sort: sort.key}
+	for _, option := range kindleSorts {
+		params := url.Values{"sort": {option.key}}
+		if search != "" {
+			params.Set("q", search)
+		}
+		page.Sorts = append(page.Sorts, kindleChoice{
+			Label: option.label, Link: "/kindle/books?" + params.Encode(), Current: option.key == sort.key,
+		})
+	}
+	page.ClearLink = "/kindle/books?" + url.Values{"sort": {sort.key}}.Encode()
+
+	number, offset := kindlePageNumber(r)
 	pattern := TitleFilterGlob(search)
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT b.id, b.title, `+kindleAuthorSQL+`
-		FROM books b
-		JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-		WHERE ? = '' OR b.title GLOB ? OR EXISTS (
-			SELECT 1 FROM book_authors ba JOIN authors a ON a.id = ba.author_id
-			WHERE ba.book_id = b.id AND a.name GLOB ?
-		)
-		ORDER BY b.sort_title, b.id LIMIT ? OFFSET ?
-	`, userID, search, pattern, pattern, kindlePageSize+1, (pageNum-1)*kindlePageSize)
+	cards, err := s.kindleCardsFor(r.Context(), userID, kindleSearchSQL, []any{search, pattern, pattern}, sort.order, kindlePageSize+1, offset)
 	if err != nil {
 		return "", nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var book kindleBookLink
-		if err := rows.Scan(&id, &book.Title, &book.Authors); err != nil {
-			return "", nil, err
-		}
-		book.Link = "/kindle/books/" + url.PathEscape(id)
-		page.Books = append(page.Books, book)
-	}
-	if err := rows.Err(); err != nil {
-		return "", nil, err
-	}
-	pageLink := func(number int) string {
-		params := url.Values{"q": {search}, "page": {strconv.Itoa(number)}}
-		return "/kindle?" + params.Encode()
-	}
-	if len(page.Books) > kindlePageSize {
-		page.Next = pageLink(pageNum + 1)
-		page.Books = page.Books[:kindlePageSize]
-	}
-	if pageNum > 1 {
-		page.Previous = pageLink(pageNum - 1)
-	}
-	return "Library", page, nil
+	page.Books, page.Pager = kindlePaginate(r, number, cards)
+	return "Books", page, nil
 }
 
-func (s *Service) kindleBook(r *http.Request, userID string) (string, any, error) {
+func (s *Service) loadKindleQueue(r *http.Request, userID string) (string, any, error) {
+	visClause, visArgs := dashboardVisibility(userID)
+	counts, err := s.dashboardCounts(r.Context(), userID, visClause, visArgs)
+	if err != nil {
+		return "", nil, err
+	}
+	number, offset := kindlePageNumber(r)
+	cards, err := s.kindleCardsFor(r.Context(), userID, `ubs.status = 'to_be_read'`, nil, dashboardListOrder("to_be_read"), kindlePageSize+1, offset)
+	if err != nil {
+		return "", nil, err
+	}
+	page := kindleQueuePage{Count: kindleCount(counts["to_be_read"], "book", "books")}
+	page.Books, page.Pager = kindlePaginate(r, number, cards)
+	for i := range page.Books {
+		page.Books[i].Rank = offset + i + 1
+	}
+	return "To be read", page, nil
+}
+
+const kindleShelfBooksSQL = `b.id IN (SELECT book_id FROM personal_shelf_books WHERE shelf_id = ?)`
+
+func (s *Service) loadKindleShelves(r *http.Request, userID string) (string, any, error) {
+	rows, err := s.db.QueryContext(r.Context(), `
+		SELECT ps.id, ps.name, (
+			SELECT COUNT(*) FROM personal_shelf_books psb
+			JOIN visible_books vb ON vb.book_id = psb.book_id AND vb.user_id = ps.owner_id
+			WHERE psb.shelf_id = ps.id
+		)
+		FROM personal_shelves ps WHERE ps.owner_id = ?
+		ORDER BY ps.created_at ASC, ps.id ASC
+	`, userID)
+	if err != nil {
+		return "", nil, err
+	}
+	var shelves []kindleShelf
+	var ids []string
+	for rows.Next() {
+		var id, name string
+		var count int
+		if err := rows.Scan(&id, &name, &count); err != nil {
+			_ = rows.Close()
+			return "", nil, err
+		}
+		ids = append(ids, id)
+		shelves = append(shelves, kindleShelf{
+			Link: "/kindle/shelves/" + url.PathEscape(id), Name: name, Count: kindleCount(count, "book", "books"),
+		})
+	}
+	if err := rows.Close(); err != nil {
+		return "", nil, err
+	}
+	for i, id := range ids {
+		if shelves[i].Books, err = s.kindleCardsFor(r.Context(), userID, kindleShelfBooksSQL, []any{id}, dashboardRecentOrder, 4, 0); err != nil {
+			return "", nil, err
+		}
+	}
+	return "Shelves", kindleShelvesPage{Count: kindleCount(len(shelves), "shelf", "shelves"), Shelves: shelves}, nil
+}
+
+func (s *Service) loadKindleShelf(r *http.Request, userID string) (string, any, error) {
 	id := r.PathValue("id")
-	book := kindleBookLink{Link: "/kindle/books/" + url.PathEscape(id)}
+	var page kindleShelfPage
+	var count int
 	err := s.db.QueryRowContext(r.Context(), `
-		SELECT b.title, `+kindleAuthorSQL+` FROM books b
+		SELECT ps.name, (
+			SELECT COUNT(*) FROM personal_shelf_books psb
+			JOIN visible_books vb ON vb.book_id = psb.book_id AND vb.user_id = ps.owner_id
+			WHERE psb.shelf_id = ps.id
+		)
+		FROM personal_shelves ps WHERE ps.id = ? AND ps.owner_id = ?
+	`, id, userID).Scan(&page.Name, &count)
+	if err == sql.ErrNoRows {
+		return "", nil, httpapi.NewError(http.StatusNotFound, "Shelf not found")
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	page.Count = kindleCount(count, "book", "books")
+	number, offset := kindlePageNumber(r)
+	cards, err := s.kindleCardsFor(r.Context(), userID, kindleShelfBooksSQL, []any{id}, dashboardRecentOrder, kindlePageSize+1, offset)
+	if err != nil {
+		return "", nil, err
+	}
+	page.Books, page.Pager = kindlePaginate(r, number, cards)
+	return page.Name, page, nil
+}
+
+func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, error) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	cards, err := s.kindleCardsFor(ctx, userID, `b.id = ?`, []any{id}, `b.id`, 1, 0)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(cards) == 0 {
+		return "", nil, sql.ErrNoRows
+	}
+	page := kindleBookPage{Card: cards[0]}
+
+	var (
+		description, published, series, publisher, genres, tags sql.NullString
+		pages                                                   sql.NullInt64
+		seriesIndex                                             sql.NullFloat64
+	)
+	err = s.db.QueryRowContext(ctx, `
+		SELECT b.description, b.published, b.pages, s.name, b.series_index, p.name,
+			(SELECT group_concat(name, ' · ') FROM (
+				SELECT g.name FROM book_genres bg JOIN genres g ON g.id = bg.genre_id
+				WHERE bg.book_id = b.id ORDER BY g.name)),
+			(SELECT group_concat(name, ', ') FROM (
+				SELECT t.name FROM book_tags bt JOIN tags t ON t.id = bt.tag_id
+				WHERE bt.book_id = b.id ORDER BY t.name))
+		FROM books b
 		JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
+		LEFT JOIN series s ON s.id = b.series_id
+		LEFT JOIN publishers p ON p.id = b.publisher_id
 		WHERE b.id = ?
-	`, userID, id).Scan(&book.Title, &book.Authors)
+	`, userID, id).Scan(&description, &published, &pages, &series, &seriesIndex, &publisher, &genres, &tags)
 	if err != nil {
 		return "", nil, err
 	}
-	files, err := listBookFilesDTO(r.Context(), s.db, id)
+	if series.Valid {
+		page.Series = series.String
+		if seriesIndex.Valid {
+			page.Series += ", book " + strconv.FormatFloat(seriesIndex.Float64, 'f', -1, 64)
+		}
+	}
+	page.Description = plainParagraphs(description.String)
+	page.Genres, page.Tags = genres.String, tags.String
+	for _, fact := range []kindleFact{
+		{"Publisher", publisher.String},
+		{"Pages", strconv.FormatInt(pages.Int64, 10)},
+		{"Published", published.String},
+	} {
+		if fact.Value != "" && fact.Value != "0" {
+			page.Facts = append(page.Facts, fact)
+		}
+	}
+
+	files, err := listBookFilesDTO(ctx, s.db, id)
 	if err != nil {
 		return "", nil, err
 	}
-	page := kindleBookDetail{Book: book, MailEnabled: s.kindleSMTP != nil, SendURL: book.Link + "/send"}
+	send := kindleSendForm{Enabled: s.kindleSMTP != nil, URL: page.Card.Link + "/send"}
 	for _, file := range files {
 		format := strings.ToLower(strings.TrimSpace(file.Format))
 		if !isSupportedBookFormat(format) {
@@ -114,18 +406,45 @@ func (s *Service) kindleBook(r *http.Request, userID string) (string, any, error
 		}
 		page.Files = append(page.Files, item)
 		if kindle.SupportedFormat(format) {
-			page.SendFiles = append(page.SendFiles, item)
+			send.Files = append(send.Files, item)
 		}
 	}
-	if page.MailEnabled && len(page.SendFiles) > 0 {
-		if page.Email, err = s.savedKindleEmail(r.Context(), userID); err != nil {
-			return "", nil, err
+	if len(send.Files) > 0 {
+		if send.Enabled {
+			if send.Email, err = s.savedKindleEmail(ctx, userID); err != nil {
+				return "", nil, err
+			}
 		}
+		page.Send = &send
 	}
-	return book.Title, page, nil
+	return page.Card.Title, page, nil
 }
 
 func (s *Service) kindleSend(r *http.Request, userID string) (kindleNotice, error) {
 	input := kindleDelivery{FileID: r.PostForm.Get("fileId"), Email: r.PostForm.Get("email")}
 	return kindleSent, s.sendToKindle(r.Context(), userID, r.PathValue("id"), input)
+}
+
+var (
+	descriptionHidden = regexp.MustCompile(`(?is)<(script|style|template)\b.*?</(script|style|template)\s*>`)
+	descriptionBreak  = regexp.MustCompile(`(?i)<br\s*/?>`)
+	descriptionBlock  = regexp.MustCompile(`(?i)</?(p|div|li|ul|ol|blockquote|h[1-6]|hr)\b[^>]*>`)
+	descriptionTag    = regexp.MustCompile(`<[^>]*>`)
+	descriptionGap    = regexp.MustCompile(`\n\s*\n`)
+)
+
+// plainParagraphs turns a stored description, which may hold HTML, into
+// plain-text paragraphs. The template escapes them, so no markup survives.
+func plainParagraphs(description string) []string {
+	text := descriptionHidden.ReplaceAllString(description, "")
+	text = descriptionBreak.ReplaceAllString(text, "\n")
+	text = descriptionBlock.ReplaceAllString(text, "\n\n")
+	text = html.UnescapeString(descriptionTag.ReplaceAllString(text, ""))
+	var paragraphs []string
+	for _, paragraph := range descriptionGap.Split(text, -1) {
+		if paragraph = strings.Join(strings.Fields(paragraph), " "); paragraph != "" {
+			paragraphs = append(paragraphs, paragraph)
+		}
+	}
+	return paragraphs
 }
