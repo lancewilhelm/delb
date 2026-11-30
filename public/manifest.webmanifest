@@ -1,6 +1,8 @@
 {
+  "id": "/",
   "name": "Delb",
   "short_name": "Delb",
+  "description": "A self-hosted ebook library for your household or a small group.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",
