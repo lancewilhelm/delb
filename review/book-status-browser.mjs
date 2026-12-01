@@ -407,16 +407,141 @@ try {
       authors: ['Scroll Author'],
     });
   }
-  const scroller = `[...document.querySelectorAll('div')].find(el=>getComputedStyle(el).overflowY==='auto'&&el.clientHeight>200&&el.querySelector('.cover'))`;
+  const loadedRequests = new Set();
   const listRequests = [];
   ws.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
+    if (message.method === 'Network.loadingFinished')
+      loadedRequests.add(message.params.requestId);
     if (
       message.method === 'Network.requestWillBeSent' &&
       new URL(message.params.request.url).pathname === '/api/books'
     )
       listRequests.push(message.params.request.url);
   });
+  async function filterBooks(title) {
+    await evaluate(`(() => {
+      const input = document.getElementById('books-title-filter');
+      input.value = ${JSON.stringify(title)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    return waitFor(
+      () =>
+        paused.find(
+          ({ request }) =>
+            new URL(request.url).searchParams.get('title') === title,
+        ),
+      'pending filter request for ' + title,
+    );
+  }
+  for (const mode of ['Grid', 'List']) {
+    await navigate('/books?status=all');
+    const view = `document.querySelector('[aria-label="${mode} View"]')`;
+    await until(view);
+    await click(view);
+    await until(`(${view}).getAttribute('aria-pressed') === 'true'`);
+    const filters =
+      "[...document.querySelectorAll('button')].find(el=>el.textContent.trim()==='Filters')";
+    await click(filters);
+    await until("document.getElementById('books-title-filter')");
+    for (const staleResponse of ['success', 'error']) {
+      paused.length = 0;
+      loadedRequests.clear();
+      await call('Fetch.enable', {
+        patterns: [
+          { urlPattern: '*/api/books?*title=*', requestStage: 'Request' },
+        ],
+      });
+      try {
+        const oldTitle = 'Scroll fixture 000';
+        const newTitle = 'Scroll fixture 001';
+        const old = await filterBooks(oldTitle);
+        const current = await filterBooks(newTitle);
+        await call('Fetch.continueRequest', { requestId: current.requestId });
+        await until(cover(newTitle));
+
+        if (staleResponse === 'error') {
+          await call('Fetch.fulfillRequest', {
+            requestId: old.requestId,
+            responseCode: 400,
+            responseHeaders: [
+              { name: 'Content-Type', value: 'application/json' },
+            ],
+            body: Buffer.from('{"message":"Old filter error"}').toString(
+              'base64',
+            ),
+          });
+        } else {
+          await call('Fetch.continueRequest', { requestId: old.requestId });
+        }
+        await waitFor(
+          () => loadedRequests.has(old.networkId),
+          'old response completed in Chrome',
+        );
+        await evaluate(
+          'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+        );
+        assert.ok(await evaluate(cover(newTitle)), 'current filtered title');
+        assert.ok(
+          !(await evaluate(cover(oldTitle))),
+          'stale title was discarded',
+        );
+        assert.equal(
+          await evaluate(
+            "document.body.textContent.includes('Old filter error')",
+          ),
+          false,
+        );
+        pass(
+          `${mode} ignores a late ${staleResponse} after a title filter change`,
+        );
+      } finally {
+        await call('Fetch.disable');
+      }
+    }
+    await click(filters);
+    const selectedTitle = 'Scroll fixture 001';
+    const toolbarButton = (label) =>
+      `[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===${JSON.stringify(label)})`;
+    await click(toolbarButton('Select'));
+    const bookTarget =
+      mode === 'Grid'
+        ? 'document.querySelector(\'button[aria-label="Select book"]\')'
+        : cover(selectedTitle);
+    await until(bookTarget);
+    await click(bookTarget);
+    const oneSelected = "document.body.innerText.includes('1 selected')";
+    await until(oneSelected);
+    listRequests.length = 0;
+    await call('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 750,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await waitFor(
+      () =>
+        listRequests.some(
+          (url) => new URL(url).searchParams.get('title') === selectedTitle,
+        ),
+      'layout reloads the title filter',
+    );
+    await until(cover(selectedTitle));
+    assert.equal(
+      await evaluate(oneSelected),
+      true,
+      mode + ' kept the selected book',
+    );
+    pass(mode + ' keeps selection through a layout reload');
+    await click(toolbarButton('Done'));
+    await call('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  }
+  const scroller = `[...document.querySelectorAll('div')].find(el=>getComputedStyle(el).overflowY==='auto'&&el.clientHeight>200&&el.querySelector('.cover'))`;
   for (const [mode, filter] of [
     ['Grid', null],
     ['List', null],

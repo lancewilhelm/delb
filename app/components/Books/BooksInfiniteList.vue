@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { useBookRangeSelection } from '~/composables/useBookRangeSelection';
+import { useBookPaging } from '~/composables/useBookPaging';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { $fetch } from '~/utils/apiFetch';
 import type { BooksSortKey } from '~/stores/ui';
 import {
   computed,
@@ -14,35 +13,9 @@ import {
   watch,
 } from 'vue';
 import BooksListRow from '~/components/Books/BooksListRow.vue';
-import {
-  applyBookStatusChange,
-  type BookStatusChange,
-} from '~/utils/bookReadingStatus';
-import {
-  bookColumnStyle,
-  bookFieldDefinition,
-  type BookViewBook,
-} from '~/utils/bookFields';
+import { bookColumnStyle, bookFieldDefinition } from '~/utils/bookFields';
 import { bookListOffsets, bookListWindow } from '~/utils/bookListLayout';
-import { primeBookPreviews } from '~/utils/bookPreviewCache';
 defineOptions({ name: 'BooksInfiniteList' });
-
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
-
-type Book = BookViewBook;
-
-type BooksListResponse = {
-  data?: {
-    books?: Book[];
-    nextCursor?: string | null;
-  };
-  success?: boolean;
-  message?: string;
-};
 
 const props = withDefaults(
   defineProps<{
@@ -103,13 +76,7 @@ const emit = defineEmits<{
   (e: 'update:count', count: number): void;
 }>();
 
-// ------------------------------
-// Selection mode
-// ------------------------------
 const selectionStore = useBookSelectionStore();
-
-// Each mounted view starts with a fresh selection.
-if (props.selectionEnabled) selectionStore.resetForScope({ kind: 'all' });
 
 const userSettingsStore = useUserSettingsStore();
 
@@ -220,16 +187,26 @@ function onScroll() {
   maybeLoadMoreNearBottom();
 }
 
-const books = ref<Book[]>([]);
-const { onBookToggleSelect, resetRangeAnchor } = useBookRangeSelection(
-  () => books.value,
-  () => props.selectionEnabled,
-);
-const nextCursor = ref<string | null>(null);
-const loading = ref(false);
-const errorMessage = ref<string | null>(null);
-
-const hasMore = computed(() => Boolean(nextCursor.value));
+const {
+  books,
+  nextCursor,
+  loading,
+  errorMessage,
+  hasMore,
+  onBookToggleSelect,
+  onBookStatusChanged,
+  loadFirstPage,
+  loadNextPage,
+} = useBookPaging({
+  props,
+  limit: () => limit.value,
+  scrollContainerRef,
+  sentinelRef,
+  resetView,
+  maybeLoadMoreNearBottom,
+  onError: (message) => emit('error', message),
+  debugLog,
+});
 
 function debugLog(message: string, data?: Record<string, unknown>) {
   if (!props.debug) return;
@@ -297,72 +274,11 @@ const visibleBooks = computed(() =>
   books.value.slice(listMetrics.value.startIndex, listMetrics.value.endIndex),
 );
 
-let io: IntersectionObserver | null = null;
-
-function teardownObserver() {
-  if (io) {
-    io.disconnect();
-    io = null;
-  }
-}
-
-function setupObserver() {
-  teardownObserver();
-
-  const root = scrollContainerRef.value ?? null;
-  const sentinel = sentinelRef.value;
-  if (!sentinel) return;
-
-  io = new IntersectionObserver(
-    (entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-
-      if (entry.isIntersecting && hasMore.value && !loading.value) {
-        void loadNextPage();
-      }
-    },
-    {
-      root,
-      rootMargin: props.rootMargin,
-      threshold: 0,
-    },
-  );
-
-  io.observe(sentinel);
-}
-
-function onBookStatusChanged(change: BookStatusChange) {
-  applyBookStatusChange({
-    books: books.value,
-    change,
-    endpoint: props.endpoint,
-  });
-  if (props.selectionEnabled) {
-    selectionStore.setKnownBookIdsInScope(books.value.map((book) => book.id));
-  }
-  if (!books.value.length && hasMore.value) void loadNextPage();
-}
-
-let requestGeneration = 0;
-
-function reset(preserveSelection = false) {
-  requestGeneration += 1;
-  loading.value = false;
-  books.value = [];
+function resetView() {
   measuredRowHeights.clear();
-  nextCursor.value = null;
-  errorMessage.value = null;
-  resetRangeAnchor();
-
   if (scrollContainerRef.value) {
     scrollContainerRef.value.scrollTop = 0;
     scrollTop.value = 0;
-  }
-
-  if (props.selectionEnabled) {
-    if (!preserveSelection) selectionStore.clearSelection();
-    selectionStore.setKnownBookIdsInScope([]);
   }
 }
 
@@ -378,101 +294,6 @@ function maybeLoadMoreNearBottom() {
     void loadNextPage();
   }
 }
-
-async function fetchPage(opts: { cursor?: string | null; append: boolean }) {
-  if (loading.value) return;
-
-  const generation = requestGeneration;
-  loading.value = true;
-  errorMessage.value = null;
-
-  try {
-    debugLog('fetchPage:start', {
-      append: opts.append,
-      cursor: opts.cursor ?? null,
-      limit: limit.value,
-      current: books.value.length,
-    });
-
-    const query: Record<string, string | number> = {
-      limit: limit.value,
-    };
-    if (props.sort) query.sort = props.sort;
-    if (props.sortDir) query.sortDir = props.sortDir;
-    if (opts.cursor) query.cursor = opts.cursor;
-
-    const res = await $fetch<BooksListResponse>(props.endpoint, {
-      method: 'GET',
-      query,
-    });
-
-    if (generation !== requestGeneration) return;
-    const page = res?.data?.books ?? [];
-    const cursor = (res?.data?.nextCursor ?? null) as string | null;
-    primeBookPreviews(page);
-
-    if (opts.append) {
-      const seen = new Set(books.value.map((b) => b.id));
-      for (const b of page) {
-        if (!seen.has(b.id)) books.value.push(b);
-      }
-    } else {
-      books.value = page;
-    }
-
-    if (props.selectionEnabled) {
-      selectionStore.addKnownBookIdsInScope(page.map((b) => b.id));
-    }
-
-    nextCursor.value = cursor;
-
-    debugLog('fetchPage:done', {
-      received: page.length,
-      total: books.value.length,
-      nextCursor: cursor,
-    });
-  } catch (err) {
-    if (generation !== requestGeneration) return;
-    const e = err as FetchErrorLike;
-    const msg =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to load books';
-    errorMessage.value = msg;
-    emit('error', msg);
-  } finally {
-    if (generation === requestGeneration) {
-      loading.value = false;
-      if (hasMore.value && scrollContainerRef.value) {
-        void nextTick().then(() => {
-          if (generation === requestGeneration) maybeLoadMoreNearBottom();
-        });
-      }
-    }
-  }
-}
-
-async function loadFirstPage(preserveSelection = false) {
-  reset(preserveSelection);
-  await fetchPage({ cursor: null, append: false });
-
-  await nextTick();
-  setupObserver();
-}
-
-async function loadNextPage() {
-  if (!hasMore.value) return;
-  await fetchPage({ cursor: nextCursor.value, append: true });
-}
-
-watch(
-  [() => props.endpoint, () => props.sort, () => props.sortDir],
-  async () => {
-    await loadFirstPage();
-  },
-  { flush: 'sync' },
-);
 
 watch(
   [() => listRowHeightPx.value, () => containerSize.value.height],
@@ -510,8 +331,6 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-  requestGeneration += 1;
-  teardownObserver();
   if (resizeObserver) {
     resizeObserver.disconnect();
     resizeObserver = null;
