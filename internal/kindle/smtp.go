@@ -6,8 +6,10 @@ import (
 	"errors"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/smtp"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,42 +22,87 @@ type SMTP struct {
 	tlsConfig                            *tls.Config
 }
 
+type SMTPConfig struct {
+	Host             string `json:"host"`
+	Port             int    `json:"port"`
+	From             string `json:"from"`
+	Username         string `json:"username"`
+	MaxAttachmentMiB int    `json:"maxAttachmentMiB"`
+}
+
+type SMTPForm struct {
+	SMTPConfig
+	Password string `json:"password"`
+}
+
+type SMTPInputError string
+
+func (e SMTPInputError) Error() string { return string(e) }
+
+var smtpHostname = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
+
 func LoadSMTP() (*SMTP, error) {
 	host := strings.TrimSpace(os.Getenv("DELB_KINDLE_SMTP_HOST"))
 	if host == "" {
 		return nil, nil
 	}
-	port := strings.TrimSpace(os.Getenv("DELB_KINDLE_SMTP_PORT"))
-	if port == "" {
-		port = "587"
+	port := 587
+	if raw := strings.TrimSpace(os.Getenv("DELB_KINDLE_SMTP_PORT")); raw != "" {
+		var err error
+		port, err = strconv.Atoi(raw)
+		if err != nil || port < 1 || port > 65535 {
+			return nil, errors.New("DELB_KINDLE_SMTP_PORT must be a valid port")
+		}
 	}
-	portNumber, err := strconv.Atoi(port)
-	if err != nil || portNumber < 1 || portNumber > 65535 {
-		return nil, errors.New("DELB_KINDLE_SMTP_PORT must be a valid port")
-	}
-	from := strings.TrimSpace(os.Getenv("DELB_KINDLE_FROM"))
-	if !isMailbox(from) {
-		return nil, errors.New("DELB_KINDLE_FROM must be a single email address")
-	}
-	username := os.Getenv("DELB_KINDLE_SMTP_USER")
-	password := os.Getenv("DELB_KINDLE_SMTP_PASSWORD")
-	if (username == "") != (password == "") {
-		return nil, errors.New("DELB_KINDLE_SMTP_USER and DELB_KINDLE_SMTP_PASSWORD must be set together")
-	}
-	limit := int64(17)
+	limit := 17
 	if raw := strings.TrimSpace(os.Getenv("DELB_KINDLE_MAX_ATTACHMENT_MIB")); raw != "" {
-		limit, err = strconv.ParseInt(raw, 10, 64)
+		var err error
+		limit, err = strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 34 {
 			return nil, errors.New("DELB_KINDLE_MAX_ATTACHMENT_MIB must be between 1 and 34")
 		}
 	}
+	form := SMTPForm{
+		SMTPConfig: SMTPConfig{
+			Host: host, Port: port, From: os.Getenv("DELB_KINDLE_FROM"),
+			Username: os.Getenv("DELB_KINDLE_SMTP_USER"), MaxAttachmentMiB: limit,
+		},
+		Password: os.Getenv("DELB_KINDLE_SMTP_PASSWORD"),
+	}
+	if err := validateSMTP(form); err != nil {
+		return nil, err
+	}
+	form.From = strings.TrimSpace(form.From)
+	return newSMTP(form.SMTPConfig, form.Password, newThrottle()), nil
+}
 
+func validateSMTP(form SMTPForm) error {
+	_, ipErr := netip.ParseAddr(form.Host)
+	switch {
+	case len(form.Host) > 253 || (ipErr != nil && !smtpHostname.MatchString(form.Host)):
+		return SMTPInputError("Enter an SMTP hostname or IP address")
+	case form.Port < 1 || form.Port > 65535:
+		return SMTPInputError("Enter an SMTP port between 1 and 65535")
+	case !isMailbox(strings.TrimSpace(form.From)):
+		return SMTPInputError("Enter one sender email address")
+	case (form.Username == "") != (form.Password == ""):
+		return SMTPInputError("Enter both an SMTP username and password, or leave both blank")
+	case strings.ContainsRune(form.Username, 0) || strings.ContainsRune(form.Password, 0):
+		return SMTPInputError("Enter a valid SMTP username and password")
+	case form.MaxAttachmentMiB < 1 || form.MaxAttachmentMiB > 34:
+		return SMTPInputError("Enter an attachment limit between 1 and 34 MiB")
+	default:
+		return nil
+	}
+}
+
+func newSMTP(config SMTPConfig, password string, throttle throttle) *SMTP {
 	return &SMTP{
-		host: host, port: strconv.Itoa(portNumber), from: from,
-		username: username, password: password, maxBytes: limit << 20,
-		throttle:  newThrottle(),
-		tlsConfig: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
-	}, nil
+		host: config.Host, port: strconv.Itoa(config.Port), from: config.From,
+		username: config.Username, password: password, maxBytes: int64(config.MaxAttachmentMiB) << 20,
+		throttle:  throttle,
+		tlsConfig: &tls.Config{ServerName: config.Host, MinVersion: tls.VersionTLS12},
+	}
 }
 
 func isMailbox(address string) bool {

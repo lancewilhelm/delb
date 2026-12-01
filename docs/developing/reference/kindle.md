@@ -4,12 +4,12 @@ Send to Kindle attaches the selected EPUB or PDF to an email for a single `@kind
 
 Two senders implement `kindle.Sender` in `internal/kindle`. Each one reports its `From` address, takes a `kindle.Delivery`, which is one file for one recipient, and refuses a recipient that `kindle.ValidAddress` rejects. Both build the message with the same MIME writer. Both are server-wide, so every reader's deliveries come from the same address.
 
-| Sender | Set up by                                  | Used when                                                           | Attachment limit                                    |
-| ------ | ------------------------------------------ | ------------------------------------------------------------------- | --------------------------------------------------- |
-| Gmail  | An admin, in **Settings → Admin → Kindle** | An admin has connected Gmail                                        | 23 MiB                                              |
-| SMTP   | The host                                   | No Gmail connection exists and the host set `DELB_KINDLE_SMTP_HOST` | `DELB_KINDLE_MAX_ATTACHMENT_MIB`, 17 MiB by default |
+| Sender      | Configuration                                              | Attachment limit  |
+| ----------- | ---------------------------------------------------------- | ----------------- |
+| Gmail OAuth | **Settings → Admin → Kindle → Gmail OAuth**                | 23 MiB            |
+| SMTP        | **Settings → Admin → Kindle → SMTP** or server environment | 17 MiB by default |
 
-`kindleSender` in `internal/books/kindle_gmail.go` chooses the sender once per send. Gmail comes first because an admin chose it while the server runs. The SMTP relay is next. With neither, a send returns 503 with "Ask a Delb admin to set up Send to Kindle".
+`kindleSender` in `internal/books/kindle_gmail.go` chooses one sender for each delivery. A relay saved in Delb takes precedence over a relay from the environment. The delivery preference selects SMTP when an admin saves it or switches to it. Without an SMTP preference, connected Gmail takes priority. If the preferred sender is absent, Delb uses the other configured sender. There is no automatic retry through another sender after a delivery fails. When neither sender is available, a send returns 503.
 
 | Endpoint                                                               | Behavior                                                                                                                                                                                                                                      |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,11 +18,19 @@ Two senders implement `kindle.Sender` in `internal/kindle`. Each one reports its
 | `POST /api/settings/admin/kindle-gmail`                                | Admins only. Accepts a JSON object with `address`, `clientId`, and `clientSecret`, and returns Google's consent `url`. An empty `clientSecret` reuses the saved secret. Changing the Gmail address or client ID requires disconnecting first. |
 | `GET /api/settings/admin/kindle-gmail/callback`                        | Admins only. Receives Google's redirect, finishes the connection, and redirects to `/settings/admin/kindle?gmail=` with `connected`, `denied`, `scope`, `expired`, or `failed`.                                                               |
 | `DELETE /api/settings/admin/kindle-gmail`                              | Admins only. Revokes the server's grant at Google when it can, deletes the stored credentials, and returns `revoked`.                                                                                                                         |
+| `GET /api/settings/admin/kindle-smtp`                                  | Admins only. Returns saved relay fields including password status, any environment relay address, and the active sender.                                                                                                                      |
+| `PUT /api/settings/admin/kindle-smtp`                                  | Admins only. Saves a relay and selects SMTP. A blank password reuses the saved one for the same host, port, and username.                                                                                                                     |
+| `DELETE /api/settings/admin/kindle-smtp`                               | Admins only. Removes relay settings saved in Delb. The SMTP relay from the environment remains available.                                                                                                                                     |
+| `PUT /api/settings/admin/kindle-smtp/preference`                       | Admins only. Accepts `{"preferSMTP": true}` to prefer SMTP or `{"preferSMTP": false}` to prefer Gmail OAuth.                                                                                                                                  |
 | `POST /api/books/{id}/send-to-kindle`                                  | Accepts a JSON object with `fileId` and an optional `email`. Uses the account's saved address when the email is empty.                                                                                                                        |
 | `POST /kindle/books/{id}/send`                                         | Runs the same delivery operation from an HTML form.                                                                                                                                                                                           |
 | `GET /kindle/sign-in`, `POST /kindle/sign-in`, `POST /kindle/sign-out` | Use the same account credentials, session cookie, origin checks, and sign-in rate limit as the app.                                                                                                                                           |
 
-`httpapi.RequireAdminFunc` guards the four admin routes. It returns 401 to a guest and 403 to a Reader or Editor before the handler runs, so the callback never finishes a connection for a session that isn't an Admin's or the Owner's, even with a valid `state`.
+`httpapi.RequireAdminFunc` guards the admin routes. It returns 401 to a guest and 403 to a Reader or Editor before the handler runs, so the callback never finishes a connection for a session that isn't an Admin's or the Owner's, even with a valid `state`.
+
+## SMTP delivery
+
+`kindle.SMTPSettings` stores the relay and delivery preference in one `global_secrets` row under `kindleSMTP`. It encrypts the password with `internal/secretbox` using a key derived from `BETTER_AUTH_SECRET`. Admin responses show whether a password is saved. If the key changes, an admin can replace the saved password. All SMTP connections verify the server certificate and require TLS before credentials or messages are sent.
 
 ## Gmail delivery
 

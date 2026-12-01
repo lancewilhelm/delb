@@ -10,6 +10,11 @@
 //   DELB_TEST_GOOGLE_URL=http://127.0.0.1:4399 scripts/launch.sh <run-name>
 //   scripts/drive.sh <run-name> kindle-gmail.mjs
 //
+// To include SMTP, generate a self-signed certificate with IP SAN 127.0.0.1
+// (cert.pem and key.pem). Set SSL_CERT_FILE to cert.pem when launching and
+// DELB_VERIFY_SMTP_CERT_DIR to its directory when driving. Use Go 1.27+ on macOS
+// so the disposable process can trust the fixture without changing the keychain.
+//
 // Needs a fresh run, because the first account must become the owner. Set
 // DELB_VERIFY_GOOGLE_PORT when 4399 is taken, and launch with that port.
 import assert from 'node:assert/strict';
@@ -19,6 +24,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { base, journey, worktree } from '../cdp.mjs';
+import { startSMTPRelay } from './kindle-smtp-relay.mjs';
 
 const sendScope = 'https://www.googleapis.com/auth/gmail.send';
 const clientId = '12345-synthetic.apps.googleusercontent.com';
@@ -27,6 +33,17 @@ const refreshToken = `synthetic-refresh-${randomBytes(6).toString('hex')}`;
 const gmailAddress = 'delb-books@example.invalid';
 const adminPath = '/api/settings/admin/kindle-gmail';
 const kindleAddress = 'reader@kindle.com';
+const smtpPath = '/api/settings/admin/kindle-smtp';
+const smtpAddress = 'smtp-books@example.invalid';
+const smtpPassword = `synthetic-smtp-${randomBytes(6).toString('hex')}`;
+const smtpCertDir = process.env.DELB_VERIFY_SMTP_CERT_DIR;
+const relay = smtpCertDir
+  ? await startSMTPRelay({
+      dir: smtpCertDir,
+      username: smtpAddress,
+      password: smtpPassword,
+    })
+  : null;
 const kindleAgent =
   'Mozilla/5.0 (X11; U; Linux armv7l like Android; en-us) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 Safari/537.36 Kindle Build/1.0';
 const googlePort = Number(process.env.DELB_VERIFY_GOOGLE_PORT || 4399);
@@ -152,7 +169,12 @@ function senderRows() {
   }
 }
 
-const credentialValues = [clientSecret, refreshToken, 'synthetic-access-'];
+const credentialValues = [
+  clientSecret,
+  refreshToken,
+  'synthetic-access-',
+  smtpPassword,
+];
 function assertNoCredential(text, where) {
   for (const value of credentialValues)
     assert.ok(!text.includes(value), `${where} contains ${value}`);
@@ -240,6 +262,10 @@ try {
 
     // 1. The owner opens Settings → Admin → Kindle and connects Gmail.
     await ui.navigate('/settings/admin/kindle');
+    const method = (name) => byText('button', name);
+    await ui.until(method('Gmail OAuth'), 'delivery methods');
+    await ui.proof('00-delivery-methods');
+    await ui.click(method('Gmail OAuth'));
     await ui.until(
       `document.body.innerText.includes('Send from Gmail') && document.body.innerText.includes('Not connected')`,
       'Gmail section in Settings → Admin → Kindle',
@@ -475,6 +501,113 @@ try {
     assert.equal(google.revoked.length, 0);
     ui.pass('reader: every admin Gmail endpoint returns 403', refusals);
 
+    if (relay) {
+      const activeIs = (name) =>
+        `document.querySelector('[aria-label="Active sender"]')?.innerText.includes(${JSON.stringify(name)})`;
+      await useSession(ownerCookies);
+      await ui.navigate('/settings/admin/kindle');
+      await ui.until(method('SMTP'), 'SMTP setup choice');
+      await ui.click(method('SMTP'));
+      await ui.until(
+        byText('button', 'Use Gmail settings'),
+        'Gmail SMTP preset',
+      );
+      await ui.proof('smtp-01-setup');
+      await ui.click(byText('button', 'Use Gmail settings'));
+      assert.equal(
+        await ui.evaluate("document.querySelector('#kindle-smtp-host').value"),
+        'smtp.gmail.com',
+      );
+      assert.equal(
+        await ui.evaluate("document.querySelector('#kindle-smtp-port').value"),
+        '465',
+      );
+      await ui.fill(q('#kindle-smtp-host'), '127.0.0.1');
+      await ui.fill(q('#kindle-smtp-port'), String(relay.port));
+      await ui.fill(q('#kindle-smtp-from'), smtpAddress);
+      await ui.fill(q('#kindle-smtp-username'), smtpAddress);
+      await ui.fill(q('#kindle-smtp-password'), smtpPassword);
+      await ui.proof('smtp-02-before-save');
+      await ui.click(byText('button', 'Save and use SMTP'));
+      await ui.until(activeIs(smtpAddress), 'SMTP selected immediately');
+      await ui.proof('smtp-03-saved');
+      await scrollTo('[aria-label="Active sender"]', 'center');
+      await ui.proof('smtp-04-active');
+      const saved = await ui.api(smtpPath);
+      assert.equal(saved.json.activeSender, 'smtp');
+      assert.equal(saved.json.smtp.passwordSaved, true);
+      assertNoCredential(saved.text, 'SMTP status');
+      assert.equal((await ui.api(adminPath)).json.connected, true);
+
+      await ui.navigate('/settings/admin/kindle');
+      await ui.until(activeIs(smtpAddress), 'SMTP still selected after reload');
+      assert.equal(
+        await ui.evaluate(
+          "document.querySelector('#kindle-smtp-password').value",
+        ),
+        '',
+      );
+      await useSession(readerCookies);
+      assert.equal((await ui.api(smtpPath)).status, 403);
+      assert.equal(
+        (await ui.api('/api/kindle')).json.senderAddress,
+        smtpAddress,
+      );
+      await ui.navigate(`/books/${book.id}`);
+      await ui.until(
+        byText('button', 'Send to Kindle'),
+        'reader can send using SMTP',
+      );
+      await ui.click(byText('button', 'Send to Kindle'));
+      await ui.until(
+        `document.querySelector('[aria-label="Send to Kindle"]')?.innerText.includes(${JSON.stringify(smtpAddress)})`,
+        'send dialog names SMTP address',
+      );
+      await ui.click(byText('button', 'Send book'));
+      await ui.until(
+        `document.querySelector('[aria-label="Send to Kindle"] [role=status]')?.innerText.includes('accepted the book')`,
+        'SMTP accepted the book',
+        20000,
+      );
+      await ui.proof('smtp-05-reader-sent');
+      assert.equal(relay.messages.length, 1);
+      const smtp = parseMessage(relay.messages[0]);
+      assert.equal(smtp.from, smtpAddress);
+      assert.equal(smtp.to, kindleAddress);
+      assert.equal(sha(smtp.attachment), sha(epub));
+      assert.equal(google.messages.length, 2);
+      ui.pass(
+        'SMTP settings persist and a reader delivers the exact EPUB over authenticated STARTTLS',
+      );
+
+      await useSession(ownerCookies);
+      await ui.navigate('/settings/admin/kindle');
+      await ui.until(method('Gmail OAuth'), 'Gmail setup choice');
+      await ui.click(method('Gmail OAuth'));
+      await ui.until(
+        byText('button', 'Use Gmail OAuth for deliveries'),
+        'Gmail switch available',
+      );
+      await ui.click(byText('button', 'Use Gmail OAuth for deliveries'));
+      await ui.until(activeIs(gmailAddress), 'Gmail selected again');
+      assert.equal((await ui.api(smtpPath)).json.smtp.from, smtpAddress);
+      await ui.click(method('SMTP'));
+      await ui.click(byText('button', 'Remove saved SMTP'));
+      await ui.until(
+        q('#kindle-smtp-host') +
+          ' && document.querySelector("#kindle-smtp-host").value === ""',
+        'saved SMTP removed',
+      );
+      assert.equal((await ui.api(smtpPath)).json.smtp, null);
+      assert.equal(
+        (await ui.api('/api/kindle')).json.senderAddress,
+        gmailAddress,
+      );
+      ui.pass(
+        'admin switches back to Gmail without reconnecting and removes the saved SMTP relay',
+      );
+    }
+
     // 6. The owner disconnects, and the Reader is told to ask an admin.
     await useSession(ownerCookies);
     await ui.navigate('/settings/admin/kindle');
@@ -529,6 +662,8 @@ try {
     await useSession(ownerCookies);
     google.scope = `${sendScope} https://www.googleapis.com/auth/gmail.readonly`;
     await ui.navigate('/settings/admin/kindle');
+    await ui.until(method('Gmail OAuth'), 'Gmail setup choice');
+    await ui.click(method('Gmail OAuth'));
     await ui.until(byText('button', 'Connect Gmail'), 'Connect Gmail button');
     await ui.fill(q('input[placeholder="delb-books@gmail.com"]'), gmailAddress);
     await ui.fill(
@@ -563,4 +698,5 @@ try {
   });
 } finally {
   fake.close();
+  relay?.close();
 }
