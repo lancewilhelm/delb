@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import SpineCropSelection, {
+  type CropEdge,
+} from '~/components/Books/SpineCropSelection.vue';
 import {
   computed,
   nextTick,
@@ -82,7 +85,6 @@ type MiniCoverResponse = {
 
 type SpineSourceKind = 'mini' | 'book' | 'uploaded' | 'generated' | 'plain';
 type PreviewMode = 'flat' | 'folded';
-type CropEdge = 'left' | 'right' | 'top' | 'bottom';
 
 type StagedSpineAsset = {
   file: File;
@@ -147,17 +149,6 @@ let trimDrag: {
   initial: CropInsets;
   edges: CropEdge[];
 } | null = null;
-
-const cropHandles: { name: string; edges: CropEdge[] }[] = [
-  { name: 'top-left', edges: ['top', 'left'] },
-  { name: 'top', edges: ['top'] },
-  { name: 'top-right', edges: ['top', 'right'] },
-  { name: 'right', edges: ['right'] },
-  { name: 'bottom-right', edges: ['bottom', 'right'] },
-  { name: 'bottom', edges: ['bottom'] },
-  { name: 'bottom-left', edges: ['bottom', 'left'] },
-  { name: 'left', edges: ['left'] },
-];
 
 // Spine generation (editors + ChatGPT connected)
 const canEdit = computed(() => Boolean(book.value?.canEdit));
@@ -1766,37 +1757,12 @@ onBeforeUnmount(() => {
                     :src="activeStagedAsset.url"
                     alt="Spine image with 1:3 trim handles"
                   />
-                  <div class="crop-mask" aria-hidden="true">
-                    <div
-                      class="crop-mask-selection"
-                      :style="{
-                        left: `${trimDraft.left}%`,
-                        right: `${trimDraft.right}%`,
-                        top: `${trimDraft.top}%`,
-                        bottom: `${trimDraft.bottom}%`,
-                      }"
-                    />
-                  </div>
-                  <div
-                    class="crop-selection"
-                    :style="{
-                      left: `${trimDraft.left}%`,
-                      right: `${trimDraft.right}%`,
-                      top: `${trimDraft.top}%`,
-                      bottom: `${trimDraft.bottom}%`,
-                    }"
-                  >
-                    <button
-                      v-for="handle in cropHandles"
-                      :key="handle.name"
-                      type="button"
-                      class="crop-handle"
-                      :class="`handle-${handle.name}`"
-                      :aria-label="`Drag ${handle.name} trim handle`"
-                      @pointerdown.stop="startTrimDrag($event, handle.edges)"
-                      @keydown="keyTrimCrop($event, handle.edges)"
-                    />
-                  </div>
+                  <SpineCropSelection
+                    :insets="trimDraft"
+                    action="trim"
+                    @drag-start="startTrimDrag"
+                    @handle-keydown="keyTrimCrop"
+                  />
                 </div>
               </div>
               <div class="trim-bar">
@@ -3072,138 +3038,6 @@ onBeforeUnmount(() => {
   object-fit: fill;
   border-radius: inherit;
   pointer-events: none;
-}
-.crop-mask {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-  pointer-events: none;
-}
-.crop-mask-selection {
-  position: absolute;
-  box-shadow: 0 0 0 9999px rgb(0 0 0 / 55%);
-}
-.crop-selection {
-  position: absolute;
-  border: 1px solid white;
-  pointer-events: none;
-}
-.crop-handle {
-  position: absolute;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  background: transparent;
-  pointer-events: auto;
-  touch-action: none;
-}
-.crop-handle::before {
-  content: '';
-  position: absolute;
-  filter: drop-shadow(0 0 1px #000);
-}
-.handle-top-left {
-  top: -14px;
-  left: -14px;
-  cursor: nwse-resize;
-}
-.handle-top-left::before {
-  top: 2px;
-  left: 2px;
-  width: 13px;
-  height: 13px;
-  border-top: 3px solid white;
-  border-left: 3px solid white;
-}
-.handle-top {
-  top: -18px;
-  left: 50%;
-  transform: translateX(-50%);
-  cursor: ns-resize;
-}
-.handle-top::before,
-.handle-bottom::before {
-  left: 3px;
-  width: 22px;
-  height: 4px;
-  background: white;
-}
-.handle-top::before {
-  top: 5px;
-}
-.handle-top-right {
-  top: -14px;
-  right: -14px;
-  cursor: nesw-resize;
-}
-.handle-top-right::before {
-  top: 2px;
-  right: 2px;
-  width: 13px;
-  height: 13px;
-  border-top: 3px solid white;
-  border-right: 3px solid white;
-}
-.handle-right {
-  top: 50%;
-  right: -18px;
-  transform: translateY(-50%);
-  cursor: ew-resize;
-}
-.handle-left::before,
-.handle-right::before {
-  top: 3px;
-  width: 4px;
-  height: 22px;
-  background: white;
-}
-.handle-right::before {
-  right: 5px;
-}
-.handle-bottom-right {
-  bottom: -14px;
-  right: -14px;
-  cursor: nwse-resize;
-}
-.handle-bottom-right::before {
-  bottom: 2px;
-  right: 2px;
-  width: 13px;
-  height: 13px;
-  border-bottom: 3px solid white;
-  border-right: 3px solid white;
-}
-.handle-bottom {
-  bottom: -18px;
-  left: 50%;
-  transform: translateX(-50%);
-  cursor: ns-resize;
-}
-.handle-bottom::before {
-  bottom: 5px;
-}
-.handle-bottom-left {
-  bottom: -14px;
-  left: -14px;
-  cursor: nesw-resize;
-}
-.handle-bottom-left::before {
-  bottom: 2px;
-  left: 2px;
-  width: 13px;
-  height: 13px;
-  border-bottom: 3px solid white;
-  border-left: 3px solid white;
-}
-.handle-left {
-  top: 50%;
-  left: -18px;
-  transform: translateY(-50%);
-  cursor: ew-resize;
-}
-.handle-left::before {
-  left: 5px;
 }
 
 .trim-bar {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -776,10 +776,144 @@ try {
   await until(
     "document.querySelector('.spine-error')?.textContent.includes('usage limit')",
   );
-  assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
   console.log(
     'PASS spine generation spinner is visible on desktop and mobile and clears on success and failure',
   );
+
+  async function checkMiniCoverTrim() {
+    const miniCover =
+      '[role="dialog"][aria-labelledby="mini-cover-dialog-title"]';
+    const miniButton = (label) =>
+      `[...document.querySelectorAll('${miniCover} button')].find(button => button.textContent.trim() === ${JSON.stringify(label)})`;
+    async function clickMini(label) {
+      await until(
+        `!!(${miniButton(label)}) && !(${miniButton(label)}).disabled`,
+      );
+      await evaluate(`(${miniButton(label)}).click()`);
+    }
+    await call('Page.navigate', { url: `${base}/books/${id}` });
+    const share = 'document.querySelector(\'[aria-label="Share"]\')';
+    await until(share);
+    await evaluate(`${share}.click()`);
+    const openMini =
+      "[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.includes('Mini book cover'))";
+    await until(openMini);
+    await evaluate(`(${openMini}).click()`);
+    await until(`document.querySelector('${miniCover} input[type=file]')`);
+    const uploadPath = path.join(profile, 'sample-mini-spine.png');
+    await writeFile(uploadPath, image);
+    const { root } = await call('DOM.getDocument');
+    const { nodeId } = await call('DOM.querySelector', {
+      nodeId: root.nodeId,
+      selector: `${miniCover} input[type=file]`,
+    });
+    await call('DOM.setFileInputFiles', { nodeId, files: [uploadPath] });
+
+    const crop = `document.querySelector('${miniCover} .crop-selection')`;
+    const cropPercent = () =>
+      evaluate(
+        `['left', 'right', 'top', 'bottom'].map(edge => parseFloat(${crop}.style[edge]))`,
+      );
+    const leftHandle = `document.querySelector('${miniCover} [aria-label="Drag left trim handle"]')`;
+    async function nudgeLeftHandle() {
+      await evaluate(`${leftHandle}.focus()`);
+      await call('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key: 'ArrowRight',
+      });
+      await call('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'ArrowRight',
+      });
+    }
+    await clickMini('Trim spine');
+    const initial = await cropPercent();
+    await clickMini('Auto-fit 1:3');
+    const fitted = await cropPercent();
+    await nudgeLeftHandle();
+    const locked = await cropPercent();
+    assert.ok(Math.abs(locked[0] - fitted[0] - 0.2) < 0.001);
+    assert.ok(locked[2] + locked[3] > fitted[2] + fitted[3]);
+    const ratio =
+      (100 * (100 - locked[0] - locked[1])) /
+      (150 * (100 - locked[2] - locked[3]));
+    assert.ok(Math.abs(ratio - 1 / 3) < 0.002, 'keyboard trim maintains 1:3');
+    const lock = `document.querySelector('${miniCover} .trim-lock input')`;
+    assert.equal(await evaluate(`${lock}.checked`), true);
+    await evaluate(`${lock}.click()`);
+    await nudgeLeftHandle();
+    const unlocked = await cropPercent();
+    assert.ok(Math.abs(unlocked[0] - locked[0] - 0.2) < 0.001);
+    assert.deepEqual(unlocked.slice(1), locked.slice(1));
+    const handle = await evaluate(`(() => {
+      const el = ${leftHandle};
+      el.scrollIntoView({block:'center', inline:'center'});
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + 4;
+      const y = rect.top + rect.height / 2;
+      return {x, y, hit: document.elementFromPoint(x, y) === el};
+    })()`);
+    assert.ok(handle.hit, 'Mini Cover handle is reachable at phone width');
+    const { x, y } = handle;
+    await call('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+      x,
+      y,
+    });
+    await call('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      buttons: 1,
+      x: x + 10,
+      y,
+    });
+    await call('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      button: 'left',
+      clickCount: 1,
+      x: x + 10,
+      y,
+    });
+    assert.ok(
+      (await cropPercent())[0] > unlocked[0],
+      'drag trims the left edge',
+    );
+    await clickMini('Cancel');
+    await clickMini('Trim spine');
+    assert.deepEqual(await cropPercent(), initial, 'cancel discards the draft');
+    await clickMini('Auto-fit 1:3');
+    const applied = await cropPercent();
+    await clickMini('Apply trim');
+    await clickMini('Trim spine');
+    assert.deepEqual(
+      await cropPercent(),
+      applied,
+      'apply updates the staged crop',
+    );
+    await clickMini('Cancel');
+    await clickMini('Save mini spine & settings');
+    const saved = await waitFor(async () => {
+      const metadata = await api(
+        `/api/books/${id}/mini-cover/spine?variant=metadata`,
+      );
+      return metadata.exists && metadata;
+    }, 'saved Mini Cover spine');
+    assert.ok(saved.revision);
+    assert.equal(saved.edits.left, applied[0]);
+    assert.equal(saved.edits.right, applied[1]);
+    assert.equal(
+      (await api(`/api/books/${id}/spine?variant=metadata`)).edits.left,
+      croppedLeft,
+      'Mini Cover trim keeps the shelf spine separate',
+    );
+    console.log(
+      'PASS Mini Cover trim at phone width supports ratio lock, keys, drag, cancel, apply and save',
+    );
+  }
+  await checkMiniCoverTrim();
+  assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
 } finally {
   ws?.close();
   browser.kill('SIGTERM');
