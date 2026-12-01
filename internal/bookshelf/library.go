@@ -104,19 +104,7 @@ func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string)
 			v := spineRev.String
 			r.SpineRevision = &v
 		}
-		if dimW.Valid && dimH.Valid && dimManualW.Valid && dimManualH.Valid {
-			d := &BookDimensions{
-				Width:        int(dimW.Int64),
-				Height:       int(dimH.Int64),
-				ManualWidth:  dimManualW.Int64 != 0,
-				ManualHeight: dimManualH.Int64 != 0,
-			}
-			if dimSrcPages.Valid {
-				v := int(dimSrcPages.Int64)
-				d.SourcePages = &v
-			}
-			r.Dimensions = d
-		}
+		r.Dimensions = dimensionsFromColumns(dimW, dimH, dimManualW, dimManualH, dimSrcPages)
 		var names []string
 		if err := json.Unmarshal([]byte(authorJSON), &names); err != nil || names == nil {
 			names = []string{}
@@ -537,4 +525,21 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		"revision": nextRev,
 		"token":    computeLibraryCatalogToken(updatedCatalog),
 	})
+}
+
+func dimensionsFromColumns(width, height, manualWidth, manualHeight, sourcePages sql.NullInt64) *BookDimensions {
+	if !width.Valid || !height.Valid || !manualWidth.Valid || !manualHeight.Valid {
+		return nil
+	}
+	dimensions := &BookDimensions{
+		Width:        int(width.Int64),
+		Height:       int(height.Int64),
+		ManualWidth:  manualWidth.Int64 != 0,
+		ManualHeight: manualHeight.Int64 != 0,
+	}
+	if sourcePages.Valid {
+		pages := int(sourcePages.Int64)
+		dimensions.SourcePages = &pages
+	}
+	return dimensions
 }
