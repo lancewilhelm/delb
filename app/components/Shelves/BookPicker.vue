@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
+import { buildBookCoverUrl } from '~/utils/covers';
 import { computed, nextTick, ref, watch } from 'vue';
 import SearchBookResult from '~/components/Search/BookResult.vue';
 import SearchDialogFrame from '~/components/Search/DialogFrame.vue';
@@ -164,7 +165,7 @@ async function add() {
             :subtitle="`${book.authorNames?.join(', ') || book.author || 'Unknown author'} ${mode === 'add' && existingIds.has(book.id) ? ' · Already on Shelf' : ''}`"
             :cover-src="
               book.coverImagePath
-                ? `/api/books/${encodeURIComponent(book.id)}/cover?variant=thumb`
+                ? buildBookCoverUrl({ bookId: book.id })
                 : null
             "
           >
