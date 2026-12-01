@@ -11,7 +11,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/lancewilhelm/delb/internal/books"
-	"github.com/lancewilhelm/delb/internal/bookshelf"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 )
@@ -452,10 +451,6 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 	}, nil
 }
 
-func (s *Service) myShelves(ctx context.Context, actor *Actor) ([]bookshelf.ShelfSummaryDTO, error) {
-	return s.bookshelf.ListShelves(ctx, actor.UserID)
-}
-
 type setStatusResult struct {
 	BookID     string  `json:"bookId"`
 	Status     *string `json:"status"`
@@ -751,10 +746,6 @@ func (s *Service) setShelf(ctx context.Context, actor *Actor, shelfID, bookID st
 		"bookId":  bookID,
 		"present": present,
 	}, nil
-}
-
-func (s *Service) getReadingProgress(ctx context.Context, actor *Actor, bookID string, limit int) (*books.ReadingProgressSnapshot, error) {
-	return books.ReadReadingProgress(ctx, s.db, actor.UserID, bookID, limit)
 }
 
 func (s *Service) logReadingProgress(ctx context.Context, actor *Actor, bookID string, progressPercent *float64, pageNumber *int64, occurredSec int64) (*books.ManualProgressLog, error) {

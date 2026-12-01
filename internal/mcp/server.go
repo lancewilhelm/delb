@@ -306,7 +306,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 				}
 				limit = int(n)
 			}
-			return s.getReadingProgress(ctx, actor, bookID, limit)
+			return books.ReadReadingProgress(ctx, s.db, actor.UserID, bookID, limit)
 		})
 	})
 
@@ -383,7 +383,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 		Annotations: readOnlyAnnotations(),
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		return wrapToolResult(func() (any, error) {
-			return s.myShelves(ctx, actor)
+			return s.bookshelf.ListShelves(ctx, actor.UserID)
 		})
 	})
 
