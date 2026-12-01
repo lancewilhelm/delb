@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -196,6 +197,49 @@ func (e *testEnv) doJSON(method, path, cookie string, body any) (int, map[string
 		cookiePairs = append(cookiePairs, c.Name+"="+c.Value)
 	}
 	return resp.StatusCode, parsed, strings.Join(cookiePairs, "; ")
+}
+
+func TestLookupAndListUsersDecodeTheSameFields(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	if _, err := env.opened.DB.ExecContext(ctx, `
+		INSERT INTO users
+			(id, name, email, email_verified, image, created_at, updated_at, role, banned, ban_reason, ban_expires)
+		VALUES
+			('active', 'Active Example', 'active@example.invalid', 0, NULL, 1700000000, 1700000000123, 'reader', NULL, NULL, NULL),
+			('banned', 'Banned Example', 'banned@example.invalid', 1, 'portrait.png', 1700000000, 1700000000123, 'editor', 1, 'Synthetic reason', 1700003600001)
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	image := "portrait.png"
+	reason := "Synthetic reason"
+	expires := "2023-11-14T23:13:20.001Z"
+	want := []auth.User{
+		{
+			ID: "active", Name: "Active Example", Email: "active@example.invalid", Role: "reader",
+			CreatedAt: "2023-11-14T22:13:20.000Z", UpdatedAt: "2023-11-14T22:13:20.123Z",
+		},
+		{
+			ID: "banned", Name: "Banned Example", Email: "banned@example.invalid", Role: "editor",
+			EmailVerified: true, Image: &image, CreatedAt: "2023-11-14T22:13:20.000Z",
+			UpdatedAt: "2023-11-14T22:13:20.123Z", Banned: true, BanReason: &reason, BanExpires: &expires,
+		},
+	}
+	store := auth.NewStore(env.opened.DB)
+	list, err := store.ListUsers(ctx, auth.ListUsersQuery{SortBy: "name", SortDirection: "asc"})
+	if err != nil || list.Total != len(want) || !reflect.DeepEqual(list.Users, want) {
+		t.Fatalf("ListUsers = %+v, %v", list, err)
+	}
+	for _, expected := range want {
+		got, err := store.FindUserByEmail(ctx, " "+strings.ToUpper(expected.Email)+" ")
+		if err != nil || !reflect.DeepEqual(got, &expected) {
+			t.Fatalf("FindUserByEmail(%s) = %+v, %v", expected.Email, got, err)
+		}
+	}
+	if got, err := store.FindUserByEmail(ctx, "missing@example.invalid"); err != nil || got != nil {
+		t.Fatalf("missing user = %+v, %v, want nil, nil", got, err)
+	}
 }
 
 func TestBootstrapOwnerConcurrency(t *testing.T) {
