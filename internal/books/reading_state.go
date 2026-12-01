@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
 )
 
@@ -871,7 +872,6 @@ type ReaderPositionSnapshot struct {
 	UpdatedAt string   `json:"updatedAt"`
 }
 
-// LatestProgressDTO mirrors server/utils/books/progress-order.ts latestReadingProgress output.
 type LatestProgressDTO struct {
 	ProgressPercent float64 `json:"progressPercent"`
 	PageNumber      *int64  `json:"pageNumber"`
@@ -879,7 +879,6 @@ type LatestProgressDTO struct {
 	OccurredAt      string  `json:"occurredAt"`
 }
 
-// ReadingProgressSnapshot mirrors server/utils/books/progress.ts readReadingProgress.
 type ReadingProgressSnapshot struct {
 	BookID              string                  `json:"bookId"`
 	PageCount           *int64                  `json:"pageCount"`
@@ -889,7 +888,7 @@ type ReadingProgressSnapshot struct {
 	Latest              *LatestProgressDTO      `json:"latest"`
 }
 
-// ReadReadingProgress mirrors server/utils/books/progress.ts readReadingProgress.
+// ReadReadingProgress returns the reader's progress for a book they can see.
 func ReadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string, limit int) (*ReadingProgressSnapshot, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -932,43 +931,20 @@ func ReadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string,
 		return nil, err
 	}
 
-	rows, err := tx.QueryContext(ctx, `
-		SELECT id, progress_percent, page_number, location, source, occurred_at, created_at
-		FROM user_book_progress_log
-		WHERE user_id = ? AND book_id = ?
-		ORDER BY `+progressHistoryOrderSQL+`
-		LIMIT ?
-	`, userID, bookID, limit)
+	rawHistory, err := queryProgressHistory(ctx, tx, userID, bookID, limit)
 	if err != nil {
 		return nil, err
 	}
-	var rawHistory []progressLogRow
-	history := make([]ReadingProgressEntry, 0)
-	for rows.Next() {
-		var row progressLogRow
-		var page sql.NullInt64
-		var loc sql.NullString
-		if err := rows.Scan(&row.id, &row.progressPercent, &page, &loc, &row.source, &row.occurredAtSec, &row.createdAtSec); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		row.pageNumber = nullInt64Ptr(page)
-		row.location = nullStringPtr(loc)
-		rawHistory = append(rawHistory, row)
-		history = append(history, ReadingProgressEntry{
+	history := make([]ReadingProgressEntry, len(rawHistory))
+	for i, row := range rawHistory {
+		history[i] = ReadingProgressEntry{
 			ID:              row.id,
 			ProgressPercent: row.progressPercent,
 			PageNumber:      row.pageNumber,
 			Source:          row.source,
 			OccurredAt:      formatUnixSecISO(row.occurredAtSec),
 			CreatedAt:       formatUnixSecISO(row.createdAtSec),
-		})
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+		}
 	}
 
 	var readerPos *ReaderPositionSnapshot
@@ -1428,6 +1404,37 @@ type progressLogRow struct {
 	createdAtSec    int64
 }
 
+func queryProgressHistory(ctx context.Context, db library.Queryable, userID, bookID string, limit int) ([]progressLogRow, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT id, progress_percent, page_number, location, source, occurred_at, created_at
+		FROM user_book_progress_log
+		WHERE user_id = ? AND book_id = ?
+		ORDER BY `+progressHistoryOrderSQL+`
+		LIMIT ?
+	`, userID, bookID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var history []progressLogRow
+	for rows.Next() {
+		var row progressLogRow
+		var page sql.NullInt64
+		var location sql.NullString
+		if err := rows.Scan(&row.id, &row.progressPercent, &page, &location, &row.source, &row.occurredAtSec, &row.createdAtSec); err != nil {
+			return nil, err
+		}
+		row.pageNumber = nullInt64Ptr(page)
+		row.location = nullStringPtr(location)
+		history = append(history, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return history, nil
+}
+
 type latestProgressSummary struct {
 	ProgressPercent float64
 	PageNumber      *int64
@@ -1512,33 +1519,10 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := tx.QueryContext(ctx, `
-		SELECT id, progress_percent, page_number, location, source, occurred_at, created_at
-		FROM user_book_progress_log
-		WHERE user_id = ? AND book_id = ?
-		ORDER BY `+progressHistoryOrderSQL+`
-		LIMIT 51
-	`, userID, bookID)
+	const historyLimit = 50
+	history, err := queryProgressHistory(ctx, tx, userID, bookID, historyLimit+1)
 	if err != nil {
-		s.writeErr(w, "GET /api/books/{id}/progress query failed", err)
-		return
-	}
-	defer func() { _ = rows.Close() }()
-	var history []progressLogRow
-	for rows.Next() {
-		var row progressLogRow
-		var page sql.NullInt64
-		var loc sql.NullString
-		if err := rows.Scan(&row.id, &row.progressPercent, &page, &loc, &row.source, &row.occurredAtSec, &row.createdAtSec); err != nil {
-			s.writeErr(w, "GET /api/books/{id}/progress scan failed", err)
-			return
-		}
-		row.pageNumber = nullInt64Ptr(page)
-		row.location = nullStringPtr(loc)
-		history = append(history, row)
-	}
-	if err := rows.Err(); err != nil {
-		s.writeErr(w, "GET /api/books/{id}/progress scan failed", err)
+		s.writeErr(w, "GET /api/books/{id}/progress history failed", err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
@@ -1562,10 +1546,10 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	hasMore := len(history) > 50
+	hasMore := len(history) > historyLimit
 	displaySlice := history
 	if hasMore {
-		displaySlice = history[:50]
+		displaySlice = history[:historyLimit]
 	}
 	historyOut := make([]map[string]any, len(displaySlice))
 	for i, h := range displaySlice {
@@ -1655,47 +1639,23 @@ func (s *Service) handleGetProgressLogs(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, progress_percent, page_number, location, source, occurred_at, created_at
-		FROM user_book_progress_log
-		WHERE user_id = ? AND book_id = ?
-		ORDER BY `+progressHistoryOrderSQL+`
-		LIMIT ?
-	`, userID, bookID, limit)
+	history, err := queryProgressHistory(r.Context(), s.db, userID, bookID, limit)
 	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/books/{id}/progress-logs query failed", "Failed to fetch progress logs", err)
+		s.writeErrWithFallback(w, "GET /api/books/{id}/progress-logs history failed", "Failed to fetch progress logs", err)
 		return
 	}
-	defer func() { _ = rows.Close() }()
 
-	logs := make([]map[string]any, 0)
-	for rows.Next() {
-		var (
-			id              string
-			progressPercent float64
-			page            sql.NullInt64
-			loc             sql.NullString
-			source          string
-			occurredAt      int64
-			createdAt       int64
-		)
-		if err := rows.Scan(&id, &progressPercent, &page, &loc, &source, &occurredAt, &createdAt); err != nil {
-			s.writeErrWithFallback(w, "GET /api/books/{id}/progress-logs scan failed", "Failed to fetch progress logs", err)
-			return
+	logs := make([]map[string]any, len(history))
+	for i, row := range history {
+		logs[i] = map[string]any{
+			"id":              row.id,
+			"progressPercent": row.progressPercent,
+			"pageNumber":      row.pageNumber,
+			"location":        row.location,
+			"source":          row.source,
+			"occurredAt":      formatUnixSecISO(row.occurredAtSec),
+			"createdAt":       formatUnixSecISO(row.createdAtSec),
 		}
-		logs = append(logs, map[string]any{
-			"id":              id,
-			"progressPercent": progressPercent,
-			"pageNumber":      nullInt64Ptr(page),
-			"location":        nullStringPtr(loc),
-			"source":          source,
-			"occurredAt":      formatUnixSecISO(occurredAt),
-			"createdAt":       formatUnixSecISO(createdAt),
-		})
-	}
-	if err := rows.Err(); err != nil {
-		s.writeErrWithFallback(w, "GET /api/books/{id}/progress-logs rows err", "Failed to fetch progress logs", err)
-		return
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{

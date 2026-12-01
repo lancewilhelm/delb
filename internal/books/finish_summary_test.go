@@ -275,3 +275,50 @@ func TestProgressHistoryOrdersSameSecondByInsertion(t *testing.T) {
 		t.Fatalf("latest progress = %v, want 50", out.Data.Latest.Percent)
 	}
 }
+
+func TestProgressHistoryLimits(t *testing.T) {
+	e := newReadingEnv(t)
+	bookID := e.bookWithPages("Progress history limits", 200)
+	bookPath := "/api/books/" + bookID
+	const date = "2026-03-01"
+
+	checkSummary := func(hasMore bool, newest, oldest float64) {
+		t.Helper()
+		var out struct {
+			Data struct {
+				HasMore bool `json:"hasMore"`
+				History []struct {
+					Percent float64 `json:"progressPercent"`
+				} `json:"history"`
+			} `json:"data"`
+		}
+		e.do(http.MethodGet, bookPath+"/progress", nil, &out)
+		history := out.Data.History
+		if len(history) != 50 || out.Data.HasMore != hasMore {
+			t.Fatalf("summary has %d entries and hasMore=%v, want 50 and %v", len(history), out.Data.HasMore, hasMore)
+		}
+		if history[0].Percent != newest || history[49].Percent != oldest {
+			t.Fatalf("summary starts at %.0f and ends at %.0f, want %.0f and %.0f", history[0].Percent, history[49].Percent, newest, oldest)
+		}
+	}
+
+	for percent := 1; percent <= 50; percent++ {
+		e.logProgress(bookID, date, float64(percent))
+	}
+	checkSummary(false, 50, 1)
+	e.logProgress(bookID, date, 51)
+	checkSummary(true, 51, 2)
+
+	var out struct {
+		Data struct {
+			Logs []struct {
+				Percent float64 `json:"progressPercent"`
+			} `json:"logs"`
+		} `json:"data"`
+	}
+	e.do(http.MethodGet, bookPath+"/progress-logs?limit=2", nil, &out)
+	logs := out.Data.Logs
+	if len(logs) != 2 || logs[0].Percent != 51 || logs[1].Percent != 50 {
+		t.Fatalf("progress logs = %+v, want newest two entries at 51%% and 50%%", logs)
+	}
+}
