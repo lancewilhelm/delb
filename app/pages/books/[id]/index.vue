@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatLocalYmd } from '~/utils/dateInput';
 import {
   noReadingStatus,
   readingStatusOptions,
@@ -150,10 +151,7 @@ function formatDateInput(value?: string | number | Date | null): string {
   if (!value) return '';
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return formatLocalYmd(d);
 }
 
 function syncStatusDateInputs() {

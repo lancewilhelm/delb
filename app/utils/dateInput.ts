@@ -1,3 +1,9 @@
+export function formatLocalYmd(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 /**
  * Whether a date input value is a complete, plausible date (YYYY-MM-DD with a
  * four-digit year of at least 1000). While a reader types a year, browsers

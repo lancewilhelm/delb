@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatLocalYmd } from '~/utils/dateInput';
 import { $fetch } from '~/utils/apiFetch';
 import { clearDashboardCache } from '~/utils/dashboardCache';
 import {
@@ -191,15 +192,9 @@ const pace = computed(() => {
   return {
     rate: Number(rate.toPrecision(2)),
     elapsed,
-    finish: remaining > 0 ? day(formatIso(finish)) : null,
+    finish: remaining > 0 ? day(formatLocalYmd(finish)) : null,
   };
 });
-function formatIso(date: Date) {
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${m}-${d}`;
-}
-
 // Each row shows how far that entry moved past the one before it.
 const rows = computed(() => {
   const history = progress.value?.history ?? [];

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { compileScript, parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+const dateInput = await import('../app/utils/dateInput.ts');
 const { descriptor } = parse(
   readFileSync(
     new URL('../app/components/Books/BookProgressHistory.vue', import.meta.url),
@@ -47,6 +48,7 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
     (name) => {
       if (name === 'vue') return vue;
       if (name === 'vue-router') return { RouterLink: StubLink };
+      if (name === '~/utils/dateInput') return dateInput;
       if (name === '~/utils/apiFetch') return { $fetch: fetch };
       if (name === '~/utils/dashboardCache')
         return { clearDashboardCache: () => undefined };
