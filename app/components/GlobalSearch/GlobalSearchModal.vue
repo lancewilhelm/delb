@@ -188,14 +188,6 @@ function toNameTitle(row: SearchApiBucketRow) {
   return String(row.name ?? row.title ?? '').trim();
 }
 
-function coverThumbUrl(bookId: string, updatedAt?: string | number | Date) {
-  const base = buildBookCoverUrl({ bookId, variant: 'thumb' });
-  if (!updatedAt) return base;
-  const ts = new Date(updatedAt).getTime();
-  if (Number.isNaN(ts)) return base;
-  return `${base}&v=${encodeURIComponent(String(ts))}`;
-}
-
 function formatIsbnIdentifier(ident: { type: string; value: string }): string {
   const t = (ident.type ?? '').toLowerCase();
   const label = t.includes('13')
@@ -525,7 +517,12 @@ onBeforeUnmount(() => {
                 v-else
                 :title="item.title"
                 :subtitle="item.subtitle"
-                :cover-src="coverThumbUrl(item.id, item.updatedAt ?? undefined)"
+                :cover-src="
+                  buildBookCoverUrl({
+                    bookId: item.id,
+                    updatedAt: item.updatedAt,
+                  })
+                "
               />
               <div v-if="item.kind !== 'book'" class="flex flex-col min-w-0">
                 <div class="truncate">{{ item.title }}</div>

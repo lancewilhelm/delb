@@ -313,17 +313,6 @@ function defaultSelectedDuplicate(details: unknown): string {
   return candidates[0]?.book?.id ?? '';
 }
 
-function coverThumbUrl(
-  bookId: string,
-  updatedAt?: string | number | Date,
-): string {
-  const base = buildBookCoverUrl({ bookId, variant: 'thumb' });
-  if (!updatedAt) return base;
-  const ts = new Date(updatedAt).getTime();
-  if (Number.isNaN(ts)) return base;
-  return `${base}&v=${encodeURIComponent(String(ts))}`;
-}
-
 function isGoogleLikeMetadataItem(input: unknown): input is {
   id: string;
   volumeInfo: {
@@ -1062,7 +1051,12 @@ function startManualEntry() {
               <div class="shrink-0">
                 <BookCover
                   v-if="c.book.coverImagePath"
-                  :src="coverThumbUrl(c.book.id, c.book.updatedAt ?? undefined)"
+                  :src="
+                    buildBookCoverUrl({
+                      bookId: c.book.id,
+                      updatedAt: c.book.updatedAt,
+                    })
+                  "
                   :fill="false"
                   class="w-16 h-24 rounded border border-(--contrast-border-color)/30"
                   alt=""

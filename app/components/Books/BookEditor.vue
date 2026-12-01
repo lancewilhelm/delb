@@ -286,14 +286,6 @@ const book = ref<Book | null>(isCreateMode.value ? makeEmptyBook() : null);
 
 const coverResetPending = ref(false);
 
-const coverCacheKey = computed(() => {
-  const raw = book.value?.updatedAt;
-  if (!raw) return null;
-  const ts = new Date(raw).getTime();
-  if (Number.isNaN(ts)) return null;
-  return String(ts);
-});
-
 const coverThumbUrl = computed(() => {
   // If the user has requested a reset, reflect that immediately in the edit UI,
   // but do not persist until Save is pressed.
@@ -302,18 +294,22 @@ const coverThumbUrl = computed(() => {
   const b = book.value;
   if (!b?.id || !b?.coverImagePath) return null;
 
-  const base = buildBookCoverUrl({ bookId: b.id, variant: 'thumb' });
-  const key = coverCacheKey.value;
-  return key ? `${base}&v=${encodeURIComponent(key)}` : base;
+  return buildBookCoverUrl({
+    bookId: b.id,
+    variant: 'thumb',
+    updatedAt: b.updatedAt,
+  });
 });
 
 const coverSourceUrl = computed(() => {
   const b = book.value;
   if (!b?.id || !b?.coverImagePath) return null;
 
-  const base = buildBookCoverUrl({ bookId: b.id, variant: 'source' });
-  const key = coverCacheKey.value;
-  return key ? `${base}&v=${encodeURIComponent(key)}` : base;
+  return buildBookCoverUrl({
+    bookId: b.id,
+    variant: 'source',
+    updatedAt: b.updatedAt,
+  });
 });
 
 // Cover upload UI

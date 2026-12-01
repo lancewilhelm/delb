@@ -55,28 +55,13 @@ const props = withDefaults(
   },
 );
 
-const coverCacheKey = computed(() => {
-  const raw = props.book.updatedAt;
-  if (!raw) return null;
-  const ts = new Date(raw).getTime();
-  if (Number.isNaN(ts)) return null;
-  return String(ts);
-});
-
-function withCoverCacheKey(url: string): string {
-  const key = coverCacheKey.value;
-  if (!key) return url;
-  return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(key)}`;
-}
-
 const coverSrc = computed(() => {
   if (!props.book.id || !props.book.coverImagePath) return null;
-  return withCoverCacheKey(
-    buildBookCoverUrl({
-      bookId: props.book.id,
-      variant: 'thumb',
-    }),
-  );
+  return buildBookCoverUrl({
+    bookId: props.book.id,
+    variant: 'thumb',
+    updatedAt: props.book.updatedAt,
+  });
 });
 
 const emit = defineEmits<{
