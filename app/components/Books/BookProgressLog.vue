@@ -288,4 +288,23 @@ onMounted(async () => {
   min-height: 36px;
   font-size: 0.86rem;
 }
+@media (max-width: 430px) {
+  .edit-entry .bd-row {
+    gap: 4px;
+  }
+  .edit-entry .bd-input.num {
+    width: 3.5rem;
+    padding-inline: 6px;
+  }
+  .edit-entry .bd-input.date {
+    width: 8.25rem;
+    padding-inline: 6px;
+  }
+  .edit-entry .unit {
+    padding-inline: 6px;
+  }
+  .entry-actions {
+    gap: 2px;
+  }
+}
 </style>

@@ -207,7 +207,8 @@ test('book progress renders latest, history, reloads, and reports failed request
     fail = true;
     await view
       .find(
-        (el) => el.type === 'button' && el.text.trim() === 'Refresh progress',
+        (el) =>
+          el.type === 'button' && el.props['aria-label'] === 'Refresh progress',
       )
       .props.onClick();
     await settle();

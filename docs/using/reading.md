@@ -235,7 +235,7 @@ To connect the reader with your progress, turn on **Update progress from Delb’
 
 In **My reading**, select the pencil beside a progress entry to change its date, page, or percentage. Select the trash icon to remove an entry. In either case, select the checkmark in that row to apply the change or the X to cancel. These actions keep your saved location and reading status. If sync is on, progress can still reflect your saved reader position.
 
-To remove the bar under the author, select **My reading → Clear progress** and confirm. This deletes your progress history for the book and keeps your reading status and saved location. If sync is on, the reader can record new progress the next time it saves your place.
+To remove the bar under the author, open **My reading** and select **Clear progress** beside **Progress history**. Confirm to delete your progress history for the book. Your reading status and saved location stay available. If sync is on, the reader can record new progress the next time it saves your place.
 
 If another reader opens the shared book, their saved position and history are independent of yours. If saving fails, keep the page open long enough to inspect the error before assuming another device has the new position.
 

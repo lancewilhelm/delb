@@ -308,6 +308,29 @@ onBeforeUnmount(() => {
     </template>
     <slot name="log" />
     <template v-if="progress && !error">
+      <div v-if="progress.latest" class="history-header">
+        <h2>Progress history</h2>
+        <div class="history-tools">
+          <button
+            class="history-action"
+            type="button"
+            aria-label="Refresh progress"
+            title="Refresh progress"
+            :disabled="loading || historyAction !== null"
+            @click="refresh"
+          >
+            <Icon name="lucide:refresh-cw" aria-hidden="true" />
+          </button>
+          <button
+            class="history-clear"
+            type="button"
+            :disabled="historyAction !== null"
+            @click="confirmClear"
+          >
+            Clear progress
+          </button>
+        </div>
+      </div>
       <template v-if="rows.length">
         <ol
           ref="historyList"
@@ -326,9 +349,9 @@ onBeforeUnmount(() => {
               }}</time>
               <span
                 >{{ row.where
-                }}<span v-if="row.source" class="src">
-                  · {{ row.source }}</span
-                ></span
+                }}<span v-if="row.source" class="src">{{
+                  row.source
+                }}</span></span
               >
               <span class="delta">{{ row.delta }}</span>
               <div
@@ -447,19 +470,6 @@ onBeforeUnmount(() => {
           }}
         </button>
       </template>
-      <div v-if="progress.latest" class="flex flex-wrap gap-x-4">
-        <button class="more" type="button" :disabled="loading" @click="refresh">
-          Refresh progress
-        </button>
-        <button
-          class="more"
-          type="button"
-          :disabled="historyAction !== null"
-          @click="confirmClear"
-        >
-          Clear progress
-        </button>
-      </div>
     </template>
     <dialog
       ref="clearDialog"
@@ -513,6 +523,7 @@ onBeforeUnmount(() => {
   color: var(--contrast-error-color);
 }
 .retry,
+.history-clear,
 .more {
   display: inline;
   padding: 0;
@@ -520,13 +531,17 @@ onBeforeUnmount(() => {
   text-underline-offset: 0.2em;
   background: none;
 }
+.more,
+.history-clear {
+  font-size: 0.86rem;
+  color: var(--contrast-text-color);
+}
 .more {
   justify-self: start;
   margin-top: 10px;
-  font-size: 0.86rem;
-  color: var(--bd-sub, var(--contrast-sub-color));
 }
 .retry:hover,
+.history-clear:hover,
 .more:hover {
   background: none;
   color: var(--contrast-text-color);
@@ -563,8 +578,29 @@ onBeforeUnmount(() => {
 .pace b {
   color: var(--contrast-text-color);
 }
+.history-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 18px;
+  border-bottom: 1px solid var(--bd-line, var(--contrast-border-color));
+}
+.history-header h2 {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.history-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.history-clear {
+  min-block-size: 36px;
+}
 .hist {
-  margin: 22px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   font-size: 0.92rem;
@@ -628,6 +664,10 @@ onBeforeUnmount(() => {
 .hist .delta {
   text-align: right;
 }
+.hist .src::before {
+  content: ' · ';
+  white-space: pre;
+}
 @media (max-width: 560px) {
   .bigp {
     grid-template-columns: 1fr;
@@ -637,6 +677,13 @@ onBeforeUnmount(() => {
   .history-summary {
     grid-template-columns: 3.3rem minmax(0, 1fr) auto auto;
     column-gap: 8px;
+  }
+  .hist .src {
+    display: block;
+    font-size: 0.8rem;
+  }
+  .hist .src::before {
+    content: none;
   }
 }
 </style>
