@@ -419,14 +419,9 @@ func (s *Service) handleBookMiniCoverSpine(w http.ResponseWriter, r *http.Reques
 		} else {
 			w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
 		}
-		if inm := r.Header.Get("If-None-Match"); inm != "" {
-			for _, part := range strings.Split(inm, ",") {
-				t := strings.TrimSpace(part)
-				if t == etag || t == "*" {
-					w.WriteHeader(http.StatusNotModified)
-					return
-				}
-			}
+		if httpapi.MatchesIfNoneMatch(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
 		}
 
 		targetRel := imgPath

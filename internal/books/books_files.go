@@ -693,14 +693,9 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Vary", "Cookie")
 
-	if inm := r.Header.Get("If-None-Match"); inm != "" {
-		for _, part := range strings.Split(inm, ",") {
-			t := strings.TrimSpace(part)
-			if t == etag || t == "*" {
-				w.WriteHeader(http.StatusNotModified)
-				return
-			}
-		}
+	if httpapi.MatchesIfNoneMatch(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
 	}
 
 	data, err := os.ReadFile(chosenAbs)
