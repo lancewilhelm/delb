@@ -528,8 +528,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 				publishedAt = books.NormalizePublishedAtUnix(*published)
 			}
 
-			delbPaths := storage.GetCanonicalBookPaths(effectiveAuthorNames, bookTitle, delbBookID)
-			delbBookDirRelPosix := delbPaths.BookDir
+			delbBookDirRelPosix := storage.CanonicalBookDir(effectiveAuthorNames, bookTitle, delbBookID)
 			delbBookDirAbs, err := storage.ResolveUnderLibrary(s.libraryDir, delbBookDirRelPosix)
 			if err != nil {
 				return err

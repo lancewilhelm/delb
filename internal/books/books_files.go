@@ -891,8 +891,8 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 					ordered = append(ordered, l.name)
 				}
 			}
-			canonical := storage.GetCanonicalBookPaths(ordered, title, bookID)
-			dirAbs, err := storage.ResolveUnderLibrary(s.libraryDir, canonical.BookDir)
+			canonicalDir := storage.CanonicalBookDir(ordered, title, bookID)
+			dirAbs, err := storage.ResolveUnderLibrary(s.libraryDir, canonicalDir)
 			if err != nil {
 				return err
 			}
