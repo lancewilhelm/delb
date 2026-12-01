@@ -72,6 +72,9 @@ A reader's history of progress entries for a book, recorded manually, through re
 **Share card**:
 An image that a reader exports to share a book outside Delb. It adapts its headline and available stats—such as progress, reading duration, pages, pace, and rating—to the reader's current status for the book. It never includes a link to the library, the review, or notes.
 
+**Temporary link**:
+A link to one book that anyone can open, with or without an account, until it expires (at most 24 hours later) or is revoked. It shows a read-only book page, the browser reader, and file downloads. It works only while the account that created it can still see the book.
+
 **Mini book cover**:
 A printable 50 × 30 mm flat wrap image (two 20 × 30 mm covers around a 10 × 30 mm spine) exported from Delb with physical print DPI metadata (`pHYs`) so readers can fold it around a 20 × 10 × 30 mm miniature book block.
 

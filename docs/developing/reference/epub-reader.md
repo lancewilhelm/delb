@@ -6,6 +6,8 @@ The [reader page](../../../app/pages/books/[id]/read.vue) is a full-screen EPUB.
 
 The book detail page offers Read when the file list contains an EPUB or PDF. EPUB remains preferred when both exist; the [PDF reader](pdf-reader.md) handles PDF-only books and the explicit Read PDF action. The EPUB reader requests `GET /api/books/:id/download?format=epub`, optionally identifying a file with `fileId`. The download handler checks the session and the book's visibility under the reader's tag visibility rules, then streams the stored file from the managed library.
 
+The same page reads a [temporary link](library-access.md#temporary-links) at `/s/:token/read`. A source descriptor in [`readerFile.ts`](../../../app/utils/readerFile.ts) gives the page its metadata, download, and back URLs. For a temporary link, it downloads through `GET /api/shared/:token/download`, and the descriptor has no position or progress endpoints, so the reader neither loads nor saves them. The PDF reader uses the same descriptor.
+
 The reader has pages/scroll modes, previous/next navigation, table of contents, left/right keyboard navigation, Escape to return, and font/appearance controls. Reader settings persist through account settings.
 
 The current rendition disables scripted EPUB content with `allowScriptedContent: false`. This limits book scripts; it is not a claim that all EPUB input is trusted or that every publisher's interactive book remains compatible.
