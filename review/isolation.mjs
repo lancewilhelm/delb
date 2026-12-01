@@ -1,4 +1,5 @@
-import { readdir, access } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { readdir, access, readFile } from 'node:fs/promises';
 
 export async function assertNoEnvironmentFiles() {
   const names = await readdir('.');
@@ -36,5 +37,12 @@ export async function assertEmptyStorage() {
   }
   throw new Error(
     'A review database already exists; use a new disposable checkout',
+  );
+}
+
+export async function assertSyntheticReview() {
+  assert.equal(
+    (await readFile('review/demo/.synthetic-review', 'utf8')).trim(),
+    'synthetic-delb-review',
   );
 }

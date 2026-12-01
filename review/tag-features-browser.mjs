@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertSyntheticReview } from './isolation.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createClient } from './sqlite-client.mjs';
 
@@ -10,10 +11,7 @@ const base = (
 const accounts = JSON.parse(
   await readFile('.audit/tag-browser-account.json', 'utf8'),
 );
-assert.equal(
-  (await readFile('review/demo/.synthetic-review', 'utf8')).trim(),
-  'synthetic-delb-review',
-);
+await assertSyntheticReview();
 const fixtureDb = createClient({ url: 'file:./review/demo/synthetic.db' });
 for (const [id, name] of [
   ['tag-browser-merge', 'Browser merge source'],
