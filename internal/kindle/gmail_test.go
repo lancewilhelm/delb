@@ -367,6 +367,11 @@ func TestGmailRefreshesAndRefusesARefreshWithAChangedScope(t *testing.T) {
 func TestGmailDisconnectRevokesAndDeletes(t *testing.T) {
 	f := newGmailFixture(t)
 	f.connect(adminA)
+	authURL, err := f.gmail.Start(t.Context(), adminB, redirectURI, credentials())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, code := f.consent(authURL)
 	revoked, err := f.gmail.Disconnect(t.Context())
 	if err != nil || !revoked {
 		t.Fatalf("Disconnect = %v, %v", revoked, err)
@@ -376,6 +381,9 @@ func TestGmailDisconnectRevokesAndDeletes(t *testing.T) {
 	}
 	if sender, err := f.gmail.Sender(t.Context()); sender != nil || err != nil {
 		t.Fatalf("Sender after disconnect = %v, %v", sender, err)
+	}
+	if err := f.gmail.Finish(t.Context(), adminB, state, code); !errors.Is(err, ErrGmailState) {
+		t.Fatalf("reconnect started before disconnect = %v, want ErrGmailState", err)
 	}
 	if f.rows() != 0 {
 		t.Fatalf("rows = %d after disconnect", f.rows())
@@ -401,7 +409,7 @@ func TestGmailIsOneServerConnectionThatOutlivesItsAdmin(t *testing.T) {
 	}
 }
 
-func TestGmailReusesTheSavedSecretOnlyForTheSameClient(t *testing.T) {
+func TestGmailRequiresDisconnectBeforeChangingTheSender(t *testing.T) {
 	f := newGmailFixture(t)
 	f.connect(adminA)
 	again := credentials()
@@ -409,10 +417,40 @@ func TestGmailReusesTheSavedSecretOnlyForTheSameClient(t *testing.T) {
 	if _, err := f.gmail.Start(t.Context(), adminB, redirectURI, again); err != nil {
 		t.Fatalf("reconnect with the saved secret: %v", err)
 	}
-	again.ClientID = "67890-other.apps.googleusercontent.com"
-	var input GmailInputError
-	if _, err := f.gmail.Start(t.Context(), adminA, redirectURI, again); !errors.As(err, &input) {
-		t.Fatalf("new client without a secret = %v", err)
+
+	for _, replacement := range []GmailCredentials{
+		{Address: "replacement@example.invalid", ClientID: clientID, ClientSecret: clientSecret},
+		{Address: sender, ClientID: "67890-other.apps.googleusercontent.com", ClientSecret: clientSecret},
+	} {
+		var input GmailInputError
+		if _, err := f.gmail.Start(t.Context(), adminA, redirectURI, replacement); !errors.As(err, &input) {
+			t.Fatalf("replacement while connected = %v, want a validation error", err)
+		}
+	}
+	if _, err := f.gmail.Disconnect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	again.Address = "replacement@example.invalid"
+	again.ClientSecret = clientSecret
+	if _, err := f.gmail.Start(t.Context(), adminA, redirectURI, again); err != nil {
+		t.Fatalf("replacement after disconnect: %v", err)
+	}
+}
+
+func TestGmailRefusesAndClearsAWidenedReconnect(t *testing.T) {
+	f := newGmailFixture(t)
+	f.connect(adminA)
+	f.google.SetScope(GmailSendScope + " https://mail.google.com/")
+	authURL, err := f.gmail.Start(t.Context(), adminA, redirectURI, credentials())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, code := f.consent(authURL)
+	if err := f.gmail.Finish(t.Context(), adminA, state, code); !errors.Is(err, ErrGmailScope) {
+		t.Fatalf("reconnect with a wider grant = %v, want ErrGmailScope", err)
+	}
+	if _, revoked, _ := f.google.Snapshot(); len(revoked) != 1 || f.rows() != 0 {
+		t.Fatalf("after a widened reconnect: revoked %v, %d stored connections", revoked, f.rows())
 	}
 }
 

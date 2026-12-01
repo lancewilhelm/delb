@@ -47,7 +47,7 @@ Delb sends books to your Kindle by email. An admin sets up one sender for the wh
 
 Gmail sends files up to 23 MiB. The host's relay has its own limit, which the **Send to Kindle** dialog shows. For larger files, download the EPUB or PDF on a phone or computer and upload it through [Amazon Send to Kindle](https://www.amazon.com/sendtokindle).
 
-Earlier versions of Delb let each reader connect their own Gmail account. Delb no longer uses those connections and has deleted them, but Google can't be told from the database update. If you connected your Gmail before, remove Delb on [Google's third-party apps and services page](https://myaccount.google.com/connections).
+Earlier versions of Delb let each reader connect their own Gmail account. This upgrade removes those connections from Delb. Any active grants stay in Google until you revoke them. If you connected your Gmail before, remove Delb on [Google's third-party apps and services page](https://myaccount.google.com/connections).
 
 ### Set up Gmail sending (admins)
 
@@ -80,7 +80,7 @@ If the host also configured an SMTP relay, Delb sends through Gmail while it is 
 
 If Google grants any permission besides `gmail.send`, Delb revokes it, refuses the connection, and saves nothing. Remove the extra scopes from your Google Cloud project and connect again. If readers report that Gmail access expired or was revoked, select **Reconnect Gmail**. Leave the client secret empty to reuse the saved one.
 
-To stop sending from Gmail, select **Disconnect Gmail**. Delb asks Google to revoke its access and deletes the saved client secret and token. The connection belongs to the server, so it stays in place when the admin who connected it is deleted.
+To stop sending from Gmail or change the Gmail address or client ID, select **Disconnect Gmail**. Delb asks Google to revoke its access and deletes the saved client secret and token. The connection belongs to the server, so it stays in place when the admin who connected it is deleted.
 
 ### Use the Kindle browser
 

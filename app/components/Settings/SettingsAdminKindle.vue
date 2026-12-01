@@ -25,7 +25,7 @@ const outcomes: Record<string, { text: string; error: boolean }> = {
     error: true,
   },
   scope: {
-    text: 'Google granted more than permission to send email, so Delb revoked it and did not save the connection. Remove every scope except gmail.send from your Google Cloud project, then connect again.',
+    text: 'Google granted more than permission to send email, so Delb refused the connection and asked Google to revoke it. Remove every scope except gmail.send from your Google Cloud project, then connect again.',
     error: true,
   },
   expired: {
@@ -346,6 +346,9 @@ async function copyRedirect() {
         BETTER_AUTH_SECRET of at least 32 characters.
       </p>
       <form v-else class="flex flex-col gap-3" @submit.prevent="connect">
+        <p v-if="status.connected">
+          Disconnect Gmail before changing the Gmail address or client ID.
+        </p>
         <label class="flex flex-col gap-1">
           Gmail address
           <input
@@ -355,6 +358,7 @@ async function copyRedirect() {
             maxlength="254"
             autocomplete="email"
             placeholder="delb-books@gmail.com"
+            :readonly="status.connected"
             :disabled="busy"
             class="max-w-96 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
           />
@@ -368,6 +372,7 @@ async function copyRedirect() {
             autocomplete="off"
             spellcheck="false"
             placeholder="1234-abc.apps.googleusercontent.com"
+            :readonly="status.connected"
             :disabled="busy"
             class="max-w-xl px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
           />
