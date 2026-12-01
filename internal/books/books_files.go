@@ -53,14 +53,16 @@ var (
 	oldCoverSourceRe = regexp.MustCompile(`(?i)^(cover|source)(\.(source))?\.(jpg|jpeg|png|webp|gif|avif|tif|tiff)$`)
 )
 
-type multipartPart struct {
+// MultipartPart represents one decoded part of a bounded multipart request.
+type MultipartPart struct {
 	Name        string
 	Filename    string
 	ContentType string
 	Data        []byte
 }
 
-func readBoundedMultipart(r *http.Request, maxBytes int64) ([]multipartPart, error) {
+// ReadBoundedMultipart parses a multipart request within the given byte limit.
+func ReadBoundedMultipart(r *http.Request, maxBytes int64) ([]MultipartPart, error) {
 	if r.ContentLength > maxBytes {
 		return nil, httpapi.NewError(http.StatusRequestEntityTooLarge, "Upload exceeds size limit")
 	}
@@ -79,7 +81,7 @@ func readBoundedMultipart(r *http.Request, maxBytes int64) ([]multipartPart, err
 		return nil, err
 	}
 	mr := multipart.NewReader(bytes.NewReader(raw), boundary)
-	var parts []multipartPart
+	var parts []MultipartPart
 	for {
 		p, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -93,7 +95,7 @@ func readBoundedMultipart(r *http.Request, maxBytes int64) ([]multipartPart, err
 		if rerr != nil {
 			return nil, httpapi.NewError(http.StatusBadRequest, "Failed to read multipart part")
 		}
-		parts = append(parts, multipartPart{
+		parts = append(parts, MultipartPart{
 			Name:        p.FormName(),
 			Filename:    p.FileName(),
 			ContentType: p.Header.Get("Content-Type"),
@@ -115,7 +117,7 @@ func isSupportedBookFormat(ext string) bool {
 // POST /api/books/upload
 func (s *Service) handleUploadBooks(w http.ResponseWriter, r *http.Request) {
 	user := httpapi.SessionFromContext(r.Context()).User
-	parts, err := readBoundedMultipart(r, maxBookUploadBytes)
+	parts, err := ReadBoundedMultipart(r, maxBookUploadBytes)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
@@ -125,7 +127,7 @@ func (s *Service) handleUploadBooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var fileParts []multipartPart
+	var fileParts []MultipartPart
 	allowDuplicate := false
 	var replaceBookID string
 
@@ -227,7 +229,7 @@ func (s *Service) handleUploadBooks(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) processOneBookUpload(
 	ctx context.Context,
-	part multipartPart,
+	part MultipartPart,
 	userID string,
 	allowDuplicate bool,
 	replaceBookID string,
@@ -710,14 +712,6 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 	_, _ = w.Write(data)
 }
 
-// MultipartPart represents one decoded part of a bounded multipart/form-data request.
-type MultipartPart = multipartPart
-
-// ReadBoundedMultipart parses a bounded multipart/form-data request body.
-func ReadBoundedMultipart(r *http.Request, maxBytes int64) ([]MultipartPart, error) {
-	return readBoundedMultipart(r, maxBytes)
-}
-
 // ResolveBookCoverSourcePath locates the absolute file path of a book's source
 // cover image if the book is visible to userID, mirroring server/utils/books/cover-delivery.ts.
 func ResolveBookCoverSourcePath(ctx context.Context, db *sql.DB, libraryDir, userID, bookID string) (string, error) {
@@ -785,7 +779,7 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	parts, err := readBoundedMultipart(r, maxCoverBodyBytes)
+	parts, err := ReadBoundedMultipart(r, maxCoverBodyBytes)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return

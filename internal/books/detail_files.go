@@ -26,7 +26,7 @@ func (s *Service) handleBookFileUpload(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "book file access", err)
 		return
 	}
-	parts, err := readBoundedMultipart(r, maxBookUploadBytes)
+	parts, err := ReadBoundedMultipart(r, maxBookUploadBytes)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
