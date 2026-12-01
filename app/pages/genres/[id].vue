@@ -10,7 +10,7 @@ import BooksInfiniteGrid from '~/components/Books/BooksInfiniteGrid.vue';
 import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
 import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
 import BooksViewToggle from '~/components/Books/BooksViewToggle.vue';
-import GenresActions from '~/components/Genres/Actions.vue';
+import BrowseEntityActions from '~/components/BrowseEntityActions.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 type FetchErrorLike = {
   data?: { message?: string };
@@ -139,9 +139,10 @@ onMounted(async () => {
             {{ genreName }}
           </div>
 
-          <GenresActions
+          <BrowseEntityActions
+            kind="genre"
             v-if="loadedGenre?.id === genreId"
-            :genre="loadedGenre"
+            :entity="loadedGenre"
             @changed="onGenreChanged"
           />
           <div

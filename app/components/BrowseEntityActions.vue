@@ -1,27 +1,49 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
 import { $fetch } from '~/utils/apiFetch';
-import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-type TagRef = { id: string; name: string };
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useId,
+  watch,
+} from 'vue';
+type EntityRef = { id: string; name: string };
 type MenuOrigin =
   | { kind: 'pointer'; x: number; y: number; returnFocus: HTMLElement | null }
   | { kind: 'anchor'; anchor: HTMLElement; returnFocus: HTMLElement | null };
 type DialogState =
   | { kind: 'closed' }
   | { kind: 'delete' }
-  | { kind: 'merge'; target: TagRef | null };
+  | { kind: 'merge'; target: EntityRef | null };
 const props = withDefaults(
   defineProps<{
-    tag?: TagRef;
+    kind: 'genre' | 'tag';
+    entity?: EntityRef;
     showTrigger?: boolean;
     focusFallback?: () => void;
   }>(),
-  { showTrigger: true, tag: undefined, focusFallback: undefined },
+  { showTrigger: true, entity: undefined, focusFallback: undefined },
 );
 const emit = defineEmits<{ changed: [targetId?: string] }>();
 const { isAdmin } = useAuth();
 const state = ref<DialogState>({ kind: 'closed' });
-const source = ref<TagRef | null>(null);
+const source = ref<EntityRef | null>(null);
+const endpoint = computed(() => `/api/${props.kind}s`);
+const kindLabel = computed(() => (props.kind === 'tag' ? 'Tag' : 'Genre'));
+const mergeTitle = computed(() => `Merge ${props.kind}`);
+const deleteTitle = computed(() => `Delete ${props.kind}`);
+const mergeDescription = computed(() => {
+  const { kind } = props;
+  const name = source.value?.name ?? '';
+  const relation = kind === 'tag' ? 'tagged' : 'in genre';
+  return (
+    `Move all books ${relation} “${name}” to an existing ${kind} across the library. ` +
+    `The destination ${kind} stays and “${name}” is deleted. Books are not deleted.`
+  );
+});
 const menuOpen = ref(false);
 const id = useId();
 const titleId = `${id}-title`;
@@ -29,7 +51,7 @@ const searchId = `${id}-search`;
 const pending = ref(false);
 const error = ref('');
 const query = ref('');
-const results = ref<TagRef[]>([]);
+const results = ref<EntityRef[]>([]);
 const menu = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
 const panel = ref<HTMLElement | null>(null);
@@ -46,10 +68,10 @@ function closeMenu() {
   menuOpen.value = false;
   menuGeneration++;
 }
-async function openFor(tag: TagRef, origin: MenuOrigin) {
+async function openFor(entity: EntityRef, origin: MenuOrigin) {
   if (!isAdmin.value || pending.value || state.value.kind !== 'closed') return;
   const generation = ++menuGeneration;
-  source.value = { id: tag.id, name: tag.name };
+  source.value = { id: entity.id, name: entity.name };
   returnFocus = origin.returnFocus;
   menuOpen.value = true;
   await nextTick();
@@ -67,8 +89,8 @@ async function openFor(tag: TagRef, origin: MenuOrigin) {
   panel.value?.querySelector('button')?.focus();
 }
 function openTriggerMenu() {
-  if (props.tag && trigger.value)
-    void openFor(props.tag, {
+  if (props.entity && trigger.value)
+    void openFor(props.entity, {
       kind: 'anchor',
       anchor: trigger.value,
       returnFocus: trigger.value,
@@ -168,17 +190,17 @@ watch(query, async (value) => {
   results.value = [];
   if (!value.trim() || state.value.kind !== 'merge') return;
   try {
-    const response = await $fetch<{ data: { results: TagRef[] } }>(
-      '/api/tags/search',
+    const response = await $fetch<{ data: { results: EntityRef[] } }>(
+      `${endpoint.value}/search`,
       { query: { q: value, limit: 20 } },
     );
     if (generation === searchGeneration && state.value.kind === 'merge')
       results.value = response.data.results.filter(
-        (tag) => tag.id !== sourceId,
+        (entity) => entity.id !== sourceId,
       );
   } catch {
     if (generation === searchGeneration && state.value.kind === 'merge')
-      error.value = 'Could not search tags. Try again.';
+      error.value = `Could not search ${props.kind}s. Try again.`;
   }
 });
 async function submit() {
@@ -194,7 +216,7 @@ async function submit() {
   pending.value = true;
   error.value = '';
   try {
-    const path = `/api/tags/${encodeURIComponent(sourceId)}`;
+    const path = `${endpoint.value}/${encodeURIComponent(sourceId)}`;
     if (target)
       await $fetch(`${path}/merge`, {
         method: 'POST',
@@ -205,7 +227,9 @@ async function submit() {
     emit('changed', target?.id);
   } catch (e) {
     error.value =
-      e instanceof Error ? e.message : 'Could not update tag. Try again.';
+      e instanceof Error
+        ? e.message
+        : `Could not update ${props.kind}. Try again.`;
   } finally {
     pending.value = false;
   }
@@ -215,11 +239,11 @@ async function submit() {
 <template>
   <div v-if="isAdmin" ref="menu" class="relative">
     <button
-      v-if="showTrigger && tag"
+      v-if="showTrigger && entity"
       ref="trigger"
       type="button"
       class="p-2 rounded-md hover:bg-(--sub-color)/20"
-      :aria-label="`Actions for ${tag.name}`"
+      :aria-label="`Actions for ${entity.name}`"
       :aria-expanded="menuOpen"
       aria-haspopup="menu"
       @click.stop="toggleMenu"
@@ -244,7 +268,7 @@ async function submit() {
           class="w-full justify-start! px-3 py-2 text-left hover:bg-(--sub-color)/15"
           @click="openDialog('merge')"
         >
-          Merge tag
+          {{ mergeTitle }}
         </button>
         <button
           type="button"
@@ -252,7 +276,7 @@ async function submit() {
           class="w-full justify-start! px-3 py-2 text-left hover:bg-(--sub-color)/15"
           @click="openDialog('delete')"
         >
-          Delete tag
+          {{ deleteTitle }}
         </button>
       </div>
       <dialog
@@ -263,12 +287,10 @@ async function submit() {
         @cancel="pending && $event.preventDefault()"
       >
         <div :id="titleId" class="text-xl font-serif mb-3">
-          {{ state.kind === 'merge' ? 'Merge tag' : 'Delete tag' }}
+          {{ state.kind === 'merge' ? mergeTitle : deleteTitle }}
         </div>
         <p v-if="state.kind === 'merge'" class="text-sm mb-4">
-          Move all books tagged “{{ source?.name }}” to an existing tag across
-          the library. The destination tag stays and “{{ source?.name }}” is
-          deleted. Books are not deleted.
+          {{ mergeDescription }}
         </p>
         <p v-else class="text-sm mb-4">
           Delete “{{ source?.name }}” from all books in the library. Books are
@@ -277,11 +299,15 @@ async function submit() {
         <div v-if="state.kind === 'merge'" class="space-y-2">
           <div
             role="group"
-            aria-label="Tag merge preview"
+            :aria-label="`${kindLabel} merge preview`"
             class="flex items-center gap-3 mb-4"
           >
-            <div role="group" aria-label="From tag" class="flex-1 min-w-0">
-              <div class="text-xs opacity-70 mb-1">From tag</div>
+            <div
+              role="group"
+              :aria-label="`From ${kind}`"
+              class="flex-1 min-w-0"
+            >
+              <div class="text-xs opacity-70 mb-1">From {{ kind }}</div>
               <div
                 class="border border-(--contrast-border-color) rounded-md px-3 py-2 truncate"
               >
@@ -293,8 +319,8 @@ async function submit() {
               aria-hidden="true"
               class="mt-5 shrink-0"
             />
-            <div role="group" aria-label="To tag" class="flex-1 min-w-0">
-              <div class="text-xs opacity-70 mb-1">To tag</div>
+            <div role="group" :aria-label="`To ${kind}`" class="flex-1 min-w-0">
+              <div class="text-xs opacity-70 mb-1">To {{ kind }}</div>
               <div
                 class="border border-(--contrast-border-color) rounded-md px-3 py-2 truncate min-h-10"
               >
@@ -302,12 +328,12 @@ async function submit() {
               </div>
             </div>
           </div>
-          <label :for="searchId" class="text-sm">Destination tag</label>
+          <label :for="searchId" class="text-sm">Destination {{ kind }}</label>
           <input
             :id="searchId"
             v-model="query"
             class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-            placeholder="Search tags"
+            :placeholder="`Search ${kind}s`"
             :disabled="pending"
             @input="state.target = null"
           />
@@ -349,8 +375,8 @@ async function submit() {
               pending
                 ? 'Saving...'
                 : state.kind === 'merge'
-                  ? 'Merge tag'
-                  : 'Delete tag'
+                  ? mergeTitle
+                  : deleteTitle
             }}
           </button>
         </div>

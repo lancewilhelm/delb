@@ -10,7 +10,7 @@ import BooksInfiniteGrid from '~/components/Books/BooksInfiniteGrid.vue';
 import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
 import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
 import BooksViewToggle from '~/components/Books/BooksViewToggle.vue';
-import TagsActions from '~/components/Tags/Actions.vue';
+import BrowseEntityActions from '~/components/BrowseEntityActions.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 type FetchErrorLike = {
   data?: { message?: string };
@@ -140,9 +140,10 @@ onMounted(async () => {
             {{ tagName }}
           </div>
 
-          <TagsActions
+          <BrowseEntityActions
+            kind="tag"
             v-if="loadedTag?.id === tagId"
-            :tag="loadedTag"
+            :entity="loadedTag"
             @changed="onTagChanged"
           />
           <div

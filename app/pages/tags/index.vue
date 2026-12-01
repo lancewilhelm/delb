@@ -17,7 +17,7 @@ import BrowseCardArtSelect from '~/components/BrowseCardArtSelect.vue';
 import BrowseCardGrid from '~/components/BrowseCardGrid.vue';
 import EntityPaginationControl from '~/components/EntityPaginationControl.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
-import TagsActions from '~/components/Tags/Actions.vue';
+import BrowseEntityActions from '~/components/BrowseEntityActions.vue';
 
 // Page metadata
 useHead({
@@ -26,7 +26,7 @@ useHead({
 
 const { isAdmin } = useAuth();
 
-const actions = ref<InstanceType<typeof TagsActions> | null>(null);
+const actions = ref<InstanceType<typeof BrowseEntityActions> | null>(null);
 const filterInput = ref<HTMLInputElement | null>(null);
 function onTagContextMenu(event: MouseEvent, tag: BrowseCardRow) {
   if (!isAdmin.value) return;
@@ -84,7 +84,8 @@ const {
 <template>
   <div class="flex flex-col w-full h-full overflow-hidden">
     <AppHeader class="w-full" />
-    <TagsActions
+    <BrowseEntityActions
+      kind="tag"
       ref="actions"
       :show-trigger="false"
       :focus-fallback="focusFilter"
