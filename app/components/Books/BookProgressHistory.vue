@@ -617,7 +617,7 @@ onBeforeUnmount(() => {
   .history-row:not(:hover):not(:focus-within)
     .history-actions:not([role='group'])
     .history-action {
-    opacity: 0.45;
+    opacity: 0;
   }
 }
 .hist .d,
