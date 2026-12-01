@@ -1,13 +1,17 @@
-// Journey: a reader connects Gmail for Send to Kindle in Settings, sends a book
-// from the full app and from the Kindle view, disconnects, and sees Delb
-// refuse a grant with an extra scope. Google is the only fake: a loopback
+// Journey: the owner connects the server's Gmail account for Send to Kindle in
+// Settings → Admin → Kindle and adds a Reader. The Reader saves a Kindle
+// address, sees the sender address to approve, and sends a book from the full
+// app and from the Kindle view. The Reader gets 403 from every admin Gmail
+// endpoint. The owner disconnects, and the Reader is told to ask an admin. A
+// grant with an extra scope is refused. Google is the only fake: a loopback
 // server in this script plays the consent screen and the token, revoke, and
 // Gmail send endpoints. Delb reaches it through DELB_TEST_GOOGLE_URL.
 //
 //   DELB_TEST_GOOGLE_URL=http://127.0.0.1:4399 scripts/launch.sh <run-name>
 //   scripts/drive.sh <run-name> kindle-gmail.mjs
 //
-// Set DELB_VERIFY_GOOGLE_PORT when 4399 is taken, and launch with that port.
+// Needs a fresh run, because the first account must become the owner. Set
+// DELB_VERIFY_GOOGLE_PORT when 4399 is taken, and launch with that port.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -20,7 +24,8 @@ const sendScope = 'https://www.googleapis.com/auth/gmail.send';
 const clientId = '12345-synthetic.apps.googleusercontent.com';
 const clientSecret = `GOCSPX-synthetic-${randomBytes(6).toString('hex')}`;
 const refreshToken = `synthetic-refresh-${randomBytes(6).toString('hex')}`;
-const gmailAddress = 'reader@example.invalid';
+const gmailAddress = 'delb-books@example.invalid';
+const adminPath = '/api/settings/admin/kindle-gmail';
 const kindleAddress = 'reader@kindle.com';
 const kindleAgent =
   'Mozilla/5.0 (X11; U; Linux armv7l like Android; en-us) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 Safari/537.36 Kindle Build/1.0';
@@ -136,12 +141,12 @@ function parseMessage(raw) {
   };
 }
 
-function connectionRows() {
+function senderRows() {
   const db = new DatabaseSync(path.join(worktree, 'review/demo/synthetic.db'), {
     readOnly: true,
   });
   try {
-    return db.prepare('SELECT * FROM kindle_gmail_connections').all();
+    return db.prepare('SELECT * FROM kindle_gmail_sender').all();
   } finally {
     db.close();
   }
@@ -156,29 +161,64 @@ function assertNoCredential(text, where) {
 try {
   await journey('kindle-gmail', {}, async (ui) => {
     const { q, byText, call } = ui;
+    const desktop = async () => {
+      await call('Emulation.setUserAgentOverride', { userAgent: '' });
+      await call('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+    };
+    const kindleDevice = async () => {
+      await call('Emulation.setUserAgentOverride', { userAgent: kindleAgent });
+      await call('Emulation.setDeviceMetricsOverride', {
+        width: 632,
+        height: 840,
+        deviceScaleFactor: 1,
+        mobile: true,
+      });
+    };
+    const sessionCookies = async () =>
+      (await call('Network.getCookies', { urls: [base] })).cookies;
+    const useSession = async (cookies) => {
+      await call('Network.clearBrowserCookies');
+      await call('Network.setCookies', {
+        cookies: cookies.map(({ name, value }) => ({ name, value, url: base })),
+      });
+    };
+    const scrollTo = (selector, block = 'start') =>
+      ui.evaluate(
+        `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'${block}'})`,
+      );
+    ui.onEvent((m) => {
+      if (m.method === 'Page.javascriptDialogOpening')
+        void call('Page.handleJavaScriptDialog', { accept: true });
+    });
 
-    // Setup through the API: one reader account and one EPUB.
+    // Setup through the API: the first account is the owner, who uploads one
+    // EPUB. A Reader sees every book because no tag rules exist.
     const signup = await fetch(base + '/api/auth/sign-up/email', {
       method: 'POST',
       headers: { Origin: base, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: `kindle-gmail-${randomBytes(3).toString('hex')}@example.invalid`,
-        name: 'Kindle Reader',
+        email: 'owner@example.invalid',
+        name: 'Synthetic Owner',
         password: randomBytes(16).toString('hex'),
       }),
     });
     assert.equal(signup.status, 200, await signup.clone().text());
-    const cookie = signup.headers
+    const ownerCookie = signup.headers
       .getSetCookie()
       .map((v) => v.split(';')[0])
       .join('; ');
-    await call('Network.setCookies', {
-      cookies: cookie.split('; ').map((pair) => ({
-        name: pair.slice(0, pair.indexOf('=')),
-        value: pair.slice(pair.indexOf('=') + 1),
-        url: base,
-      })),
-    });
+    const ownerCookies = ownerCookie.split('; ').map((pair) => ({
+      name: pair.slice(0, pair.indexOf('=')),
+      value: pair.slice(pair.indexOf('=') + 1),
+    }));
+    await useSession(ownerCookies);
+    const owner = (await ui.api('/api/auth/get-session')).json.user;
+    assert.equal(owner.role, 'owner');
     const epub = await readFile(
       path.join(worktree, 'review/demo/ordinary.epub'),
     );
@@ -190,7 +230,7 @@ try {
     );
     const uploaded = await fetch(base + '/api/books/upload', {
       method: 'POST',
-      headers: { Origin: base, Cookie: cookie },
+      headers: { Origin: base, Cookie: ownerCookie },
       body: upload,
     });
     assert.equal(uploaded.status, 200, await uploaded.clone().text());
@@ -198,64 +238,52 @@ try {
       (r) => r.success,
     ).book;
 
-    // 1. Guidance and disclaimer.
-    await ui.navigate('/settings/connections');
+    // 1. The owner opens Settings → Admin → Kindle and connects Gmail.
+    await ui.navigate('/settings/admin/kindle');
     await ui.until(
-      `document.body.innerText.includes('Send from your Gmail')`,
-      'Gmail section in Kindle settings',
+      `document.body.innerText.includes('Send from Gmail') && document.body.innerText.includes('Not connected')`,
+      'Gmail section in Settings → Admin → Kindle',
     );
-    const kindle = await ui.api('/api/kindle');
-    assert.equal(kindle.json.gmail.connected, false, kindle.text);
-    assert.equal(
-      kindle.json.gmail.redirectUri,
-      `${base}/api/kindle/gmail/callback`,
-    );
+    const status = await ui.api(adminPath);
+    assert.equal(status.status, 200, status.text);
+    assert.equal(status.json.connected, false);
+    assert.equal(status.json.redirectUri, `${base}${adminPath}/callback`);
     const page = await ui.evaluate('document.body.innerText');
     for (const text of [
       'Create a Google Cloud project',
       'enable the Gmail API',
-      'Testing',
       '7 days',
-      'In production',
       'unverified app',
       sendScope,
       'Web application',
-      `${base}/api/kindle/gmail/callback`,
+      `${base}${adminPath}/callback`,
       'Approved Personal Document E-mail List',
-      'lets an app send any email',
-      'can’t read your mail',
-      'encrypted on this Delb',
+      'send any email as the account that you connect',
+      'can’t read the account’s mail',
+      'only to send books that readers choose to their own Kindle addresses',
+      'Every reader’s deliveries come from this one address',
+      'just for Delb deliveries',
+      '500 emails a day',
+      'encrypted on this server',
+      'Disconnect Gmail here',
       'isn’t affiliated with Google or Amazon',
-      'Not connected',
     ])
-      assert.ok(page.includes(text), `settings page shows "${text}"`);
-    await ui.evaluate(
-      `document.querySelector('#kindle-gmail-heading').scrollIntoView({block:'start'})`,
-    );
-    await ui.proof('01-guidance-and-disclaimer');
-    await ui.evaluate(
-      `document.querySelector('[aria-label="Set up Gmail sending"]').scrollIntoView({block:'start'})`,
-    );
-    await ui.proof('02-guidance-steps');
-    ui.pass(
-      'settings: Kindle shows the Gmail steps, redirect URI, and disclaimer',
-      { redirectUri: kindle.json.gmail.redirectUri },
-    );
+      assert.ok(page.includes(text), `admin page shows "${text}"`);
+    await scrollTo('#kindle-gmail-heading');
+    await ui.proof('01-admin-guidance-and-disclaimer');
+    await scrollTo('[aria-label="Set up Gmail sending"]');
+    await ui.proof('02-admin-guidance-steps');
+    ui.pass('admin: Kindle tab shows the steps, redirect URI, and disclaimer', {
+      redirectUri: status.json.redirectUri,
+    });
 
-    // 2. Enter the credentials and connect through the fake consent screen.
-    await ui.fill(q('input[placeholder="name@kindle.com"]'), kindleAddress);
-    await ui.click(byText('button', 'Save Kindle email'));
-    await ui.until(
-      `document.body.innerText.includes('Kindle email saved.')`,
-      'Kindle email saved',
-    );
-    await ui.fill(q('input[placeholder="you@gmail.com"]'), gmailAddress);
+    await ui.fill(q('input[placeholder="delb-books@gmail.com"]'), gmailAddress);
     await ui.fill(
       q('input[placeholder="1234-abc.apps.googleusercontent.com"]'),
       clientId,
     );
     await ui.fill(q('input[type="password"]'), clientSecret);
-    await ui.proof('03-credentials-entered');
+    await ui.proof('03-admin-credentials-entered');
     await ui.click(byText('button', 'Connect Gmail'));
     await ui.until(
       `location.host === '127.0.0.1:${googlePort}' && document.querySelector('#allow')`,
@@ -265,46 +293,24 @@ try {
     const consent = google.consents.at(-1);
     assert.equal(consent.scope, sendScope);
     assert.equal(consent.code_challenge_method, 'S256');
-    assert.equal(consent.access_type, 'offline');
-    assert.equal(consent.prompt, 'consent');
-    assert.ok(!('include_granted_scopes' in consent));
+    assert.equal(consent.redirect_uri, `${base}${adminPath}/callback`);
     assert.ok(consent.state.length >= 43);
-    ui.pass('connect: Delb asks Google for gmail.send only, with PKCE', {
-      scope: consent.scope,
-      redirectUri: consent.redirect_uri,
-    });
     await ui.click(q('#allow'));
-
-    // 3. Connected.
     await ui.until(
-      `location.origin === ${JSON.stringify(base)} && location.pathname === '/settings/connections' && document.body.innerText.includes('Connected as')`,
-      'back in settings and connected',
+      `location.origin === ${JSON.stringify(base)} && location.pathname === '/settings/admin/kindle' && document.body.innerText.includes('Connected as') && document.body.innerText.includes('Gmail is connected.')`,
+      'back in admin settings and connected',
     );
-    await ui.until(
-      `document.body.innerText.includes('Gmail is connected.') && !location.search.includes('gmail=')`,
-      'connected notice',
-    );
-    await ui.evaluate(
-      `document.querySelector('#kindle-gmail-heading').scrollIntoView({block:'start'})`,
-    );
-    await ui.proof('05-connected');
-    ui.pass('callback: settings show Connected as the Gmail address');
-
-    // 4. No secret in the API, and the row is encrypted at rest.
-    const after = await ui.api('/api/kindle');
-    assertNoCredential(after.text, 'GET /api/kindle');
-    assert.equal(after.json.sender, 'gmail');
-    assert.equal(after.json.gmail.connected, true);
-    assert.equal(after.json.gmail.address, gmailAddress);
-    assert.equal(after.json.maxAttachmentBytes, 23 * 1024 * 1024);
-    const rows = connectionRows();
+    await scrollTo('#kindle-gmail-heading');
+    await ui.proof('05-admin-connected');
+    const rows = senderRows();
     assert.equal(rows.length, 1);
-    const stored = JSON.stringify(rows);
-    assertNoCredential(stored, 'kindle_gmail_connections');
+    assertNoCredential(JSON.stringify(rows), 'kindle_gmail_sender');
+    assert.equal(rows[0].id, 1);
+    assert.equal(rows[0].sender_address, gmailAddress);
     assert.equal(rows[0].granted_scope, sendScope);
-    assert.equal(rows[0].client_id, clientId);
-    ui.pass('storage: API omits credentials and the DB row holds ciphertext', {
-      api: after.json,
+    assert.equal(rows[0].connected_by, owner.id);
+    ui.pass('connect: status shows Connected and the row holds ciphertext', {
+      scope: consent.scope,
       row: {
         ...rows[0],
         encrypted_client_secret: `${rows[0].encrypted_client_secret.slice(0, 12)}… (${rows[0].encrypted_client_secret.length} chars)`,
@@ -312,23 +318,89 @@ try {
       },
     });
 
-    // 5. Send from the full app's book page.
+    // 2. The owner adds a Reader in Settings → Admin → Users.
+    const readerEmail = 'reader@example.invalid';
+    const readerPassword = randomBytes(12).toString('hex');
+    await ui.navigate('/settings/admin/users');
+    await ui.until(byText('button', 'add user'), 'add user button');
+    await ui.click(byText('button', 'add user'));
+    await ui.until(
+      `document.body.innerText.includes('create new user')`,
+      'create user dialog',
+    );
+    await ui.fill(q('input[placeholder="name"]'), 'Synthetic Reader');
+    await ui.fill(q('input[placeholder="email"]'), readerEmail);
+    await ui.fill(q('input[placeholder="password"]'), readerPassword);
+    await ui.proof('06-owner-creates-reader');
+    await ui.click(byText('button', 'create'));
+    await ui.until(
+      `document.body.innerText.includes(${JSON.stringify(readerEmail)}) && !document.body.innerText.includes('create new user')`,
+      'Reader in the user list',
+    );
+    await ui.proof('07-reader-created');
+    ui.pass('users: the owner created a Reader account');
+
+    // 3. The Reader signs in and sees only the Kindle address and the sender.
+    await call('Network.clearBrowserCookies');
+    await ui.navigate('/login');
+    await ui.until(q('input[placeholder="email"]'), 'login form');
+    await ui.fill(q('input[placeholder="email"]'), readerEmail);
+    await ui.fill(q('input[placeholder="password"]'), readerPassword);
+    await ui.click(byText('button', 'Login'));
+    await ui.until(`location.pathname === '/'`, 'Reader signed in');
+    const readerCookies = await sessionCookies();
+    assert.equal(
+      (await ui.api('/api/auth/get-session')).json.user.role,
+      'reader',
+    );
+    await ui.navigate('/settings/connections');
+    await ui.until(
+      `document.body.innerText.includes('Approve') && document.body.innerText.includes(${JSON.stringify(gmailAddress)})`,
+      'sender address to approve',
+    );
+    const readerPage = await ui.evaluate('document.body.innerText');
+    for (const text of [
+      'Client ID',
+      'Client secret',
+      'Connect Gmail',
+      'Send from Gmail',
+    ])
+      assert.ok(!readerPage.includes(text), `Reader settings show "${text}"`);
+    const kindle = await ui.api('/api/kindle');
+    assertNoCredential(kindle.text, 'GET /api/kindle');
+    assert.deepEqual(kindle.json, {
+      available: true,
+      maxAttachmentBytes: 23 * 1024 * 1024,
+      sender: 'gmail',
+      senderAddress: gmailAddress,
+    });
+    await ui.fill(q('input[placeholder="name@kindle.com"]'), kindleAddress);
+    await ui.click(byText('button', 'Save Kindle email'));
+    await ui.until(
+      `document.body.innerText.includes('Kindle email saved.')`,
+      'Kindle email saved',
+    );
+    await ui.proof('08-reader-kindle-settings');
+    ui.pass('reader: Kindle settings show the address field and the sender', {
+      api: kindle.json,
+    });
+
+    // 4. The Reader sends from the full app and from the Kindle view.
     await ui.navigate(`/books/${book.id}`);
     await ui.until(byText('button', 'Send to Kindle'), 'Send to Kindle button');
     await ui.click(byText('button', 'Send to Kindle'));
-    await ui.until(q('[aria-label="Send to Kindle"]'), 'Send to Kindle dialog');
     await ui.until(
-      `document.querySelector('[aria-label="Send to Kindle"]').innerText.includes('Sends from your Gmail.')`,
-      'dialog names Gmail as the sender',
+      `document.querySelector('[aria-label="Send to Kindle"]')?.innerText.includes(${JSON.stringify(`Sends from ${gmailAddress}.`)})`,
+      'dialog names the sender address',
     );
-    await ui.proof('06-full-app-send-dialog');
+    await ui.proof('09-reader-full-app-send-dialog');
     await ui.click(byText('button', 'Send book'));
     await ui.until(
       `document.querySelector('[aria-label="Send to Kindle"] [role=status]')?.innerText.includes('accepted the book')`,
       'send confirmation',
       20000,
     );
-    await ui.proof('07-full-app-sent');
+    await ui.proof('10-reader-full-app-sent');
     assert.equal(google.messages.length, 1);
     const first = google.messages[0];
     const firstMessage = parseMessage(first.body);
@@ -338,95 +410,127 @@ try {
     assert.equal(firstMessage.to, kindleAddress);
     assert.equal(firstMessage.from, gmailAddress);
     assert.equal(sha(firstMessage.attachment), sha(epub));
-    ui.pass('full app: Gmail received an RFC 822 message with the exact EPUB', {
+    ui.pass('full app: the Reader’s book went out from the admin’s Gmail', {
       to: firstMessage.to,
       from: firstMessage.from,
       bytes: firstMessage.attachment.length,
       sha256: sha(firstMessage.attachment),
     });
 
-    // 6. Send from the Kindle view on a Kindle.
-    await call('Emulation.setUserAgentOverride', { userAgent: kindleAgent });
-    await call('Emulation.setDeviceMetricsOverride', {
-      width: 632,
-      height: 840,
-      deviceScaleFactor: 1,
-      mobile: true,
-    });
+    await kindleDevice();
     await ui.navigate(`/books/${book.id}`);
     await ui.until(
       `location.pathname === '/kindle/books/${book.id}'`,
       'Kindle redirects to the Kindle view',
     );
-    await ui.evaluate(
-      `document.querySelector('#send-to-kindle').scrollIntoView({block:'start'})`,
-    );
-    await ui.proof('08-kindle-view-send-form');
+    await scrollTo('#send-to-kindle');
     assert.equal(
       await ui.evaluate(`document.querySelector('#kindle-email').value`),
       kindleAddress,
     );
+    assert.ok(
+      (
+        await ui.evaluate(`document.querySelector('#send-to-kindle').innerText`)
+      ).includes(`Delb sends from ${gmailAddress}`),
+    );
+    await ui.proof('11-kindle-view-send-form');
     await ui.click(byText('button', 'Send book'));
     await ui.until(
       `document.body.innerText.includes('accepted the book')`,
       'Kindle view send confirmation',
       20000,
     );
-    await ui.proof('09-kindle-view-sent');
+    await ui.proof('12-kindle-view-sent');
     assert.equal(google.messages.length, 2);
     const second = parseMessage(google.messages[1].body);
     assert.equal(second.to, kindleAddress);
+    assert.equal(second.from, gmailAddress);
     assert.equal(sha(second.attachment), sha(epub));
     ui.pass(
       'Kindle view: the send form delivers the exact EPUB through Gmail',
       {
+        from: second.from,
         sha256: sha(second.attachment),
       },
     );
+    await desktop();
 
-    // 7. Disconnect.
-    await call('Emulation.setUserAgentOverride', { userAgent: '' });
-    await call('Emulation.setDeviceMetricsOverride', {
-      width: 1280,
-      height: 900,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
-    await ui.navigate('/kindle/full-app');
-    await ui.navigate('/settings/connections');
+    // 5. Every admin Gmail endpoint refuses the Reader.
+    const refusals = {};
+    for (const [method, route, body] of [
+      ['GET', adminPath],
+      ['POST', adminPath, { address: gmailAddress, clientId, clientSecret }],
+      ['DELETE', adminPath],
+      [
+        'GET',
+        `${adminPath}/callback?state=${consent.state}&code=synthetic-code`,
+      ],
+    ]) {
+      const res = await ui.api(route, { method, body });
+      assert.equal(res.status, 403, `${method} ${route}: ${res.text}`);
+      assertNoCredential(res.text, `${method} ${route}`);
+      refusals[`${method} ${route.split('?')[0]}`] = res.status;
+    }
+    assert.equal(senderRows().length, 1);
+    assert.equal(google.revoked.length, 0);
+    ui.pass('reader: every admin Gmail endpoint returns 403', refusals);
+
+    // 6. The owner disconnects, and the Reader is told to ask an admin.
+    await useSession(ownerCookies);
+    await ui.navigate('/settings/admin/kindle');
     await ui.until(
       byText('button', 'Disconnect Gmail'),
       'Disconnect Gmail button',
     );
-    ui.onEvent((m) => {
-      if (m.method === 'Page.javascriptDialogOpening')
-        void call('Page.handleJavaScriptDialog', { accept: true });
-    });
     await ui.click(byText('button', 'Disconnect Gmail'));
     await ui.until(
-      `document.body.innerText.includes('Gmail is disconnected, and Google revoked')`,
+      `document.body.innerText.includes('Gmail is disconnected, and Google revoked') && document.body.innerText.includes('Not connected')`,
       'disconnected notice',
-    );
-    await ui.until(
-      `document.body.innerText.includes('Not connected')`,
-      'status shows Not connected',
     );
     await ui.evaluate(
       `[...document.querySelectorAll('[role=status]')].find(el=>el.innerText.includes('Gmail is disconnected')).scrollIntoView({block:'center'})`,
     );
-    await ui.proof('10-disconnected');
+    await ui.proof('13-admin-disconnected');
     assert.deepEqual(google.revoked, [refreshToken]);
-    assert.equal(connectionRows().length, 0);
-    const gone = await ui.api('/api/kindle');
-    assert.equal(gone.json.gmail.connected, false);
-    assert.equal(gone.json.sender, '');
-    ui.pass('disconnect: Google got the revoke and the row is deleted', {
-      revoked: google.revoked.length,
-    });
+    assert.equal(senderRows().length, 0);
 
-    // 8. A grant with an extra scope is refused.
+    await useSession(readerCookies);
+    await ui.navigate('/settings/connections');
+    await ui.until(
+      `document.body.innerText.includes('Ask a Delb admin to set up Send to Kindle.')`,
+      'Reader is told to ask an admin',
+    );
+    await ui.proof('14-reader-ask-an-admin');
+    const gone = await ui.api('/api/kindle');
+    assert.deepEqual(gone.json, {
+      available: false,
+      maxAttachmentBytes: 0,
+      sender: '',
+      senderAddress: '',
+    });
+    await kindleDevice();
+    await ui.navigate(`/kindle/books/${book.id}`);
+    await ui.until(
+      `document.querySelector('#send-to-kindle')?.innerText.includes('Ask a Delb admin to set up Send to Kindle.')`,
+      'Kindle view tells the Reader to ask an admin',
+    );
+    await scrollTo('#send-to-kindle');
+    await ui.proof('15-kindle-view-ask-an-admin');
+    await desktop();
+    ui.pass(
+      'disconnect: Google got the revoke, and Readers are told to ask an admin',
+      {
+        revoked: google.revoked.length,
+        api: gone.json,
+      },
+    );
+
+    // 7. A grant with an extra scope is refused and revoked.
+    await useSession(ownerCookies);
     google.scope = `${sendScope} https://www.googleapis.com/auth/gmail.readonly`;
-    await ui.fill(q('input[placeholder="you@gmail.com"]'), gmailAddress);
+    await ui.navigate('/settings/admin/kindle');
+    await ui.until(byText('button', 'Connect Gmail'), 'Connect Gmail button');
+    await ui.fill(q('input[placeholder="delb-books@gmail.com"]'), gmailAddress);
     await ui.fill(
       q('input[placeholder="1234-abc.apps.googleusercontent.com"]'),
       clientId,
@@ -439,13 +543,17 @@ try {
       `document.querySelector('[role=alert]')?.innerText.includes('Google granted more than permission to send email')`,
       'scope refusal error',
     );
-    await ui.evaluate(
-      `document.querySelector('#kindle-gmail-heading').scrollIntoView({block:'start'})`,
+    await scrollTo('#kindle-gmail-heading');
+    await ui.proof('16-extra-scope-refused');
+    assert.equal(senderRows().length, 0);
+    assert.equal(google.revoked.length, 2);
+    assert.equal((await ui.api(adminPath)).json.connected, false);
+    ui.pass(
+      'refusal: an extra scope is revoked at Google and nothing is stored',
+      {
+        revoked: google.revoked.length,
+      },
     );
-    await ui.proof('11-extra-scope-refused');
-    assert.equal(connectionRows().length, 0);
-    assert.equal((await ui.api('/api/kindle')).json.gmail.connected, false);
-    ui.pass('refusal: an extra scope shows the error and stores nothing');
 
     assert.ok(
       !ui.consoleLines.some((l) => l.startsWith('EXCEPTION')),
