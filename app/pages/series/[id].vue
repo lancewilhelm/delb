@@ -71,14 +71,6 @@ function deriveSeriesNameFromBooks(list: Book[], id: string) {
   return 'Series';
 }
 
-function coverThumbUrl(bookId: string, updatedAt?: string | number | Date) {
-  const base = buildBookCoverUrl({ bookId, variant: 'thumb' });
-  if (!updatedAt) return base;
-  const ts = new Date(updatedAt).getTime();
-  if (Number.isNaN(ts)) return base;
-  return `${base}&v=${encodeURIComponent(String(ts))}`;
-}
-
 async function refresh() {
   if (!seriesId.value) return;
 
@@ -191,7 +183,7 @@ watch(seriesId, () => {
               {{ b.seriesIndex }}
             </div>
             <BookCover
-              :src="coverThumbUrl(b.id, b.updatedAt ?? undefined)"
+              :src="buildBookCoverUrl({ bookId: b.id, updatedAt: b.updatedAt })"
               :alt="b.title"
               :title="b.title"
               class="cursor-pointer w-25! sm:w-40!"

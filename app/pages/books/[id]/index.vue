@@ -644,21 +644,15 @@ function onSpineLoaded(event: Event) {
   )
     spineRatio.value = event.target.naturalWidth / event.target.naturalHeight;
 }
-const coverCacheKey = computed(() => {
-  const raw = book.value?.updatedAt;
-  if (!raw) return null;
-  const ts = new Date(raw).getTime();
-  if (Number.isNaN(ts)) return null;
-  return String(ts);
-});
-
 const coverThumbUrl = computed(() => {
   const b = book.value;
   if (!b?.id || !b?.coverImagePath) return null;
 
-  const base = buildBookCoverUrl({ bookId: b.id, variant: 'thumb' });
-  const key = coverCacheKey.value;
-  return key ? `${base}&v=${encodeURIComponent(key)}` : base;
+  return buildBookCoverUrl({
+    bookId: b.id,
+    variant: 'thumb',
+    updatedAt: b.updatedAt,
+  });
 });
 
 /**
@@ -670,9 +664,11 @@ const coverThumbUrl = computed(() => {
 const coverSourceUrl = computed(() => {
   const id = bookId.value;
   if (!id) return null;
-  const key = coverCacheKey.value;
-  const base = buildBookCoverUrl({ bookId: id, variant: 'source' });
-  return key ? `${base}&v=${encodeURIComponent(key)}` : base;
+  return buildBookCoverUrl({
+    bookId: id,
+    variant: 'source',
+    updatedAt: book.value?.updatedAt,
+  });
 });
 
 const coverViewerOpen = ref(false);
