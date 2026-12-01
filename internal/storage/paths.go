@@ -75,7 +75,7 @@ func ToSafePathSegment(input, fallback string, maxLength int) string {
 	s = multiDotRe.ReplaceAllString(s, ".")
 	s = leadingDotRe.ReplaceAllString(s, "")
 	s = trailingDotRe.ReplaceAllString(s, "")
-	s = strings.TrimSpace(multiSpaceRe.ReplaceAllString(s, " "))
+	s = NormalizeSpaces(s)
 	s = trailingDotSpRe.ReplaceAllString(s, "")
 	if s == "" {
 		return fallback
