@@ -197,6 +197,7 @@ for (const suite of requested.length ? requested : suites) {
       'review/isolation.mjs',
       'review/fetch-auth.mjs',
       'review/library-fixtures.mjs',
+      'review/mcp-fixtures.mjs',
       'review/sqlite-client.mjs',
       'review/test-image.mjs',
       'review/setup-demo.mjs',
