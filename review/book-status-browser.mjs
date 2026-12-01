@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertSyntheticReview } from './isolation.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -14,10 +15,7 @@ const base = (
   'http://127.0.0.1:4317'
 ).replace(/\/$/, '');
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
-assert.equal(
-  (await readFile('review/demo/.synthetic-review', 'utf8')).trim(),
-  'synthetic-delb-review',
-);
+await assertSyntheticReview();
 const chrome =
   process.env.CHROME_BIN ||
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';

@@ -1,7 +1,7 @@
 import { setTagRules, tagBook } from './library-fixtures.mjs';
 import assert from 'node:assert/strict';
+import { assertSyntheticReview } from './isolation.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { fetchAuth } from './fetch-auth.mjs';
 import { pdfFixture } from './pdf-fixture.mjs';
 
@@ -10,10 +10,7 @@ const base = (
   process.env.BASE_URL ||
   'http://127.0.0.1:4317'
 ).replace(/\/$/, '');
-assert.equal(
-  (await readFile('review/demo/.synthetic-review', 'utf8')).trim(),
-  'synthetic-delb-review',
-);
+await assertSyntheticReview();
 async function signup() {
   const response = await fetchAuth(base + '/api/auth/sign-up/email', {
     method: 'POST',

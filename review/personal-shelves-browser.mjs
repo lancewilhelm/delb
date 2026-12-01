@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertSyntheticReview } from './isolation.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -12,10 +13,7 @@ const base = (
   process.env.BASE_URL ||
   'http://127.0.0.1:4317'
 ).replace(/\/$/, '');
-assert.equal(
-  (await readFile('review/demo/.synthetic-review', 'utf8')).trim(),
-  'synthetic-delb-review',
-);
+await assertSyntheticReview();
 const profile = await mkdtemp(
   path.join(tmpdir(), 'delb-personal-shelves-chrome-'),
 );

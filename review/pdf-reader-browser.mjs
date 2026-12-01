@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertSyntheticReview } from './isolation.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -15,10 +16,7 @@ const base = (
   'http://127.0.0.1:4317'
 ).replace(/\/$/, '');
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
-assert.equal(
-  (await readFile('review/demo/.synthetic-review', 'utf8')).trim(),
-  'synthetic-delb-review',
-);
+await assertSyntheticReview();
 const evidence = await mkdtemp(path.join(tmpdir(), 'delb-pdf-evidence-'));
 const profile = await mkdtemp(path.join(tmpdir(), 'delb-pdf-chrome-'));
 const browser = spawn(

@@ -1,7 +1,8 @@
 import { setRole, setTagRules } from './library-fixtures.mjs';
 import assert from 'node:assert/strict';
+import { assertSyntheticReview } from './isolation.mjs';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createClient } from './sqlite-client.mjs';
 import { fetchAuth } from './fetch-auth.mjs';
 
@@ -10,10 +11,7 @@ const base = (
   process.env.BASE_URL ||
   'http://127.0.0.1:4317'
 ).replace(/\/$/, '');
-assert.equal(
-  (await readFile('review/demo/.synthetic-review', 'utf8')).trim(),
-  'synthetic-delb-review',
-);
+await assertSyntheticReview();
 const db = createClient({ url: 'file:./review/demo/synthetic.db' });
 const results = [];
 function pass(check) {
