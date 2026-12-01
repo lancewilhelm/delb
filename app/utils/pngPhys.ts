@@ -1,3 +1,5 @@
+import { canvasToPngBlob } from './pngExport';
+
 /**
  * Injects a PNG `pHYs` chunk so print applications know the exact physical
  * dimensions of an exported image (e.g., 50 × 30 mm at 12 or 24 px/mm).
@@ -126,30 +128,13 @@ export async function canvasToPhysicalPngBlob(
   canvas: HTMLCanvasElement,
   pxPerMm: number,
 ): Promise<Blob> {
-  const rawBlob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error('Could not export the mini cover as a PNG.'));
-    }, 'image/png');
-  });
+  const rawBlob = await canvasToPngBlob(
+    canvas,
+    'Could not export the mini cover as a PNG.',
+  );
   const buffer = new Uint8Array(await rawBlob.arrayBuffer());
   const withPhys = injectPngPhys(buffer, Math.round(pxPerMm * 1000));
   const arrayCopy = new Uint8Array(withPhys.byteLength);
   arrayCopy.set(withPhys);
   return new Blob([arrayCopy.buffer], { type: 'image/png' });
-}
-
-export function downloadPngBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  try {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.rel = 'noopener';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
 }

@@ -5,8 +5,8 @@ import { useShareCardStore } from '~/stores/shareCard';
 import { $fetch } from '~/utils/apiFetch';
 import { fetchBookDetail } from '~/utils/bookPreviewCache';
 import { buildBookCoverUrl } from '~/utils/covers';
+import { canCopyImage } from '~/utils/pngExport';
 import {
-  canCopyImage,
   canShareFiles,
   copyPng,
   downloadPng,
