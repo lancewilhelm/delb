@@ -885,7 +885,8 @@ func placementBookX(p *BookPlacementAnchor) int {
 	return p.X
 }
 
-// ComposeBookshelfLayout mirrors shared/bookshelf-layout.ts composeBookshelfLayout.
+// ComposeBookshelfLayout places visible members into empty bookshelf geometry.
+// It returns the IDs of members that could not keep their saved placement.
 func ComposeBookshelfLayout(rawGeometry []byte, members []BookLayoutEntry, shelfID string) (*Bookshelf, []string, error) {
 	geometry := ParseBookshelfJSON(rawGeometry)
 	if geometry == nil {
