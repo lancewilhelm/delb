@@ -50,6 +50,8 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
       if (name === '~/utils/apiFetch') return { $fetch: fetch };
       if (name === '~/utils/dashboardCache')
         return { clearDashboardCache: () => undefined };
+      if (name === './BookProgressLog.vue')
+        return { __esModule: true, default: StubNull };
       if (name === '~/utils/descriptionHtml')
         return { sanitizeDescriptionHtml: (value) => value };
       if (name === '~/composables/useHead')

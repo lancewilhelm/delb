@@ -1034,6 +1034,18 @@ func RecordManualProgress(
 	occurredSec int64,
 	authorize func(tx *sql.Tx) error,
 ) (*ManualProgressLog, error) {
+	return saveManualProgress(ctx, db, userID, bookID, "", progressPercent, pageNumber, occurredSec, authorize)
+}
+
+func saveManualProgress(
+	ctx context.Context,
+	db *sql.DB,
+	userID, bookID, logID string,
+	progressPercent *float64,
+	pageNumber *int64,
+	occurredSec int64,
+	authorize func(tx *sql.Tx) error,
+) (*ManualProgressLog, error) {
 	if progressPercent != nil && (*progressPercent < 0 || *progressPercent > 100) {
 		return nil, httpapi.NewError(http.StatusBadRequest, "progressPercent must be 0..100.")
 	}
@@ -1082,13 +1094,27 @@ func RecordManualProgress(
 		return nil, httpapi.NewError(http.StatusBadRequest, "Provide progressPercent or pageNumber.")
 	}
 
-	logID := uuid.NewString()
-	createdSec := time.Now().UTC().Unix()
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO user_book_progress_log (
-			id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
-		) VALUES (?, ?, ?, ?, ?, NULL, 'manual', ?, ?)
-	`, logID, userID, bookID, *pct, pageNumber, occurredSec, createdSec); err != nil {
+	var createdSec int64
+	if logID == "" {
+		logID = uuid.NewString()
+		createdSec = time.Now().UTC().Unix()
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO user_book_progress_log (
+				id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
+			) VALUES (?, ?, ?, ?, ?, NULL, 'manual', ?, ?)
+		`, logID, userID, bookID, *pct, pageNumber, occurredSec, createdSec)
+	} else {
+		err = tx.QueryRowContext(ctx, `
+			UPDATE user_book_progress_log
+			SET progress_percent = ?, page_number = ?, location = NULL, source = 'manual', occurred_at = ?
+			WHERE id = ? AND user_id = ? AND book_id = ?
+			RETURNING created_at
+		`, *pct, pageNumber, occurredSec, logID, userID, bookID).Scan(&createdSec)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, httpapi.NewError(http.StatusNotFound, "Progress entry not found")
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1678,8 +1704,8 @@ func (s *Service) handleGetProgressLogs(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// POST /api/books/{id}/progress-logs
-func (s *Service) handlePostProgressLog(w http.ResponseWriter, r *http.Request) {
+// POST /api/books/{id}/progress-logs or PUT /api/books/{id}/progress-logs/{logId}
+func (s *Service) handleSaveProgressLog(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	bookID := r.PathValue("id")
 	if bookID == "" {
@@ -1688,7 +1714,10 @@ func (s *Service) handlePostProgressLog(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var body map[string]json.RawMessage
-	_ = httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true)
+	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil {
+		s.writeErrWithFallback(w, "Decode progress log request", "Failed to read progress log", err)
+		return
+	}
 
 	var progressPercent *float64
 	if rawPct, ok := body["progressPercent"]; ok {
@@ -1753,9 +1782,9 @@ func (s *Service) handlePostProgressLog(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	log, err := RecordManualProgress(r.Context(), s.db, userID, bookID, progressPercent, pageNumber, occurredSec, nil)
+	log, err := saveManualProgress(r.Context(), s.db, userID, bookID, r.PathValue("logId"), progressPercent, pageNumber, occurredSec, nil)
 	if err != nil {
-		s.writeErrWithFallback(w, "POST /api/books/{id}/progress-logs failed", "Failed to create progress log", err)
+		s.writeErrWithFallback(w, "Save progress log failed", "Failed to save progress log", err)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -1774,6 +1803,32 @@ func (s *Service) handlePostProgressLog(w http.ResponseWriter, r *http.Request) 
 			},
 		},
 	})
+}
+
+// DELETE /api/books/{id}/progress-logs/{logId}
+func (s *Service) handleDeleteProgressLog(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID := httpapi.SessionFromContext(ctx).User.ID
+	bookID := r.PathValue("id")
+	res, err := s.db.ExecContext(ctx, `
+		DELETE FROM user_book_progress_log
+		WHERE id = ? AND user_id = ? AND book_id = ?
+			AND EXISTS (SELECT 1 FROM visible_books WHERE user_id = ? AND book_id = ?)
+	`, r.PathValue("logId"), userID, bookID, userID, bookID)
+	if err != nil {
+		s.writeErr(w, "DELETE /api/books/{id}/progress-logs/{logId} failed", err)
+		return
+	}
+	count, err := res.RowsAffected()
+	if err != nil {
+		s.writeErr(w, "DELETE /api/books/{id}/progress-logs/{logId} row count failed", err)
+		return
+	}
+	if count == 0 {
+		httpapi.WriteError(w, http.StatusNotFound, "Progress entry not found")
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
 // PUT /api/books/{id}/progress-sync

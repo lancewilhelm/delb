@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
 import { clearDashboardCache } from '~/utils/dashboardCache';
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useId,
+  watch,
+} from 'vue';
+import BookProgressLog from './BookProgressLog.vue';
 
 type Progress = {
   progressPercent: number;
@@ -9,11 +18,15 @@ type Progress = {
   source: string;
   occurredDate: string;
 };
+type HistoryEntry = Progress & { id: string };
 type ProgressView = {
   latest: Progress | null;
-  history: (Progress & { id: string })[];
+  history: HistoryEntry[];
   hasMore: boolean;
 };
+type HistoryAction =
+  | { kind: 'edit'; entry: HistoryEntry }
+  | { kind: 'delete'; entry: HistoryEntry };
 const props = defineProps<{
   bookId: string;
   refreshKey: number;
@@ -31,6 +44,11 @@ const clearTitleId = useId();
 const clearDescriptionId = useId();
 const clearing = ref(false);
 const clearError = ref(false);
+const historyAction = ref<HistoryAction | null>(null);
+const historyList = ref<HTMLOListElement | null>(null);
+const deleting = ref(false);
+const deleteError = ref(false);
+let actionTrigger: HTMLButtonElement | undefined;
 const SHORT_HISTORY = 6;
 let sequence = 0;
 let controller: AbortController | undefined;
@@ -49,11 +67,64 @@ async function refresh() {
     if (request === sequence) {
       progress.value = result.data;
       emit('latest', result.data.latest);
+      if (
+        historyAction.value &&
+        !visibleRows.value.some(
+          ({ entry }) => entry.id === historyAction.value?.entry.id,
+        )
+      )
+        historyAction.value = null;
     }
   } catch {
     if (request === sequence) error.value = true;
   } finally {
     if (request === sequence) loading.value = false;
+  }
+}
+
+function openHistoryAction(action: HistoryAction, event: MouseEvent) {
+  actionTrigger =
+    event.currentTarget instanceof HTMLButtonElement
+      ? event.currentTarget
+      : undefined;
+  historyAction.value = action;
+  deleteError.value = false;
+  if (action.kind === 'delete')
+    void nextTick(() =>
+      historyList.value
+        ?.querySelector<HTMLButtonElement>('[data-cancel-delete]')
+        ?.focus(),
+    );
+}
+
+async function closeHistoryAction() {
+  historyAction.value = null;
+  await nextTick();
+  actionTrigger?.focus();
+}
+
+async function historyChanged() {
+  clearDashboardCache();
+  historyAction.value = null;
+  await refresh();
+  if (actionTrigger?.isConnected) actionTrigger.focus();
+  else historyList.value?.focus();
+}
+
+async function deleteHistoryEntry(entry: HistoryEntry) {
+  if (deleting.value) return;
+  deleting.value = true;
+  deleteError.value = false;
+  try {
+    await $fetch(
+      `/api/books/${encodeURIComponent(props.bookId)}/progress-logs/${encodeURIComponent(entry.id)}`,
+      { method: 'DELETE' },
+    );
+    await historyChanged();
+  } catch {
+    deleteError.value = true;
+  } finally {
+    deleting.value = false;
   }
 }
 
@@ -146,7 +217,7 @@ const rows = computed(() => {
             ) + '%';
     } else if (progress.value?.hasMore) delta = '';
     return {
-      id: entry.id,
+      entry,
       date: day(entry.occurredDate),
       where:
         entry.pageNumber != null
@@ -178,7 +249,6 @@ onMounted(() => {
 watch(
   () => [props.bookId, props.refreshKey],
   () => {
-    progress.value = null;
     void refresh();
   },
 );
@@ -233,16 +303,102 @@ onBeforeUnmount(() => {
     <slot name="log" />
     <template v-if="progress && !error">
       <template v-if="rows.length">
-        <ol class="hist" aria-label="Progress history">
-          <li v-for="row in visibleRows" :key="row.id">
-            <span class="d">{{ row.date }}</span>
-            <span
-              >{{ row.where
-              }}<span v-if="row.source" class="src">
-                · {{ row.source }}</span
-              ></span
+        <ol
+          ref="historyList"
+          class="hist"
+          aria-label="Progress history"
+          tabindex="-1"
+        >
+          <li
+            v-for="row in visibleRows"
+            :key="row.entry.id"
+            class="history-row"
+          >
+            <div class="history-summary">
+              <time class="d" :datetime="row.entry.occurredDate">{{
+                row.date
+              }}</time>
+              <span
+                >{{ row.where
+                }}<span v-if="row.source" class="src">
+                  · {{ row.source }}</span
+                ></span
+              >
+              <span class="delta">{{ row.delta }}</span>
+              <div class="history-actions">
+                <button
+                  type="button"
+                  class="history-action"
+                  :aria-label="`Edit progress entry for ${row.where} on ${row.date}`"
+                  :disabled="historyAction !== null"
+                  @click="
+                    openHistoryAction(
+                      { kind: 'edit', entry: row.entry },
+                      $event,
+                    )
+                  "
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  class="history-action"
+                  :aria-label="`Delete progress entry for ${row.where} on ${row.date}`"
+                  :disabled="historyAction !== null"
+                  @click="
+                    openHistoryAction(
+                      { kind: 'delete', entry: row.entry },
+                      $event,
+                    )
+                  "
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+            <div
+              v-if="historyAction?.entry.id === row.entry.id"
+              class="history-editor"
             >
-            <span class="delta">{{ row.delta }}</span>
+              <BookProgressLog
+                v-if="historyAction.kind === 'edit'"
+                :book-id="bookId"
+                :pages="pages"
+                :entry="historyAction.entry"
+                @logged="historyChanged"
+                @cancel="closeHistoryAction"
+              />
+              <div
+                v-else
+                role="group"
+                aria-label="Delete progress entry"
+                @keydown.esc.stop="!deleting && closeHistoryAction()"
+              >
+                <p>Delete this progress entry?</p>
+                <div class="flex flex-wrap gap-2 mt-2">
+                  <button
+                    data-cancel-delete
+                    type="button"
+                    class="bd-btn line small"
+                    :disabled="deleting"
+                    @click="closeHistoryAction"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    class="bd-btn line small text-(--contrast-error-color)"
+                    :disabled="deleting"
+                    @click="deleteHistoryEntry(row.entry)"
+                  >
+                    {{ deleting ? 'Deleting…' : 'Delete entry' }}
+                  </button>
+                </div>
+                <p v-if="deleteError" role="alert" class="error mt-2">
+                  Could not delete progress. Try again.
+                </p>
+              </div>
+            </div>
           </li>
         </ol>
         <button
@@ -250,6 +406,7 @@ onBeforeUnmount(() => {
           type="button"
           class="more"
           :aria-expanded="showAll"
+          :disabled="historyAction !== null"
           @click="showAll = !showAll"
         >
           {{
@@ -265,7 +422,12 @@ onBeforeUnmount(() => {
         <button class="more" type="button" :disabled="loading" @click="refresh">
           Refresh progress
         </button>
-        <button class="more" type="button" @click="confirmClear">
+        <button
+          class="more"
+          type="button"
+          :disabled="historyAction !== null"
+          @click="confirmClear"
+        >
           Clear progress
         </button>
       </div>
@@ -376,20 +538,41 @@ onBeforeUnmount(() => {
   margin: 22px 0 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  grid-template-columns: auto auto 1fr;
-  gap: 0 18px;
   font-size: 0.92rem;
-  max-width: 30rem;
   font-variant-numeric: tabular-nums;
 }
-.hist li {
-  display: contents;
-}
-.hist li > * {
-  padding: 7px 0;
+.history-row {
   border-bottom: 1px solid
     color-mix(in srgb, var(--bd-line, var(--sub-alt-color)) 60%, transparent);
+}
+.history-summary {
+  display: grid;
+  grid-template-columns: 3.7rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 42px;
+}
+.history-actions {
+  display: flex;
+  gap: 6px;
+}
+.history-action {
+  min-block-size: 36px;
+  padding: 0 5px;
+  background: none;
+  color: var(--bd-sub, var(--contrast-sub-color));
+  font-size: 0.86rem;
+}
+.history-action:hover:not(:disabled) {
+  color: var(--contrast-text-color);
+  text-decoration: underline;
+}
+.history-editor {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--bd-line, var(--contrast-border-color));
+  border-radius: 8px;
+  background: var(--bd-raised, var(--bg-color));
 }
 .hist .d,
 .hist .delta,
@@ -402,6 +585,15 @@ onBeforeUnmount(() => {
 @media (max-width: 560px) {
   .bigp {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 430px) {
+  .history-summary {
+    grid-template-columns: 3.3rem minmax(0, 1fr) auto;
+    padding-top: 8px;
+  }
+  .history-actions {
+    grid-column: 2 / -1;
   }
 }
 </style>

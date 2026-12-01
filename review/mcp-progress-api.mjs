@@ -284,6 +284,44 @@ try {
     )
   ).data.log;
   assert.equal(manual.progressPercent, 50);
+  const entryPath = `/api/books/${book}/progress-logs/${manual.id}`;
+  const correction = { pageNumber: 90, occurredAt: '2024-02-10' };
+  for (const actor of [reader, outsider]) {
+    assert.equal(
+      (await request(actor, entryPath, 'PUT', correction)).status,
+      404,
+    );
+    assert.equal((await request(actor, entryPath, 'DELETE')).status, 404);
+  }
+  assert.equal((await request(null, entryPath, 'PUT', correction)).status, 401);
+  assert.equal((await request(null, entryPath, 'DELETE')).status, 401);
+  assert.equal(
+    (await request(owner, entryPath, 'PUT', { pageNumber: 121 })).status,
+    400,
+  );
+  const revised = (await ok(await request(owner, entryPath, 'PUT', correction)))
+    .data.log;
+  assert.equal(revised.id, manual.id);
+  assert.equal(revised.createdAt, manual.createdAt);
+  assert.equal(revised.pageNumber, 90);
+  assert.equal(revised.progressPercent, 75);
+  assert.equal(calendarDate(revised.occurredAt), '2024-02-10');
+  let updated = await call(writer, 'get_reading_progress', { bookId: book });
+  assert.equal(
+    updated.history.find((entry) => entry.id === manual.id).pageNumber,
+    90,
+  );
+  assert.equal(updated.history.length, 4);
+  await ok(await request(owner, entryPath, 'DELETE'));
+  assert.equal((await request(owner, entryPath, 'DELETE')).status, 404);
+  updated = await call(writer, 'get_reading_progress', { bookId: book });
+  assert.equal(updated.history.length, 3);
+  assert.ok(updated.history.every((entry) => entry.id !== manual.id));
+  assert.deepEqual(
+    (await ok(await request(owner, `/api/books/${book}/reading-position`)))
+      .data,
+    position,
+  );
   assert.equal(
     (
       await request(owner, `/api/books/${book}/progress-logs`, 'POST', {

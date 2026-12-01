@@ -81,6 +81,11 @@ Progress logs live in `user_book_progress_log` to support charting and history.
 - Page-number logging requires `books.pages` to be set so percent can be computed.
 - Reader sync is per book and off by default; when enabled it appends
   `source=reader` logs.
+- `PUT /api/books/{id}/progress-logs/{logId}` replaces the entry's value and date
+  using the same payload as POST. It keeps the entry ID and creation time and
+  records the correction as manual. `DELETE` on the same path removes one entry.
+  Both require current book visibility and entry ownership. The saved reader
+  position, sync preference, and reading status persist.
 - `DELETE /api/books/{id}/progress` clears the signed-in reader's logs and
   the percentage from their saved reader position in one transaction. The
   endpoint requires book visibility and retains the saved location, sync
