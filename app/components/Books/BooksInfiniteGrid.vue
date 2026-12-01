@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBookRangeSelection } from '~/composables/useBookRangeSelection';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
@@ -101,17 +102,9 @@ const emit = defineEmits<{
 // Selection mode (Phase 3)
 // ------------------------------
 const selectionStore = useBookSelectionStore();
-const lastRangeAnchorId = ref<string | null>(null);
 
 // Each mounted view starts with a fresh selection.
 if (props.selectionEnabled) selectionStore.resetForScope({ kind: 'all' });
-
-watch(
-  () => selectionStore.selectMode,
-  (enabled) => {
-    if (!enabled) lastRangeAnchorId.value = null;
-  },
-);
 
 // BookThumbnail sizing assumptions (current standard)
 // Height is derived from 2:3 aspect ratio using the configured cover width.
@@ -242,41 +235,11 @@ function onScroll() {
   maybeLoadMoreNearBottom();
 }
 
-function getBookIndex(bookId: string) {
-  return books.value.findIndex((b) => b.id === bookId);
-}
-
-function onBookToggleSelect(bookId: string, meta?: { shiftKey?: boolean }) {
-  if (!props.selectionEnabled) return;
-
-  const isShift = Boolean(meta?.shiftKey);
-  const anchorId = lastRangeAnchorId.value;
-
-  if (!isShift || !anchorId) {
-    selectionStore.toggle(bookId);
-    lastRangeAnchorId.value = bookId;
-    return;
-  }
-
-  const anchorIndex = getBookIndex(anchorId);
-  const targetIndex = getBookIndex(bookId);
-
-  if (anchorIndex < 0 || targetIndex < 0) {
-    selectionStore.toggle(bookId);
-    lastRangeAnchorId.value = bookId;
-    return;
-  }
-
-  const start = Math.min(anchorIndex, targetIndex);
-  const end = Math.max(anchorIndex, targetIndex);
-  const ids = books.value.slice(start, end + 1).map((b) => b.id);
-  const shouldSelect = !selectionStore.isSelected(bookId);
-
-  selectionStore.applySelectionRange(ids, shouldSelect);
-  lastRangeAnchorId.value = bookId;
-}
-
 const books = ref<Book[]>([]);
+const { onBookToggleSelect, resetRangeAnchor } = useBookRangeSelection(
+  () => books.value,
+  () => props.selectionEnabled,
+);
 const nextCursor = ref<string | null>(null);
 const loading = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -506,7 +469,7 @@ function reset(preserveSelection = false) {
   books.value = [];
   nextCursor.value = null;
   errorMessage.value = null;
-  lastRangeAnchorId.value = null;
+  resetRangeAnchor();
 
   if (scrollContainerRef.value) {
     scrollContainerRef.value.scrollTop = 0;
