@@ -7,6 +7,12 @@ const props = defineProps<{
   latestPage?: number | null;
   /** The masthead tray shows a heading and Cancel; the reading panel is one line. */
   tray?: boolean;
+  entry?: {
+    id: string;
+    pageNumber: number | null;
+    progressPercent: number;
+    occurredDate: string;
+  };
 }>();
 const emit = defineEmits<{ logged: []; cancel: [] }>();
 
@@ -17,11 +23,25 @@ function today() {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-const mode = ref<'page' | 'percent'>(props.pages ? 'page' : 'percent');
-const value = ref(
-  props.tray && props.latestPage ? String(props.latestPage) : '',
+const mode = ref<'page' | 'percent'>(
+  props.pages &&
+    (!props.entry ||
+      (props.entry.pageNumber != null && props.entry.pageNumber <= props.pages))
+    ? 'page'
+    : 'percent',
 );
-const date = ref(today());
+const value = ref(
+  props.entry
+    ? String(
+        mode.value === 'page'
+          ? props.entry.pageNumber
+          : props.entry.progressPercent,
+      )
+    : props.tray && props.latestPage
+      ? String(props.latestPage)
+      : '',
+);
+const date = ref(props.entry?.occurredDate ?? today());
 const saving = ref(false);
 const error = ref('');
 const input = ref<HTMLInputElement | null>(null);
@@ -35,7 +55,13 @@ watch(
 );
 
 const label = computed(() =>
-  mode.value === 'page' ? 'Log your page' : 'Log your progress',
+  props.entry
+    ? mode.value === 'page'
+      ? 'Page'
+      : 'Percent read'
+    : mode.value === 'page'
+      ? 'Log your page'
+      : 'Log your progress',
 );
 
 async function submit() {
@@ -69,10 +95,11 @@ async function submit() {
   if (date.value.trim()) payload.occurredAt = date.value.trim();
   saving.value = true;
   try {
+    const url = `/api/books/${encodeURIComponent(props.bookId)}/progress-logs`;
     const res = await fetch(
-      `/api/books/${encodeURIComponent(props.bookId)}/progress-logs`,
+      props.entry ? `${url}/${encodeURIComponent(props.entry.id)}` : url,
       {
-        method: 'POST',
+        method: props.entry ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
@@ -84,20 +111,20 @@ async function submit() {
     } | null;
     if (!res.ok || json?.success === false)
       throw new Error(
-        json?.message || `Could not log progress (${res.status}).`,
+        json?.message || `Could not save progress (${res.status}).`,
       );
     value.value = '';
     emit('logged');
   } catch (err) {
     error.value =
-      err instanceof Error ? err.message : 'Could not log progress.';
+      err instanceof Error ? err.message : 'Could not save progress.';
   } finally {
     saving.value = false;
   }
 }
 
 onMounted(async () => {
-  if (!props.tray) return;
+  if (!props.tray && !props.entry) return;
   await nextTick();
   input.value?.focus();
 });
@@ -106,14 +133,16 @@ onMounted(async () => {
 <template>
   <form
     class="progress-log"
-    :class="{ tray }"
-    aria-label="Log progress"
+    :class="{ tray, 'edit-entry': entry }"
+    :aria-label="entry ? 'Edit progress entry' : 'Log progress'"
     @submit.prevent="submit"
-    @keydown.esc.stop="tray && !saving && emit('cancel')"
+    @keydown.esc.stop="(tray || entry) && !saving && emit('cancel')"
   >
     <b v-if="tray" class="tray-title">{{ label }}</b>
     <div class="bd-row">
-      <label v-if="!tray" class="lead" :for="inputId">{{ label }}</label>
+      <label v-if="!tray && !entry" class="lead" :for="inputId">{{
+        label
+      }}</label>
       <label v-else class="sr-only" :for="inputId">{{
         mode === 'page' ? 'Page' : 'Percent read'
       }}</label>
@@ -125,7 +154,7 @@ onMounted(async () => {
         type="number"
         min="0"
         :max="mode === 'page' ? (pages ?? undefined) : 100"
-        :step="mode === 'page' ? 1 : 0.1"
+        :step="mode === 'page' ? 1 : entry ? 'any' : 0.1"
         :placeholder="
           mode === 'page'
             ? latestPage != null
@@ -152,9 +181,11 @@ onMounted(async () => {
         v-model="date"
         class="bd-input date"
         type="date"
+        :required="Boolean(entry)"
         :disabled="saving"
       />
       <button
+        v-if="!entry"
         type="submit"
         class="bd-btn small"
         :class="tray ? 'primary' : 'line'"
@@ -177,6 +208,31 @@ onMounted(async () => {
       >
         Cancel
       </button>
+      <div v-if="entry" class="entry-actions">
+        <button
+          type="button"
+          class="history-action"
+          title="Cancel edit"
+          aria-label="Cancel edit"
+          :disabled="saving"
+          @click="emit('cancel')"
+        >
+          <Icon name="lucide:x" aria-hidden="true" />
+        </button>
+        <button
+          type="submit"
+          class="history-action"
+          title="Save changes"
+          :aria-label="saving ? 'Saving changes' : 'Save changes'"
+          :disabled="saving"
+        >
+          <Icon
+            :name="saving ? 'lucide:loader-circle' : 'lucide:check'"
+            :class="{ 'animate-spin': saving }"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
     </div>
     <p v-if="error" role="alert" class="bd-error">{{ error }}</p>
     <p v-else-if="tray" class="bd-note">
@@ -196,6 +252,23 @@ onMounted(async () => {
   padding: 16px 0;
   border-bottom: 1px solid var(--bd-line);
 }
+.progress-log.edit-entry {
+  gap: 4px;
+  margin-top: 0;
+}
+.edit-entry .bd-row {
+  gap: 6px;
+  min-height: 42px;
+  padding-block: 3px;
+}
+.edit-entry .bd-input.num {
+  width: 4rem;
+}
+.entry-actions {
+  display: flex;
+  gap: 6px;
+  margin-inline-start: auto;
+}
 .tray-title {
   font-weight: 650;
 }
@@ -214,5 +287,24 @@ onMounted(async () => {
 .unit {
   min-height: 36px;
   font-size: 0.86rem;
+}
+@media (max-width: 430px) {
+  .edit-entry .bd-row {
+    gap: 4px;
+  }
+  .edit-entry .bd-input.num {
+    width: 3.5rem;
+    padding-inline: 6px;
+  }
+  .edit-entry .bd-input.date {
+    width: 8.25rem;
+    padding-inline: 6px;
+  }
+  .edit-entry .unit {
+    padding-inline: 6px;
+  }
+  .entry-actions {
+    gap: 2px;
+  }
 }
 </style>

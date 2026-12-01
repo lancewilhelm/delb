@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { clearDashboardCache } from '~/utils/dashboardCache';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useId,
+  watch,
+} from 'vue';
+import BookProgressLog from './BookProgressLog.vue';
 
 type Progress = {
   progressPercent: number;
@@ -8,11 +18,15 @@ type Progress = {
   source: string;
   occurredDate: string;
 };
+type HistoryEntry = Progress & { id: string };
 type ProgressView = {
   latest: Progress | null;
-  history: (Progress & { id: string })[];
+  history: HistoryEntry[];
   hasMore: boolean;
 };
+type HistoryAction =
+  | { kind: 'edit'; entry: HistoryEntry }
+  | { kind: 'delete'; entry: HistoryEntry };
 const props = defineProps<{
   bookId: string;
   refreshKey: number;
@@ -25,6 +39,16 @@ const progress = ref<ProgressView | null>(null);
 const loading = ref(true);
 const error = ref(false);
 const showAll = ref(false);
+const clearDialog = ref<HTMLDialogElement | null>(null);
+const clearTitleId = useId();
+const clearDescriptionId = useId();
+const clearing = ref(false);
+const clearError = ref(false);
+const historyAction = ref<HistoryAction | null>(null);
+const historyList = ref<HTMLOListElement | null>(null);
+const deleting = ref(false);
+const deleteError = ref(false);
+let actionTrigger: HTMLButtonElement | undefined;
 const SHORT_HISTORY = 6;
 let sequence = 0;
 let controller: AbortController | undefined;
@@ -43,11 +67,91 @@ async function refresh() {
     if (request === sequence) {
       progress.value = result.data;
       emit('latest', result.data.latest);
+      if (
+        historyAction.value &&
+        !visibleRows.value.some(
+          ({ entry }) => entry.id === historyAction.value?.entry.id,
+        )
+      )
+        historyAction.value = null;
     }
   } catch {
     if (request === sequence) error.value = true;
   } finally {
     if (request === sequence) loading.value = false;
+  }
+}
+
+function openHistoryAction(action: HistoryAction, event: MouseEvent) {
+  actionTrigger =
+    event.currentTarget instanceof HTMLButtonElement
+      ? event.currentTarget
+      : undefined;
+  historyAction.value = action;
+  deleteError.value = false;
+  if (action.kind === 'delete')
+    void nextTick(() =>
+      historyList.value
+        ?.querySelector<HTMLButtonElement>('[data-cancel-delete]')
+        ?.focus(),
+    );
+}
+
+async function closeHistoryAction() {
+  historyAction.value = null;
+  await nextTick();
+  actionTrigger?.focus();
+}
+
+async function historyChanged() {
+  clearDashboardCache();
+  historyAction.value = null;
+  await refresh();
+  if (actionTrigger?.isConnected) actionTrigger.focus();
+  else historyList.value?.focus();
+}
+
+async function deleteHistoryEntry(entry: HistoryEntry) {
+  if (deleting.value) return;
+  deleting.value = true;
+  deleteError.value = false;
+  try {
+    await $fetch(
+      `/api/books/${encodeURIComponent(props.bookId)}/progress-logs/${encodeURIComponent(entry.id)}`,
+      { method: 'DELETE' },
+    );
+    await historyChanged();
+  } catch {
+    deleteError.value = true;
+  } finally {
+    deleting.value = false;
+  }
+}
+
+function confirmClear() {
+  clearError.value = false;
+  clearDialog.value?.showModal();
+}
+
+async function clearProgress() {
+  if (clearing.value) return;
+  clearing.value = true;
+  clearError.value = false;
+  try {
+    await $fetch(`/api/books/${encodeURIComponent(props.bookId)}/progress`, {
+      method: 'DELETE',
+    });
+    clearDashboardCache();
+    if (!clearDialog.value) return;
+    clearDialog.value.close();
+    showAll.value = false;
+    progress.value = null;
+    emit('latest', null);
+    await refresh();
+  } catch {
+    clearError.value = true;
+  } finally {
+    clearing.value = false;
   }
 }
 
@@ -112,8 +216,14 @@ const rows = computed(() => {
               ),
             ) + '%';
     } else if (progress.value?.hasMore) delta = '';
+    const action =
+      historyAction.value?.entry.id === entry.id
+        ? historyAction.value.kind
+        : null;
     return {
-      id: entry.id,
+      entry,
+      editing: action === 'edit',
+      confirmingDelete: action === 'delete',
       date: day(entry.occurredDate),
       where:
         entry.pageNumber != null
@@ -145,7 +255,6 @@ onMounted(() => {
 watch(
   () => [props.bookId, props.refreshKey],
   () => {
-    progress.value = null;
     void refresh();
   },
 );
@@ -199,17 +308,149 @@ onBeforeUnmount(() => {
     </template>
     <slot name="log" />
     <template v-if="progress && !error">
+      <div v-if="progress.latest" class="history-header">
+        <h2>Progress history</h2>
+        <div class="history-tools">
+          <button
+            class="history-action"
+            type="button"
+            aria-label="Refresh progress"
+            title="Refresh progress"
+            :disabled="loading || historyAction !== null"
+            @click="refresh"
+          >
+            <Icon name="lucide:refresh-cw" aria-hidden="true" />
+          </button>
+          <button
+            class="history-clear"
+            type="button"
+            :disabled="historyAction !== null"
+            @click="confirmClear"
+          >
+            Clear progress
+          </button>
+        </div>
+      </div>
       <template v-if="rows.length">
-        <ol class="hist" aria-label="Progress history">
-          <li v-for="row in visibleRows" :key="row.id">
-            <span class="d">{{ row.date }}</span>
-            <span
-              >{{ row.where
-              }}<span v-if="row.source" class="src">
-                · {{ row.source }}</span
-              ></span
+        <ol
+          ref="historyList"
+          class="hist"
+          aria-label="Progress history"
+          tabindex="-1"
+        >
+          <li
+            v-for="row in visibleRows"
+            :key="row.entry.id"
+            class="history-row"
+          >
+            <div v-show="!row.editing" class="history-summary">
+              <time class="d" :datetime="row.entry.occurredDate">{{
+                row.date
+              }}</time>
+              <span
+                >{{ row.where
+                }}<span v-if="row.source" class="src">{{
+                  row.source
+                }}</span></span
+              >
+              <div
+                class="history-actions"
+                :role="row.confirmingDelete ? 'group' : undefined"
+                :aria-label="
+                  row.confirmingDelete
+                    ? 'Delete this progress entry?'
+                    : undefined
+                "
+                :aria-busy="row.confirmingDelete && deleting ? true : undefined"
+                @keydown.esc="
+                  row.confirmingDelete && !deleting && closeHistoryAction()
+                "
+              >
+                <button
+                  type="button"
+                  class="history-action"
+                  :title="
+                    row.confirmingDelete ? 'Cancel deletion' : 'Edit entry'
+                  "
+                  :aria-label="
+                    row.confirmingDelete
+                      ? 'Cancel deletion'
+                      : `Edit progress entry for ${row.where} on ${row.date}`
+                  "
+                  :data-cancel-delete="row.confirmingDelete ? '' : undefined"
+                  :disabled="
+                    row.confirmingDelete ? deleting : historyAction !== null
+                  "
+                  @click="
+                    row.confirmingDelete
+                      ? closeHistoryAction()
+                      : openHistoryAction(
+                          { kind: 'edit', entry: row.entry },
+                          $event,
+                        )
+                  "
+                >
+                  <Icon
+                    :name="row.confirmingDelete ? 'lucide:x' : 'lucide:pencil'"
+                    aria-hidden="true"
+                  />
+                </button>
+                <button
+                  type="button"
+                  class="history-action"
+                  :class="{ 'confirm-delete': row.confirmingDelete }"
+                  :title="
+                    row.confirmingDelete ? 'Confirm deletion' : 'Delete entry'
+                  "
+                  :aria-label="
+                    row.confirmingDelete
+                      ? 'Confirm deletion'
+                      : `Delete progress entry for ${row.where} on ${row.date}`
+                  "
+                  :disabled="
+                    row.confirmingDelete ? deleting : historyAction !== null
+                  "
+                  @click="
+                    row.confirmingDelete
+                      ? deleteHistoryEntry(row.entry)
+                      : openHistoryAction(
+                          { kind: 'delete', entry: row.entry },
+                          $event,
+                        )
+                  "
+                >
+                  <Icon
+                    v-if="row.confirmingDelete && deleting"
+                    name="lucide:loader-circle"
+                    class="animate-spin"
+                    aria-hidden="true"
+                  />
+                  <Icon
+                    v-else
+                    :name="
+                      row.confirmingDelete ? 'lucide:check' : 'lucide:trash-2'
+                    "
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+              <span class="delta">{{ row.delta }}</span>
+            </div>
+            <BookProgressLog
+              v-if="row.editing"
+              :book-id="bookId"
+              :pages="pages"
+              :entry="row.entry"
+              @logged="historyChanged"
+              @cancel="closeHistoryAction"
+            />
+            <p
+              v-if="row.confirmingDelete && deleteError"
+              role="alert"
+              class="error pb-2"
             >
-            <span class="delta">{{ row.delta }}</span>
+              Could not delete progress. Try again.
+            </p>
           </li>
         </ol>
         <button
@@ -217,6 +458,7 @@ onBeforeUnmount(() => {
           type="button"
           class="more"
           :aria-expanded="showAll"
+          :disabled="historyAction !== null"
           @click="showAll = !showAll"
         >
           {{
@@ -228,16 +470,44 @@ onBeforeUnmount(() => {
           }}
         </button>
       </template>
-      <button
-        v-if="progress.latest"
-        class="more"
-        type="button"
-        :disabled="loading"
-        @click="refresh"
-      >
-        Refresh progress
-      </button>
     </template>
+    <dialog
+      ref="clearDialog"
+      class="m-auto w-[min(28rem,90vw)] rounded-lg border border-(--contrast-border-color) bg-(--bg-color) p-6 text-(--contrast-text-color) backdrop:bg-black/50"
+      :aria-labelledby="clearTitleId"
+      :aria-describedby="clearDescriptionId"
+      @cancel="clearing && $event.preventDefault()"
+    >
+      <h2 :id="clearTitleId" class="mb-3 text-lg font-semibold">
+        Clear reading progress?
+      </h2>
+      <p :id="clearDescriptionId" class="text-sm">
+        This deletes your progress history for this book. You can still resume
+        at your saved location.
+      </p>
+      <p v-if="clearError" role="alert" class="error mt-3 text-sm">
+        Could not clear progress. Try again.
+      </p>
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          class="rounded-md px-3 py-2"
+          autofocus
+          :disabled="clearing"
+          @click="clearDialog?.close()"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="rounded-md border border-(--contrast-border-color) px-3 py-2 text-(--contrast-error-color)"
+          :disabled="clearing"
+          @click="clearProgress"
+        >
+          {{ clearing ? 'Clearing…' : 'Clear progress' }}
+        </button>
+      </div>
+    </dialog>
   </div>
 </template>
 
@@ -253,6 +523,7 @@ onBeforeUnmount(() => {
   color: var(--contrast-error-color);
 }
 .retry,
+.history-clear,
 .more {
   display: inline;
   padding: 0;
@@ -260,13 +531,17 @@ onBeforeUnmount(() => {
   text-underline-offset: 0.2em;
   background: none;
 }
+.more,
+.history-clear {
+  font-size: 0.86rem;
+  color: var(--contrast-text-color);
+}
 .more {
   justify-self: start;
   margin-top: 10px;
-  font-size: 0.86rem;
-  color: var(--bd-sub, var(--contrast-sub-color));
 }
 .retry:hover,
+.history-clear:hover,
 .more:hover {
   background: none;
   color: var(--contrast-text-color);
@@ -303,24 +578,83 @@ onBeforeUnmount(() => {
 .pace b {
   color: var(--contrast-text-color);
 }
+.history-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 18px;
+  border-bottom: 1px solid var(--bd-line, var(--contrast-border-color));
+}
+.history-header h2 {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.history-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.history-clear {
+  min-block-size: 36px;
+}
 .hist {
-  margin: 22px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  grid-template-columns: auto auto 1fr;
-  gap: 0 18px;
   font-size: 0.92rem;
-  max-width: 30rem;
   font-variant-numeric: tabular-nums;
 }
-.hist li {
-  display: contents;
-}
-.hist li > * {
-  padding: 7px 0;
+.history-row {
   border-bottom: 1px solid
     color-mix(in srgb, var(--bd-line, var(--sub-alt-color)) 60%, transparent);
+}
+.history-summary {
+  display: grid;
+  grid-template-columns: 3.7rem minmax(0, 1fr) auto minmax(3.5rem, max-content);
+  align-items: center;
+  gap: 0 12px;
+  min-height: 42px;
+}
+.history-actions {
+  display: flex;
+  gap: 6px;
+}
+:deep(.history-action) {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  min-block-size: 36px;
+  padding: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--contrast-text-color);
+  font-size: 1.125rem;
+}
+:deep(.history-action:hover:not(:disabled)) {
+  background: var(--bd-raised, var(--sub-alt-color));
+}
+.history-action.confirm-delete {
+  background: color-mix(
+    in srgb,
+    var(--contrast-error-color) 24%,
+    var(--bd-raised, var(--bg-color))
+  );
+}
+.history-action.confirm-delete:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--contrast-error-color) 36%,
+    var(--bd-raised, var(--bg-color))
+  );
+}
+@media (hover: hover) and (pointer: fine) {
+  .history-row:not(:hover):not(:focus-within)
+    .history-actions:not([role='group'])
+    .history-action {
+    opacity: 0;
+  }
 }
 .hist .d,
 .hist .delta,
@@ -330,9 +664,29 @@ onBeforeUnmount(() => {
 .hist .delta {
   text-align: right;
 }
+.hist .src::before {
+  content: ' · ';
+  white-space: pre;
+}
 @media (max-width: 560px) {
   .bigp {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 430px) {
+  .history-summary {
+    grid-template-columns: 3.3rem minmax(0, 1fr) auto minmax(
+        3.5rem,
+        max-content
+      );
+    column-gap: 8px;
+  }
+  .hist .src {
+    display: block;
+    font-size: 0.8rem;
+  }
+  .hist .src::before {
+    content: none;
   }
 }
 </style>

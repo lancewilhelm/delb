@@ -179,7 +179,8 @@ try {
   assert.equal(first.data.data.counts.to_be_read, 1);
   assert.deepEqual(
     first.data.data.shelf.books.map((book) => [book.id, book.progress]),
-    [[reading, 42]],
+    [[reading, null]],
+    'saving a position with sync off leaves dashboard progress empty',
   );
   assert.ok(!('userFavorite' in first.data.data.shelf.books[0]));
   const recent = await request('/api/dashboard?shelf=finished', a.cookie);
@@ -211,7 +212,7 @@ try {
   assert.equal(overview.data.data.recent.length, 6);
   assert.deepEqual(
     overview.data.data.lists.reading.map((book) => [book.id, book.progress]),
-    [[reading, 42]],
+    [[reading, null]],
   );
   assert.deepEqual(
     overview.data.data.lists.finished.map((book) => book.id),

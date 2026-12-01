@@ -137,6 +137,11 @@ try {
   assert.equal(progress.progressSyncEnabled, false);
   assert.equal(progress.readerPosition.progress, 11);
   assert.deepEqual(progress.history, []);
+  assert.equal(progress.latest, null);
+  assert.equal(
+    (await ok(await request(owner, `/api/books/${book}/progress`))).data.latest,
+    null,
+  );
   const page = await call(writer, 'log_reading_progress', {
     bookId: book,
     pageNumber: 30,
@@ -158,6 +163,7 @@ try {
   });
   assert.equal(progress.history.length, 1);
   assert.equal(progress.history[0].progressPercent, 42.5);
+  assert.equal(progress.latest.progressPercent, 42.5);
   assert.equal(progress.readerPosition.progress, 11);
   const position = (
     await ok(await request(owner, `/api/books/${book}/reading-position`))
@@ -278,6 +284,44 @@ try {
     )
   ).data.log;
   assert.equal(manual.progressPercent, 50);
+  const entryPath = `/api/books/${book}/progress-logs/${manual.id}`;
+  const correction = { pageNumber: 90, occurredAt: '2024-02-10' };
+  for (const actor of [reader, outsider]) {
+    assert.equal(
+      (await request(actor, entryPath, 'PUT', correction)).status,
+      404,
+    );
+    assert.equal((await request(actor, entryPath, 'DELETE')).status, 404);
+  }
+  assert.equal((await request(null, entryPath, 'PUT', correction)).status, 401);
+  assert.equal((await request(null, entryPath, 'DELETE')).status, 401);
+  assert.equal(
+    (await request(owner, entryPath, 'PUT', { pageNumber: 121 })).status,
+    400,
+  );
+  const revised = (await ok(await request(owner, entryPath, 'PUT', correction)))
+    .data.log;
+  assert.equal(revised.id, manual.id);
+  assert.equal(revised.createdAt, manual.createdAt);
+  assert.equal(revised.pageNumber, 90);
+  assert.equal(revised.progressPercent, 75);
+  assert.equal(calendarDate(revised.occurredAt), '2024-02-10');
+  let updated = await call(writer, 'get_reading_progress', { bookId: book });
+  assert.equal(
+    updated.history.find((entry) => entry.id === manual.id).pageNumber,
+    90,
+  );
+  assert.equal(updated.history.length, 4);
+  await ok(await request(owner, entryPath, 'DELETE'));
+  assert.equal((await request(owner, entryPath, 'DELETE')).status, 404);
+  updated = await call(writer, 'get_reading_progress', { bookId: book });
+  assert.equal(updated.history.length, 3);
+  assert.ok(updated.history.every((entry) => entry.id !== manual.id));
+  assert.deepEqual(
+    (await ok(await request(owner, `/api/books/${book}/reading-position`)))
+      .data,
+    position,
+  );
   assert.equal(
     (
       await request(owner, `/api/books/${book}/progress-logs`, 'POST', {
@@ -299,6 +343,43 @@ try {
     (await request(reader, `/api/books/${book}/progress`)).status,
     404,
   );
+  const clearPath = `/api/books/${book}/progress`;
+  assert.equal((await request(reader, clearPath, 'DELETE')).status, 404);
+  assert.equal((await request(null, clearPath, 'DELETE')).status, 401);
+  await ok(await request(owner, clearPath, 'DELETE'));
+  await ok(await request(owner, clearPath, 'DELETE'));
+  const reset = (await ok(await request(owner, clearPath))).data;
+  assert.equal(reset.latest, null);
+  assert.deepEqual(reset.history, []);
+  const resetSnapshot = await call(writer, 'get_reading_progress', {
+    bookId: book,
+  });
+  assert.equal(resetSnapshot.progressSyncEnabled, true);
+  assert.equal(resetSnapshot.latest, null);
+  assert.deepEqual(resetSnapshot.history, []);
+  assert.deepEqual(
+    (await ok(await request(owner, `/api/books/${book}/reading-position`)))
+      .data,
+    { location: position.location, progress: null },
+  );
+  assert.equal(
+    (await call(writer, 'get_book', { bookId: book })).status,
+    'reading',
+  );
+  const resetDashboard = (
+    await ok(await request(owner, '/api/dashboard?shelf=reading'))
+  ).data;
+  assert.equal(
+    resetDashboard.shelf.books.find((item) => item.id === book).progress,
+    null,
+  );
+  await setTagRules(owner, reader, { blockTagIds: [] });
+  assert.equal(
+    (await call(viewer, 'get_reading_progress', { bookId: book })).latest
+      .progressPercent,
+    70,
+  );
+  await setTagRules(owner, reader, { blockTagIds: [tag.id] });
   await fails(viewer, 'get_reading_progress', { bookId: book });
   await fails(viewer, 'log_reading_progress', {
     bookId: book,

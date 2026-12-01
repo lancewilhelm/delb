@@ -48,6 +48,10 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
       if (name === 'vue') return vue;
       if (name === 'vue-router') return { RouterLink: StubLink };
       if (name === '~/utils/apiFetch') return { $fetch: fetch };
+      if (name === '~/utils/dashboardCache')
+        return { clearDashboardCache: () => undefined };
+      if (name === './BookProgressLog.vue')
+        return { __esModule: true, default: StubNull };
       if (name === '~/utils/descriptionHtml')
         return { sanitizeDescriptionHtml: (value) => value };
       if (name === '~/composables/useHead')
@@ -70,6 +74,7 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
     text,
     value: '',
     props: {},
+    style: {},
     children: [],
     parent: null,
     addEventListener() {},
@@ -202,7 +207,8 @@ test('book progress renders latest, history, reloads, and reports failed request
     fail = true;
     await view
       .find(
-        (el) => el.type === 'button' && el.text.trim() === 'Refresh progress',
+        (el) =>
+          el.type === 'button' && el.props['aria-label'] === 'Refresh progress',
       )
       .props.onClick();
     await settle();
