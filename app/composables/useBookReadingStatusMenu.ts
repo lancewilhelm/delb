@@ -1,16 +1,14 @@
 import { useShareCardStore } from '~/stores/shareCard';
 import { $fetch } from '~/utils/apiFetch';
-import type { BookStatusChange } from '~/utils/bookReadingStatus';
+import {
+  noReadingStatus,
+  readingStatusOptions,
+  type BookStatusChange,
+} from '~/utils/bookReadingStatus';
 import type { CoverMenuItem } from '~/utils/coverMenu';
 import type { UserBookStatusValue } from '~~/shared/reading-status';
 
-const statusOptions = [
-  { value: 'to_be_read', label: 'To be read' },
-  { value: 'reading', label: 'Reading' },
-  { value: 'finished', label: 'Finished' },
-  { value: 'dnf', label: 'DNF' },
-  { value: null, label: 'No status' },
-] satisfies { value: UserBookStatusValue | null; label: string }[];
+const statusOptions = [...readingStatusOptions, noReadingStatus];
 
 type StatusResponse =
   | { success: true; data: { status: UserBookStatusValue | null } }

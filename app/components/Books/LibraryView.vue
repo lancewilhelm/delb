@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  noReadingStatus,
+  readingStatusOptions,
+} from '~/utils/bookReadingStatus';
 import { useHead } from '~/composables/useHead';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
@@ -266,13 +270,7 @@ const statusSubmitting = ref(false);
 const statusError = ref<string | null>(null);
 const selectedBulkStatus = ref<UserBookStatus | null>(null);
 
-const STATUS_OPTIONS = [
-  { value: null as UserBookStatus | null, label: 'No status' },
-  { value: 'to_be_read' as const, label: 'To be read' },
-  { value: 'reading' as const, label: 'Reading' },
-  { value: 'finished' as const, label: 'Finished' },
-  { value: 'dnf' as const, label: 'DNF' },
-] as const;
+const STATUS_OPTIONS = [noReadingStatus, ...readingStatusOptions];
 
 function openStatusModal() {
   statusError.value = null;
@@ -439,13 +437,6 @@ function toggleFiltersDropdown() {
 // ------------------------------
 // Books filters (Status)
 // ------------------------------
-const STATUS_FILTER_OPTIONS = [
-  { value: 'to_be_read' as const, label: 'To be read' },
-  { value: 'reading' as const, label: 'Reading' },
-  { value: 'finished' as const, label: 'Finished' },
-  { value: 'dnf' as const, label: 'DNF' },
-] as const;
-
 const includeNoStatus = computed<boolean>(() => {
   return shouldApplyPersistedFilters.value
     ? booksFiltersStore.includeNoStatus
@@ -1078,7 +1069,7 @@ onMounted(() => {
                       </label>
 
                       <label
-                        v-for="opt in STATUS_FILTER_OPTIONS"
+                        v-for="opt in readingStatusOptions"
                         :key="opt.value"
                         class="flex items-center gap-2 cursor-pointer"
                         @click.prevent="toggleStatusSelected(opt.value)"

@@ -5,6 +5,7 @@ import { compileScript, parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
 import * as vue from 'vue';
 
+const bookReadingStatus = await import('../app/utils/bookReadingStatus.ts');
 const goodreadsImport = await import('../app/utils/goodreadsImport.ts');
 const responseError = await import('../app/utils/responseError.ts');
 
@@ -26,6 +27,7 @@ function mount(fetch, canEditCatalog = true) {
     (name) => {
       if (name === 'vue') return vue;
       if (name === '~/utils/apiFetch') return { $fetch: fetch };
+      if (name === '~/utils/bookReadingStatus') return bookReadingStatus;
       if (name === '~/utils/goodreadsImport') return goodreadsImport;
       if (name === '~/utils/responseError') return responseError;
       if (name === '~/utils/dashboardCache')
