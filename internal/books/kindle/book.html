@@ -564,12 +564,12 @@
       {{ icon "send" }}Send book
     </button>
   </form>
-  {{ else }}
   <p class="note">
-    Send to Kindle is not set up for your account. Connect Gmail in the full app
-    under Settings → Connections → Kindle, or ask your Delb host to set up email
-    delivery.
+    Delb sends from <strong>{{ .Sender }}</strong>. Approve it in Amazon’s
+    Personal Document Settings.
   </p>
+  {{ else }}
+  <p class="note">Ask a Delb admin to set up Send to Kindle.</p>
   {{ end }}
 </section>
 {{ end }} {{ if not .Files }}

@@ -26,8 +26,13 @@ const (
 	testSecret   = "synthetic-kindle-0123456789abcdef0123456789"
 	clientID     = "12345-synthetic.apps.googleusercontent.com"
 	clientSecret = "GOCSPX-synthetic-client-secret"
-	redirectURI  = "http://127.0.0.1:3000/api/kindle/gmail/callback"
-	sender       = "reader@example.invalid"
+	redirectURI  = "http://127.0.0.1:3000/api/settings/admin/kindle-gmail/callback"
+	sender       = "books@example.invalid"
+)
+
+var (
+	adminA = Admin{UserID: "admin-a", SessionID: "session-admin-a"}
+	adminB = Admin{UserID: "admin-b", SessionID: "session-admin-b"}
 )
 
 type gmailFixture struct {
@@ -48,9 +53,9 @@ func newGmailFixture(t *testing.T) *gmailFixture {
 	if _, err := db.Migrate(t.Context(), opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"reader-a", "reader-b"} {
+	for _, id := range []string{adminA.UserID, adminB.UserID} {
 		if _, err := opened.DB.Exec(`INSERT INTO users (id, name, email, email_verified, created_at, updated_at, role)
-			VALUES (?, ?, ?, 1, 0, 0, 'reader')`, id, id, id+"@example.invalid"); err != nil {
+			VALUES (?, ?, ?, 1, 0, 0, 'admin')`, id, id, id+"@example.invalid"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,14 +87,14 @@ func (f *gmailFixture) consent(authURL string) (state, code string) {
 	return back.Query().Get("state"), back.Query().Get("code")
 }
 
-func (f *gmailFixture) connect(userID string) {
+func (f *gmailFixture) connect(admin Admin) {
 	f.t.Helper()
-	authURL, err := f.gmail.Start(f.t.Context(), userID, "session-"+userID, redirectURI, credentials())
+	authURL, err := f.gmail.Start(f.t.Context(), admin, redirectURI, credentials())
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	state, code := f.consent(authURL)
-	if err := f.gmail.Finish(f.t.Context(), userID, "session-"+userID, state, code); err != nil {
+	if err := f.gmail.Finish(f.t.Context(), admin, state, code); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -97,7 +102,7 @@ func (f *gmailFixture) connect(userID string) {
 func (f *gmailFixture) rows() int {
 	f.t.Helper()
 	var n int
-	if err := f.db.QueryRow(`SELECT count(*) FROM kindle_gmail_connections`).Scan(&n); err != nil {
+	if err := f.db.QueryRow(`SELECT count(*) FROM kindle_gmail_sender`).Scan(&n); err != nil {
 		f.t.Fatal(err)
 	}
 	return n
@@ -105,7 +110,7 @@ func (f *gmailFixture) rows() int {
 
 func TestGmailConsentRequestsOnlyGmailSendWithPKCEAndState(t *testing.T) {
 	f := newGmailFixture(t)
-	authURL, err := f.gmail.Start(t.Context(), "reader-a", "session-reader-a", redirectURI, credentials())
+	authURL, err := f.gmail.Start(t.Context(), adminA, redirectURI, credentials())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +133,7 @@ func TestGmailConsentRequestsOnlyGmailSendWithPKCEAndState(t *testing.T) {
 	}
 
 	state, code := f.consent(authURL)
-	if err := f.gmail.Finish(t.Context(), "reader-a", "session-reader-a", state, code); err != nil {
+	if err := f.gmail.Finish(t.Context(), adminA, state, code); err != nil {
 		t.Fatal(err)
 	}
 	forms, _, _ := f.google.Snapshot()
@@ -141,44 +146,44 @@ func TestGmailConsentRequestsOnlyGmailSendWithPKCEAndState(t *testing.T) {
 func TestGmailRejectsBadReusedExpiredAndForeignStates(t *testing.T) {
 	f := newGmailFixture(t)
 	start := func() (string, string) {
-		authURL, err := f.gmail.Start(t.Context(), "reader-a", "session-reader-a", redirectURI, credentials())
+		authURL, err := f.gmail.Start(t.Context(), adminA, redirectURI, credentials())
 		if err != nil {
 			t.Fatal(err)
 		}
 		return f.consent(authURL)
 	}
-	finish := func(userID, sessionID, state, code string) error {
-		return f.gmail.Finish(t.Context(), userID, sessionID, state, code)
+	finish := func(admin Admin, state, code string) error {
+		return f.gmail.Finish(t.Context(), admin, state, code)
 	}
 
-	if err := finish("reader-a", "session-reader-a", "made-up-state", googletest.Code); !errors.Is(err, ErrGmailState) {
+	if err := finish(adminA, "made-up-state", googletest.Code); !errors.Is(err, ErrGmailState) {
 		t.Fatalf("bad state = %v", err)
 	}
 	state, code := start()
-	if err := finish("reader-b", "session-reader-b", state, code); !errors.Is(err, ErrGmailState) {
-		t.Fatalf("another reader's state = %v", err)
+	if err := finish(adminB, state, code); !errors.Is(err, ErrGmailState) {
+		t.Fatalf("another admin's state = %v", err)
 	}
-	if err := finish("reader-a", "session-reader-a", state, code); !errors.Is(err, ErrGmailState) {
+	if err := finish(adminA, state, code); !errors.Is(err, ErrGmailState) {
 		t.Fatalf("a state tried once by someone else = %v", err)
 	}
 	state, code = start()
-	if err := finish("reader-a", "other-session", state, code); !errors.Is(err, ErrGmailState) {
+	if err := finish(Admin{UserID: adminA.UserID, SessionID: "other-session"}, state, code); !errors.Is(err, ErrGmailState) {
 		t.Fatalf("another session = %v", err)
 	}
 	state, code = start()
 	f.clock = f.clock.Add(gmailAttemptLifetime + time.Second)
-	if err := finish("reader-a", "session-reader-a", state, code); !errors.Is(err, ErrGmailState) {
+	if err := finish(adminA, state, code); !errors.Is(err, ErrGmailState) {
 		t.Fatalf("expired state = %v", err)
 	}
 	state, code = start()
-	if err := finish("reader-a", "session-reader-a", state, code); err != nil {
+	if err := finish(adminA, state, code); err != nil {
 		t.Fatal(err)
 	}
-	if err := finish("reader-a", "session-reader-a", state, code); !errors.Is(err, ErrGmailState) {
+	if err := finish(adminA, state, code); !errors.Is(err, ErrGmailState) {
 		t.Fatalf("reused state = %v", err)
 	}
 	state, _ = start()
-	if err := finish("reader-a", "session-reader-a", state, ""); !errors.Is(err, ErrGmailDenied) {
+	if err := finish(adminA, state, ""); !errors.Is(err, ErrGmailDenied) {
 		t.Fatalf("denied consent = %v", err)
 	}
 }
@@ -193,12 +198,12 @@ func TestGmailRefusesTokensWithAnyOtherScope(t *testing.T) {
 	} {
 		f := newGmailFixture(t)
 		f.google.SetScope(scope)
-		authURL, err := f.gmail.Start(t.Context(), "reader-a", "session-reader-a", redirectURI, credentials())
+		authURL, err := f.gmail.Start(t.Context(), adminA, redirectURI, credentials())
 		if err != nil {
 			t.Fatal(err)
 		}
 		state, code := f.consent(authURL)
-		if err := f.gmail.Finish(t.Context(), "reader-a", "session-reader-a", state, code); !errors.Is(err, ErrGmailScope) {
+		if err := f.gmail.Finish(t.Context(), adminA, state, code); !errors.Is(err, ErrGmailScope) {
 			t.Fatalf("scope %q: Finish = %v, want ErrGmailScope", scope, err)
 		}
 		if f.rows() != 0 {
@@ -207,7 +212,7 @@ func TestGmailRefusesTokensWithAnyOtherScope(t *testing.T) {
 		if _, revoked, _ := f.google.Snapshot(); len(revoked) != 1 {
 			t.Fatalf("scope %q: revoked %v, want the refused grant revoked", scope, revoked)
 		}
-		if sender, err := f.gmail.Sender(t.Context(), "reader-a"); sender != nil || err != nil {
+		if sender, err := f.gmail.Sender(t.Context()); sender != nil || err != nil {
 			t.Fatalf("scope %q: Sender = %v, %v", scope, sender, err)
 		}
 	}
@@ -215,9 +220,9 @@ func TestGmailRefusesTokensWithAnyOtherScope(t *testing.T) {
 
 func TestGmailStoresTheSecretAndRefreshTokenEncrypted(t *testing.T) {
 	f := newGmailFixture(t)
-	f.connect("reader-a")
+	f.connect(adminA)
 	var dump strings.Builder
-	rows, err := f.db.Query(`SELECT * FROM kindle_gmail_connections`)
+	rows, err := f.db.Query(`SELECT * FROM kindle_gmail_sender`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,10 +245,10 @@ func TestGmailStoresTheSecretAndRefreshTokenEncrypted(t *testing.T) {
 	if strings.Contains(stored, clientSecret) || strings.Contains(stored, googletest.RefreshToken) || strings.Contains(stored, "synthetic-access-token") {
 		t.Fatalf("plaintext credential at rest: %s", stored)
 	}
-	if !strings.Contains(stored, clientID) || !strings.Contains(stored, sender) || !strings.Contains(stored, GmailSendScope) {
+	if !strings.Contains(stored, clientID) || !strings.Contains(stored, sender) || !strings.Contains(stored, GmailSendScope) || !strings.Contains(stored, adminA.UserID) {
 		t.Fatalf("row is missing its public fields: %s", stored)
 	}
-	status, err := f.gmail.Status(t.Context(), "reader-a")
+	status, err := f.gmail.Status(t.Context())
 	if err != nil || status != (GmailStatus{Available: true, Connected: true, Address: sender, ClientID: clientID}) {
 		t.Fatalf("Status = %+v, %v", status, err)
 	}
@@ -262,8 +267,8 @@ func asBytes(value any) []byte {
 
 func TestGmailSendsTheBookToTheKindleAsRFC822(t *testing.T) {
 	f := newGmailFixture(t)
-	f.connect("reader-a")
-	sender, err := f.gmail.Sender(t.Context(), "reader-a")
+	f.connect(adminA)
+	sender, err := f.gmail.Sender(t.Context())
 	if err != nil || sender == nil {
 		t.Fatalf("Sender = %v, %v", sender, err)
 	}
@@ -282,7 +287,7 @@ func TestGmailSendsTheBookToTheKindleAsRFC822(t *testing.T) {
 	if len(messages) != 1 || messages[0].ContentType != "message/rfc822" || messages[0].UploadType != "media" || !strings.HasPrefix(messages[0].Authorization, "Bearer synthetic-access-token-") {
 		t.Fatalf("Gmail requests = %+v", messages)
 	}
-	if got := attachmentOf(t, messages[0].Body, sender.(*gmailSender).from); !bytes.Equal(got, content) {
+	if got := attachmentOf(t, messages[0].Body, sender.From()); !bytes.Equal(got, content) {
 		t.Fatal("the attachment bytes differ from the file")
 	}
 
@@ -327,8 +332,8 @@ func attachmentOf(t *testing.T, raw []byte, from string) []byte {
 
 func TestGmailRefreshesAndRefusesARefreshWithAChangedScope(t *testing.T) {
 	f := newGmailFixture(t)
-	f.connect("reader-a")
-	sender, _ := f.gmail.Sender(t.Context(), "reader-a")
+	f.connect(adminA)
+	sender, _ := f.gmail.Sender(t.Context())
 	send := func() error {
 		return sender.Send(t.Context(), Delivery{To: "reader@kindle.com", File: Attachment{
 			Disposition: "attachment", ContentType: "application/pdf", Size: 3, Body: strings.NewReader("pdf"),
@@ -361,59 +366,60 @@ func TestGmailRefreshesAndRefusesARefreshWithAChangedScope(t *testing.T) {
 
 func TestGmailDisconnectRevokesAndDeletes(t *testing.T) {
 	f := newGmailFixture(t)
-	f.connect("reader-a")
-	f.connect("reader-b")
-	if sender, _ := f.gmail.Sender(t.Context(), "reader-b"); sender == nil {
-		t.Fatal("reader-b has no sender")
-	}
-	revoked, err := f.gmail.Disconnect(t.Context(), "reader-a")
+	f.connect(adminA)
+	revoked, err := f.gmail.Disconnect(t.Context())
 	if err != nil || !revoked {
 		t.Fatalf("Disconnect = %v, %v", revoked, err)
 	}
 	if _, tokens, _ := f.google.Snapshot(); len(tokens) != 1 || tokens[0] != googletest.RefreshToken {
 		t.Fatalf("revoked tokens = %v", tokens)
 	}
-	if sender, err := f.gmail.Sender(t.Context(), "reader-a"); sender != nil || err != nil {
+	if sender, err := f.gmail.Sender(t.Context()); sender != nil || err != nil {
 		t.Fatalf("Sender after disconnect = %v, %v", sender, err)
 	}
-	if f.rows() != 1 {
-		t.Fatalf("rows = %d, want only reader-b's", f.rows())
+	if f.rows() != 0 {
+		t.Fatalf("rows = %d after disconnect", f.rows())
 	}
-	if _, err := f.db.Exec(`DELETE FROM users WHERE id = 'reader-b'`); err != nil {
+}
+
+func TestGmailIsOneServerConnectionThatOutlivesItsAdmin(t *testing.T) {
+	f := newGmailFixture(t)
+	f.connect(adminA)
+	f.connect(adminB)
+	var connectedBy sql.NullString
+	if err := f.db.QueryRow(`SELECT connected_by FROM kindle_gmail_sender`).Scan(&connectedBy); err != nil || connectedBy.String != adminB.UserID || f.rows() != 1 {
+		t.Fatalf("after two admins connected: %d rows, connected_by %v, %v", f.rows(), connectedBy, err)
+	}
+	if _, err := f.db.Exec(`DELETE FROM users WHERE id = ?`, adminB.UserID); err != nil {
 		t.Fatal(err)
 	}
-	if f.rows() != 0 {
-		t.Fatal("deleting the account left its Gmail connection")
+	if err := f.db.QueryRow(`SELECT connected_by FROM kindle_gmail_sender`).Scan(&connectedBy); err != nil || connectedBy.Valid {
+		t.Fatalf("connected_by after deleting the admin = %v, %v", connectedBy, err)
+	}
+	if got, err := f.gmail.Sender(t.Context()); got == nil || err != nil || got.From() != sender {
+		t.Fatalf("Sender after deleting the admin = %v, %v", got, err)
 	}
 }
 
 func TestGmailReusesTheSavedSecretOnlyForTheSameClient(t *testing.T) {
 	f := newGmailFixture(t)
-	f.connect("reader-a")
+	f.connect(adminA)
 	again := credentials()
 	again.ClientSecret = ""
-	if _, err := f.gmail.Start(t.Context(), "reader-a", "session-reader-a", redirectURI, again); err != nil {
+	if _, err := f.gmail.Start(t.Context(), adminB, redirectURI, again); err != nil {
 		t.Fatalf("reconnect with the saved secret: %v", err)
 	}
 	again.ClientID = "67890-other.apps.googleusercontent.com"
 	var input GmailInputError
-	if _, err := f.gmail.Start(t.Context(), "reader-a", "session-reader-a", redirectURI, again); !errors.As(err, &input) {
+	if _, err := f.gmail.Start(t.Context(), adminA, redirectURI, again); !errors.As(err, &input) {
 		t.Fatalf("new client without a secret = %v", err)
-	}
-	if _, err := f.gmail.Start(t.Context(), "reader-b", "session-reader-b", redirectURI, credentials()); err != nil {
-		t.Fatal(err)
-	}
-	reuse := credentials()
-	reuse.ClientSecret = ""
-	if _, err := f.gmail.Start(t.Context(), "reader-b", "session-reader-b", redirectURI, reuse); !errors.As(err, &input) {
-		t.Fatalf("reader-b reused reader-a's secret: %v", err)
 	}
 }
 
 func TestGmailAsksToReconnectAfterGoogleRevokesTheGrant(t *testing.T) {
 	f := newGmailFixture(t)
-	f.connect("reader-a")
-	sender, _ := f.gmail.Sender(t.Context(), "reader-a")
+	f.connect(adminA)
+	sender, _ := f.gmail.Sender(t.Context())
 	if !f.gmail.revoke(t.Context(), googletest.RefreshToken) {
 		t.Fatal("the fake did not revoke")
 	}

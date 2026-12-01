@@ -29,6 +29,13 @@
       "when": 1795600000000,
       "tag": "0003_book_share_links",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795700000000,
+      "tag": "0004_kindle_gmail_sender",
+      "breakpoints": true
     }
   ]
 }

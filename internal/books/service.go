@@ -107,9 +107,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	s.registerKindleRoutes(mux)
 
 	mux.HandleFunc("GET /api/kindle", reqSess(s.handleKindleAvailability))
-	mux.HandleFunc("POST /api/kindle/gmail", reqSess(s.handleGmailConnect))
-	mux.HandleFunc("DELETE /api/kindle/gmail", reqSess(s.handleGmailDisconnect))
-	mux.HandleFunc("GET /api/kindle/gmail/callback", s.handleGmailCallback)
+	s.registerKindleGmailRoutes(mux)
 	mux.HandleFunc("POST /api/books/{id}/send-to-kindle", reqSess(s.handleSendToKindle))
 
 	// Books uploads, covers, downloads, files

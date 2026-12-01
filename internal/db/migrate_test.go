@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -79,20 +81,20 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate fresh: %v", err)
 	}
-	if res.Applied != 4 {
-		t.Fatalf("Applied = %d, want 4", res.Applied)
+	if res.Applied != 5 {
+		t.Fatalf("Applied = %d, want 5", res.Applied)
 	}
 	if res.BackupPath != "" {
 		t.Fatalf("expected no backup on fresh DB, got %q", res.BackupPath)
 	}
 
-	// Verify __drizzle_migrations has 4 rows with Drizzle-compatible hash and timestamp.
+	// Verify __drizzle_migrations has 5 rows with Drizzle-compatible hash and timestamp.
 	var count int
 	if err := opened.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM "__drizzle_migrations"`).Scan(&count); err != nil {
 		t.Fatalf("count __drizzle_migrations: %v", err)
 	}
-	if count != 4 {
-		t.Fatalf("__drizzle_migrations count = %d, want 4", count)
+	if count != 5 {
+		t.Fatalf("__drizzle_migrations count = %d, want 5", count)
 	}
 
 	// Verify hash of the baseline matches sha256(0000_initial.sql).
@@ -275,8 +277,8 @@ func TestMigrateSkipsBaselineForDatabasesAtFinalPreBaselineMigration(t *testing.
 	if err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if res.Applied != 3 || res.BackupPath == "" {
-		t.Fatalf("got %+v, want 3 post-baseline migrations applied with backup", res)
+	if res.Applied != 4 || res.BackupPath == "" {
+		t.Fatalf("got %+v, want 4 post-baseline migrations applied with backup", res)
 	}
 }
 
@@ -291,5 +293,93 @@ func TestMigrateRejectsDatabasesThatPredateTheBaseline(t *testing.T) {
 	var tables int
 	if err := opened.DB.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'books'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatalf("books table after refused migration = (%d, %v), want 0", tables, err)
+	}
+}
+
+// migrationsThrough returns the embedded migrations up to and including tag,
+// as an older release would have shipped them.
+func migrationsThrough(t *testing.T, tag string) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	sqlFiles, err := fs.Glob(delb.MigrationsFS, ".drizzle/migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range sqlFiles {
+		data, err := fs.ReadFile(delb.MigrationsFS, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[name] = &fstest.MapFile{Data: data}
+	}
+	raw, err := fs.ReadFile(delb.MigrationsFS, ".drizzle/migrations/meta/_journal.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var journal map[string]any
+	if err := json.Unmarshal(raw, &journal); err != nil {
+		t.Fatal(err)
+	}
+	entries := journal["entries"].([]any)
+	for i, entry := range entries {
+		if entry.(map[string]any)["tag"] == tag {
+			journal["entries"] = entries[:i+1]
+		}
+	}
+	if raw, err = json.Marshal(journal); err != nil {
+		t.Fatal(err)
+	}
+	out[".drizzle/migrations/meta/_journal.json"] = &fstest.MapFile{Data: raw}
+	return out
+}
+
+func TestMigrateReplacesPerReaderGmailWithOneServerSender(t *testing.T) {
+	ctx := context.Background()
+	opened, err := db.Open(ctx, "file:"+filepath.Join(t.TempDir(), "gmail.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.DB.Close()
+	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, migrationsThrough(t, "0003_book_share_links")); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO users (id, name, email, email_verified, created_at, updated_at, role)
+		 VALUES ('reader-a', 'Reader A', 'a@example.invalid', 1, 0, 0, 'reader')`,
+		`INSERT INTO kindle_gmail_connections
+		 (user_id, sender_address, client_id, encrypted_client_secret, encrypted_refresh_token, granted_scope, created_at, updated_at)
+		 VALUES ('reader-a', 'a@example.invalid', 'id.apps.googleusercontent.com', 'sealed', 'sealed', 'https://www.googleapis.com/auth/gmail.send', 0, 0)`,
+	} {
+		if _, err := opened.DB.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS)
+	if err != nil || res.Applied != 1 {
+		t.Fatalf("Migrate = %+v, %v; want 0004 applied", res, err)
+	}
+	var old, sender int
+	if err := opened.DB.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name = 'kindle_gmail_connections'`).Scan(&old); err != nil || old != 0 {
+		t.Fatalf("kindle_gmail_connections remains = (%d, %v)", old, err)
+	}
+	if err := opened.DB.QueryRowContext(ctx, `SELECT count(*) FROM kindle_gmail_sender`).Scan(&sender); err != nil || sender != 0 {
+		t.Fatalf("kindle_gmail_sender rows = (%d, %v), want an empty table", sender, err)
+	}
+	insert := `INSERT INTO kindle_gmail_sender
+		(id, sender_address, client_id, encrypted_client_secret, encrypted_refresh_token, granted_scope, connected_by, created_at, updated_at)
+		VALUES (?, 'books@example.invalid', 'id.apps.googleusercontent.com', 'sealed', 'sealed', 'scope', 'reader-a', 0, 0)`
+	if _, err := opened.DB.ExecContext(ctx, insert, 2); err == nil {
+		t.Fatal("kindle_gmail_sender accepted a second row")
+	}
+	if _, err := opened.DB.ExecContext(ctx, insert, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := opened.DB.ExecContext(ctx, `DELETE FROM users WHERE id = 'reader-a'`); err != nil {
+		t.Fatal(err)
+	}
+	var connectedBy *string
+	if err := opened.DB.QueryRowContext(ctx, `SELECT connected_by FROM kindle_gmail_sender WHERE id = 1`).Scan(&connectedBy); err != nil || connectedBy != nil {
+		t.Fatalf("connected_by after deleting the user = (%v, %v), want the row kept with NULL", connectedBy, err)
 	}
 }

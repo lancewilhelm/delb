@@ -40,12 +40,12 @@ var (
 	ErrGmailRejected    = errors.New("Gmail refused the message")
 )
 
-// GmailInputError explains which credential the reader must correct.
+// GmailInputError explains which credential the admin must correct.
 type GmailInputError string
 
 func (e GmailInputError) Error() string { return string(e) }
 
-// GoogleEndpoints are the Google URLs that a Gmail connection calls.
+// GoogleEndpoints are the Google URLs that the Gmail connection calls.
 type GoogleEndpoints struct {
 	Auth, Token, Revoke, Send string
 }
@@ -70,7 +70,7 @@ func GoogleEndpointsAt(base string) GoogleEndpoints {
 	}
 }
 
-// GmailCredentials are what a reader enters to connect Gmail. An empty
+// GmailCredentials are what an admin enters to connect Gmail. An empty
 // ClientSecret reuses the saved secret for the same client ID.
 type GmailCredentials struct {
 	Address      string `json:"address"`
@@ -78,8 +78,8 @@ type GmailCredentials struct {
 	ClientSecret string `json:"clientSecret"`
 }
 
-// GmailStatus is what the reader sees about their connection. It never
-// carries the client secret or a token.
+// GmailStatus describes the server's Gmail connection. It never carries the
+// client secret or a token.
 type GmailStatus struct {
 	Available bool   `json:"available"`
 	Connected bool   `json:"connected"`
@@ -87,9 +87,10 @@ type GmailStatus struct {
 	ClientID  string `json:"clientId"`
 }
 
-// Gmail connects readers' Gmail accounts with their own OAuth clients and
-// sends their Kindle deliveries. Refresh tokens and client secrets are stored
-// encrypted; access tokens live only in memory.
+// Gmail holds the server's one Gmail connection, which an admin makes with
+// their own OAuth client, and sends every reader's Kindle deliveries through
+// it. The refresh token and client secret are stored encrypted; the access
+// token lives only in memory.
 type Gmail struct {
 	db        *sql.DB
 	box       *secretbox.Box
@@ -100,13 +101,20 @@ type Gmail struct {
 
 	mu       sync.Mutex
 	attempts map[string]gmailAttempt
-	tokens   map[string]accessToken
+	token    accessToken
+}
+
+// Admin is the signed-in admin who connects Gmail. The OAuth state belongs to
+// their session, and their user ID is recorded as connected_by.
+type Admin struct {
+	UserID, SessionID string
 }
 
 type gmailAttempt struct {
-	userID, sessionID, redirectURI, verifier string
-	credentials                              GmailCredentials
-	expires                                  time.Time
+	admin                 Admin
+	redirectURI, verifier string
+	credentials           GmailCredentials
+	expires               time.Time
 }
 
 type accessToken struct {
@@ -127,14 +135,14 @@ func NewGmail(db *sql.DB, authSecret string, endpoints GoogleEndpoints, client *
 	}
 	return &Gmail{
 		db: db, box: box, endpoints: endpoints, client: client, throttle: newThrottle(), now: time.Now,
-		attempts: make(map[string]gmailAttempt), tokens: make(map[string]accessToken),
+		attempts: make(map[string]gmailAttempt),
 	}
 }
 
-func (g *Gmail) Status(ctx context.Context, userID string) (GmailStatus, error) {
+func (g *Gmail) Status(ctx context.Context) (GmailStatus, error) {
 	status := GmailStatus{Available: g.box != nil}
 	err := g.db.QueryRowContext(ctx,
-		`SELECT sender_address, client_id FROM kindle_gmail_connections WHERE user_id = ?`, userID,
+		`SELECT sender_address, client_id FROM kindle_gmail_sender WHERE id = 1`,
 	).Scan(&status.Address, &status.ClientID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return status, nil
@@ -143,9 +151,9 @@ func (g *Gmail) Status(ctx context.Context, userID string) (GmailStatus, error) 
 	return status, err
 }
 
-// Start returns Google's consent URL for the reader. The state in it is bound
-// to this session, works once, and expires after ten minutes.
-func (g *Gmail) Start(ctx context.Context, userID, sessionID, redirectURI string, in GmailCredentials) (string, error) {
+// Start returns Google's consent URL for the admin. The state in it is bound
+// to the admin's session, works once, and expires after ten minutes.
+func (g *Gmail) Start(ctx context.Context, admin Admin, redirectURI string, in GmailCredentials) (string, error) {
 	if g.box == nil {
 		return "", ErrGmailUnavailable
 	}
@@ -164,7 +172,7 @@ func (g *Gmail) Start(ctx context.Context, userID, sessionID, redirectURI string
 		return "", GmailInputError("Enter the client secret from Google Cloud")
 	}
 	if in.ClientSecret == "" {
-		saved, err := g.connection(ctx, userID)
+		saved, err := g.connection(ctx)
 		if err != nil && !errors.Is(err, ErrGmailReconnect) {
 			return "", err
 		}
@@ -184,7 +192,7 @@ func (g *Gmail) Start(ctx context.Context, userID, sessionID, redirectURI string
 		}
 	}
 	g.attempts[state] = gmailAttempt{
-		userID: userID, sessionID: sessionID, redirectURI: redirectURI, verifier: verifier,
+		admin: admin, redirectURI: redirectURI, verifier: verifier,
 		credentials: in, expires: now.Add(gmailAttemptLifetime),
 	}
 	g.mu.Unlock()
@@ -204,14 +212,14 @@ func (g *Gmail) Start(ctx context.Context, userID, sessionID, redirectURI string
 	return g.endpoints.Auth + "?" + query.Encode(), nil
 }
 
-// Finish completes the sign-in that Start began. It stores the connection only
-// when Google granted gmail.send and nothing else.
-func (g *Gmail) Finish(ctx context.Context, userID, sessionID, state, code string) error {
+// Finish completes the sign-in that Start began for the same admin session. It
+// stores the connection only when Google granted gmail.send and nothing else.
+func (g *Gmail) Finish(ctx context.Context, admin Admin, state, code string) error {
 	g.mu.Lock()
 	attempt, ok := g.attempts[state]
 	delete(g.attempts, state)
 	g.mu.Unlock()
-	if !ok || attempt.userID != userID || attempt.sessionID != sessionID || g.now().After(attempt.expires) {
+	if !ok || attempt.admin != admin || g.now().After(attempt.expires) {
 		return ErrGmailState
 	}
 	if code == "" {
@@ -235,67 +243,73 @@ func (g *Gmail) Finish(ctx context.Context, userID, sessionID, state, code strin
 	if token.RefreshToken == "" {
 		return ErrGmailExchange
 	}
-	sealedSecret, err := g.box.Seal([]byte(creds.ClientSecret), userID+"/client_secret")
+	sealedSecret, err := g.box.Seal([]byte(creds.ClientSecret), clientSecretData)
 	if err != nil {
 		return err
 	}
-	sealedRefresh, err := g.box.Seal([]byte(token.RefreshToken), userID+"/refresh_token")
+	sealedRefresh, err := g.box.Seal([]byte(token.RefreshToken), refreshTokenData)
 	if err != nil {
 		return err
 	}
 	now := g.now().UnixMilli()
 	if _, err := g.db.ExecContext(ctx, `
-		INSERT INTO kindle_gmail_connections
-			(user_id, sender_address, client_id, encrypted_client_secret, encrypted_refresh_token, granted_scope, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(user_id) DO UPDATE SET
+		INSERT INTO kindle_gmail_sender
+			(id, sender_address, client_id, encrypted_client_secret, encrypted_refresh_token, granted_scope, connected_by, created_at, updated_at)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
 			sender_address = excluded.sender_address,
 			client_id = excluded.client_id,
 			encrypted_client_secret = excluded.encrypted_client_secret,
 			encrypted_refresh_token = excluded.encrypted_refresh_token,
 			granted_scope = excluded.granted_scope,
+			connected_by = excluded.connected_by,
 			updated_at = excluded.updated_at
-	`, userID, creds.Address, creds.ClientID, sealedSecret, sealedRefresh, GmailSendScope, now, now); err != nil {
+	`, creds.Address, creds.ClientID, sealedSecret, sealedRefresh, GmailSendScope, attempt.admin.UserID, now, now); err != nil {
 		return err
 	}
-	g.cacheToken(userID, token)
+	g.cacheToken(token)
 	return nil
 }
 
-// Disconnect revokes the reader's grant at Google when it can, then deletes
+// The additional data that binds each sealed column to its purpose.
+const (
+	clientSecretData = "kindle-gmail/client_secret"
+	refreshTokenData = "kindle-gmail/refresh_token"
+)
+
+// Disconnect revokes the server's grant at Google when it can, then deletes
 // the stored credentials. It reports whether Google confirmed the revoke.
-func (g *Gmail) Disconnect(ctx context.Context, userID string) (revoked bool, err error) {
-	g.mu.Lock()
-	delete(g.tokens, userID)
-	g.mu.Unlock()
-	saved, err := g.connection(ctx, userID)
+func (g *Gmail) Disconnect(ctx context.Context) (revoked bool, err error) {
+	g.forgetToken()
+	saved, err := g.connection(ctx)
 	if err != nil && !errors.Is(err, ErrGmailReconnect) {
 		return false, err
 	}
 	if saved != nil && saved.refreshToken != "" {
 		revoked = g.revoke(ctx, saved.refreshToken)
 	}
-	_, err = g.db.ExecContext(ctx, `DELETE FROM kindle_gmail_connections WHERE user_id = ?`, userID)
+	_, err = g.db.ExecContext(ctx, `DELETE FROM kindle_gmail_sender WHERE id = 1`)
 	return revoked, err
 }
 
-// Sender returns the reader's Gmail sender, or nil when they have not
+// Sender returns the server's Gmail sender, or nil when no admin has
 // connected Gmail.
-func (g *Gmail) Sender(ctx context.Context, userID string) (Sender, error) {
-	status, err := g.Status(ctx, userID)
+func (g *Gmail) Sender(ctx context.Context) (Sender, error) {
+	status, err := g.Status(ctx)
 	if err != nil || !status.Connected {
 		return nil, err
 	}
-	return &gmailSender{gmail: g, userID: userID, from: status.Address}, nil
+	return &gmailSender{gmail: g, from: status.Address}, nil
 }
 
 type gmailSender struct {
-	gmail  *Gmail
-	userID string
-	from   string
+	gmail *Gmail
+	from  string
 }
 
 func (s *gmailSender) MaxAttachmentBytes() int64 { return gmailMaxAttachmentBytes }
+
+func (s *gmailSender) From() string { return s.from }
 
 // Send uploads the delivery to Gmail as one RFC 822 message.
 func (s *gmailSender) Send(ctx context.Context, delivery Delivery) error {
@@ -308,7 +322,7 @@ func (s *gmailSender) Send(ctx context.Context, delivery Delivery) error {
 		return err
 	}
 	defer release()
-	token, err := g.accessToken(ctx, s.userID)
+	token, err := g.accessToken(ctx)
 	if err != nil {
 		return err
 	}
@@ -348,9 +362,7 @@ func (s *gmailSender) Send(ctx context.Context, delivery Delivery) error {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		return nil
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		g.mu.Lock()
-		delete(g.tokens, s.userID)
-		g.mu.Unlock()
+		g.forgetToken()
 		return ErrGmailReconnect
 	case resp.StatusCode == http.StatusBadRequest:
 		return ErrGmailRejected
@@ -361,14 +373,14 @@ func (s *gmailSender) Send(ctx context.Context, delivery Delivery) error {
 
 // accessToken returns a cached access token or refreshes one. A refresh whose
 // scope is not gmail.send alone is refused, revoked, and deleted.
-func (g *Gmail) accessToken(ctx context.Context, userID string) (string, error) {
+func (g *Gmail) accessToken(ctx context.Context) (string, error) {
 	g.mu.Lock()
-	cached, ok := g.tokens[userID]
+	cached := g.token
 	g.mu.Unlock()
-	if ok && g.now().Add(time.Minute).Before(cached.expires) {
+	if cached.value != "" && g.now().Add(time.Minute).Before(cached.expires) {
 		return cached.value, nil
 	}
-	saved, err := g.connection(ctx, userID)
+	saved, err := g.connection(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -383,8 +395,8 @@ func (g *Gmail) accessToken(ctx context.Context, userID string) (string, error) 
 	})
 	if errors.Is(err, ErrGmailScope) {
 		// The grant changed under Delb and is now revoked. Drop the
-		// connection so the reader reconnects with gmail.send alone.
-		if _, dropErr := g.db.ExecContext(ctx, `DELETE FROM kindle_gmail_connections WHERE user_id = ?`, userID); dropErr != nil {
+		// connection so an admin reconnects with gmail.send alone.
+		if _, dropErr := g.db.ExecContext(ctx, `DELETE FROM kindle_gmail_sender WHERE id = 1`); dropErr != nil {
 			return "", dropErr
 		}
 		return "", err
@@ -393,29 +405,35 @@ func (g *Gmail) accessToken(ctx context.Context, userID string) (string, error) 
 		return "", err
 	}
 	if token.RefreshToken != "" && token.RefreshToken != saved.refreshToken {
-		sealed, err := g.box.Seal([]byte(token.RefreshToken), userID+"/refresh_token")
+		sealed, err := g.box.Seal([]byte(token.RefreshToken), refreshTokenData)
 		if err != nil {
 			return "", err
 		}
 		if _, err := g.db.ExecContext(ctx,
-			`UPDATE kindle_gmail_connections SET encrypted_refresh_token = ?, updated_at = ? WHERE user_id = ?`,
-			sealed, g.now().UnixMilli(), userID); err != nil {
+			`UPDATE kindle_gmail_sender SET encrypted_refresh_token = ?, updated_at = ? WHERE id = 1`,
+			sealed, g.now().UnixMilli()); err != nil {
 			return "", err
 		}
 	}
-	g.cacheToken(userID, token)
+	g.cacheToken(token)
 	return token.AccessToken, nil
 }
 
-func (g *Gmail) cacheToken(userID string, token tokenResponse) {
+func (g *Gmail) cacheToken(token tokenResponse) {
 	g.mu.Lock()
-	g.tokens[userID] = accessToken{value: token.AccessToken, expires: g.now().Add(time.Duration(token.ExpiresIn) * time.Second)}
+	g.token = accessToken{value: token.AccessToken, expires: g.now().Add(time.Duration(token.ExpiresIn) * time.Second)}
 	g.mu.Unlock()
 }
 
-// connection reads and decrypts the reader's stored credentials. It returns
-// nil when there are none and ErrGmailReconnect when they cannot be opened.
-func (g *Gmail) connection(ctx context.Context, userID string) (*gmailConnection, error) {
+func (g *Gmail) forgetToken() {
+	g.mu.Lock()
+	g.token = accessToken{}
+	g.mu.Unlock()
+}
+
+// connection reads and decrypts the stored credentials. It returns nil when
+// there are none and ErrGmailReconnect when they cannot be opened.
+func (g *Gmail) connection(ctx context.Context) (*gmailConnection, error) {
 	if g.box == nil {
 		return nil, ErrGmailUnavailable
 	}
@@ -423,19 +441,19 @@ func (g *Gmail) connection(ctx context.Context, userID string) (*gmailConnection
 	var sealedSecret, sealedRefresh string
 	err := g.db.QueryRowContext(ctx, `
 		SELECT sender_address, client_id, encrypted_client_secret, encrypted_refresh_token
-		FROM kindle_gmail_connections WHERE user_id = ?
-	`, userID).Scan(&saved.address, &saved.clientID, &sealedSecret, &sealedRefresh)
+		FROM kindle_gmail_sender WHERE id = 1
+	`).Scan(&saved.address, &saved.clientID, &sealedSecret, &sealedRefresh)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	secret, err := g.box.Open(sealedSecret, userID+"/client_secret")
+	secret, err := g.box.Open(sealedSecret, clientSecretData)
 	if err != nil {
 		return nil, ErrGmailReconnect
 	}
-	refresh, err := g.box.Open(sealedRefresh, userID+"/refresh_token")
+	refresh, err := g.box.Open(sealedRefresh, refreshTokenData)
 	if err != nil {
 		return nil, ErrGmailReconnect
 	}
