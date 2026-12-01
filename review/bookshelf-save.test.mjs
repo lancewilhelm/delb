@@ -25,6 +25,7 @@ async function shelfEditor() {
     'removeBookcase',
     'moveBookcase',
     'moveBookcaseBy',
+    'applySavedBookshelf',
     'refreshCatalog',
     'resumePendingRefresh',
   ];

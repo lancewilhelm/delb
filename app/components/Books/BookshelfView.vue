@@ -447,6 +447,17 @@ async function loadMatches() {
       notice.value = `Could not apply the current filters: ${errorText(error)}`;
   }
 }
+function applySavedBookshelf(saved: Saved, invalidArrangementMessage: string) {
+  const parsed = parseBookshelf(saved.arrangement);
+  if (!parsed) throw new Error(invalidArrangementMessage);
+  revision.value = saved.revision;
+  catalogToken.value = saved.token;
+  canEdit.value = saved.canEdit;
+  catalog.value = saved.books;
+  primeBookPreviews(saved.books);
+  arrangement.value = parsed;
+  adjustments.value = saved.adjustments;
+}
 async function load() {
   catalogGeneration++;
   loading.value = true;
@@ -455,17 +466,8 @@ async function load() {
   conflict.value = false;
   try {
     const saved = await $fetch<Saved>(shelfPath.value);
-    const books = saved.books;
-    const parsed = parseBookshelf(saved.arrangement);
-    if (!parsed) throw new Error('Your saved bookshelf could not be read.');
-    revision.value = saved.revision;
-    catalogToken.value = saved.token;
-    canEdit.value = saved.canEdit;
-    catalog.value = books;
-    primeBookPreviews(books);
-    arrangement.value = parsed;
-    adjustments.value = saved.adjustments;
-    matches.value = new Set(books.map((book) => book.id));
+    applySavedBookshelf(saved, 'Your saved bookshelf could not be read.');
+    matches.value = new Set(saved.books.map((book) => book.id));
     dirty.value = false;
     dirtyVersion = 0;
     await loadMatches();
@@ -497,15 +499,7 @@ async function refreshCatalog() {
       refreshPending = true;
       return;
     }
-    const parsed = parseBookshelf(saved.arrangement);
-    if (!parsed) throw new Error('The current arrangement could not be read.');
-    catalog.value = saved.books;
-    primeBookPreviews(saved.books);
-    arrangement.value = parsed;
-    revision.value = saved.revision;
-    catalogToken.value = saved.token;
-    canEdit.value = saved.canEdit;
-    adjustments.value = saved.adjustments;
+    applySavedBookshelf(saved, 'The current arrangement could not be read.');
     await loadMatches();
   } catch (error) {
     if (current === catalogGeneration)
