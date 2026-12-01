@@ -37,6 +37,8 @@ type kindleSite struct {
 	library string
 }
 
+const kindleTestSecret = "synthetic-kindle-0123456789abcdef0123456789"
+
 func newKindleSite(t *testing.T, smtp *kindle.SMTP) *kindleSite {
 	t.Helper()
 	return buildKindleSite(t, smtp, "")
@@ -56,15 +58,16 @@ func buildKindleSite(t *testing.T, smtp *kindle.SMTP, googleURL string) *kindleS
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authSvc := auth.NewService(auth.ServiceOptions{
-		DB: opened.DB, Secret: "synthetic-kindle-0123456789abcdef0123456789", Logger: logger,
+		DB: opened.DB, Secret: kindleTestSecret, Logger: logger,
 	})
 	var gmail *kindle.Gmail
 	if googleURL != "" {
-		gmail = kindle.NewGmail(opened.DB, "synthetic-kindle-0123456789abcdef0123456789", kindle.GoogleEndpointsAt(googleURL), nil)
+		gmail = kindle.NewGmail(opened.DB, kindleTestSecret, kindle.GoogleEndpointsAt(googleURL), nil)
 	}
 	library := t.TempDir()
 	bookSvc := books.NewService(books.ServiceOptions{
 		DB: opened.DB, AuthService: authSvc, LibraryDir: library, Logger: logger, KindleSMTP: smtp, KindleGmail: gmail,
+		KindleSMTPSettings: kindle.NewSMTPSettings(opened.DB, kindleTestSecret),
 	})
 	server := httptest.NewServer(httpapi.NewHandler(httpapi.RouterOptions{
 		AuthService: authSvc, Logger: logger, Services: []httpapi.RouteRegistrar{bookSvc},

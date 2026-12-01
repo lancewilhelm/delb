@@ -15,7 +15,7 @@ const (
 	gmailCallbackPath = gmailAdminPath + "/callback"
 )
 
-func (s *Service) registerKindleGmailRoutes(mux *http.ServeMux) {
+func (s *Service) registerKindleMailRoutes(mux *http.ServeMux) {
 	reqAdmin := func(h http.HandlerFunc) http.HandlerFunc {
 		return httpapi.RequireAdminFunc(s.auth, s.logger, h)
 	}
@@ -23,12 +23,30 @@ func (s *Service) registerKindleGmailRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+gmailAdminPath, reqAdmin(s.handleGmailConnect))
 	mux.HandleFunc("DELETE "+gmailAdminPath, reqAdmin(s.handleGmailDisconnect))
 	mux.HandleFunc("GET "+gmailCallbackPath, reqAdmin(s.handleGmailCallback))
+	if s.kindleSMTPSettings != nil {
+		mux.HandleFunc("GET "+smtpAdminPath, reqAdmin(s.handleSMTPStatus))
+		mux.HandleFunc("PUT "+smtpAdminPath, reqAdmin(s.handleSaveSMTP))
+		mux.HandleFunc("DELETE "+smtpAdminPath, reqAdmin(s.handleRemoveSMTP))
+		mux.HandleFunc("PUT "+smtpAdminPath+"/preference", reqAdmin(s.handleSMTPPreference))
+	}
 }
 
-// kindleSender picks the server's sender for one delivery: the admin's Gmail
-// first, because an admin chose it at runtime, then the host's SMTP relay. It
-// returns nil when neither is set up.
 func (s *Service) kindleSender(ctx context.Context) (kindle.Sender, string, error) {
+	selection, err := s.readKindleSMTP(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	return s.selectKindleSender(ctx, selection)
+}
+
+func (s *Service) selectKindleSender(ctx context.Context, selection kindle.SMTPSelection) (kindle.Sender, string, error) {
+	relay := selection.Sender
+	if relay == nil {
+		relay = s.kindleSMTP
+	}
+	if relay != nil && selection.PreferSMTP {
+		return relay, "smtp", nil
+	}
 	if s.kindleGmail != nil {
 		sender, err := s.kindleGmail.Sender(ctx)
 		if err != nil {
@@ -38,8 +56,8 @@ func (s *Service) kindleSender(ctx context.Context) (kindle.Sender, string, erro
 			return sender, "gmail", nil
 		}
 	}
-	if s.kindleSMTP != nil {
-		return s.kindleSMTP, "smtp", nil
+	if relay != nil {
+		return relay, "smtp", nil
 	}
 	return nil, "", nil
 }
@@ -78,10 +96,15 @@ func (s *Service) handleGmailStatus(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "read Gmail connection failed", err)
 		return
 	}
+	selection, err := s.readKindleSMTP(r.Context())
+	if err != nil {
+		s.writeErr(w, "read SMTP configuration failed", err)
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, gmailAdminStatus{
 		GmailStatus:    status,
 		RedirectURI:    s.auth.PublicOrigin(r) + gmailCallbackPath,
-		SMTPConfigured: s.kindleSMTP != nil,
+		SMTPConfigured: selection.Sender != nil || s.kindleSMTP != nil,
 	})
 }
 

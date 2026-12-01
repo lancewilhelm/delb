@@ -35,6 +35,10 @@ const env = {
   HOST: host,
   PORT: port,
   NODE_ENV: 'production',
+  // Let the disposable server trust a local SMTP fixture's certificate.
+  ...(process.env.SSL_CERT_FILE
+    ? { SSL_CERT_FILE: process.env.SSL_CERT_FILE }
+    : {}),
   // Test only: a loopback fake of Google for Gmail delivery checks.
   ...(process.env.DELB_TEST_GOOGLE_URL
     ? { DELB_TEST_GOOGLE_URL: process.env.DELB_TEST_GOOGLE_URL }

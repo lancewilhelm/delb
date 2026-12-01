@@ -37,7 +37,7 @@ Scroll continuously between pages, use the page controls to jump, and use the pl
 
 ## Send a book to Kindle
 
-Delb sends books to your Kindle by email. An admin sets up one sender for the whole server: a Gmail account that the admin connects in Delb, or a mail relay that the Delb host configures. Every reader's books come from that sender's address.
+Delb sends books to your Kindle by email. An admin chooses a server-wide sender in **Settings → Admin → Kindle**. Delb can send through an SMTP relay or a Gmail OAuth connection. Every reader's books come from that sender's address.
 
 1. Find your device's Send to Kindle email under **Manage Your Content and Devices → Preferences → Personal Document Settings** in Amazon.
 2. In Delb, open **Settings → Connections → Kindle** and save your device's email address.
@@ -45,13 +45,22 @@ Delb sends books to your Kindle by email. An admin sets up one sender for the wh
 4. Open a book with an EPUB or PDF and select **Send to Kindle**. Choose the file and confirm the address.
 5. When Delb says that the mail server accepted the book, connect your Kindle to Wi-Fi and sync. Amazon can take time to process the file and may email you if it needs confirmation.
 
-Gmail sends files up to 23 MiB. The host's relay has its own limit, which the **Send to Kindle** dialog shows. For larger files, download the EPUB or PDF on a phone or computer and upload it through [Amazon Send to Kindle](https://www.amazon.com/sendtokindle).
+Gmail OAuth sends files up to 23 MiB. The SMTP relay has its own limit, which the **Send to Kindle** dialog shows. For larger files, download the EPUB or PDF on a phone or computer and upload it through [Amazon Send to Kindle](https://www.amazon.com/sendtokindle).
 
 Earlier versions of Delb let each reader connect their own Gmail account. This upgrade removes those connections from Delb. Any active grants stay in Google until you revoke them. If you connected your Gmail before, remove Delb on [Google's third-party apps and services page](https://myaccount.google.com/connections).
 
+### Set up SMTP sending (admins)
+
+1. Open **Settings → Admin → Kindle** and select **SMTP**.
+2. For Gmail, select **Use Gmail settings** to fill in `smtp.gmail.com` and port `465`. Enable 2-Step Verification and create a [Google App Password](https://myaccount.google.com/apppasswords). Enter your full Gmail address as the sender and username, then paste the App Password.
+3. For another provider, enter its SMTP host, port, and authorized sender address. Delb uses implicit TLS on port `465` and requires STARTTLS on other ports. If the relay requires a login, enter its username and password.
+4. Select **Save and use SMTP**. The change applies to the next delivery. Ask readers to approve the address shown under **Active sender** in Amazon.
+
+When both methods are configured, open the other method and select **Use SMTP for deliveries** or **Use Gmail OAuth for deliveries**. Delb keeps both sets of settings. If you change the active sender address, readers need to approve the new address in Amazon.
+
 ### Set up Gmail sending (admins)
 
-An admin connects one Gmail account in **Settings → Admin → Kindle**, and Delb sends every reader's Kindle deliveries from it. You create the Google sign-in yourself in a free Google Cloud project. Delb then asks Google for one permission, `gmail.send`, and nothing else.
+An admin connects one Gmail account on the **Gmail OAuth** panel in **Settings → Admin → Kindle**. When Gmail OAuth is active, Delb sends every reader’s Kindle deliveries from that account. You create the Google sign-in yourself in a free Google Cloud project. Delb then asks Google for one permission, `gmail.send`, and nothing else.
 
 Before you connect, know these things:
 
@@ -76,7 +85,7 @@ To connect Gmail:
 
 Delb returns you to **Settings → Admin → Kindle**, which shows **Connected as** the Gmail address. Gmail sends from the account that you signed in with, so enter that account's address in Delb. Readers then see the address under **Settings → Connections → Kindle** and approve it in Amazon.
 
-If the host also configured an SMTP relay, Delb sends through Gmail while it is connected and returns to the relay after you disconnect Gmail. The Kindle tab says when a relay is configured.
+Check **Active sender** after you connect Gmail. If SMTP is active, select **Use Gmail OAuth for deliveries** to switch. If you disconnect the active Gmail connection, Delb uses the configured SMTP relay when one is available. If Google rejects an expired Gmail grant, an admin can switch to SMTP or reconnect Gmail.
 
 If Google grants any permission besides `gmail.send`, Delb revokes it, refuses the connection, and saves nothing. Remove the extra scopes from your Google Cloud project and connect again. If readers report that Gmail access expired or was revoked, select **Reconnect Gmail**. Leave the client secret empty to reuse the saved one.
 

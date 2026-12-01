@@ -40,6 +40,7 @@ type ServiceOptions struct {
 	HTTPClient          *http.Client
 	GoogleBooksEndpoint string
 	KindleSMTP          *kindle.SMTP
+	KindleSMTPSettings  *kindle.SMTPSettings
 	KindleGmail         *kindle.Gmail
 }
 
@@ -52,6 +53,7 @@ type Service struct {
 	httpClient          *http.Client
 	googleBooksEndpoint string
 	kindleSMTP          *kindle.SMTP
+	kindleSMTPSettings  *kindle.SMTPSettings
 	kindleGmail         *kindle.Gmail
 }
 
@@ -84,6 +86,7 @@ func NewService(opts ServiceOptions) *Service {
 		httpClient:          httpClient,
 		googleBooksEndpoint: gbEndpoint,
 		kindleSMTP:          opts.KindleSMTP,
+		kindleSMTPSettings:  opts.KindleSMTPSettings,
 		kindleGmail:         opts.KindleGmail,
 	}
 }
@@ -107,7 +110,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	s.registerKindleRoutes(mux)
 
 	mux.HandleFunc("GET /api/kindle", reqSess(s.handleKindleAvailability))
-	s.registerKindleGmailRoutes(mux)
+	s.registerKindleMailRoutes(mux)
 	mux.HandleFunc("POST /api/books/{id}/send-to-kindle", reqSess(s.handleSendToKindle))
 
 	// Books uploads, covers, downloads, files

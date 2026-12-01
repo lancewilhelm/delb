@@ -179,16 +179,17 @@ func main() {
 
 	kindleSMTP, err := kindle.LoadSMTP()
 	if err != nil {
-		logger.Error("Send to Kindle disabled because of invalid SMTP configuration", "error", err)
+		logger.Error("Ignoring invalid Send to Kindle SMTP environment settings", "error", err)
 	}
 
 	booksSvc := books.NewService(books.ServiceOptions{
-		DB:          opened.DB,
-		AuthService: authSvc,
-		LibraryDir:  cfg.LibraryDir,
-		Logger:      rootLogger.With("component", "books"),
-		KindleSMTP:  kindleSMTP,
-		KindleGmail: kindle.NewGmail(opened.DB, cfg.AuthSecret, kindle.GoogleEndpointsAt(cfg.GoogleTestURL), nil),
+		DB:                 opened.DB,
+		AuthService:        authSvc,
+		LibraryDir:         cfg.LibraryDir,
+		Logger:             rootLogger.With("component", "books"),
+		KindleSMTP:         kindleSMTP,
+		KindleSMTPSettings: kindle.NewSMTPSettings(opened.DB, cfg.AuthSecret),
+		KindleGmail:        kindle.NewGmail(opened.DB, cfg.AuthSecret, kindle.GoogleEndpointsAt(cfg.GoogleTestURL), nil),
 	})
 
 	bookshelfSvc := bookshelf.NewService(bookshelf.ServiceOptions{
