@@ -190,14 +190,14 @@ onMounted(loadLinks);
       </p>
 
       <div class="flex flex-col gap-2">
-        <h3 class="text-sm font-semibold">Live links</h3>
+        <p id="live-links-label" class="text-sm font-semibold">Live links</p>
         <p v-if="!links.length" class="text-sm opacity-70">
           No live links for this book.
         </p>
         <ul
           v-else
-          class="flex flex-col divide-y divide-(--contrast-border-color)/40"
-          aria-label="Live links"
+          class="live-links flex flex-col divide-y divide-(--contrast-border-color)/40"
+          aria-labelledby="live-links-label"
         >
           <li
             v-for="link in links"
@@ -238,3 +238,9 @@ onMounted(loadLinks);
     </section>
   </ModalWindow>
 </template>
+
+<style scoped>
+.live-links {
+  padding-left: 0;
+}
+</style>
