@@ -17,7 +17,7 @@ The [user settings store](../../../app/stores/userSettings.ts) includes a deskto
 
 `kindleEmail` is an optional account setting shared across desktop and mobile profiles and the [Kindle view](kindle.md#kindle-view). Readers set or clear it under **Settings → Connections → Kindle**. Delb stores it in the existing account settings document. The SMTP sender and credentials come from [server configuration](../../hosting/README.md#send-to-kindle).
 
-The same page connects the reader's Gmail account. That connection is not part of the settings document. It lives in its own `kindle_gmail_connections` row, which `GET /api/kindle` reports without the client secret or tokens. See [Gmail delivery](kindle.md#gmail-delivery).
+The same page shows the sender address that the reader approves in Amazon, from `GET /api/kindle`. Readers don't configure a sender. An admin connects the server's Gmail account under **Settings → Admin → Kindle**, which stores it in the `kindle_gmail_sender` table rather than in a settings document. See [Gmail delivery](kindle.md#gmail-delivery).
 
 ## Command palette
 
