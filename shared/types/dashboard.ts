@@ -1,5 +1,3 @@
-export type DashboardShelf = 'reading' | 'finished' | 'tbr';
-
 export type DashboardCounts = {
   total: number;
   none: number;
@@ -52,15 +50,6 @@ export type DashboardYear = {
   year: number;
   finished: number;
   pages: number;
-};
-
-export type DashboardData = {
-  counts: DashboardCounts;
-  shelf: {
-    kind: DashboardShelf;
-    books: DashboardBook[];
-    nextOffset: number | null;
-  };
 };
 
 /** Status lists previewed on the dashboard overview. */
