@@ -26,7 +26,6 @@ type PromptBuildOptions struct {
 	Instructions         string
 }
 
-// BuildSpineGenerationPrompt mirrors shared/spine-generation-prompt.ts buildSpineGenerationPrompt.
 func BuildSpineGenerationPrompt(opts PromptBuildOptions) string {
 	authors := opts.Authors
 	if authors == nil {
