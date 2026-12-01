@@ -613,6 +613,13 @@ onBeforeUnmount(() => {
     var(--bd-raised, var(--bg-color))
   );
 }
+@media (hover: hover) and (pointer: fine) {
+  .history-row:not(:hover):not(:focus-within)
+    .history-actions:not([role='group'])
+    .history-action {
+    opacity: 0.45;
+  }
+}
 .hist .d,
 .hist .delta,
 .hist .src {
