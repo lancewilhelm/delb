@@ -36,6 +36,8 @@ Tag visibility rules let an Admin hide part of the library from one account with
 
 A hidden book is hidden everywhere for that account: the Books page, search, Authors, Series, Publishers, Genres, Tags, dashboard counts, Shelves, the TBR queue, downloads, and connected agents. If someone opens a hidden book's link directly, Delb reports that the book was not found.
 
+Any account can create a [temporary link](reading.md#share-a-temporary-link) to a book that it can see. The link works only while its creator can still see the book, so a rule that hides a book also stops every temporary link that the account created for it.
+
 ### Set an account's rules
 
 1. Open **Settings → Admin → Users**.

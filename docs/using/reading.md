@@ -141,11 +141,27 @@ Changes affect your account's status, not anyone else's. See [status and date ru
 
 ## Share a book
 
-Open any book detail page and select the **Share** button in the action bar to copy a link, export a reading status card, or build a printable mini book cover.
+Open any book detail page and select the **Share** button in the action bar to copy a link, create a temporary link, export a reading status card, or build a printable mini book cover.
 
 ### Copy a link
 
 Select **Share → Copy link** to copy the URL for that book in your library. Only accounts that already have access to the book can open the link.
+
+### Share a temporary link
+
+A temporary link lets anyone open one book for a limited time, even without a Delb account. The person who opens it sees a read-only book page. They can read the book in the browser and download its files, but they cannot change anything, and they never see your reading data.
+
+1. Open a book and select **Share → Temporary link**.
+2. Under **Expires after**, choose 15 minutes, 1 hour, 6 hours, 12 hours, or 24 hours.
+3. Select **Create link**, and then select **Copy**.
+
+Delb shows the full link only once, right after you create it. Keep a copy if you need it again, or create a new link.
+
+The same dialog lists your live links with their expiry times. Select **Revoke** to stop a link before it expires. Owners and Admins see and can revoke every live link on the book.
+
+A link stops working when it expires, when it is revoked, or when the book is deleted. It also stops working if you can no longer see the book, for example after an Admin changes your tag visibility rules. A link never shows more than you can see. Anyone who opens a link that no longer works sees a message that the link has expired or is no longer available.
+
+Reading through a temporary link does not save a reading position or progress, even when the person who opens it is signed in.
 
 ### Export a reading status card
 

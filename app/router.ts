@@ -93,10 +93,29 @@ export const routes: RouteRecordRaw[] = [
     path: '/books/:id/read',
     name: 'books-id-read',
     component: () => import('~/pages/books/[id]/read.vue'),
+    props: (to) => ({
+      source: { kind: 'book', bookId: String(to.params.id) },
+    }),
     meta: {
       ...userOnly,
       keyByFullPath: true,
     },
+  },
+  // Temporary links: anyone with the link can open them, signed in or not.
+  {
+    path: '/s/:token',
+    name: 'shared',
+    component: () => import('~/pages/s/[token]/index.vue'),
+    meta: { auth: false },
+  },
+  {
+    path: '/s/:token/read',
+    name: 'shared-read',
+    component: () => import('~/pages/books/[id]/read.vue'),
+    props: (to) => ({
+      source: { kind: 'shared', token: String(to.params.token) },
+    }),
+    meta: { auth: false, keyByFullPath: true },
   },
   {
     path: '/authors',

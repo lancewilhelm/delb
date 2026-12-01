@@ -62,6 +62,25 @@ The shared Bookshelf view layout is stored in `bookshelf_layouts` with `scope_ki
 
 `PUT .../tag-rules` returns 400 when a tag appears in both lists or does not exist, 403 for non-admins, 404 for an unknown account, and 409 for rules on an `owner` or `admin` account.
 
+## Temporary links
+
+A temporary link gives anyone who has it read-only access to one book, with no session. `book_share_links` stores one row per link: `id`, `token_hash`, `book_id`, `created_by_user_id`, `created_at`, `expires_at`, and `revoked_at`, with times in Unix seconds. The raw token is 32 random bytes in unpadded base64url. Only its SHA-256 hash is stored, so the create response is the only place that the full URL appears.
+
+A link is live when `revoked_at` is null, `expires_at` is in the future, and its creator can still see the book through `visible_books`. A link therefore never grants more than its creator can see. Any change that hides the book from its creator, such as a new block rule or a demotion from Admin to an account with rules, ends it. Deleting the book or the creator's account deletes the row.
+
+[`resolveShareToken`](../../../internal/books/share_links.go) is the only gate for the public endpoints. It returns the same 404 for an unknown, expired, revoked, or otherwise dead token. Public responses set `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`, and the access log writes `[REDACTED]` in place of the token. They contain catalog facts only: no reading data, no edit capabilities, and no internal IDs except file IDs.
+
+| Endpoint                                           | Responsibility                                                                                                                     |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/books/{id}/share-links`                 | Create a link with `expiresInMinutes` from 1 to 1440. Returns `data` with `id`, `url` (`/s/<token>`), `createdAt`, and `expiresAt` |
+| `GET /api/books/{id}/share-links`                  | Live links on the book: the caller's own, or every link for an Owner or Admin. Never includes tokens                               |
+| `DELETE /api/books/{id}/share-links/{linkId}`      | Revoke a link. The creator, an Owner, or an Admin may revoke it, and repeating the request changes nothing                         |
+| `GET /api/shared/{token}`                          | The book's title, authors, series, publisher, published date, pages, language, description, files, and expiry                      |
+| `GET /api/shared/{token}/cover?variant=`           | The cover, as `thumb` or `source`                                                                                                  |
+| `GET /api/shared/{token}/download?fileId=&format=` | One book file, chosen the same way as `GET /api/books/{id}/download`                                                               |
+
+Any account that can see the book can create a link. The session endpoints return 404 when the book is hidden from the caller, and `DELETE` returns 403 when the caller is neither the creator nor an administrator. The public endpoints accept only `GET`. The web app serves the read-only book page at `/s/{token}` and the reader at `/s/{token}/read`. The reader neither loads nor saves a reading position for a temporary link.
+
 ## Imports
 
 - **Dropbox** records the configured importing user (or the Owner) as the creator. That user must be an Editor or Admin. A retained claim keeps its importing user across restarts; legacy claim records that also list `collectionIds` still load.

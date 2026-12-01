@@ -7,6 +7,7 @@ import {
   ref,
   watch,
 } from 'vue';
+import BookTemporaryLinks from '~/components/Books/BookTemporaryLinks.vue';
 import { useMiniCoverStore } from '~/stores/miniCover';
 import { useShareCardStore } from '~/stores/shareCard';
 
@@ -23,6 +24,7 @@ const shareCard = useShareCardStore();
 const miniCover = useMiniCoverStore();
 
 const open = ref(false);
+const temporaryLinksOpen = ref(false);
 const anchorRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
 const fallbackInputRef = ref<HTMLInputElement | null>(null);
@@ -170,6 +172,11 @@ async function copyBookLink() {
   }
 }
 
+function openTemporaryLinks() {
+  closeMenu();
+  temporaryLinksOpen.value = true;
+}
+
 function openStatusCard() {
   closeMenu();
   shareCard.open(props.bookId);
@@ -270,7 +277,29 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- 2. Reading status card -->
+        <!-- 2. Temporary link -->
+        <button
+          class="w-full px-3 py-2.5 text-left justify-start! gap-3 transition rounded-none! flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+          role="menuitem"
+          type="button"
+          @click="openTemporaryLinks"
+        >
+          <Icon
+            name="lucide:timer"
+            class="w-4 h-4 mt-0.5 shrink-0"
+            aria-hidden="true"
+          />
+          <span class="min-w-0 flex flex-col gap-0.5">
+            <span class="text-sm font-medium leading-tight">
+              Temporary link
+            </span>
+            <span class="text-xs opacity-70 leading-snug">
+              Anyone with it can read for up to 24 hours
+            </span>
+          </span>
+        </button>
+
+        <!-- 3. Reading status card -->
         <button
           class="w-full px-3 py-2.5 text-left justify-start! gap-3 transition rounded-none! flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
           role="menuitem"
@@ -292,7 +321,7 @@ onBeforeUnmount(() => {
           </span>
         </button>
 
-        <!-- 3. Mini book cover -->
+        <!-- 4. Mini book cover -->
         <button
           class="w-full px-3 py-2.5 text-left justify-start! gap-3 transition rounded-none! flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
           role="menuitem"
@@ -315,5 +344,11 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
+
+    <BookTemporaryLinks
+      v-if="temporaryLinksOpen"
+      :book-id="bookId"
+      @close="temporaryLinksOpen = false"
+    />
   </div>
 </template>

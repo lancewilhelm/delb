@@ -33,3 +33,42 @@ export function pdfPage(
   const page = Number(raw);
   return Number.isSafeInteger(page) ? Math.min(page, pageCount) : 1;
 }
+
+/** Where the reader gets a book: the signed-in library or a temporary link. */
+export type ReaderSource =
+  { kind: 'book'; bookId: string } | { kind: 'shared'; token: string };
+
+export type ReaderEndpoints = {
+  /** Book metadata and its files. */
+  book: string;
+  /** One book file, chosen with `?format=` and `?fileId=`. */
+  download: string;
+  /** The page that the reader's back button opens. */
+  back: string;
+  /** The signed-in reader's saved position and progress history. A temporary link has none. */
+  tracking: { position: string; progressLogs: string } | null;
+};
+
+export function readerEndpoints(source: ReaderSource): ReaderEndpoints {
+  if (source.kind === 'shared') {
+    const token = encodeURIComponent(source.token);
+    const api = `/api/shared/${token}`;
+    return {
+      book: api,
+      download: `${api}/download`,
+      back: `/s/${token}`,
+      tracking: null,
+    };
+  }
+  const id = encodeURIComponent(source.bookId);
+  const api = `/api/books/${id}`;
+  return {
+    book: api,
+    download: `${api}/download`,
+    back: `/books/${id}`,
+    tracking: {
+      position: `${api}/reading-position`,
+      progressLogs: `${api}/progress-logs`,
+    },
+  };
+}

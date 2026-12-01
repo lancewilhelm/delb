@@ -219,3 +219,29 @@ func TestRecoveryMiddlewareLogsPanicAndReturns500(t *testing.T) {
 		t.Fatalf("expected stack trace in panic log, got %q", stack)
 	}
 }
+
+func TestAccessLogRedactsTemporaryLinkTokens(t *testing.T) {
+	var stdout bytes.Buffer
+	mgr, err := logging.NewManager(logging.Options{Level: slog.LevelDebug, Stdout: &stdout})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer func() { _ = mgr.Close() }()
+	handler := httpapi.AccessLogMiddleware(mgr.Logger())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+
+	const token = "Synthetic-Share-Token_0123456789abcdef"
+	for _, target := range []string{"/s/" + token, "/s/" + token + "/read", "/api/shared/" + token, "/api/shared/" + token + "/download?fileId=f1"} {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
+	}
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/books/book-1", nil))
+
+	logs := stdout.String()
+	if strings.Contains(logs, token) {
+		t.Fatalf("access log contains a temporary link token:\n%s", logs)
+	}
+	for _, want := range []string{"/s/[REDACTED]/read", "/api/shared/[REDACTED]/download", "/api/books/book-1"} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("access log lacks %q:\n%s", want, logs)
+		}
+	}
+}
