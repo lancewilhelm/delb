@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { clearDashboardCache } from '~/utils/dashboardCache';
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 
 type Progress = {
   progressPercent: number;
@@ -25,6 +26,11 @@ const progress = ref<ProgressView | null>(null);
 const loading = ref(true);
 const error = ref(false);
 const showAll = ref(false);
+const clearDialog = ref<HTMLDialogElement | null>(null);
+const clearTitleId = useId();
+const clearDescriptionId = useId();
+const clearing = ref(false);
+const clearError = ref(false);
 const SHORT_HISTORY = 6;
 let sequence = 0;
 let controller: AbortController | undefined;
@@ -48,6 +54,33 @@ async function refresh() {
     if (request === sequence) error.value = true;
   } finally {
     if (request === sequence) loading.value = false;
+  }
+}
+
+function confirmClear() {
+  clearError.value = false;
+  clearDialog.value?.showModal();
+}
+
+async function clearProgress() {
+  if (clearing.value) return;
+  clearing.value = true;
+  clearError.value = false;
+  try {
+    await $fetch(`/api/books/${encodeURIComponent(props.bookId)}/progress`, {
+      method: 'DELETE',
+    });
+    clearDashboardCache();
+    if (!clearDialog.value) return;
+    clearDialog.value.close();
+    showAll.value = false;
+    progress.value = null;
+    emit('latest', null);
+    await refresh();
+  } catch {
+    clearError.value = true;
+  } finally {
+    clearing.value = false;
   }
 }
 
@@ -228,16 +261,52 @@ onBeforeUnmount(() => {
           }}
         </button>
       </template>
-      <button
-        v-if="progress.latest"
-        class="more"
-        type="button"
-        :disabled="loading"
-        @click="refresh"
-      >
-        Refresh progress
-      </button>
+      <div v-if="progress.latest" class="flex flex-wrap gap-x-4">
+        <button class="more" type="button" :disabled="loading" @click="refresh">
+          Refresh progress
+        </button>
+        <button class="more" type="button" @click="confirmClear">
+          Clear progress
+        </button>
+      </div>
     </template>
+    <dialog
+      ref="clearDialog"
+      class="m-auto w-[min(28rem,90vw)] rounded-lg border border-(--contrast-border-color) bg-(--bg-color) p-6 text-(--contrast-text-color) backdrop:bg-black/50"
+      :aria-labelledby="clearTitleId"
+      :aria-describedby="clearDescriptionId"
+      @cancel="clearing && $event.preventDefault()"
+    >
+      <h2 :id="clearTitleId" class="mb-3 text-lg font-semibold">
+        Clear reading progress?
+      </h2>
+      <p :id="clearDescriptionId" class="text-sm">
+        This deletes your progress history for this book. You can still resume
+        at your saved location.
+      </p>
+      <p v-if="clearError" role="alert" class="error mt-3 text-sm">
+        Could not clear progress. Try again.
+      </p>
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          class="rounded-md px-3 py-2"
+          autofocus
+          :disabled="clearing"
+          @click="clearDialog?.close()"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="rounded-md border border-(--contrast-border-color) px-3 py-2 text-(--contrast-error-color)"
+          :disabled="clearing"
+          @click="clearProgress"
+        >
+          {{ clearing ? 'Clearing…' : 'Clear progress' }}
+        </button>
+      </div>
+    </dialog>
   </div>
 </template>
 

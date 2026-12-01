@@ -81,6 +81,10 @@ Progress logs live in `user_book_progress_log` to support charting and history.
 - Page-number logging requires `books.pages` to be set so percent can be computed.
 - Reader sync is per book and off by default; when enabled it appends
   `source=reader` logs.
+- `DELETE /api/books/{id}/progress` clears the signed-in reader's logs and
+  the percentage from their saved reader position in one transaction. The
+  endpoint requires book visibility and retains the saved location, sync
+  preference, and status. Future saves can record progress again when sync is enabled.
 
 ## Date fields
 
@@ -106,4 +110,4 @@ The Started, Finished, and DNF fields on the book details page use `UiDateInput`
 
 ## Displayed progress
 
-The book details Progress section shows the latest saved reader percentage or progress log and up to 50 recent history entries. The dashboard Continue reading section uses the same latest-progress rule. A log dated on an earlier day stays in history instead of replacing more recent progress; a date-only manual entry for the current day is ordered by when it was saved. Progress history and reader positions remain private to each user. Showing progress does not move the reader position.
+The book details **My reading** section shows the latest progress and up to 50 recent history entries. The book details bar, dashboard, Kindle view, and MCP use the latest log with sync off. With sync on, they also consider the saved reader percentage. Earlier entries stay in history. A date-only manual entry for the current day is ordered by when it was saved. Progress history and reader positions belong to the signed-in reader.

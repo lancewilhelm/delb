@@ -433,6 +433,8 @@ async function saveProgressSync(next: boolean) {
     }
     invalidateBookDetail(bookId.value);
     syncProgressSyncValue();
+    clearDashboardCache();
+    progressHistoryRevision.value++;
   } catch (err) {
     const e = err as FetchErrorLike;
     progressSyncErrorMessage.value =
@@ -1696,6 +1698,7 @@ const { copy } = useClipboard();
           <div class="fields">
             <section class="reading-progress" aria-label="Reading progress">
               <BooksBookProgressHistory
+                :key="bookId"
                 :book-id="bookId"
                 :refresh-key="progressHistoryRevision"
                 :pages="book.pages"

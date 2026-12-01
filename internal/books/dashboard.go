@@ -221,7 +221,7 @@ func (s *Service) queryDashboardBooks(
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
 			b.id, b.title, b.cover_image_path, b.has_physical_copy, b.has_audiobook_copy, b.updated_at, b.created_at,
-			pos.progress, pos.updated_at,
+			pos.progress, pos.updated_at, coalesce(pref.progress_sync_enabled, 0) <> 0,
 			pl.progress_percent, pl.page_number, pl.source, pl.occurred_at, pl.created_at,
 			ubs.finished_at,
 			(SELECT revision FROM book_spines WHERE book_id = b.id),
@@ -235,6 +235,7 @@ func (s *Service) queryDashboardBooks(
 		FROM books b
 		LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
 		LEFT JOIN user_book_reading_position pos ON pos.book_id = b.id AND pos.user_id = ?
+		LEFT JOIN user_book_preferences pref ON pref.book_id = pos.book_id AND pref.user_id = pos.user_id
 		LEFT JOIN book_shelf_dimensions bsd ON bsd.book_id = b.id
 		LEFT JOIN user_book_progress_log pl ON pl.user_id = ? AND pl.id = (
 			SELECT id FROM user_book_progress_log
@@ -263,6 +264,7 @@ func (s *Service) queryDashboardBooks(
 			createdAt   int64
 			posProg     sql.NullFloat64
 			posUpd      sql.NullInt64
+			syncEnabled bool
 			logProg     sql.NullFloat64
 			logPage     sql.NullInt64
 			logSource   sql.NullString
@@ -278,7 +280,7 @@ func (s *Service) queryDashboardBooks(
 		)
 		if err := rows.Scan(
 			&id, &title, &cover, &hasPhys, &hasAudio, &updatedAt, &createdAt,
-			&posProg, &posUpd,
+			&posProg, &posUpd, &syncEnabled,
 			&logProg, &logPage, &logSource, &logOccurred, &logCreated,
 			&finishedAt, &spineRev,
 			&pages, &shelfWidth, &shelfHeight,
@@ -296,7 +298,7 @@ func (s *Service) queryDashboardBooks(
 				createdAtSec:    logCreated.Int64,
 			}
 		}
-		latest := computeLatestReadingProgress(logRow, nullFloat64Ptr(posProg), nullInt64Ptr(posUpd))
+		latest := computeLatestReadingProgress(logRow, nullFloat64Ptr(posProg), nullInt64Ptr(posUpd), syncEnabled)
 		var progOut *float64
 		var progAt *string
 		if latest != nil {

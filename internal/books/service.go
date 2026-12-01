@@ -145,6 +145,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/books/{id}/reading-position", reqSess(s.handleGetReadingPosition))
 	mux.HandleFunc("PUT /api/books/{id}/reading-position", reqSess(s.handlePutReadingPosition))
 	mux.HandleFunc("GET /api/books/{id}/progress", reqSess(s.handleGetProgress))
+	mux.HandleFunc("DELETE /api/books/{id}/progress", reqSess(s.handleDeleteProgress))
 	mux.HandleFunc("GET /api/books/{id}/progress-logs", reqSess(s.handleGetProgressLogs))
 	mux.HandleFunc("POST /api/books/{id}/progress-logs", reqSess(s.handlePostProgressLog))
 	mux.HandleFunc("PUT /api/books/{id}/progress-sync", reqSess(s.handlePutProgressSync))

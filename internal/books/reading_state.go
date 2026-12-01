@@ -891,7 +891,7 @@ type ReadingProgressSnapshot struct {
 
 // ReadReadingProgress mirrors server/utils/books/progress.ts readReadingProgress.
 func ReadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string, limit int) (*ReadingProgressSnapshot, error) {
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -913,9 +913,11 @@ func ReadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string,
 	}
 
 	var syncEnabled int64
-	_ = tx.QueryRowContext(ctx, `
+	if err := tx.QueryRowContext(ctx, `
 		SELECT progress_sync_enabled FROM user_book_preferences WHERE user_id = ? AND book_id = ? LIMIT 1
-	`, userID, bookID).Scan(&syncEnabled)
+	`, userID, bookID).Scan(&syncEnabled); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
 
 	var (
 		posProg   sql.NullFloat64
@@ -986,7 +988,7 @@ func ReadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string,
 		firstLog = &rawHistory[0]
 	}
 	var latestDTO *LatestProgressDTO
-	if latest := computeLatestReadingProgress(firstLog, posProgPtr, posUpdPtr); latest != nil {
+	if latest := computeLatestReadingProgress(firstLog, posProgPtr, posUpdPtr, syncEnabled != 0); latest != nil {
 		latestDTO = &LatestProgressDTO{
 			ProgressPercent: latest.ProgressPercent,
 			PageNumber:      latest.PageNumber,
@@ -1201,7 +1203,8 @@ func (s *Service) handleGetReadingPosition(w http.ResponseWriter, r *http.Reques
 
 // PUT /api/books/{id}/reading-position
 func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Request) {
-	userID := httpapi.SessionFromContext(r.Context()).User.ID
+	ctx := r.Context()
+	userID := httpapi.SessionFromContext(ctx).User.ID
 	bookID := r.PathValue("id")
 	if bookID == "" {
 		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
@@ -1277,7 +1280,14 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position begin failed", "Failed to update reading position", err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
 	if err != nil {
 		s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position vis failed", "Failed to update reading position", err)
 		return
@@ -1288,10 +1298,14 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 	}
 
 	if wantsClear {
-		if _, err := s.db.ExecContext(r.Context(), `
+		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM user_book_reading_position WHERE user_id = ? AND book_id = ?
 		`, userID, bookID); err != nil {
 			s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position delete failed", "Failed to update reading position", err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position commit failed", "Failed to update reading position", err)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -1304,7 +1318,7 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 	now := time.Now().UTC().Unix()
 	var retLoc sql.NullString
 	var retProg sql.NullFloat64
-	err = s.db.QueryRowContext(r.Context(), `
+	err = tx.QueryRowContext(ctx, `
 		INSERT INTO user_book_reading_position (user_id, book_id, location, progress, client_session_id, client_sequence, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(user_id, book_id) DO UPDATE SET
@@ -1320,54 +1334,49 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 		RETURNING location, progress
 	`, userID, bookID, location, progress, clientSessionID, clientSequence, now).Scan(&retLoc, &retProg)
 
+	savedLocation, savedProgress := &location, progress
 	if errors.Is(err, sql.ErrNoRows) {
-		// Rejected as stale sequence; return current position
-		var curLoc sql.NullString
-		var curProg sql.NullFloat64
-		_ = s.db.QueryRowContext(r.Context(), `
+		// A stale sequence returns the current position without logging progress.
+		if err := tx.QueryRowContext(ctx, `
 			SELECT location, progress FROM user_book_reading_position WHERE user_id = ? AND book_id = ? LIMIT 1
-		`, userID, bookID).Scan(&curLoc, &curProg)
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data": map[string]any{
-				"location": nullStringPtr(curLoc),
-				"progress": nullFloat64Ptr(curProg),
-			},
-		})
-		return
-	}
-	if err != nil {
+		`, userID, bookID).Scan(&retLoc, &retProg); err != nil {
+			s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position query failed", "Failed to update reading position", err)
+			return
+		}
+		savedLocation, savedProgress = nullStringPtr(retLoc), nullFloat64Ptr(retProg)
+	} else if err != nil {
 		s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position upsert failed", "Failed to update reading position", err)
 		return
-	}
-
-	if progress != nil {
-		var syncEnabled int64
-		if err := s.db.QueryRowContext(r.Context(), `
-			SELECT progress_sync_enabled FROM user_book_preferences WHERE user_id = ? AND book_id = ? LIMIT 1
-		`, userID, bookID).Scan(&syncEnabled); err == nil && syncEnabled != 0 {
-			var latestPercent float64
-			hasLatest := s.db.QueryRowContext(r.Context(), `
+	} else if progress != nil {
+		// Log the first synced position and changes of at least one percentage point.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO user_book_progress_log (
+				id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
+			)
+			SELECT ?, pref.user_id, pref.book_id, ?, NULL, ?, 'reader', ?, ?
+			FROM user_book_preferences pref
+			WHERE pref.user_id = ? AND pref.book_id = ? AND pref.progress_sync_enabled <> 0
+			  AND coalesce(abs((
 				SELECT progress_percent FROM user_book_progress_log
-				WHERE user_id = ? AND book_id = ?
+				WHERE user_id = pref.user_id AND book_id = pref.book_id
 				ORDER BY occurred_at DESC
 				LIMIT 1
-			`, userID, bookID).Scan(&latestPercent) == nil
-			if !hasLatest || math.Abs(latestPercent-*progress) >= 1.0 {
-				_, _ = s.db.ExecContext(r.Context(), `
-					INSERT INTO user_book_progress_log (
-						id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
-					) VALUES (?, ?, ?, ?, NULL, ?, 'reader', ?, ?)
-				`, uuid.NewString(), userID, bookID, *progress, location, now, now)
-			}
+			  ) - ?), 1.0) >= 1.0
+		`, uuid.NewString(), *progress, location, now, now, userID, bookID, *progress); err != nil {
+			s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position progress insert failed", "Failed to update reading position", err)
+			return
 		}
 	}
 
+	if err := tx.Commit(); err != nil {
+		s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position commit failed", "Failed to update reading position", err)
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"location": location,
-			"progress": progress,
+			"location": savedLocation,
+			"progress": savedProgress,
 		},
 	})
 }
@@ -1400,9 +1409,10 @@ type latestProgressSummary struct {
 	OccurredAtSec   int64
 }
 
-func computeLatestReadingProgress(log *progressLogRow, posProgress *float64, posUpdatedSec *int64) *latestProgressSummary {
+func computeLatestReadingProgress(log *progressLogRow, posProgress *float64, posUpdatedSec *int64, syncEnabled bool) *latestProgressSummary {
+	usePosition := syncEnabled && posProgress != nil && posUpdatedSec != nil
 	var posTime int64 = math.MinInt64
-	if posProgress != nil && posUpdatedSec != nil {
+	if usePosition {
 		posTime = *posUpdatedSec
 	}
 	var logTime int64 = math.MinInt64
@@ -1424,7 +1434,7 @@ func computeLatestReadingProgress(log *progressLogRow, posProgress *float64, pos
 			OccurredAtSec:   log.occurredAtSec,
 		}
 	}
-	if posProgress != nil && posUpdatedSec != nil {
+	if usePosition {
 		return &latestProgressSummary{
 			ProgressPercent: *posProgress,
 			PageNumber:      nil,
@@ -1437,6 +1447,7 @@ func computeLatestReadingProgress(log *progressLogRow, posProgress *float64, pos
 
 // GET /api/books/{id}/progress
 func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	bookID := r.PathValue("id")
 	if bookID == "" {
@@ -1444,7 +1455,14 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		s.writeErr(w, "GET /api/books/{id}/progress begin failed", err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
 	if err != nil {
 		s.writeErr(w, "GET /api/books/{id}/progress vis failed", err)
 		return
@@ -1456,11 +1474,19 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 
 	var posProg sql.NullFloat64
 	var posUpd sql.NullInt64
-	_ = s.db.QueryRowContext(r.Context(), `
-		SELECT progress, updated_at FROM user_book_reading_position WHERE user_id = ? AND book_id = ? LIMIT 1
-	`, userID, bookID).Scan(&posProg, &posUpd)
+	var syncEnabled bool
+	err = tx.QueryRowContext(ctx, `
+		SELECT pos.progress, pos.updated_at, coalesce(pref.progress_sync_enabled, 0) <> 0
+		FROM user_book_reading_position pos
+		LEFT JOIN user_book_preferences pref ON pref.book_id = pos.book_id AND pref.user_id = pos.user_id
+		WHERE pos.user_id = ? AND pos.book_id = ?
+	`, userID, bookID).Scan(&posProg, &posUpd, &syncEnabled)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		s.writeErr(w, "GET /api/books/{id}/progress position query failed", err)
+		return
+	}
 
-	rows, err := s.db.QueryContext(r.Context(), `
+	rows, err := tx.QueryContext(ctx, `
 		SELECT id, progress_percent, page_number, location, source, occurred_at, created_at
 		FROM user_book_progress_log
 		WHERE user_id = ? AND book_id = ?
@@ -1471,13 +1497,13 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "GET /api/books/{id}/progress query failed", err)
 		return
 	}
+	defer func() { _ = rows.Close() }()
 	var history []progressLogRow
 	for rows.Next() {
 		var row progressLogRow
 		var page sql.NullInt64
 		var loc sql.NullString
 		if err := rows.Scan(&row.id, &row.progressPercent, &page, &loc, &row.source, &row.occurredAtSec, &row.createdAtSec); err != nil {
-			_ = rows.Close()
 			s.writeErr(w, "GET /api/books/{id}/progress scan failed", err)
 			return
 		}
@@ -1485,13 +1511,20 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 		row.location = nullStringPtr(loc)
 		history = append(history, row)
 	}
-	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		s.writeErr(w, "GET /api/books/{id}/progress scan failed", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		s.writeErr(w, "GET /api/books/{id}/progress commit failed", err)
+		return
+	}
 
 	var firstLog *progressLogRow
 	if len(history) > 0 {
 		firstLog = &history[0]
 	}
-	latest := computeLatestReadingProgress(firstLog, nullFloat64Ptr(posProg), nullInt64Ptr(posUpd))
+	latest := computeLatestReadingProgress(firstLog, nullFloat64Ptr(posProg), nullInt64Ptr(posUpd), syncEnabled)
 
 	var latestOut any
 	if latest != nil {
@@ -1529,6 +1562,51 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 			"hasMore": hasMore,
 		},
 	})
+}
+
+// DELETE /api/books/{id}/progress
+func (s *Service) handleDeleteProgress(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID := httpapi.SessionFromContext(ctx).User.ID
+	bookID := r.PathValue("id")
+	if bookID == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
+		return
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		s.writeErr(w, "DELETE /api/books/{id}/progress begin failed", err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
+	if err != nil {
+		s.writeErr(w, "DELETE /api/books/{id}/progress vis failed", err)
+		return
+	}
+	if !visible {
+		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
+		return
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM user_book_progress_log WHERE user_id = ? AND book_id = ?
+	`, userID, bookID); err != nil {
+		s.writeErr(w, "DELETE /api/books/{id}/progress history delete failed", err)
+		return
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE user_book_reading_position SET progress = NULL WHERE user_id = ? AND book_id = ?
+	`, userID, bookID); err != nil {
+		s.writeErr(w, "DELETE /api/books/{id}/progress position update failed", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		s.writeErr(w, "DELETE /api/books/{id}/progress commit failed", err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
 // GET /api/books/{id}/progress-logs
