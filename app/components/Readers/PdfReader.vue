@@ -1,14 +1,26 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+} from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import ReadersPdfPage from '~/components/Readers/PdfPage.vue';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { v4 as uuidv4 } from 'uuid';
-import { pdfLocation, pdfPage } from '~/utils/readerFile';
+import {
+  pdfLocation,
+  pdfPage,
+  readerEndpoints,
+  type ReaderSource,
+} from '~/utils/readerFile';
 
 const props = defineProps<{
-  bookId: string;
+  source: ReaderSource;
   fileId: string;
   title: string;
   progressSyncEnabled: boolean;
@@ -26,11 +38,11 @@ const loading = ref(true);
 const rendering = ref(false);
 const error = ref('');
 const saveError = ref('');
+const endpoints = computed(() => readerEndpoints(props.source));
 const downloadUrl = computed(
   () =>
-    `/api/books/${encodeURIComponent(props.bookId)}/download?format=pdf&fileId=${encodeURIComponent(props.fileId)}`,
+    `${endpoints.value.download}?format=pdf&fileId=${encodeURIComponent(props.fileId)}`,
 );
-const positionUrl = `/api/books/${encodeURIComponent(props.bookId)}/reading-position`;
 const clientSessionId = uuidv4();
 let clientSequence = 0;
 let loadingTask: PDFDocumentLoadingTask | null = null;
@@ -51,6 +63,7 @@ let pendingPosition: Position | null = null;
 let saveQueue: Promise<void> = Promise.resolve();
 
 function scheduleSave(page: number) {
+  if (!endpoints.value.tracking) return;
   latestPosition = {
     location: pdfLocation(props.fileId, page),
     progress: (page / pageCount.value) * 100,
@@ -66,10 +79,11 @@ async function flushPosition() {
   clearTimeout(saveTimeout);
   const position = pendingPosition;
   pendingPosition = null;
-  if (position) {
+  const tracking = endpoints.value.tracking;
+  if (position && tracking) {
     saveQueue = saveQueue.then(async () => {
       try {
-        await $fetch(positionUrl, { method: 'PUT', body: position });
+        await $fetch(tracking.position, { method: 'PUT', body: position });
         saveError.value = '';
       } catch {
         saveError.value = 'Could not save your position.';
@@ -82,8 +96,9 @@ async function flushPosition() {
 }
 
 function onPageHide() {
-  if (!latestPosition) return;
-  void fetch(positionUrl, {
+  const tracking = endpoints.value.tracking;
+  if (!latestPosition || !tracking) return;
+  void fetch(tracking.position, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(latestPosition),
@@ -178,9 +193,12 @@ async function openPdf() {
       enableXfa: false,
       canvasMaxAreaInBytes: 64_000_000,
     });
+    const tracking = endpoints.value.tracking;
     const [loadedPdf, saved] = await Promise.all([
       loadingTask.promise,
-      $fetch<{ data: { location: string | null } }>(positionUrl),
+      tracking
+        ? $fetch<{ data: { location: string | null } }>(tracking.position)
+        : { data: { location: null } },
     ]);
     if (disposed) return;
     pageCount.value = loadedPdf.numPages;
@@ -193,12 +211,10 @@ async function openPdf() {
       props.fileId,
       loadedPdf.numPages,
     );
-    if (props.progressSyncEnabled) {
+    if (tracking && props.progressSyncEnabled) {
       const history = await $fetch<{
         data: { logs: Array<{ progressPercent: number }> };
-      }>(
-        `/api/books/${encodeURIComponent(props.bookId)}/progress-logs?limit=1`,
-      );
+      }>(`${tracking.progressLogs}?limit=1`);
       const percent = history.data.logs[0]?.progressPercent;
       if (percent != null && Number.isFinite(percent)) {
         initialPage = Math.max(

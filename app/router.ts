@@ -93,6 +93,9 @@ export const routes: RouteRecordRaw[] = [
     path: '/books/:id/read',
     name: 'books-id-read',
     component: () => import('~/pages/books/[id]/read.vue'),
+    props: (to) => ({
+      source: { kind: 'book', bookId: String(to.params.id) },
+    }),
     meta: {
       ...userOnly,
       keyByFullPath: true,

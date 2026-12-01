@@ -2,15 +2,29 @@
 import { useHead } from '~/composables/useHead';
 import { useIsMobileDevice } from '~/composables/useIsMobileDevice';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 
-const PdfReader = defineAsyncComponent(() => import('~/components/Readers/PdfReader.vue'));
+const PdfReader = defineAsyncComponent(
+  () => import('~/components/Readers/PdfReader.vue'),
+);
 import type Book from 'epubjs/types/book';
 import type Rendition from 'epubjs/types/rendition';
 import { v4 as uuidv4 } from 'uuid';
 import type { ReaderTheme } from '~/stores/userSettings';
-import { selectReaderFile } from '~/utils/readerFile';
+import {
+  readerEndpoints,
+  selectReaderFile,
+  type ReaderSource,
+} from '~/utils/readerFile';
 
 useHead({
   title: 'Reader',
@@ -36,8 +50,9 @@ type FlatTocItem = {
   depth: number;
 };
 
+const props = defineProps<{ source: ReaderSource }>();
 const route = useRoute();
-const bookId = computed(() => String(route.params.id || ''));
+const endpoints = computed(() => readerEndpoints(props.source));
 
 const readerAreaRef = ref<HTMLElement | null>(null);
 const readerContainer = ref<HTMLElement | null>(null);
@@ -91,7 +106,7 @@ const router = useRouter();
 
 /** Navigate back to the book page. */
 function backToBook() {
-  const targetPath = `/books/${encodeURIComponent(bookId.value)}`;
+  const targetPath = endpoints.value.back;
 
   // If the previous history entry is already the book page, going "back" avoids
   // duplicating the book route (book → read → replace-to-book => book twice).
@@ -177,7 +192,7 @@ function extractProgress(cfi: string | null) {
  * @param progress The current progress percentage.
  */
 function scheduleSave(location: string | null, progress: number | null) {
-  if (!location) return;
+  if (!location || !endpoints.value.tracking) return;
 
   pendingPosition = { location, progress, clientSequence: ++clientSequence };
   if (saveTimeout) clearTimeout(saveTimeout);
@@ -206,22 +221,20 @@ async function flushPosition() {
 }
 
 function flushPositionOnPageHide() {
-  if (!pendingPosition || !bookId.value) return;
+  const tracking = endpoints.value.tracking;
+  if (!pendingPosition || !tracking) return;
   const { location, progress, clientSequence } = pendingPosition;
-  void fetch(
-    `/api/books/${encodeURIComponent(bookId.value)}/reading-position`,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        location,
-        clientSessionId,
-        clientSequence,
-        ...(progress == null ? {} : { progress }),
-      }),
-      keepalive: true,
-    },
-  );
+  void fetch(tracking.position, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      location,
+      clientSessionId,
+      clientSequence,
+      ...(progress == null ? {} : { progress }),
+    }),
+    keepalive: true,
+  });
 }
 
 onBeforeRouteLeave(async () => {
@@ -584,12 +597,10 @@ function getThemeClass(hover?: boolean) {
  * @returns The reading position data
  */
 async function loadReadingPosition() {
-  if (!bookId.value) return null;
+  const tracking = endpoints.value.tracking;
+  if (!tracking) return null;
 
-  const res = await fetch(
-    `/api/books/${encodeURIComponent(bookId.value)}/reading-position`,
-    { method: 'GET' },
-  );
+  const res = await fetch(tracking.position, { method: 'GET' });
 
   if (!res.ok) {
     return { location: null, progress: null };
@@ -612,12 +623,12 @@ async function loadReadingPosition() {
 }
 
 async function loadLatestProgressLog() {
-  if (!bookId.value) return null;
+  const tracking = endpoints.value.tracking;
+  if (!tracking) return null;
 
-  const res = await fetch(
-    `/api/books/${encodeURIComponent(bookId.value)}/progress-logs?limit=1`,
-    { method: 'GET' },
-  );
+  const res = await fetch(`${tracking.progressLogs}?limit=1`, {
+    method: 'GET',
+  });
 
   if (!res.ok) return null;
 
@@ -647,7 +658,8 @@ async function saveReadingPosition(
   progress: number | null,
   clientSequence: number,
 ) {
-  if (!bookId.value) return;
+  const tracking = endpoints.value.tracking;
+  if (!tracking) return;
 
   const body: {
     location: string;
@@ -660,14 +672,11 @@ async function saveReadingPosition(
   }
 
   try {
-    const res = await fetch(
-      `/api/books/${encodeURIComponent(bookId.value)}/reading-position`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      },
-    );
+    const res = await fetch(tracking.position, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
 
     if (!res.ok) {
       throw new Error(`Failed to save reading position (${res.status})`);
@@ -688,12 +697,8 @@ async function saveReadingPosition(
  * Fetch the book information and assigns it to applicaple refs
  */
 async function loadBookMetadata() {
-  if (!bookId.value) return;
-
   try {
-    const res = await fetch(`/api/books/${encodeURIComponent(bookId.value)}`, {
-      method: 'GET',
-    });
+    const res = await fetch(endpoints.value.book, { method: 'GET' });
 
     if (!res.ok) return;
 
@@ -757,15 +762,7 @@ async function loadBookMetadata() {
  * Fetches the book file
  */
 async function fetchBook() {
-  if (!bookId.value) {
-    errorMessage.value = 'Missing book id';
-    return;
-  }
-
-  const url = new URL(
-    `/api/books/${encodeURIComponent(bookId.value)}/download`,
-    window.location.origin,
-  );
+  const url = new URL(endpoints.value.download, window.location.origin);
 
   // Reader only supports EPUB for now. Force an EPUB response.
   url.searchParams.set('format', 'epub');
@@ -999,7 +996,7 @@ watch(
 <template>
   <PdfReader
     v-if="pdfFileId"
-    :book-id="bookId"
+    :source="source"
     :file-id="pdfFileId"
     :title="bookTitle"
     :progress-sync-enabled="progressSyncEnabled"

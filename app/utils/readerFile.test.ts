@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pdfLocation, pdfPage, selectReaderFile } from './readerFile';
+import {
+  pdfLocation,
+  pdfPage,
+  readerEndpoints,
+  selectReaderFile,
+} from './readerFile';
 
 test('reader selection keeps EPUB preferred and supports PDF-only and explicit PDF', () => {
   const pdf = { id: 'pdf', format: ' PDF ' };
@@ -31,4 +36,21 @@ test('PDF positions restore only the same file, reject malformed input, and clam
   ]) {
     assert.equal(pdfPage(location, 'file', 10), 1);
   }
+});
+
+test('a temporary link reads through the shared API and never touches reading data', () => {
+  const shared = readerEndpoints({ kind: 'shared', token: 'a/b?c' });
+  assert.equal(shared.book, '/api/shared/a%2Fb%3Fc');
+  assert.equal(shared.download, '/api/shared/a%2Fb%3Fc/download');
+  assert.equal(shared.back, '/s/a%2Fb%3Fc');
+  assert.equal(shared.tracking, null);
+
+  const book = readerEndpoints({ kind: 'book', bookId: 'book 1' });
+  assert.equal(book.book, '/api/books/book%201');
+  assert.equal(book.download, '/api/books/book%201/download');
+  assert.equal(book.back, '/books/book%201');
+  assert.deepEqual(book.tracking, {
+    position: '/api/books/book%201/reading-position',
+    progressLogs: '/api/books/book%201/progress-logs',
+  });
 });
