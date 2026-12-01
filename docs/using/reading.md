@@ -233,7 +233,7 @@ A manual entry records reading history. With Progress sync disabled, it does not
 
 To connect the reader with your progress, turn on **Update progress from Delb’s reader** under **My reading**. It starts off. With the switch off, Delb saves your place in the EPUB or PDF and shows only logged progress on the book page and dashboard. With the switch on, Delb also updates progress from the reader.
 
-In **My reading**, select **Edit** next to a progress entry to change its date, page, or percentage. Select **Save** to apply the correction. To remove one entry, select **Delete** next to it, then **Delete entry**. These actions keep your saved location and reading status. If sync is on, progress can still reflect your saved reader position.
+In **My reading**, select the pencil beside a progress entry to change its date, page, or percentage. Select **Save** to apply the correction. To remove an entry, select the trash icon, then select the checkmark in that row. Select the X to cancel. These actions keep your saved location and reading status. If sync is on, progress can still reflect your saved reader position.
 
 To remove the bar under the author, select **My reading → Clear progress** and confirm. This deletes your progress history for the book and keeps your reading status and saved location. If sync is on, the reader can record new progress the next time it saves your place.
 

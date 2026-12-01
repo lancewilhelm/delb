@@ -218,6 +218,9 @@ const rows = computed(() => {
     } else if (progress.value?.hasMore) delta = '';
     return {
       entry,
+      confirmingDelete:
+        historyAction.value?.kind === 'delete' &&
+        historyAction.value.entry.id === entry.id,
       date: day(entry.occurredDate),
       where:
         entry.pageNumber != null
@@ -325,80 +328,110 @@ onBeforeUnmount(() => {
                 ></span
               >
               <span class="delta">{{ row.delta }}</span>
-              <div class="history-actions">
+              <div
+                class="history-actions"
+                :role="row.confirmingDelete ? 'group' : undefined"
+                :aria-label="
+                  row.confirmingDelete
+                    ? 'Delete this progress entry?'
+                    : undefined
+                "
+                :aria-busy="row.confirmingDelete && deleting ? true : undefined"
+                @keydown.esc="
+                  row.confirmingDelete && !deleting && closeHistoryAction()
+                "
+              >
                 <button
                   type="button"
                   class="history-action"
-                  :aria-label="`Edit progress entry for ${row.where} on ${row.date}`"
-                  :disabled="historyAction !== null"
+                  :title="
+                    row.confirmingDelete ? 'Cancel deletion' : 'Edit entry'
+                  "
+                  :aria-label="
+                    row.confirmingDelete
+                      ? 'Cancel deletion'
+                      : `Edit progress entry for ${row.where} on ${row.date}`
+                  "
+                  :data-cancel-delete="row.confirmingDelete ? '' : undefined"
+                  :disabled="
+                    row.confirmingDelete ? deleting : historyAction !== null
+                  "
                   @click="
-                    openHistoryAction(
-                      { kind: 'edit', entry: row.entry },
-                      $event,
-                    )
+                    row.confirmingDelete
+                      ? closeHistoryAction()
+                      : openHistoryAction(
+                          { kind: 'edit', entry: row.entry },
+                          $event,
+                        )
                   "
                 >
-                  Edit
+                  <Icon
+                    :name="row.confirmingDelete ? 'lucide:x' : 'lucide:pencil'"
+                    aria-hidden="true"
+                  />
                 </button>
                 <button
                   type="button"
                   class="history-action"
-                  :aria-label="`Delete progress entry for ${row.where} on ${row.date}`"
-                  :disabled="historyAction !== null"
+                  :class="{ 'confirm-delete': row.confirmingDelete }"
+                  :title="
+                    row.confirmingDelete ? 'Confirm deletion' : 'Delete entry'
+                  "
+                  :aria-label="
+                    row.confirmingDelete
+                      ? 'Confirm deletion'
+                      : `Delete progress entry for ${row.where} on ${row.date}`
+                  "
+                  :disabled="
+                    row.confirmingDelete ? deleting : historyAction !== null
+                  "
                   @click="
-                    openHistoryAction(
-                      { kind: 'delete', entry: row.entry },
-                      $event,
-                    )
+                    row.confirmingDelete
+                      ? deleteHistoryEntry(row.entry)
+                      : openHistoryAction(
+                          { kind: 'delete', entry: row.entry },
+                          $event,
+                        )
                   "
                 >
-                  Delete
+                  <Icon
+                    v-if="row.confirmingDelete && deleting"
+                    name="lucide:loader-circle"
+                    class="animate-spin"
+                    aria-hidden="true"
+                  />
+                  <Icon
+                    v-else
+                    :name="
+                      row.confirmingDelete ? 'lucide:check' : 'lucide:trash-2'
+                    "
+                    aria-hidden="true"
+                  />
                 </button>
               </div>
             </div>
             <div
-              v-if="historyAction?.entry.id === row.entry.id"
+              v-if="
+                historyAction?.kind === 'edit' &&
+                historyAction.entry.id === row.entry.id
+              "
               class="history-editor"
             >
               <BookProgressLog
-                v-if="historyAction.kind === 'edit'"
                 :book-id="bookId"
                 :pages="pages"
                 :entry="historyAction.entry"
                 @logged="historyChanged"
                 @cancel="closeHistoryAction"
               />
-              <div
-                v-else
-                role="group"
-                aria-label="Delete progress entry"
-                @keydown.esc.stop="!deleting && closeHistoryAction()"
-              >
-                <p>Delete this progress entry?</p>
-                <div class="flex flex-wrap gap-2 mt-2">
-                  <button
-                    data-cancel-delete
-                    type="button"
-                    class="bd-btn line small"
-                    :disabled="deleting"
-                    @click="closeHistoryAction"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    class="bd-btn line small text-(--contrast-error-color)"
-                    :disabled="deleting"
-                    @click="deleteHistoryEntry(row.entry)"
-                  >
-                    {{ deleting ? 'Deleting…' : 'Delete entry' }}
-                  </button>
-                </div>
-                <p v-if="deleteError" role="alert" class="error mt-2">
-                  Could not delete progress. Try again.
-                </p>
-              </div>
             </div>
+            <p
+              v-if="row.confirmingDelete && deleteError"
+              role="alert"
+              class="error pb-2"
+            >
+              Could not delete progress. Try again.
+            </p>
           </li>
         </ol>
         <button
@@ -557,15 +590,32 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 .history-action {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
   min-block-size: 36px;
-  padding: 0 5px;
+  padding: 0;
+  border-radius: 6px;
   background: none;
-  color: var(--bd-sub, var(--contrast-sub-color));
-  font-size: 0.86rem;
+  color: var(--contrast-text-color);
+  font-size: 1.125rem;
 }
 .history-action:hover:not(:disabled) {
-  color: var(--contrast-text-color);
-  text-decoration: underline;
+  background: var(--bd-raised, var(--sub-alt-color));
+}
+.history-action.confirm-delete {
+  background: color-mix(
+    in srgb,
+    var(--contrast-error-color) 24%,
+    var(--bd-raised, var(--bg-color))
+  );
+}
+.history-action.confirm-delete:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--contrast-error-color) 36%,
+    var(--bd-raised, var(--bg-color))
+  );
 }
 .history-editor {
   margin: 0 0 8px;
@@ -589,11 +639,8 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 430px) {
   .history-summary {
-    grid-template-columns: 3.3rem minmax(0, 1fr) auto;
-    padding-top: 8px;
-  }
-  .history-actions {
-    grid-column: 2 / -1;
+    grid-template-columns: 3.3rem minmax(0, 1fr) auto auto;
+    column-gap: 8px;
   }
 }
 </style>
