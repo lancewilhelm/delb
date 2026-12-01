@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  noReadingStatus,
+  readingStatusOptions,
+} from '~/utils/bookReadingStatus';
 import { useClipboard, useResizeObserver } from '@vueuse/core';
 import { useHead } from '~/composables/useHead';
 import { useShareCardStore } from '~/stores/shareCard';
@@ -124,13 +128,7 @@ const book = ref<Book | null>(null);
 // ------------------------------
 // Status (per-user, mutually exclusive)
 // ------------------------------
-const STATUS_OPTIONS = [
-  { value: null as UserBookStatus | null, label: 'No status' },
-  { value: 'to_be_read' as const, label: 'To be read' },
-  { value: 'reading' as const, label: 'Reading' },
-  { value: 'finished' as const, label: 'Finished' },
-  { value: 'dnf' as const, label: 'DNF' },
-] as const;
+const STATUS_OPTIONS = [noReadingStatus, ...readingStatusOptions];
 
 const statusSaving = ref(false);
 const statusErrorMessage = ref<string | null>(null);

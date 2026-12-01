@@ -4,6 +4,7 @@ import test from 'node:test';
 import { compileScript, parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+import * as bookReadingStatus from '../../utils/bookReadingStatus';
 
 type HostNode = {
   type: string;
@@ -150,6 +151,7 @@ function mountBookDetail(opts: {
         updateSettings: async () => {},
       }),
     },
+    '~/utils/bookReadingStatus': bookReadingStatus,
     '~/utils/apiFetch': { $fetch: async () => ({}) },
     '~/utils/navigation': { navigateTo: () => {} },
     '~/utils/covers': {

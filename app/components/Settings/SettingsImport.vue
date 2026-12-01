@@ -3,6 +3,10 @@ import { computed, reactive, ref } from 'vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 import { useAuth } from '~/composables/useAuth';
 import { $fetch } from '~/utils/apiFetch';
+import {
+  readingStatusDetails,
+  readingStatusOptions,
+} from '~/utils/bookReadingStatus';
 import { clearDashboardCache } from '~/utils/dashboardCache';
 import {
   batches,
@@ -21,7 +25,6 @@ import {
   type StatusMap,
 } from '~/utils/goodreadsImport';
 import { extractFetchErrorMessage } from '~/utils/responseError';
-import type { UserBookStatusValue } from '../../../shared/reading-status';
 
 type Step = 'upload' | 'review' | 'importing' | 'done';
 type UnmatchedMode = 'skip' | 'reference' | 'enrich';
@@ -54,19 +57,10 @@ type ApplyResult = {
   errors: string[];
 };
 
-const statusOptions: { value: UserBookStatusValue | null; label: string }[] = [
-  { value: 'to_be_read', label: 'To be read' },
-  { value: 'reading', label: 'Reading' },
-  { value: 'finished', label: 'Finished' },
-  { value: 'dnf', label: 'DNF' },
+const statusOptions = [
+  ...readingStatusOptions,
   { value: null, label: "Don't set a status" },
 ];
-const statusLabel: Record<UserBookStatusValue, string> = {
-  to_be_read: 'To be read',
-  reading: 'Reading',
-  finished: 'Finished',
-  dnf: 'DNF',
-};
 
 const { canEditCatalog } = useAuth();
 
@@ -217,7 +211,9 @@ const canImport = computed(() => {
 
 function goodreadsStatusText(row: GoodreadsRow) {
   const status = statusMap.value[row.exclusiveShelf];
-  const label = status ? statusLabel[status] : `“${row.exclusiveShelf}”`;
+  const label = status
+    ? readingStatusDetails(status)?.label
+    : `“${row.exclusiveShelf}”`;
   const date =
     (status === 'finished' || status === 'dnf') && row.dateRead
       ? ` ${row.dateRead}`
@@ -231,7 +227,8 @@ function delbStateText(bookId: string) {
   const parts: string[] = [];
   if (ex.status) {
     parts.push(
-      statusLabel[ex.status] + (ex.endedDate ? ` ${ex.endedDate}` : ''),
+      readingStatusDetails(ex.status)?.label +
+        (ex.endedDate ? ` ${ex.endedDate}` : ''),
     );
   }
   if (ex.rating) parts.push(starsText(ex.rating));

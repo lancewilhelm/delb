@@ -1,16 +1,26 @@
-import type { UserBookStatusValue } from '../../shared/reading-status';
+import {
+  USER_BOOK_STATUSES,
+  type UserBookStatusValue,
+} from '../../shared/reading-status';
 
 export type BookStatusChange = {
   bookId: string;
   status: UserBookStatusValue | null;
 };
 
-const statusDetails = {
+const readingStatusByValue = {
   to_be_read: { label: 'To be read', icon: 'lucide:bookmark' },
   reading: { label: 'Reading', icon: 'lucide:book-open' },
   finished: { label: 'Finished', icon: 'lucide:party-popper' },
   dnf: { label: 'DNF', icon: 'lucide:skull' },
 } satisfies Record<UserBookStatusValue, { label: string; icon: string }>;
+
+export const readingStatusOptions = USER_BOOK_STATUSES.map((value) => ({
+  value,
+  label: readingStatusByValue[value].label,
+}));
+
+export const noReadingStatus = { value: null, label: 'No status' } as const;
 
 export function readingStatusDetails(status: string | null | undefined) {
   switch (status) {
@@ -18,7 +28,7 @@ export function readingStatusDetails(status: string | null | undefined) {
     case 'reading':
     case 'finished':
     case 'dnf':
-      return statusDetails[status];
+      return readingStatusByValue[status];
     default:
       return null;
   }
