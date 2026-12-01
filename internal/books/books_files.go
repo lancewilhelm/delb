@@ -259,12 +259,15 @@ func (s *Service) processOneBookUpload(
 		var description, language, published string
 		var identifiers []IdentifierInput
 		var subjects []string
+		var embeddedCover *epub.CoverImage
 
 		if ext == "epub" {
-			meta, err := epub.ParseMetadataFromBytes(part.Data, fallbackTitle)
+			contents, err := epub.ReadUpload(part.Data, fallbackTitle, replaceBookID == "")
 			if err != nil {
 				return err
 			}
+			meta := contents.Metadata
+			embeddedCover = contents.Cover
 			if meta.Title != "" {
 				title = meta.Title
 			}
@@ -366,30 +369,28 @@ func (s *Service) processOneBookUpload(
 		}
 
 		coverImagePath := existingCoverImagePath
-		if ext == "epub" && replaceBookID == "" {
-			if covBytes, covMime, ok, cerr := epub.ExtractCoverFromBytes(part.Data); cerr == nil && ok && len(covBytes) > 0 {
-				srcExt := "bin"
-				if e := extFromMime(covMime); e != "" {
-					srcExt = e
-				} else if meta, serr := SniffImageMeta(covBytes); serr == nil && meta.Format != "" {
-					if meta.Format == "jpeg" {
-						srcExt = "jpg"
-					} else {
-						srcExt = meta.Format
-					}
+		if embeddedCover != nil {
+			srcExt := "bin"
+			if e := extFromMime(embeddedCover.MediaType); e != "" {
+				srcExt = e
+			} else if meta, serr := SniffImageMeta(embeddedCover.Data); serr == nil && meta.Format != "" {
+				if meta.Format == "jpeg" {
+					srcExt = "jpg"
+				} else {
+					srcExt = meta.Format
 				}
-				srcAbs := filepath.Join(bookDirAbs, "cover."+srcExt)
-				_ = os.WriteFile(srcAbs, covBytes, 0o644)
+			}
+			srcAbs := filepath.Join(bookDirAbs, "cover."+srcExt)
+			_ = os.WriteFile(srcAbs, embeddedCover.Data, 0o644)
 
-				thumbBytes, terr := GenerateCoverThumbWebP(covBytes, 320)
-				if terr != nil {
-					thumbBytes = covBytes
-				}
-				thumbRel := storage.BuildBookStorageRelativePath([]string{authorName}, title, bookID, "thumb.webp")
-				thumbAbs := filepath.Join(bookDirAbs, "thumb.webp")
-				if werr := os.WriteFile(thumbAbs, thumbBytes, 0o644); werr == nil {
-					coverImagePath = &thumbRel
-				}
+			thumbBytes, terr := GenerateCoverThumbWebP(embeddedCover.Data, 320)
+			if terr != nil {
+				thumbBytes = embeddedCover.Data
+			}
+			thumbRel := storage.BuildBookStorageRelativePath([]string{authorName}, title, bookID, "thumb.webp")
+			thumbAbs := filepath.Join(bookDirAbs, "thumb.webp")
+			if werr := os.WriteFile(thumbAbs, thumbBytes, 0o644); werr == nil {
+				coverImagePath = &thumbRel
 			}
 		}
 

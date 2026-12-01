@@ -42,7 +42,7 @@ func (s *Service) handleBookFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if format == "epub" {
-		if _, err := epub.ParseMetadataFromBytes(file.Data, "Untitled"); err != nil {
+		if _, err := epub.ReadUpload(file.Data, "Untitled", false); err != nil {
 			httpapi.WriteError(w, 400, "Invalid EPUB file.")
 			return
 		}

@@ -123,11 +123,14 @@ func ingestDropboxFile(
 		published   string
 		subjects    []string
 	)
+	var embeddedCover *epub.CoverImage
 	if format == "epub" {
-		meta, err := epub.ParseMetadataFromBytes(buf, fallbackTitle)
+		contents, err := epub.ReadUpload(buf, fallbackTitle, true)
 		if err != nil {
 			return nil, err
 		}
+		meta := contents.Metadata
+		embeddedCover = contents.Cover
 		if meta.Title != "" {
 			title = meta.Title
 		}
@@ -168,23 +171,19 @@ func ingestDropboxFile(
 	}
 
 	var coverImagePath *string
-	if format == "epub" {
-		if coverBytes, mimeType, ok, cerr := epub.ExtractCoverFromBytes(buf); cerr == nil && ok && len(coverBytes) > 0 {
-			dirRelPosix := filepath.ToSlash(filepath.Dir(relativePath))
-			if _, thumb, _, eerr := books.EnsureCoverOutputsFromBytes(coverBytes, mimeType, "", books.CoverProcessingOpts{
-				OutputDirAbs:      bookDirAbs,
-				OutputDirRelPosix: dirRelPosix,
-				SourceBaseName:    "source",
-				ThumbFileName:     "thumb.webp",
-				ThumbMaxWidth:     320,
-			}); eerr == nil {
-				p := thumb.RelativePath
-				coverImagePath = &p
-			} else if logger != nil {
-				logger.Debug("dropbox: failed to extract cover (continuing without cover)", "error", eerr)
-			}
-		} else if cerr != nil && logger != nil {
-			logger.Debug("dropbox: failed to extract cover (continuing without cover)", "error", cerr)
+	if embeddedCover != nil {
+		dirRelPosix := filepath.ToSlash(filepath.Dir(relativePath))
+		if _, thumb, _, eerr := books.EnsureCoverOutputsFromBytes(embeddedCover.Data, embeddedCover.MediaType, "", books.CoverProcessingOpts{
+			OutputDirAbs:      bookDirAbs,
+			OutputDirRelPosix: dirRelPosix,
+			SourceBaseName:    "source",
+			ThumbFileName:     "thumb.webp",
+			ThumbMaxWidth:     320,
+		}); eerr == nil {
+			p := thumb.RelativePath
+			coverImagePath = &p
+		} else if logger != nil {
+			logger.Debug("dropbox: failed to extract cover (continuing without cover)", "error", eerr)
 		}
 	}
 
