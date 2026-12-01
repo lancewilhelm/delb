@@ -274,6 +274,10 @@ export function computeFitDrawRects(params: {
   };
 }
 
+function roundCropPercent(value: number) {
+  return Math.max(0, Math.min(90, Math.round(value * 10) / 10));
+}
+
 /**
  * Converts a crop box around an arbitrary image into a centered 1:3 aspect
  * crop box (useful as the initial trim box after AI spine generation).
@@ -389,13 +393,11 @@ export function suggestOneToThreeCrop(
   const x1 = Math.min(width, x0 + cropW);
   const y1 = Math.min(height, y0 + cropH);
 
-  const round1 = (n: number) =>
-    Math.max(0, Math.min(90, Math.round(n * 10) / 10));
   return {
-    left: round1((x0 / width) * 100),
-    right: round1(((width - x1) / width) * 100),
-    top: round1((y0 / height) * 100),
-    bottom: round1(((height - y1) / height) * 100),
+    left: roundCropPercent((x0 / width) * 100),
+    right: roundCropPercent(((width - x1) / width) * 100),
+    top: roundCropPercent((y0 / height) * 100),
+    bottom: roundCropPercent(((height - y1) / height) * 100),
   };
 }
 
@@ -417,26 +419,24 @@ export function buildSpineEditsForSave(params: {
   stretch: boolean;
 } {
   const { sourceWidth, sourceHeight, crop, fit, offset } = params;
-  const round1 = (n: number) =>
-    Math.max(0, Math.min(90, Math.round(n * 10) / 10));
 
-  if (fit === 'stretch') {
+  function editsWithCurrentCrop() {
     return {
-      left: round1(crop.left),
-      right: round1(crop.right),
-      top: round1(crop.top),
-      bottom: round1(crop.bottom),
-      stretch: true,
+      left: roundCropPercent(crop.left),
+      right: roundCropPercent(crop.right),
+      top: roundCropPercent(crop.top),
+      bottom: roundCropPercent(crop.bottom),
+      stretch: fit === 'stretch',
     };
   }
-  if (fit === 'fit' || sourceWidth <= 0 || sourceHeight <= 0) {
-    return {
-      left: round1(crop.left),
-      right: round1(crop.right),
-      top: round1(crop.top),
-      bottom: round1(crop.bottom),
-      stretch: false,
-    };
+
+  if (
+    fit === 'stretch' ||
+    fit === 'fit' ||
+    sourceWidth <= 0 ||
+    sourceHeight <= 0
+  ) {
+    return editsWithCurrentCrop();
   }
 
   // Crop mode: compute the exact 1:3 sub-window inside the current crop box.
@@ -448,20 +448,16 @@ export function buildSpineEditsForSave(params: {
     mode: 'crop',
     offset,
   });
-  const left = round1((src.x / sourceWidth) * 100);
-  const right = round1(((sourceWidth - (src.x + src.w)) / sourceWidth) * 100);
-  const top = round1((src.y / sourceHeight) * 100);
-  const bottom = round1(
+  const left = roundCropPercent((src.x / sourceWidth) * 100);
+  const right = roundCropPercent(
+    ((sourceWidth - (src.x + src.w)) / sourceWidth) * 100,
+  );
+  const top = roundCropPercent((src.y / sourceHeight) * 100);
+  const bottom = roundCropPercent(
     ((sourceHeight - (src.y + src.h)) / sourceHeight) * 100,
   );
   if (left + right > 95 || top + bottom > 95) {
-    return {
-      left: round1(crop.left),
-      right: round1(crop.right),
-      top: round1(crop.top),
-      bottom: round1(crop.bottom),
-      stretch: false,
-    };
+    return editsWithCurrentCrop();
   }
   return { left, right, top, bottom, stretch: false };
 }
