@@ -93,29 +93,42 @@ type epubDocument struct {
 	mimetypeRepaired bool
 }
 
-// ParseMetadataFromBytes mirrors server/utils/books/epub.ts parseEpubMetadataFromBuffer.
-func ParseMetadataFromBytes(input []byte, fallbackTitle string) (Metadata, error) {
+type CoverImage struct {
+	Data      []byte
+	MediaType string
+}
+
+type UploadContents struct {
+	Metadata Metadata
+	Cover    *CoverImage
+}
+
+func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadContents, error) {
 	if len(input) > 100*1024*1024 {
-		return Metadata{}, errors.New("EPUB exceeds the 100 MiB file limit")
+		return UploadContents{}, errors.New("EPUB exceeds the 100 MiB file limit")
 	}
+	files, err := ReadArchive(input, &UploadArchiveLimits)
+	if err != nil {
+		return UploadContents{}, err
+	}
+	opfDoc, opfPath, err := loadOPFFromFiles(files)
+	if err != nil {
+		return UploadContents{}, err
+	}
+	pkg := opfDoc.Root()
+	metaElem := findChildByLocalName(pkg, "metadata")
+	out := UploadContents{Metadata: parseUploadMetadata(metaElem, fallbackTitle)}
+	if includeCover {
+		out.Cover = findUploadCover(files, opfPath, pkg, metaElem)
+	}
+	return out, nil
+}
+
+func parseUploadMetadata(metaElem *etree.Element, fallbackTitle string) Metadata {
 	fallbackTitle = strings.TrimSpace(fallbackTitle)
 	if fallbackTitle == "" {
 		fallbackTitle = "Untitled"
 	}
-	files, err := ReadArchive(input, &UploadArchiveLimits)
-	if err != nil {
-		return Metadata{}, err
-	}
-	opfDoc, _, err := loadOPFFromFiles(files)
-	if err != nil {
-		return Metadata{}, err
-	}
-	pkg := opfDoc.Root()
-	if pkg == nil {
-		return Metadata{}, invalidEpub("OPF document does not have a package root element", nil)
-	}
-	metaElem := findChildByLocalName(pkg, "metadata")
-
 	var out Metadata
 	if metaElem != nil {
 		out.Title = firstTextByLocalName(metaElem, "title")
@@ -163,31 +176,13 @@ func ParseMetadataFromBytes(input []byte, fallbackTitle string) (Metadata, error
 	if out.Author == "" {
 		out.Author = "Unknown Author"
 	}
-	return out, nil
+	return out
 }
 
-// ExtractCoverFromBytes extracts the best-effort cover image bytes and MIME type
-// from an EPUB byte slice (mirroring server/utils/books/epub-cover.ts).
-func ExtractCoverFromBytes(input []byte) (bytesOut []byte, mimeType string, ok bool, err error) {
-	if len(input) > 100*1024*1024 {
-		return nil, "", false, errors.New("EPUB exceeds the 100 MiB file limit")
-	}
-	files, err := ReadArchive(input, &UploadArchiveLimits)
-	if err != nil {
-		return nil, "", false, err
-	}
-	opfDoc, opfPath, err := loadOPFFromFiles(files)
-	if err != nil {
-		return nil, "", false, err
-	}
-	pkg := opfDoc.Root()
-	if pkg == nil {
-		return nil, "", false, nil
-	}
-	metaElem := findChildByLocalName(pkg, "metadata")
+func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etree.Element) *CoverImage {
 	manifestElem := findChildByLocalName(pkg, "manifest")
 	if manifestElem == nil {
-		return nil, "", false, nil
+		return nil
 	}
 
 	items := parseManifestItems(manifestElem, opfPath)
@@ -200,7 +195,7 @@ func ExtractCoverFromBytes(input []byte) (bytesOut []byte, mimeType string, ok b
 	for _, it := range items {
 		if hasProp(it.properties, "cover-image") && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
 			if data, exists := files[it.path]; exists && len(data) > 0 {
-				return data, it.mediaType, true, nil
+				return &CoverImage{Data: data, MediaType: it.mediaType}
 			}
 		}
 	}
@@ -216,13 +211,13 @@ func ExtractCoverFromBytes(input []byte) (bytesOut []byte, mimeType string, ok b
 			}
 			if it, found := byID[ref]; found && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
 				if data, exists := files[it.path]; exists && len(data) > 0 {
-					return data, it.mediaType, true, nil
+					return &CoverImage{Data: data, MediaType: it.mediaType}
 				}
 			}
 			for _, it := range items {
 				if it.href == ref && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
 					if data, exists := files[it.path]; exists && len(data) > 0 {
-						return data, it.mediaType, true, nil
+						return &CoverImage{Data: data, MediaType: it.mediaType}
 					}
 				}
 			}
@@ -275,10 +270,10 @@ func ExtractCoverFromBytes(input []byte) (bytesOut []byte, mimeType string, ok b
 	})
 	for _, c := range cands {
 		if data, exists := files[c.item.path]; exists && len(data) > 0 {
-			return data, c.item.mediaType, true, nil
+			return &CoverImage{Data: data, MediaType: c.item.mediaType}
 		}
 	}
-	return nil, "", false, nil
+	return nil
 }
 
 // InspectCover mirrors packages/epub/src/cover.ts inspectCover.

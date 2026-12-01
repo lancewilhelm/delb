@@ -118,10 +118,11 @@ func TestParseMetadataAndCoverRoundTrip(t *testing.T) {
 	for _, ver := range []string{"2.0", "3.0"} {
 		t.Run("epub-"+ver, func(t *testing.T) {
 			raw := makeMinimalEPUB(t, ver, true, false)
-			meta, err := ParseMetadataFromBytes(raw, "Fallback")
+			contents, err := ReadUpload(raw, "Fallback", true)
 			if err != nil {
-				t.Fatalf("ParseMetadataFromBytes: %v", err)
+				t.Fatalf("ReadUpload: %v", err)
 			}
+			meta := contents.Metadata
 			if meta.Title != "Test EPUB "+ver || meta.Author != "Ada Lovelace" {
 				t.Fatalf("unexpected meta: %+v", meta)
 			}
@@ -132,9 +133,13 @@ func TestParseMetadataAndCoverRoundTrip(t *testing.T) {
 				t.Fatalf("unexpected subjects: %+v", meta.Subjects)
 			}
 
-			coverData, mediaType, ok, err := ExtractCoverFromBytes(raw)
-			if err != nil || !ok || len(coverData) == 0 || mediaType != "image/png" {
-				t.Fatalf("ExtractCoverFromBytes: ok=%v mt=%q len=%d err=%v", ok, mediaType, len(coverData), err)
+			wantCover := makeSamplePNG(t, 16, 24, color.RGBA{R: 12, G: 34, B: 56, A: 255})
+			if contents.Cover == nil || contents.Cover.MediaType != "image/png" || !bytes.Equal(contents.Cover.Data, wantCover) {
+				t.Fatal("cover did not match the PNG in the EPUB")
+			}
+			metadataOnly, err := ReadUpload(raw, "Fallback", false)
+			if err != nil || metadataOnly.Cover != nil || metadataOnly.Metadata.Title != meta.Title {
+				t.Fatalf("metadata-only upload: %+v, %v", metadataOnly, err)
 			}
 
 			// Rewrite cover with a new PNG and verify InspectCover sees the new cover.
@@ -151,6 +156,22 @@ func TestParseMetadataAndCoverRoundTrip(t *testing.T) {
 				t.Fatalf("rewritten cover did not round-trip")
 			}
 		})
+	}
+}
+
+func TestReadUploadWithMissingCoverFile(t *testing.T) {
+	files, err := ReadArchive(makeMinimalEPUB(t, "3.0", true, false), &UploadArchiveLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(files, "OEBPS/images/cover.png")
+	raw, err := WriteArchive(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents, err := ReadUpload(raw, "Fallback", true)
+	if err != nil || contents.Metadata.Title != "Test EPUB 3.0" || contents.Cover != nil {
+		t.Fatalf("metadata with missing cover file: %+v, %v", contents, err)
 	}
 }
 
@@ -173,10 +194,11 @@ func TestParseDemoOrdinaryEPUBIfPresent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read demo epub: %v", err)
 	}
-	meta, err := ParseMetadataFromBytes(data, "Fallback")
+	contents, err := ReadUpload(data, "Fallback", false)
 	if err != nil {
-		t.Fatalf("ParseMetadataFromBytes(ordinary.epub): %v", err)
+		t.Fatalf("ReadUpload(ordinary.epub): %v", err)
 	}
+	meta := contents.Metadata
 	if meta.Title == "" {
 		t.Fatalf("expected non-empty title from ordinary.epub")
 	}
