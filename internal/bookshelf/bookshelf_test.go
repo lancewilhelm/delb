@@ -246,6 +246,80 @@ func TestGeometryParseReconcileAndCompose(t *testing.T) {
 	}
 }
 
+func TestReconcileBookshelfCatalogChanges(t *testing.T) {
+	bookItem := func(id string, x int) bookshelf.ShelfItem {
+		return bookshelf.ShelfItem{
+			X: x, Books: []bookshelf.ShelfBook{{ID: id, Width: 30, Height: 200}},
+		}
+	}
+
+	t.Run("preserves gaps and appends restored books", func(t *testing.T) {
+		layout := bookshelf.EmptyBookshelf()
+		layout.Bookcases[0].Shelves[0].Items = []bookshelf.ShelfItem{
+			bookItem("a", 2), bookItem("b", 100), bookItem("c", 200),
+		}
+		visible, _, _ := bookshelf.ReconcileBookshelf(layout, []bookshelf.ShelfCatalogBook{
+			{ID: "a"}, {ID: "c"},
+		})
+		items := visible.Bookcases[0].Shelves[0].Items
+		if len(items) != 2 || items[0].X != 2 || items[1].X != 200 {
+			t.Fatalf("visible items = %+v, want a gap between x=2 and x=200", items)
+		}
+		restored, _, _ := bookshelf.ReconcileBookshelf(visible, []bookshelf.ShelfCatalogBook{
+			{ID: "a"}, {ID: "b"}, {ID: "c"},
+		})
+		items = restored.Bookcases[0].Shelves[0].Items
+		if len(items) != 3 || items[0].Books[0].ID != "a" || items[1].Books[0].ID != "c" || items[2].Books[0].ID != "b" {
+			t.Fatalf("restored items = %+v, want a, c, b", items)
+		}
+	})
+
+	t.Run("places new books from the first shelf with current dimensions", func(t *testing.T) {
+		priorPages, pages := 100, 900
+		auto := bookshelf.BookDimensions{Width: 24, Height: 200, SourcePages: &priorPages}
+		manual := auto
+		manual.ManualWidth = true
+		layout, _, _ := bookshelf.ReconcileBookshelf(bookshelf.EmptyBookshelf(), []bookshelf.ShelfCatalogBook{
+			{ID: "auto", Pages: &pages, Dimensions: &auto},
+			{ID: "manual", Pages: &pages, Dimensions: &manual},
+		})
+		shelves := layout.Bookcases[0].Shelves
+		if len(shelves[0].Items) != 2 || len(shelves[1].Items) != 0 || len(shelves[2].Items) != 0 {
+			t.Fatalf("shelves = %+v, want both books on the first shelf", shelves)
+		}
+		first, second := shelves[0].Items[0].Books[0], shelves[0].Items[1].Books[0]
+		if first.ID != "auto" || first.Width != 55 || first.SourcePages == nil || *first.SourcePages != 900 {
+			t.Fatalf("automatic dimensions = %+v, want width 55 based on 900 pages", first)
+		}
+		if second.ID != "manual" || second.Width != 24 || !second.ManualWidth {
+			t.Fatalf("manual dimensions = %+v, want manual width 24", second)
+		}
+		if bookshelf.ParseBookshelfStruct(layout) == nil {
+			t.Fatal("reconciled layout must parse")
+		}
+	})
+
+	t.Run("adds a bookcase when the last shelf is full", func(t *testing.T) {
+		layout := bookshelf.EmptyBookshelf()
+		layout.Bookcases[0].Shelves[2].Items = []bookshelf.ShelfItem{bookItem("existing", 300)}
+		pages := 875
+		layout, _, _ = bookshelf.ReconcileBookshelf(layout, []bookshelf.ShelfCatalogBook{
+			{ID: "existing"}, {ID: "new", Pages: &pages},
+		})
+		if len(layout.Bookcases) != 2 {
+			t.Fatalf("bookcases = %d, want 2", len(layout.Bookcases))
+		}
+		items := layout.Bookcases[0].Shelves[2].Items
+		if len(items) != 1 || items[0].X != 300 {
+			t.Fatalf("existing items = %+v, want existing book at x=300", items)
+		}
+		items = layout.Bookcases[1].Shelves[0].Items
+		if len(items) != 1 || items[0].Books[0].ID != "new" {
+			t.Fatalf("new items = %+v, want new book on the first shelf", items)
+		}
+	})
+}
+
 func TestUnifiedBookshelfLayoutsOnDemandAndConcurrency(t *testing.T) {
 	env := newTestEnv(t)
 	a := env.signUp("Alice", "alice@example.invalid")

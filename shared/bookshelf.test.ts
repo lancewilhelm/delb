@@ -8,7 +8,6 @@ import {
   minimumBookcaseWidth,
   planShelfDrop,
   parseBookshelf,
-  reconcileBookshelf,
   shiftStackBook,
   type ShelfBook,
   type ShelfItem,
@@ -85,96 +84,6 @@ describe('personal bookshelf', () => {
     ];
     assert.equal(minimumShelfHeight(shelf), 179);
   });
-  it('preserves gaps when access is lost and appends restored books', () => {
-    const data = emptyBookshelf();
-    const shelf = data.bookcases[0]!.shelves[0]!;
-    shelf.items = [item('a', 2), item('b', 100), item('c', 200)];
-    const removed = reconcileBookshelf(data, [{ id: 'a' }, { id: 'c' }]);
-    assert.deepEqual(
-      removed.bookshelf.bookcases[0]!.shelves[0]!.items.map((i) => i.x),
-      [2, 200],
-    );
-    const returned = reconcileBookshelf(removed.bookshelf, [
-      { id: 'a' },
-      { id: 'b' },
-      { id: 'c' },
-    ]);
-    assert.deepEqual(
-      returned.bookshelf.bookcases[0]!.shelves.flatMap((s) =>
-        s.items.map((i) => i.books[0]!.id),
-      ),
-      ['a', 'c', 'b'],
-    );
-  });
-  it('updates automatic thickness only if it fits, and keeps manual dimensions', () => {
-    const data = emptyBookshelf();
-    const shelf = data.bookcases[0]!.shelves[0]!;
-    shelf.items = [item('a', 2), item('b', 32), item('c', 180)];
-    shelf.items[2]!.books[0]!.manualWidth = true;
-    const result = reconcileBookshelf(data, [
-      { id: 'a', pages: 800 },
-      { id: 'b' },
-      { id: 'c', pages: 800 },
-    ]);
-    assert.equal(
-      result.bookshelf.bookcases[0]!.shelves[0]!.items[0]!.books[0]!.width,
-      30,
-    );
-    assert.deepEqual(result.needsAdjustment, ['a']);
-    assert.equal(
-      result.bookshelf.bookcases[0]!.shelves[0]!.items[2]!.books[0]!.width,
-      30,
-    );
-  });
-  it('fills the existing empty shelves in order for a new bookshelf', () => {
-    const result = reconcileBookshelf(emptyBookshelf(), [{ id: 'first' }]);
-    assert.equal(
-      result.bookshelf.bookcases[0]!.shelves[0]!.items[0]!.books[0]!.id,
-      'first',
-    );
-    assert.equal(result.bookshelf.bookcases[0]!.shelves[2]!.items.length, 0);
-  });
-  it('updates stale automatic dimensions before placing an unshelved book', () => {
-    const dimensions = {
-      width: 24,
-      height: 200,
-      manualWidth: false,
-      manualHeight: false,
-      sourcePages: 100,
-    };
-    const result = reconcileBookshelf(emptyBookshelf(), [
-      { id: 'auto', pages: 900, dimensions },
-      {
-        id: 'manual',
-        pages: 900,
-        dimensions: { ...dimensions, manualWidth: true },
-      },
-    ]);
-    const books = result.bookshelf.bookcases[0]!.shelves[0]!.items.map(
-      (entry) => entry.books[0]!,
-    );
-    assert.equal(books[0]!.width, 55);
-    assert.equal(books[0]!.sourcePages, 900);
-    assert.equal(books[1]!.width, 24);
-    assert.equal(books[1]!.manualWidth, true);
-    assert.ok(parseBookshelf(result.bookshelf));
-  });
-  it('adds new shelves for books that do not fit, without disturbing prior positions', () => {
-    const data = emptyBookshelf();
-    const shelf = data.bookcases[0]!.shelves.at(-1)!;
-    shelf.items = [item('a', 300, 30)];
-    const result = reconcileBookshelf(data, [
-      { id: 'a' },
-      { id: 'b', pages: 875 },
-    ]);
-    assert.equal(result.bookshelf.bookcases.length, 2);
-    assert.equal(result.bookshelf.bookcases[0]!.shelves[2]!.items[0]!.x, 300);
-    assert.equal(
-      result.bookshelf.bookcases[1]!.shelves[0]!.items[0]!.books[0]!.id,
-      'b',
-    );
-  });
-
   it('converts older individual widths into one safe bookcase width', () => {
     const data = emptyBookshelf();
     const old = JSON.parse(JSON.stringify(data));

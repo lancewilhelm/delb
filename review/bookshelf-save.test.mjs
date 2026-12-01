@@ -3,11 +3,41 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
 import { ref, toRaw } from 'vue';
-import {
-  BOOKSHELF_MAX_BOOKS,
-  parseBookshelf,
-  reconcileBookshelf,
-} from '../shared/bookshelf.ts';
+import { parseBookshelf } from '../shared/bookshelf.ts';
+
+const bookcase = (id, items = []) => ({
+  id,
+  width: 340,
+  shelves: [
+    { id: `${id}-first`, height: 245, items },
+    { id: `${id}-second`, height: 245, items: [] },
+  ],
+});
+
+function snapshotWithBook(bookId, order = ['first', 'second']) {
+  const item = {
+    x: 2,
+    horizontal: false,
+    books: [
+      {
+        id: bookId,
+        width: 30,
+        height: 200,
+        manualWidth: false,
+        manualHeight: false,
+        sourcePages: null,
+      },
+    ],
+  };
+  return {
+    books: [{ id: bookId }],
+    arrangement: {
+      bookcases: order.map((id, index) =>
+        bookcase(id, index === 0 ? [item] : []),
+      ),
+    },
+  };
+}
 
 async function shelfEditor() {
   const raw = await readFile('app/components/Books/BookshelfView.vue', 'utf8');
@@ -37,14 +67,6 @@ async function shelfEditor() {
     )
     .map((item) => item.getText(ast))
     .join('\n');
-  const bookcase = (id) => ({
-    id,
-    width: 340,
-    shelves: [
-      { id: `${id}-first`, height: 245, items: [] },
-      { id: `${id}-second`, height: 245, items: [] },
-    ],
-  });
   const arrangement = ref({
     bookcases: [bookcase('first'), bookcase('second')],
   });
@@ -52,17 +74,17 @@ async function shelfEditor() {
   let serverArrangement = structuredClone(toRaw(arrangement.value));
   let serverRevision = 1;
   let beforeSave = async () => {};
-  let fetchCatalog = async () => [];
+  let fetchCatalog = async () => ({
+    books: [],
+    arrangement: serverArrangement,
+  });
   const state = {
     arrangement,
     toRaw,
     parseBookshelf,
-    reconcileBookshelf,
-    BOOKSHELF_MAX_BOOKS,
     loading: ref(false),
     catalog: ref([]),
     adjustments: ref([]),
-    fetchAll: () => fetchCatalog(),
     loadMatches: async () => {},
     primeBookPreviews: () => {},
     errorText: (error) =>
@@ -87,16 +109,13 @@ async function shelfEditor() {
       ),
     $fetch: async (_url, options) => {
       if (!options) {
-        const books = await fetchCatalog();
-        if (books.length > BOOKSHELF_MAX_BOOKS)
-          throw new Error('Bookshelf supports up to 20,000 books.');
+        const snapshot = await fetchCatalog();
         return {
           revision: serverRevision,
           token: 'token',
-          books,
           canEdit: true,
           adjustments: [],
-          arrangement: reconcileBookshelf(serverArrangement, books).bookshelf,
+          ...snapshot,
         };
       }
       const parsed = parseBookshelf(options.body.arrangement);
@@ -133,7 +152,7 @@ test('a refresh retries after edits made while its request is pending', async ()
   let requests = 0;
   setFetchCatalog(() => {
     if (++requests > 1)
-      return Promise.resolve([{ id: 'new-book', pages: 240 }]);
+      return Promise.resolve(snapshotWithBook('new-book', ['second', 'first']));
     return new Promise((resolve) => {
       resolveCatalog = resolve;
     });
@@ -141,7 +160,7 @@ test('a refresh retries after edits made while its request is pending', async ()
   const refresh = actions.refreshCatalog();
   actions.moveBookcase('first', null);
   await new Promise(setImmediate);
-  resolveCatalog([{ id: 'new-book', pages: 240 }]);
+  resolveCatalog(snapshotWithBook('new-book'));
   await refresh;
   await new Promise(setImmediate);
   const latest = payloads.at(-1);
@@ -171,7 +190,7 @@ test('a refresh requested during a save runs after the save and keeps the edit',
   setBeforeSave(() => pending.promise);
   setFetchCatalog(async () => {
     reads++;
-    return [{ id: 'added' }];
+    return snapshotWithBook('added', ['second', 'first']);
   });
   actions.moveBookcase('first', null);
   await actions.refreshCatalog();
@@ -190,9 +209,9 @@ test('a refresh requested during a save runs after the save and keeps the edit',
 
 test('an oversized catalog is reported without replacing or saving the current arrangement', async () => {
   const { actions, state, payloads, setFetchCatalog } = await shelfEditor();
-  setFetchCatalog(async () =>
-    Array(BOOKSHELF_MAX_BOOKS + 1).fill({ id: 'book' }),
-  );
+  setFetchCatalog(async () => {
+    throw new Error('Bookshelf supports up to 20,000 books.');
+  });
   await actions.refreshCatalog();
   assert.match(state.notice.value, /supports up to 20,000 books/);
   assert.deepEqual(
@@ -210,9 +229,9 @@ test('an older catalog response cannot overwrite a newer refresh', async () => {
   setFetchCatalog(() => (++count === 1 ? older.promise : newer.promise));
   const first = actions.refreshCatalog();
   const second = actions.refreshCatalog();
-  newer.resolve([{ id: 'newer' }]);
+  newer.resolve(snapshotWithBook('newer'));
   await second;
-  older.resolve([{ id: 'older' }]);
+  older.resolve(snapshotWithBook('older'));
   await first;
   assert.deepEqual(
     state.catalog.value.map((book) => book.id),

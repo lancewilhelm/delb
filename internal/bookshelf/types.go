@@ -641,7 +641,7 @@ func ParseBookshelfValue(root any) *Bookshelf {
 	return result
 }
 
-// ReconcileBookshelf mirrors shared/bookshelf.ts reconcileBookshelf.
+// ReconcileBookshelf updates a saved library layout for the visible catalog.
 func ReconcileBookshelf(value *Bookshelf, catalog []ShelfCatalogBook) (bookshelf *Bookshelf, needsAdjustment []string, changed bool) {
 	bs := CloneBookshelf(value)
 	visible := make(map[string]ShelfCatalogBook, len(catalog))
