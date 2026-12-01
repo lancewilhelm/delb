@@ -175,19 +175,7 @@ func visiblePersonalShelfBooks(ctx context.Context, q library.Queryable, userID,
 			names = []string{}
 		}
 		r.AuthorNames = names
-		if dimW.Valid && dimH.Valid && dimManualW.Valid && dimManualH.Valid {
-			d := &BookDimensions{
-				Width:        int(dimW.Int64),
-				Height:       int(dimH.Int64),
-				ManualWidth:  dimManualW.Int64 != 0,
-				ManualHeight: dimManualH.Int64 != 0,
-			}
-			if dimSrcPages.Valid {
-				v := int(dimSrcPages.Int64)
-				d.SourcePages = &v
-			}
-			r.Dimensions = d
-		}
+		r.Dimensions = dimensionsFromColumns(dimW, dimH, dimManualW, dimManualH, dimSrcPages)
 		out = append(out, r)
 	}
 	return out, rows.Err()
