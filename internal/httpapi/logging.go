@@ -143,7 +143,7 @@ func RecoveryMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 				}
 				logger.ErrorContext(r.Context(), "http panic recovered",
 					"method", r.Method,
-					"path", r.URL.Path,
+					"path", logging.SanitizePath(r.URL.Path),
 					"panic", fmt.Sprint(rec),
 					"stack", string(stack),
 				)
@@ -187,7 +187,7 @@ func AccessLogMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 
 			attrs := []slog.Attr{
 				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
+				slog.String("path", logging.SanitizePath(r.URL.Path)),
 				slog.Int("status", sr.status),
 				slog.Float64("durationMs", durationMs),
 				slog.Int64("bytes", sr.bytes),

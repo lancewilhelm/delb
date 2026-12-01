@@ -68,7 +68,7 @@ A temporary link gives anyone who has it read-only access to one book, with no s
 
 A link is live when `revoked_at` is null, `expires_at` is in the future, and its creator can still see the book through `visible_books`. A link therefore never grants more than its creator can see. Any change that hides the book from its creator, such as a new block rule or a demotion from Admin to an account with rules, ends it. Deleting the book or the creator's account deletes the row.
 
-[`resolveShareToken`](../../../internal/books/share_links.go) is the only gate for the public endpoints. It returns the same 404 for an unknown, expired, revoked, or otherwise dead token. Public responses set `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`. They contain catalog facts only: no reading data, no edit capabilities, and no internal IDs except file IDs.
+[`resolveShareToken`](../../../internal/books/share_links.go) is the only gate for the public endpoints. It returns the same 404 for an unknown, expired, revoked, or otherwise dead token. Public responses set `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`, and the access log writes `[REDACTED]` in place of the token. They contain catalog facts only: no reading data, no edit capabilities, and no internal IDs except file IDs.
 
 | Endpoint                                           | Responsibility                                                                                                                     |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

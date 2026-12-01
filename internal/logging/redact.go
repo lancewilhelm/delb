@@ -117,6 +117,24 @@ func SanitizeString(s string) string {
 	return out
 }
 
+// sharedLinkPrefixes start the paths whose next segment is a temporary link's
+// token: the web page and the public API.
+var sharedLinkPrefixes = []string{"/s/", "/api/shared/"}
+
+// SanitizePath redacts the token of a temporary link from a request path.
+func SanitizePath(p string) string {
+	for _, prefix := range sharedLinkPrefixes {
+		if rest, ok := strings.CutPrefix(p, prefix); ok && rest != "" {
+			_, tail, _ := strings.Cut(rest, "/")
+			if tail != "" {
+				tail = "/" + tail
+			}
+			return prefix + RedactedPlaceholder + tail
+		}
+	}
+	return p
+}
+
 // SanitizeQuery parses a raw URL query string and redacts values of sensitive
 // query parameters (e.g. token, key, secret, password, api_key, auth, code).
 func SanitizeQuery(rawQuery string) string {
