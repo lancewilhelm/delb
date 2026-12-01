@@ -65,7 +65,7 @@ func (e *readingEnv) statusCode(method, path string) int {
 func (e *readingEnv) newReader(name, email string) *readingEnv {
 	e.t.Helper()
 	jar, _ := cookiejar.New(nil)
-	other := &readingEnv{t: e.t, srv: e.srv, client: &http.Client{Jar: jar}, db: e.db}
+	other := &readingEnv{t: e.t, srv: e.srv, client: &http.Client{Jar: jar}, db: e.db, lib: e.lib}
 	other.do(http.MethodPost, "/api/auth/sign-up/email", map[string]any{
 		"name": name, "email": email, "password": "StrongPassword123!",
 	}, nil)

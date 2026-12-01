@@ -120,6 +120,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/books/{id}/files", reqSess(s.handleBookFileUpload))
 	mux.HandleFunc("PUT /api/books/{id}/files/{fileId}", reqSess(s.handleBookFileUpload))
 	mux.HandleFunc("GET /api/books/{id}/files", reqSess(s.handleListBookFiles))
+	s.registerShareLinkRoutes(mux, reqSess)
 
 	// Bulk operations
 	mux.HandleFunc("POST /api/books/bulk/copies", reqSess(s.handleBulkCopies))

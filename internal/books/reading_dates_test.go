@@ -28,6 +28,7 @@ type readingEnv struct {
 	srv    *httptest.Server
 	client *http.Client
 	db     *sql.DB
+	lib    string
 }
 
 func newReadingEnv(t *testing.T) *readingEnv {
@@ -52,7 +53,7 @@ func newReadingEnv(t *testing.T) *readingEnv {
 	}))
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
-	e := &readingEnv{t: t, srv: srv, client: &http.Client{Jar: jar}, db: opened.DB}
+	e := &readingEnv{t: t, srv: srv, client: &http.Client{Jar: jar}, db: opened.DB, lib: libDir}
 	e.do(http.MethodPost, "/api/auth/sign-up/email", map[string]any{
 		"name": "Reader", "email": "dates@example.test", "password": "StrongPassword123!",
 	}, nil)
