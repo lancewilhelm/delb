@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import SettingsKindleGmail, {
-  type GmailStatus,
-} from '~/components/Settings/SettingsKindleGmail.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 
 type KindleAvailability = {
+  available: boolean;
   maxAttachmentBytes: number;
   sender: '' | 'gmail' | 'smtp';
-  gmail?: GmailStatus;
+  senderAddress: string;
 };
+
+const amazonSettings =
+  'https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H';
 
 const userSettings = useUserSettingsStore();
 const email = ref(userSettings.settings.kindleEmail);
@@ -20,6 +21,7 @@ const loadFailed = ref(false);
 const saving = ref(false);
 const error = ref('');
 const saved = ref(false);
+const copied = ref(false);
 
 watch(
   () => userSettings.settings.kindleEmail,
@@ -38,6 +40,16 @@ async function load() {
 }
 
 onMounted(load);
+
+async function copySender() {
+  if (!kindle.value) return;
+  try {
+    await navigator.clipboard.writeText(kindle.value.senderAddress);
+    copied.value = true;
+  } catch {
+    error.value = 'Select and copy the sender address.';
+  }
+}
 
 async function save() {
   error.value = '';
@@ -68,19 +80,26 @@ async function save() {
         Delb could not check Send to Kindle availability.
       </p>
       <template v-else-if="kindle">
-        <p v-if="kindle.sender === 'gmail'">
-          Delb sends your books from
-          <strong>{{ kindle.gmail?.address }}</strong> through Gmail.
+        <p v-if="kindle.available" class="flex flex-wrap items-center gap-2">
+          <span>
+            Approve <strong>{{ kindle.senderAddress }}</strong> in
+            <a
+              :href="amazonSettings"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="underline"
+              >Amazon’s Personal Document Settings</a
+            >. Delb sends your books from that address.
+          </span>
+          <button
+            type="button"
+            class="px-3 py-1 rounded-md border border-(--contrast-border-color)"
+            @click="copySender"
+          >
+            {{ copied ? 'Copied' : 'Copy' }}
+          </button>
         </p>
-        <p v-else-if="kindle.sender === 'smtp'">
-          Delb sends your books through your Delb host’s mail server. Add the
-          host’s sender address to your approved list in Amazon’s Personal
-          Document Settings, or connect your own Gmail below.
-        </p>
-        <p v-else>
-          To use Send to Kindle, connect your Gmail below, or ask your Delb host
-          to set up email delivery.
-        </p>
+        <p v-else>Ask a Delb admin to set up Send to Kindle.</p>
         <form class="flex flex-col gap-3" @submit.prevent="save">
           <p>
             Find your Kindle address in Amazon’s Personal Document Settings.
@@ -107,11 +126,6 @@ async function save() {
           <p v-if="saved" role="status">Kindle email saved.</p>
           <p v-if="error" role="alert">{{ error }}</p>
         </form>
-        <SettingsKindleGmail
-          v-if="kindle.gmail"
-          :status="kindle.gmail"
-          @changed="load"
-        />
       </template>
     </div>
   </SettingsUIGroup>

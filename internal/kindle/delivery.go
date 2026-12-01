@@ -20,8 +20,11 @@ var (
 )
 
 // Sender delivers book files to Kindle addresses and nothing else. The
-// host's SMTP relay and a reader's Gmail account implement it.
+// host's SMTP relay and the admin's Gmail account implement it.
 type Sender interface {
+	// From is the address that readers approve in Amazon's Personal
+	// Document Settings.
+	From() string
 	MaxAttachmentBytes() int64
 	Send(ctx context.Context, delivery Delivery) error
 }

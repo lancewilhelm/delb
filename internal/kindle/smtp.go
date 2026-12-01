@@ -76,6 +76,8 @@ func SupportedFormat(format string) bool {
 
 func (s *SMTP) MaxAttachmentBytes() int64 { return s.maxBytes }
 
+func (s *SMTP) From() string { return s.from }
+
 func (s *SMTP) Send(ctx context.Context, delivery Delivery) error {
 	if !ValidAddress(delivery.To) {
 		return ErrNotKindle

@@ -78,9 +78,9 @@ type kindleFile struct {
 }
 
 type kindleSendForm struct {
-	Enabled    bool
-	URL, Email string
-	Files      []kindleFile
+	Enabled            bool
+	URL, Email, Sender string
+	Files              []kindleFile
 }
 
 // kindleOption is one choice in a form, with the reader's current value marked.
@@ -493,11 +493,12 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 		}
 	}
 	if len(send.Files) > 0 {
-		sender, _, err := s.kindleSender(ctx, userID)
+		sender, _, err := s.kindleSender(ctx)
 		if err != nil {
 			return "", nil, err
 		}
 		if send.Enabled = sender != nil; send.Enabled {
+			send.Sender = sender.From()
 			if send.Email, err = s.savedKindleEmail(ctx, userID); err != nil {
 				return "", nil, err
 			}

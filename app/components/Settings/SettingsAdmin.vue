@@ -2,6 +2,7 @@
 import { computed, type Component } from 'vue';
 import { useRoute } from 'vue-router';
 import SettingsAdminDropbox from '~/components/Settings/SettingsAdminDropbox.vue';
+import SettingsAdminKindle from '~/components/Settings/SettingsAdminKindle.vue';
 import SettingsAdminLibrary from '~/components/Settings/SettingsAdminLibrary.vue';
 import SettingsAdminLogs from '~/components/Settings/SettingsAdminLogs.vue';
 import SettingsAdminMetadata from '~/components/Settings/SettingsAdminMetadata.vue';
@@ -50,6 +51,12 @@ const tabs: Record<string, Tab> = {
     component: SettingsAdminSpines,
     icon: 'lucide:sparkles',
     path: '/settings/admin/spines',
+  },
+  kindle: {
+    name: 'Kindle',
+    component: SettingsAdminKindle,
+    icon: 'lucide:send',
+    path: '/settings/admin/kindle',
   },
   users: {
     name: 'Users',

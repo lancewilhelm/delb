@@ -18,7 +18,7 @@ import (
 
 const (
 	kindleAccepted      = "The mail server accepted the book. Sync your Kindle to check for delivery."
-	kindleNotConfigured = "Send to Kindle is not set up. Connect Gmail in the full app under Settings → Connections → Kindle, or ask your Delb host to configure email delivery"
+	kindleNotConfigured = "Ask a Delb admin to set up Send to Kindle"
 )
 
 type kindleDelivery struct {
@@ -68,7 +68,7 @@ func (s *Service) savedKindleEmail(ctx context.Context, userID string) (string, 
 }
 
 func (s *Service) sendToKindle(ctx context.Context, userID, bookID string, input kindleDelivery) error {
-	sender, _, err := s.kindleSender(ctx, userID)
+	sender, _, err := s.kindleSender(ctx)
 	if err != nil {
 		return err
 	}
@@ -146,11 +146,11 @@ func (s *Service) sendToKindle(ctx context.Context, userID, bookID string, input
 	case errors.Is(err, kindle.ErrBusy):
 		return httpapi.NewError(http.StatusTooManyRequests, "Kindle mail delivery is busy. Try again in a moment")
 	case errors.Is(err, kindle.ErrGmailReconnect):
-		return httpapi.NewError(http.StatusConflict, "Gmail access expired or was revoked. Reconnect Gmail in Settings → Connections → Kindle")
+		return httpapi.NewError(http.StatusConflict, "Gmail access for Send to Kindle expired or was revoked. Ask a Delb admin to reconnect Gmail")
 	case errors.Is(err, kindle.ErrGmailScope):
-		return httpapi.NewError(http.StatusConflict, "Google reported access beyond sending email, so Delb revoked it and removed the connection. Connect Gmail again with only the gmail.send scope")
+		return httpapi.NewError(http.StatusConflict, "Google reported access beyond sending email, so Delb revoked it and removed the Gmail connection. Ask a Delb admin to connect Gmail again")
 	case errors.Is(err, kindle.ErrGmailRejected):
-		return httpapi.NewError(http.StatusBadGateway, "Gmail refused the book. Check that the Gmail address in Kindle settings is the account that you connected")
+		return httpapi.NewError(http.StatusBadGateway, "Gmail refused the book. Ask a Delb admin to check the Gmail connection")
 	default:
 		s.logger.WarnContext(ctx, "Kindle mail delivery failed", "error", err, "bookId", bookID)
 		return httpapi.NewError(http.StatusBadGateway, "Could not confirm that the mail server accepted the book. Check your Kindle library before trying again")

@@ -37,47 +37,50 @@ Scroll continuously between pages, use the page controls to jump, and use the pl
 
 ## Send a book to Kindle
 
-Delb sends books to your Kindle by email. It sends from your own Gmail account when you connect one. Otherwise it uses the mail relay that your Delb host configured, if there is one.
+Delb sends books to your Kindle by email. An admin sets up one sender for the whole server: a Gmail account that the admin connects in Delb, or a mail relay that the Delb host configures. Every reader's books come from that sender's address.
 
 1. Find your device's Send to Kindle email under **Manage Your Content and Devices → Preferences → Personal Document Settings** in Amazon.
 2. In Delb, open **Settings → Connections → Kindle** and save your device's email address.
-3. Choose a sender:
-   - To send from your Gmail, follow [Connect Gmail](#connect-gmail).
-   - To use your host's relay, add the sender address that your Delb host gives you to Amazon's **Approved Personal Document E-mail List**. The host needs to [configure a mail relay](../hosting/README.md#send-to-kindle) first.
+3. The same page shows the address that Delb sends from. Select **Copy**, and add that address to the **Approved Personal Document E-mail List** in Amazon's Personal Document Settings. See [Amazon's instructions](https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H). If the page says **Ask a Delb admin to set up Send to Kindle**, no sender is set up yet.
 4. Open a book with an EPUB or PDF and select **Send to Kindle**. Choose the file and confirm the address.
 5. When Delb says that the mail server accepted the book, connect your Kindle to Wi-Fi and sync. Amazon can take time to process the file and may email you if it needs confirmation.
 
 Gmail sends files up to 23 MiB. The host's relay has its own limit, which the **Send to Kindle** dialog shows. For larger files, download the EPUB or PDF on a phone or computer and upload it through [Amazon Send to Kindle](https://www.amazon.com/sendtokindle).
 
-### Connect Gmail
+Earlier versions of Delb let each reader connect their own Gmail account. This upgrade removes those connections from Delb. Any active grants stay in Google until you revoke them. If you connected your Gmail before, remove Delb on [Google's third-party apps and services page](https://myaccount.google.com/connections).
 
-You create your own Google sign-in for Delb in a free Google Cloud project. Delb then asks Google for one permission, `gmail.send`, and nothing else.
+### Set up Gmail sending (admins)
+
+An admin connects one Gmail account in **Settings → Admin → Kindle**, and Delb sends every reader's Kindle deliveries from it. You create the Google sign-in yourself in a free Google Cloud project. Delb then asks Google for one permission, `gmail.send`, and nothing else.
 
 Before you connect, know these things:
 
-- Google's `gmail.send` permission lets an app send any email as you.
-- Delb asks for that permission alone. It can't read your mail, and it uses the permission only to send the books that you choose to your Kindle address.
-- Delb stores your client secret and Gmail token encrypted on the Delb server. Anyone who runs the server and holds its secret key could use them.
-- You can revoke access at any time with **Disconnect Gmail** in Delb, or on [Google's third-party apps and services page](https://myaccount.google.com/connections).
+- Google's `gmail.send` permission lets an app send any email as the account that you connect. Delb asks for that permission alone, so it can't read the account's mail.
+- Delb uses the account only to send books that readers choose to their own Kindle addresses.
+- Every reader's deliveries come from this one address. Create a Gmail account just for Delb deliveries instead of connecting your personal account.
+- A personal Gmail account can send about 500 emails a day, and each book counts as one email. See [Gmail sending limits](https://support.google.com/mail/answer/22839).
+- Delb stores the client secret and Gmail token encrypted on the Delb server. Anyone who runs the server and holds its secret key could use them.
+- You can revoke access at any time with **Disconnect Gmail** in Delb, or on [Google's third-party apps and services page](https://myaccount.google.com/connections) while you are signed in to the connected account.
 - Delb isn't affiliated with Google or Amazon.
 
 To connect Gmail:
 
 1. [Create a Google Cloud project](https://console.cloud.google.com/projectcreate).
 2. In that project, [enable the Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com).
-3. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), set up the consent screen with the user type **External**. Add your Gmail address as a test user.
-4. On the [Audience page](https://console.cloud.google.com/auth/audience), select **Publish app** so that the publishing status is **In production**. While the status is **Testing**, Google ends the connection after 7 days. In production, Google shows an "unverified app" warning when you connect. That warning is expected for an app that only you use.
+3. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), set up the consent screen with the user type **External**. Add the Gmail address that you will connect as a test user.
+4. On the [Audience page](https://console.cloud.google.com/auth/audience), select **Publish app** so that the publishing status is **In production**. While the status is **Testing**, Google ends the connection after 7 days. In production, Google shows an "unverified app" warning when you connect. That warning is expected for an app that only this server uses.
 5. On the [Data access page](https://console.cloud.google.com/auth/scopes), add only the `https://www.googleapis.com/auth/gmail.send` scope.
-6. On the [Clients page](https://console.cloud.google.com/auth/clients), create a client with the application type **Web application**. Under **Authorized redirect URIs**, add the address that Delb shows in **Settings → Connections → Kindle**. Select **Copy** in Delb to copy it.
-7. In Delb, enter your Gmail address, the client ID, and the client secret. Select **Connect Gmail**.
+6. On the [Clients page](https://console.cloud.google.com/auth/clients), create a client with the application type **Web application**. Under **Authorized redirect URIs**, add the address that Delb shows in **Settings → Admin → Kindle**. Select **Copy** in Delb to copy it.
+7. In Delb, enter the Gmail address, the client ID, and the client secret. Select **Connect Gmail**.
 8. Sign in to Google with the same Gmail account. On the unverified app warning, select **Advanced** and continue. Allow Delb to send email.
-9. In Amazon's Personal Document Settings, add your Gmail address to the **Approved Personal Document E-mail List**. See [Amazon's instructions](https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H).
 
-Delb returns you to **Settings → Connections → Kindle**, which shows **Connected as** your Gmail address. Gmail sends from the account that you signed in with, so enter that account's address in Delb.
+Delb returns you to **Settings → Admin → Kindle**, which shows **Connected as** the Gmail address. Gmail sends from the account that you signed in with, so enter that account's address in Delb. Readers then see the address under **Settings → Connections → Kindle** and approve it in Amazon.
 
-If Google grants any permission besides `gmail.send`, Delb refuses the connection and saves nothing. Remove the extra scopes from your Google Cloud project and connect again. If Delb later says that Gmail access expired or was revoked, select **Reconnect Gmail**. Leave the client secret empty to reuse the saved one.
+If the host also configured an SMTP relay, Delb sends through Gmail while it is connected and returns to the relay after you disconnect Gmail. The Kindle tab says when a relay is configured.
 
-To stop sending from Gmail, select **Disconnect Gmail**. Delb asks Google to revoke its access and deletes your saved client secret and token. Deleting your Delb account deletes them too.
+If Google grants any permission besides `gmail.send`, Delb revokes it, refuses the connection, and saves nothing. Remove the extra scopes from your Google Cloud project and connect again. If readers report that Gmail access expired or was revoked, select **Reconnect Gmail**. Leave the client secret empty to reuse the saved one.
+
+To stop sending from Gmail or change the Gmail address or client ID, select **Disconnect Gmail**. Delb asks Google to revoke its access and deletes the saved client secret and token. The connection belongs to the server, so it stays in place when the admin who connected it is deleted.
 
 ### Use the Kindle browser
 

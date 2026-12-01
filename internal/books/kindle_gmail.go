@@ -10,13 +10,27 @@ import (
 	"github.com/lancewilhelm/delb/internal/kindle"
 )
 
-const gmailCallbackPath = "/api/kindle/gmail/callback"
+const (
+	gmailAdminPath    = "/api/settings/admin/kindle-gmail"
+	gmailCallbackPath = gmailAdminPath + "/callback"
+)
 
-// kindleSender picks the reader's sender: their connected Gmail first, then
-// the host's SMTP relay. It returns nil when neither is available.
-func (s *Service) kindleSender(ctx context.Context, userID string) (kindle.Sender, string, error) {
+func (s *Service) registerKindleGmailRoutes(mux *http.ServeMux) {
+	reqAdmin := func(h http.HandlerFunc) http.HandlerFunc {
+		return httpapi.RequireAdminFunc(s.auth, s.logger, h)
+	}
+	mux.HandleFunc("GET "+gmailAdminPath, reqAdmin(s.handleGmailStatus))
+	mux.HandleFunc("POST "+gmailAdminPath, reqAdmin(s.handleGmailConnect))
+	mux.HandleFunc("DELETE "+gmailAdminPath, reqAdmin(s.handleGmailDisconnect))
+	mux.HandleFunc("GET "+gmailCallbackPath, reqAdmin(s.handleGmailCallback))
+}
+
+// kindleSender picks the server's sender for one delivery: the admin's Gmail
+// first, because an admin chose it at runtime, then the host's SMTP relay. It
+// returns nil when neither is set up.
+func (s *Service) kindleSender(ctx context.Context) (kindle.Sender, string, error) {
 	if s.kindleGmail != nil {
-		sender, err := s.kindleGmail.Sender(ctx, userID)
+		sender, err := s.kindleGmail.Sender(ctx)
 		if err != nil {
 			return nil, "", err
 		}
@@ -30,32 +44,50 @@ func (s *Service) kindleSender(ctx context.Context, userID string) (kindle.Sende
 	return nil, "", nil
 }
 
-type gmailSettings struct {
-	kindle.GmailStatus
-	RedirectURI string `json:"redirectUri"`
-}
-
+// handleKindleAvailability tells a signed-in reader whether Send to Kindle
+// works and which address to approve in Amazon.
 func (s *Service) handleKindleAvailability(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	userID := httpapi.SessionFromContext(r.Context()).User.ID
-	sender, name, err := s.kindleSender(r.Context(), userID)
+	sender, kind, err := s.kindleSender(r.Context())
 	if err != nil {
 		s.writeErr(w, "check Kindle senders failed", err)
 		return
 	}
-	body := map[string]any{"maxAttachmentBytes": int64(0), "sender": name}
+	body := map[string]any{"available": sender != nil, "maxAttachmentBytes": int64(0), "sender": kind, "senderAddress": ""}
 	if sender != nil {
 		body["maxAttachmentBytes"] = sender.MaxAttachmentBytes()
-	}
-	if s.kindleGmail != nil {
-		status, err := s.kindleGmail.Status(r.Context(), userID)
-		if err != nil {
-			s.writeErr(w, "read Gmail connection failed", err)
-			return
-		}
-		body["gmail"] = gmailSettings{GmailStatus: status, RedirectURI: s.auth.PublicOrigin(r) + gmailCallbackPath}
+		body["senderAddress"] = sender.From()
 	}
 	httpapi.WriteJSON(w, http.StatusOK, body)
+}
+
+type gmailAdminStatus struct {
+	kindle.GmailStatus
+	RedirectURI    string `json:"redirectUri"`
+	SMTPConfigured bool   `json:"smtpConfigured"`
+}
+
+func (s *Service) handleGmailStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if s.kindleGmail == nil {
+		httpapi.WriteError(w, http.StatusNotFound, "Gmail delivery is not available")
+		return
+	}
+	status, err := s.kindleGmail.Status(r.Context())
+	if err != nil {
+		s.writeErr(w, "read Gmail connection failed", err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, gmailAdminStatus{
+		GmailStatus:    status,
+		RedirectURI:    s.auth.PublicOrigin(r) + gmailCallbackPath,
+		SMTPConfigured: s.kindleSMTP != nil,
+	})
+}
+
+func adminOf(r *http.Request) kindle.Admin {
+	swu := httpapi.SessionFromContext(r.Context())
+	return kindle.Admin{UserID: swu.User.ID, SessionID: swu.Session.ID}
 }
 
 func (s *Service) handleGmailConnect(w http.ResponseWriter, r *http.Request) {
@@ -76,8 +108,7 @@ func (s *Service) handleGmailConnect(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
-	swu := httpapi.SessionFromContext(r.Context())
-	authURL, err := s.kindleGmail.Start(r.Context(), swu.User.ID, swu.Session.ID, s.auth.PublicOrigin(r)+gmailCallbackPath, input)
+	authURL, err := s.kindleGmail.Start(r.Context(), adminOf(r), s.auth.PublicOrigin(r)+gmailCallbackPath, input)
 	var invalid kindle.GmailInputError
 	switch {
 	case errors.As(err, &invalid):
@@ -92,15 +123,14 @@ func (s *Service) handleGmailConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleGmailCallback finishes the sign-in that Google redirects back to and
-// returns the reader to Kindle settings with the outcome.
+// returns the admin to the Kindle admin settings with the outcome.
 func (s *Service) handleGmailCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	outcome := "expired"
-	swu, err := s.auth.Authenticate(w, r)
-	if err == nil && swu != nil && s.kindleGmail != nil {
+	if s.kindleGmail != nil {
 		query := r.URL.Query()
-		err = s.kindleGmail.Finish(r.Context(), swu.User.ID, swu.Session.ID, query.Get("state"), query.Get("code"))
+		err := s.kindleGmail.Finish(r.Context(), adminOf(r), query.Get("state"), query.Get("code"))
 		switch {
 		case err == nil:
 			outcome = "connected"
@@ -115,7 +145,7 @@ func (s *Service) handleGmailCallback(w http.ResponseWriter, r *http.Request) {
 			s.logger.WarnContext(r.Context(), "Gmail connection failed", "error", err)
 		}
 	}
-	http.Redirect(w, r, "/settings/connections?gmail="+outcome, http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/admin/kindle?gmail="+outcome, http.StatusSeeOther)
 }
 
 func (s *Service) handleGmailDisconnect(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +157,7 @@ func (s *Service) handleGmailDisconnect(w http.ResponseWriter, r *http.Request) 
 		httpapi.WriteError(w, http.StatusNotFound, "Gmail delivery is not available")
 		return
 	}
-	revoked, err := s.kindleGmail.Disconnect(r.Context(), httpapi.SessionFromContext(r.Context()).User.ID)
+	revoked, err := s.kindleGmail.Disconnect(r.Context())
 	if err != nil {
 		s.writeErr(w, "disconnect Gmail failed", err)
 		return
