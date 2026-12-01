@@ -53,10 +53,7 @@ func MakeAuthorSortKey(name string) string {
 		return n
 	}
 	last := parts[len(parts)-1]
-	rest := strings.TrimSpace(strings.Join(parts[:len(parts)-1], " "))
-	if rest == "" {
-		return last
-	}
+	rest := strings.Join(parts[:len(parts)-1], " ")
 	return last + ", " + rest
 }
 
