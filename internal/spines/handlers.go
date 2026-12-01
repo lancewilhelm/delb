@@ -56,29 +56,6 @@ func assertAdminDB(ctx context.Context, q library.Queryable, userID string) erro
 	return err
 }
 
-func readBoundedFile(absPath string, maxBytes int64) ([]byte, error) {
-	f, err := os.Open(absPath)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxBytes {
-		return nil, errors.New("file exceeds limit")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxBytes {
-		return nil, errors.New("file exceeds limit")
-	}
-	return data, nil
-}
-
 func accountHeadersFromJWT(token string) map[string]string {
 	parts := strings.Split(token, ".")
 	if len(parts) < 2 {
@@ -743,7 +720,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	coverBytes, err := readBoundedFile(coverAbs, SpineMaxBytes)
+	coverBytes, err := storage.ReadRegularFile(coverAbs, SpineMaxBytes)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, "The cover or preview must be a static image under 10 MB and 24 megapixels.")
 		return
@@ -1012,7 +989,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "POST /api/books/{id}/spine-generate post-cover lookup failed", err)
 		return
 	}
-	curCoverBytes, err := readBoundedFile(curCoverAbs, SpineMaxBytes)
+	curCoverBytes, err := storage.ReadRegularFile(curCoverAbs, SpineMaxBytes)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusConflict, "The cover changed while generating. Generate again using the new cover.")
 		return

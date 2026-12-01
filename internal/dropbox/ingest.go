@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -22,6 +21,8 @@ import (
 )
 
 const maxDropboxFileBytes int64 = 100 * 1024 * 1024
+
+var errDropboxFileLimit = errors.New("Dropbox file exceeds the 100 MiB limit")
 
 var supportedBookFormats = []string{"epub", "pdf", "mobi", "azw3"}
 
@@ -41,29 +42,6 @@ func ensureSupportedBookFormat(filename string) (string, error) {
 		}
 	}
 	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3")
-}
-
-func readBoundedFile(absPath string, maxBytes int64) ([]byte, error) {
-	f, err := os.Open(absPath)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxBytes {
-		return nil, errors.New("Dropbox file exceeds the 100 MiB limit")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxBytes {
-		return nil, errors.New("Dropbox file exceeds the 100 MiB limit")
-	}
-	return data, nil
 }
 
 func findOrCreateAuthorByName(ctx context.Context, q library.Queryable, name string) (string, error) {
@@ -103,9 +81,12 @@ func ingestDropboxFile(
 		return nil, err
 	}
 	if st.Size() > maxDropboxFileBytes {
-		return nil, errors.New("Dropbox file exceeds the 100 MiB limit")
+		return nil, errDropboxFileLimit
 	}
-	buf, err := readBoundedFile(fileAbs, maxDropboxFileBytes)
+	buf, err := storage.ReadRegularFile(fileAbs, maxDropboxFileBytes)
+	if errors.Is(err, storage.ErrFileReadLimit) {
+		return nil, errDropboxFileLimit
+	}
 	if err != nil {
 		return nil, err
 	}

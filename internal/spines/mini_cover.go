@@ -134,7 +134,7 @@ func (s *Service) readStoredSpineBytes(relPath, fallbackB64 string) ([]byte, err
 		if err != nil {
 			return nil, err
 		}
-		data, err := readBoundedFile(absPath, SpineMaxBytes)
+		data, err := storage.ReadRegularFile(absPath, SpineMaxBytes)
 		if err == nil {
 			return data, nil
 		}
