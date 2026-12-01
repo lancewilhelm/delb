@@ -18,21 +18,6 @@ function normalizeArgs(args) {
   });
 }
 
-function attachIndexAccess(row) {
-  if (!row || typeof row !== 'object') return row;
-  const values = Object.values(row);
-  for (let i = 0; i < values.length; i++) {
-    if (!(i in row)) {
-      Object.defineProperty(row, i, {
-        value: values[i],
-        enumerable: false,
-        configurable: true,
-      });
-    }
-  }
-  return row;
-}
-
 export function createClient({ url }) {
   const db = new DatabaseSync(toSqlitePath(url));
   db.exec('PRAGMA busy_timeout = 5000;');
@@ -46,7 +31,7 @@ export function createClient({ url }) {
         /^\s*(?:SELECT|PRAGMA|WITH|EXPLAIN)\b/i.test(sql) ||
         /\bRETURNING\b/i.test(sql);
       if (isQuery) {
-        const rows = stmt.all(...args).map(attachIndexAccess);
+        const rows = stmt.all(...args);
         return { rows, rowsAffected: 0 };
       }
       const res = stmt.run(...args);
