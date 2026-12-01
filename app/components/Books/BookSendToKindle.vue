@@ -19,7 +19,7 @@ const supported = computed(() =>
     .sort((a, b) => a.format.localeCompare(b.format)),
 );
 const maxAttachmentBytes = ref(0);
-const sender = ref('');
+const senderAddress = ref('');
 const open = ref(false);
 const sending = ref(false);
 const fileId = ref('');
@@ -32,10 +32,10 @@ onMounted(async () => {
   try {
     const result = await $fetch<{
       maxAttachmentBytes: number;
-      sender: string;
+      senderAddress: string;
     }>('/api/kindle');
     maxAttachmentBytes.value = result.maxAttachmentBytes;
-    sender.value = result.sender;
+    senderAddress.value = result.senderAddress;
   } catch {
     maxAttachmentBytes.value = 0;
   }
@@ -128,8 +128,8 @@ async function send() {
           />
         </label>
         <p class="text-sm">
-          {{ sender === 'gmail' ? 'Sends from your Gmail.' : '' }}
-          Email attachment limit {{ maxAttachmentBytes / (1024 * 1024) }} MiB.
+          Sends from {{ senderAddress }}. Email attachment limit
+          {{ maxAttachmentBytes / (1024 * 1024) }} MiB.
           <RouterLink to="/settings/connections" class="underline"
             >Kindle settings</RouterLink
           >
