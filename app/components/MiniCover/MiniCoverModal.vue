@@ -34,8 +34,8 @@ import {
   sampleEdgeColor,
   type MiniCoverImageSource,
 } from '~/utils/miniCoverRender';
-import { canvasToPhysicalPngBlob, downloadPngBlob } from '~/utils/pngPhys';
-import { canCopyImage } from '~/utils/shareCardExport';
+import { canCopyImage, downloadPngBlob } from '~/utils/pngExport';
+import { canvasToPhysicalPngBlob } from '~/utils/pngPhys';
 import {
   paletteFromHex,
   paletteFromPixels,

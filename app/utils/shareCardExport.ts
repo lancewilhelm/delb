@@ -1,43 +1,18 @@
+import { canCopyImage, canvasToPngBlob, downloadPngBlob } from './pngExport';
+
 /**
  * Export helpers for share cards: download, copy, and the Web Share API.
  * None of them attach a Delb URL, because a library link is private.
  */
 
-export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error('The card could not be converted to a PNG.'));
-    }, 'image/png');
-  });
-}
+const PNG_EXPORT_FAILURE = 'The card could not be converted to a PNG.';
 
 export async function downloadPng(
   canvas: HTMLCanvasElement,
   fileName: string,
 ): Promise<void> {
-  const blob = await canvasToPngBlob(canvas);
-  const url = URL.createObjectURL(blob);
-  try {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.rel = 'noopener';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  } finally {
-    // Give the browser a moment to start the download before revoking.
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
-}
-
-export function canCopyImage(): boolean {
-  return (
-    typeof navigator !== 'undefined' &&
-    typeof navigator.clipboard?.write === 'function' &&
-    typeof ClipboardItem !== 'undefined'
-  );
+  const blob = await canvasToPngBlob(canvas, PNG_EXPORT_FAILURE);
+  downloadPngBlob(blob, fileName);
 }
 
 /**
@@ -50,7 +25,9 @@ export async function copyPng(canvas: HTMLCanvasElement): Promise<void> {
     throw new Error('This browser cannot copy images.');
   }
   await navigator.clipboard.write([
-    new ClipboardItem({ 'image/png': canvasToPngBlob(canvas) }),
+    new ClipboardItem({
+      'image/png': canvasToPngBlob(canvas, PNG_EXPORT_FAILURE),
+    }),
   ]);
 }
 
@@ -82,7 +59,7 @@ export async function sharePng(
   fileName: string,
   title: string,
 ): Promise<boolean> {
-  const blob = await canvasToPngBlob(canvas);
+  const blob = await canvasToPngBlob(canvas, PNG_EXPORT_FAILURE);
   const file = new File([blob], fileName, { type: 'image/png' });
   try {
     await navigator.share({ files: [file], title });
