@@ -6,10 +6,13 @@ import GlobalSearchModal from '~/components/GlobalSearch/GlobalSearchModal.vue';
 import MiniCoverModal from '~/components/MiniCover/MiniCoverModal.vue';
 import ShareCardModal from '~/components/ShareCard/ShareCardModal.vue';
 import ShareCardToast from '~/components/ShareCard/ShareCardToast.vue';
+import { useAuth } from '~/composables/useAuth';
 import { useDynamicFavicon } from '~/composables/useDynamicFavicon';
 import { useHead } from '~/composables/useHead';
 
 const favicon = useDynamicFavicon();
+// Library search needs a session. Temporary links open without one.
+const { loggedIn } = useAuth();
 
 // Reactive title
 useHead({
@@ -45,7 +48,7 @@ watch(
       />
     </RouterView>
     <CommandPalette />
-    <GlobalSearchModal />
+    <GlobalSearchModal v-if="loggedIn" />
     <ShareCardModal />
     <MiniCoverModal />
     <ShareCardToast />
