@@ -353,7 +353,6 @@ onBeforeUnmount(() => {
                   row.source
                 }}</span></span
               >
-              <span class="delta">{{ row.delta }}</span>
               <div
                 class="history-actions"
                 :role="row.confirmingDelete ? 'group' : undefined"
@@ -435,6 +434,7 @@ onBeforeUnmount(() => {
                   />
                 </button>
               </div>
+              <span class="delta">{{ row.delta }}</span>
             </div>
             <BookProgressLog
               v-if="row.editing"
@@ -612,7 +612,7 @@ onBeforeUnmount(() => {
 }
 .history-summary {
   display: grid;
-  grid-template-columns: 3.7rem minmax(0, 1fr) auto auto;
+  grid-template-columns: 3.7rem minmax(0, 1fr) auto minmax(3.5rem, max-content);
   align-items: center;
   gap: 0 12px;
   min-height: 42px;
@@ -675,7 +675,10 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 430px) {
   .history-summary {
-    grid-template-columns: 3.3rem minmax(0, 1fr) auto auto;
+    grid-template-columns: 3.3rem minmax(0, 1fr) auto minmax(
+        3.5rem,
+        max-content
+      );
     column-gap: 8px;
   }
   .hist .src {
