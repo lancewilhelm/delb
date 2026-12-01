@@ -242,7 +242,7 @@ export function pickDominant(swatches: PaletteSwatch[]): Oklab {
 }
 
 /** The most chromatic swatch that covers a noticeable part of the cover. */
-export function pickAccent(swatches: PaletteSwatch[]): Oklab {
+function pickAccent(swatches: PaletteSwatch[]): Oklab {
   let best: PaletteSwatch | null = null;
   let bestScore = -1;
   for (const s of swatches) {

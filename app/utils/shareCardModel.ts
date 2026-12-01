@@ -219,7 +219,7 @@ export function formatPace(pagesPerDay: number): string {
 }
 
 /** Formats half-star ratings as "4.5". */
-export function formatStars(stars: number): string {
+function formatStars(stars: number): string {
   return Number.isInteger(stars) ? `${stars}.0` : stars.toFixed(1);
 }
 

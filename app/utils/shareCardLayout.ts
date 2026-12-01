@@ -119,7 +119,7 @@ export function truncate(
   return `${text.slice(0, lo).trimEnd()}…`;
 }
 
-export type FittedText = { size: number; lines: string[] };
+type FittedText = { size: number; lines: string[] };
 
 /**
  * Picks the largest font size, stepping down from `maxSize` to `minSize`, at
@@ -235,7 +235,7 @@ export function stackLayout(
   });
 }
 
-export type ChartBar = Rect & { amount: number; best: boolean };
+type ChartBar = Rect & { amount: number; best: boolean };
 
 /**
  * Groups daily amounts into at most `maxBars` bars of consecutive days, so a
