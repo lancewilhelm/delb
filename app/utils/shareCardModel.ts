@@ -1,3 +1,5 @@
+import { formatLocalYmd } from './dateInput';
+
 /**
  * Data model for finished-book share cards.
  *
@@ -250,14 +252,6 @@ export function buildShareCardChart(
   };
 }
 
-function localTodayYmd(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 export function inclusiveDaySpanYmd(
   start: string | null | undefined,
   end: string | null | undefined,
@@ -372,7 +366,7 @@ function effectiveProgressPercent(summary: FinishSummary): number | null {
 export function buildShareCardModel(
   summary: FinishSummary,
   toggles: ShareCardToggles,
-  todayYmd = localTodayYmd(),
+  todayYmd = formatLocalYmd(new Date()),
 ): ShareCardModel {
   const status = summary.status;
   const finished = parseYmd(summary.finishedDate);
@@ -551,7 +545,7 @@ export function shareCardStats(model: ShareCardModel): ShareCardStat[] {
 /** Which toggles have data behind them for this summary. */
 export function availableShareCardToggles(
   summary: FinishSummary,
-  todayYmd = localTodayYmd(),
+  todayYmd = formatLocalYmd(new Date()),
 ): ShareCardToggles {
   const durationDays = effectiveDurationDays(summary, todayYmd);
   const durationKnown = durationDays != null && durationDays > 0;

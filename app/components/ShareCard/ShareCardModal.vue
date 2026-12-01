@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatLocalYmd } from '~/utils/dateInput';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import { useShareCardStore } from '~/stores/shareCard';
@@ -260,14 +261,13 @@ async function loadFonts() {
   );
 }
 
-function formatLocalYmd(value: string | number | Date | null | undefined) {
+function formatOptionalLocalYmd(
+  value: string | number | Date | null | undefined,
+) {
   if (!value) return null;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return null;
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return formatLocalYmd(d);
 }
 
 let loadToken = 0;
@@ -310,7 +310,7 @@ async function load(bookId: string) {
       if (token !== loadToken) return;
 
       if (detail) {
-        data.dnfDate = formatLocalYmd(detail.userStatusDnfAt);
+        data.dnfDate = formatOptionalLocalYmd(detail.userStatusDnfAt);
         data.tbrRank =
           typeof detail.userStatusTbrRank === 'number'
             ? detail.userStatusTbrRank

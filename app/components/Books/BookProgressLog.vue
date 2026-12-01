@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatLocalYmd } from '~/utils/dateInput';
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
 
 const props = defineProps<{
@@ -15,13 +16,6 @@ const props = defineProps<{
   };
 }>();
 const emit = defineEmits<{ logged: []; cancel: [] }>();
-
-function today() {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
-}
 
 const mode = ref<'page' | 'percent'>(
   props.pages &&
@@ -41,7 +35,7 @@ const value = ref(
       ? String(props.latestPage)
       : '',
 );
-const date = ref(props.entry?.occurredDate ?? today());
+const date = ref(props.entry?.occurredDate ?? formatLocalYmd(new Date()));
 const saving = ref(false);
 const error = ref('');
 const input = ref<HTMLInputElement | null>(null);
