@@ -74,6 +74,7 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
     text,
     value: '',
     props: {},
+    style: {},
     children: [],
     parent: null,
     addEventListener() {},

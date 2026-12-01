@@ -216,11 +216,14 @@ const rows = computed(() => {
               ),
             ) + '%';
     } else if (progress.value?.hasMore) delta = '';
+    const action =
+      historyAction.value?.entry.id === entry.id
+        ? historyAction.value.kind
+        : null;
     return {
       entry,
-      confirmingDelete:
-        historyAction.value?.kind === 'delete' &&
-        historyAction.value.entry.id === entry.id,
+      editing: action === 'edit',
+      confirmingDelete: action === 'delete',
       date: day(entry.occurredDate),
       where:
         entry.pageNumber != null
@@ -317,7 +320,7 @@ onBeforeUnmount(() => {
             :key="row.entry.id"
             class="history-row"
           >
-            <div class="history-summary">
+            <div v-show="!row.editing" class="history-summary">
               <time class="d" :datetime="row.entry.occurredDate">{{
                 row.date
               }}</time>
@@ -410,21 +413,14 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </div>
-            <div
-              v-if="
-                historyAction?.kind === 'edit' &&
-                historyAction.entry.id === row.entry.id
-              "
-              class="history-editor"
-            >
-              <BookProgressLog
-                :book-id="bookId"
-                :pages="pages"
-                :entry="historyAction.entry"
-                @logged="historyChanged"
-                @cancel="closeHistoryAction"
-              />
-            </div>
+            <BookProgressLog
+              v-if="row.editing"
+              :book-id="bookId"
+              :pages="pages"
+              :entry="row.entry"
+              @logged="historyChanged"
+              @cancel="closeHistoryAction"
+            />
             <p
               v-if="row.confirmingDelete && deleteError"
               role="alert"
@@ -589,7 +585,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 6px;
 }
-.history-action {
+:deep(.history-action) {
   display: grid;
   place-items: center;
   inline-size: 36px;
@@ -600,7 +596,7 @@ onBeforeUnmount(() => {
   color: var(--contrast-text-color);
   font-size: 1.125rem;
 }
-.history-action:hover:not(:disabled) {
+:deep(.history-action:hover:not(:disabled)) {
   background: var(--bd-raised, var(--sub-alt-color));
 }
 .history-action.confirm-delete {
@@ -616,13 +612,6 @@ onBeforeUnmount(() => {
     var(--contrast-error-color) 36%,
     var(--bd-raised, var(--bg-color))
   );
-}
-.history-editor {
-  margin: 0 0 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--bd-line, var(--contrast-border-color));
-  border-radius: 8px;
-  background: var(--bd-raised, var(--bg-color));
 }
 .hist .d,
 .hist .delta,

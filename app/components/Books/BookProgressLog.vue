@@ -185,6 +185,7 @@ onMounted(async () => {
         :disabled="saving"
       />
       <button
+        v-if="!entry"
         type="submit"
         class="bd-btn small"
         :class="tray ? 'primary' : 'line'"
@@ -199,7 +200,7 @@ onMounted(async () => {
         }}
       </button>
       <button
-        v-if="tray || entry"
+        v-if="tray"
         type="button"
         class="bd-btn quiet small"
         :disabled="saving"
@@ -207,6 +208,31 @@ onMounted(async () => {
       >
         Cancel
       </button>
+      <div v-if="entry" class="entry-actions">
+        <button
+          type="button"
+          class="history-action"
+          title="Cancel edit"
+          aria-label="Cancel edit"
+          :disabled="saving"
+          @click="emit('cancel')"
+        >
+          <Icon name="lucide:x" aria-hidden="true" />
+        </button>
+        <button
+          type="submit"
+          class="history-action"
+          title="Save changes"
+          :aria-label="saving ? 'Saving changes' : 'Save changes'"
+          :disabled="saving"
+        >
+          <Icon
+            :name="saving ? 'lucide:loader-circle' : 'lucide:check'"
+            :class="{ 'animate-spin': saving }"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
     </div>
     <p v-if="error" role="alert" class="bd-error">{{ error }}</p>
     <p v-else-if="tray" class="bd-note">
@@ -227,7 +253,21 @@ onMounted(async () => {
   border-bottom: 1px solid var(--bd-line);
 }
 .progress-log.edit-entry {
+  gap: 4px;
   margin-top: 0;
+}
+.edit-entry .bd-row {
+  gap: 6px;
+  min-height: 42px;
+  padding-block: 3px;
+}
+.edit-entry .bd-input.num {
+  width: 4rem;
+}
+.entry-actions {
+  display: flex;
+  gap: 6px;
+  margin-inline-start: auto;
 }
 .tray-title {
   font-weight: 650;
