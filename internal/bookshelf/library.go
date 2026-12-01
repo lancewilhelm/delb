@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -299,7 +300,7 @@ func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 							Placement: &BookPlacementAnchor{
 								CaseID:     bc.ID,
 								ShelfID:    sh.ID,
-								StackID:    bc.ID + "/" + sh.ID + "/" + itoa(ii),
+								StackID:    bc.ID + "/" + sh.ID + "/" + strconv.Itoa(ii),
 								X:          it.X,
 								BookX:      &bx,
 								Horizontal: it.Horizontal,
@@ -536,26 +537,4 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		"revision": nextRev,
 		"token":    computeLibraryCatalogToken(updatedCatalog),
 	})
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }

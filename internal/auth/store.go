@@ -59,10 +59,6 @@ func allowRegistrationQ(ctx context.Context, q queryable) (bool, error) {
 	return *parsed.AllowRegistration, nil
 }
 
-func (s *Store) FindUserByID(ctx context.Context, id string) (*User, error) {
-	return findUserByIDQ(ctx, s.db, id)
-}
-
 func findUserByIDQ(ctx context.Context, q queryable, id string) (*User, error) {
 	row := q.QueryRowContext(ctx, `
 		SELECT id, name, email, email_verified, image, created_at, updated_at, role, banned, ban_reason, ban_expires

@@ -214,10 +214,8 @@ type statusChange struct {
 	tbrRank       *int
 }
 
-type statusResultRow = StatusResultRow
-
 type statusTransitionResult struct {
-	rows    []statusResultRow
+	rows    []StatusResultRow
 	visible int
 	updated int
 	cleared int
@@ -380,7 +378,7 @@ func transitionBookStatusesWithAuth(
 		tbr[i] = r.bookID
 	}
 
-	results := make([]statusResultRow, 0, len(orderedIDs))
+	results := make([]StatusResultRow, 0, len(orderedIDs))
 	cleared := 0
 
 	for _, bookID := range orderedIDs {
@@ -447,7 +445,7 @@ func transitionBookStatusesWithAuth(
 			}
 			n, _ := res.RowsAffected()
 			cleared += int(n)
-			results = append(results, statusResultRow{BookID: bookID})
+			results = append(results, StatusResultRow{BookID: bookID})
 			continue
 		}
 
@@ -525,7 +523,7 @@ func transitionBookStatusesWithAuth(
 		}
 
 		stCopy := st
-		results = append(results, statusResultRow{
+		results = append(results, StatusResultRow{
 			BookID:     bookID,
 			Status:     &stCopy,
 			StartedAt:  startedAt,
