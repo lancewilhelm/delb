@@ -9,7 +9,6 @@ import (
 )
 
 const FuzzyDuplicateThreshold = 0.82
-const fuzzyDuplicateThreshold = FuzzyDuplicateThreshold
 
 var (
 	nonISBNRe    = regexp.MustCompile(`[^0-9xX]`)
@@ -345,7 +344,7 @@ func FindPossibleDuplicates(ctx context.Context, db *sql.DB, userID, title, auth
 		ct := FuzzyTokens(b.Title)
 		ca := FuzzyTokens(strings.Join(b.AuthorNames, " "))
 		sc := FuzzyTitleAuthorScore(titleTokens, authorTokens, ct, ca)
-		if sc >= fuzzyDuplicateThreshold {
+		if sc >= FuzzyDuplicateThreshold {
 			scored = append(scored, DuplicateCandidate{
 				MatchType: "fuzzy",
 				Score:     sc,
