@@ -582,11 +582,8 @@ func (s *Service) handleGetBookCover(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
 		return
 	}
-	variant := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("variant")))
-	if variant == "" {
-		variant = "thumb"
-	}
-	if variant != "thumb" && variant != "source" {
+	variant, ok := coverVariant(r)
+	if !ok {
 		httpapi.WriteError(w, http.StatusBadRequest, "Invalid variant")
 		return
 	}
@@ -608,7 +605,30 @@ func (s *Service) handleGetBookCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	relFromLibrary := strings.TrimPrefix(storage.NormalizePosix(strings.TrimSpace(coverImagePath.String)), "library/")
+	// Versioned cover URLs include `?v=<updatedAtMs>` so edits/uploads
+	// immediately cache-bust to a new URL. Allow short private browser
+	// caching + stale-while-revalidate to eliminate redundant round-trips
+	// across grid -> detail navigation while never caching in shared proxies.
+	cacheControl := "private, max-age=0, must-revalidate"
+	if strings.TrimSpace(r.URL.Query().Get("v")) != "" {
+		cacheControl = "private, max-age=300, stale-while-revalidate=3600"
+	}
+	s.serveBookCover(w, r, bookID, coverImagePath.String, variant, cacheControl)
+}
+
+// coverVariant reads the ?variant= query parameter, which defaults to thumb.
+func coverVariant(r *http.Request) (string, bool) {
+	variant := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("variant")))
+	if variant == "" {
+		variant = "thumb"
+	}
+	return variant, variant == "thumb" || variant == "source"
+}
+
+// serveBookCover writes the cover image stored at coverImagePath for bookID.
+// The caller has already checked that the requester may see the book.
+func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID, coverImagePath, variant, cacheControl string) {
+	relFromLibrary := strings.TrimPrefix(storage.NormalizePosix(strings.TrimSpace(coverImagePath)), "library/")
 	coverDirPosix := path.Dir(relFromLibrary)
 
 	var chosenAbs string
@@ -667,15 +687,7 @@ func (s *Service) handleGetBookCover(w http.ResponseWriter, r *http.Request) {
 	etag := `"` + hex.EncodeToString(sum[:]) + `"`
 
 	w.Header().Set("Content-Type", coverContentTypeFromExt(filepath.Ext(chosenAbs)))
-	if strings.TrimSpace(r.URL.Query().Get("v")) != "" {
-		// Versioned cover URLs include `?v=<updatedAtMs>` so edits/uploads
-		// immediately cache-bust to a new URL. Allow short private browser
-		// caching + stale-while-revalidate to eliminate redundant round-trips
-		// across grid -> detail navigation while never caching in shared proxies.
-		w.Header().Set("Cache-Control", "private, max-age=300, stale-while-revalidate=3600")
-	} else {
-		w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
-	}
+	w.Header().Set("Cache-Control", cacheControl)
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Vary", "Cookie")
 
@@ -1124,10 +1136,6 @@ func (s *Service) handleDownloadBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	q := r.URL.Query()
-	requestedFileID := strings.TrimSpace(q.Get("fileId"))
-	requestedFormat := strings.ToLower(strings.TrimSpace(q.Get("format")))
-
 	var title string
 	err := s.db.QueryRowContext(r.Context(), `
 		SELECT b.title
@@ -1144,6 +1152,16 @@ func (s *Service) handleDownloadBook(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "GET /api/books/{id}/download query failed", err)
 		return
 	}
+	s.serveBookFile(w, r, bookID, title)
+}
+
+// serveBookFile writes one of bookID's files, chosen by the ?fileId= and
+// ?format= query parameters. The caller has already checked that the
+// requester may see the book.
+func (s *Service) serveBookFile(w http.ResponseWriter, r *http.Request, bookID, title string) {
+	q := r.URL.Query()
+	requestedFileID := strings.TrimSpace(q.Get("fileId"))
+	requestedFormat := strings.ToLower(strings.TrimSpace(q.Get("format")))
 
 	allFiles, err := listBookFilesDTO(r.Context(), s.db, bookID)
 	if err != nil {
