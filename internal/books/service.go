@@ -296,24 +296,6 @@ func uniqByLower(values []string) []string {
 	return out
 }
 
-func isBookVisibleToUser(ctx context.Context, q library.Queryable, userID, bookID string) (bool, error) {
-	var found string
-	err := q.QueryRowContext(ctx, `
-		SELECT b.id
-		FROM books b
-		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-		WHERE b.id = ?
-		LIMIT 1
-	`, userID, bookID).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 func findOrCreateAuthorByName(ctx context.Context, q library.Queryable, name string) (string, error) {
 	var id string
 	err := q.QueryRowContext(ctx, `SELECT id FROM authors WHERE name = ? LIMIT 1`, name).Scan(&id)

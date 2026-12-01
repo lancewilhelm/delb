@@ -87,7 +87,7 @@ func (s *Service) handlePostRating(w http.ResponseWriter, r *http.Request) {
 // setBookRating stores the reader's rating of a visible book in half stars
 // (1 to 10), or clears it when rating is nil.
 func (s *Service) setBookRating(ctx context.Context, userID, bookID string, rating *int) error {
-	visible, err := isBookVisibleToUser(ctx, s.db, userID, bookID)
+	visible, err := library.IsBookVisible(ctx, s.db, userID, bookID)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func (s *Service) handleGetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
+	visible, err := library.IsBookVisible(r.Context(), s.db, userID, bookID)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books/{id}/status vis failed", "Failed to fetch status", err)
 		return
@@ -791,7 +791,7 @@ func (s *Service) handleGetRationale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
+	visible, err := library.IsBookVisible(r.Context(), s.db, userID, bookID)
 	if err != nil {
 		s.writeErr(w, "GET /api/books/{id}/rationale vis failed", err)
 		return
@@ -834,7 +834,7 @@ func WriteRationale(
 			return "", err
 		}
 	}
-	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
+	visible, err := library.IsBookVisible(ctx, tx, userID, bookID)
 	if err != nil {
 		return "", err
 	}
@@ -1134,7 +1134,7 @@ func (s *Service) handlePutRationale(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	visible, err := isBookVisibleToUser(r.Context(), tx, userID, bookID)
+	visible, err := library.IsBookVisible(r.Context(), tx, userID, bookID)
 	if err != nil {
 		s.writeErr(w, "PUT /api/books/{id}/rationale vis failed", err)
 		return
@@ -1172,7 +1172,7 @@ func (s *Service) handleGetReadingPosition(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
+	visible, err := library.IsBookVisible(r.Context(), s.db, userID, bookID)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books/{id}/reading-position vis failed", "Failed to fetch reading position", err)
 		return
@@ -1287,7 +1287,7 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
+	visible, err := library.IsBookVisible(ctx, tx, userID, bookID)
 	if err != nil {
 		s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position vis failed", "Failed to update reading position", err)
 		return
@@ -1493,7 +1493,7 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
+	visible, err := library.IsBookVisible(ctx, tx, userID, bookID)
 	if err != nil {
 		s.writeErr(w, "GET /api/books/{id}/progress vis failed", err)
 		return
@@ -1589,7 +1589,7 @@ func (s *Service) handleDeleteProgress(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
+	visible, err := library.IsBookVisible(ctx, tx, userID, bookID)
 	if err != nil {
 		s.writeErr(w, "DELETE /api/books/{id}/progress vis failed", err)
 		return
@@ -1627,7 +1627,7 @@ func (s *Service) handleGetProgressLogs(w http.ResponseWriter, r *http.Request) 
 	}
 	limit := clampIntQuery(r.URL.Query().Get("limit"), 1, 200, 50)
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
+	visible, err := library.IsBookVisible(r.Context(), s.db, userID, bookID)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books/{id}/progress-logs vis failed", "Failed to fetch progress logs", err)
 		return
@@ -1808,7 +1808,7 @@ func (s *Service) handlePutProgressSync(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
+	visible, err := library.IsBookVisible(r.Context(), s.db, userID, bookID)
 	if err != nil {
 		s.writeErrWithFallback(w, "PUT /api/books/{id}/progress-sync vis failed", "Failed to update progress sync", err)
 		return
