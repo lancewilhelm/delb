@@ -130,7 +130,7 @@ func (s *Service) saveReview(ctx context.Context, userID, bookID, text string, s
 		return ReviewDTO{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	visible, err := isBookVisibleToUser(ctx, tx, userID, bookID)
+	visible, err := library.IsBookVisible(ctx, tx, userID, bookID)
 	if err != nil {
 		return ReviewDTO{}, err
 	}
@@ -197,7 +197,7 @@ func (s *Service) checkVisibleBook(ctx context.Context, userID, bookID string) e
 	if bookID == "" {
 		return httpapi.NewError(http.StatusBadRequest, "Missing book id")
 	}
-	visible, err := isBookVisibleToUser(ctx, s.db, userID, bookID)
+	visible, err := library.IsBookVisible(ctx, s.db, userID, bookID)
 	if err == nil && !visible {
 		err = httpapi.NewError(http.StatusNotFound, "Book not found")
 	}

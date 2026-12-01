@@ -1255,7 +1255,7 @@ func (s *Service) handleListBookFiles(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
 		return
 	}
-	visible, err := isBookVisibleToUser(r.Context(), s.db, userID, bookID)
+	visible, err := library.IsBookVisible(r.Context(), s.db, userID, bookID)
 	if err != nil {
 		s.writeErr(w, "GET /api/books/{id}/files visibility failed", err)
 		return

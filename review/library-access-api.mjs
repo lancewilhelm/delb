@@ -219,6 +219,30 @@ await assertVisibility(
   ['Fixture author Allowed'],
   [allowTag.name],
 );
+for (const [method, suffix, body] of [
+  ['GET', '/files'],
+  ['GET', '/status'],
+  ['GET', '/review'],
+  ['PUT', '/review', { text: 'Synthetic review' }],
+  [
+    'PUT',
+    '/reading-position',
+    { location: 'synthetic-location', progress: 20 },
+  ],
+]) {
+  await expectStatus(
+    await request(reader, `/api/books/${allowed}${suffix}`, method, body),
+  );
+  for (const book of [blocked, 'missing-book']) {
+    await expectStatus(
+      await request(reader, `/api/books/${book}${suffix}`, method, body),
+      404,
+    );
+  }
+}
+console.log(
+  'PASS visible book reads and writes succeed, and hidden and missing books return 404',
+);
 for (const actor of [owner, admin]) {
   await assertVisibility(
     actor,
