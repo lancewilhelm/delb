@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { useEntityPagination } from '~/composables/useEntityPagination';
+import {
+  fetchBrowseEntityPage,
+  useEntityPagination,
+} from '~/composables/useEntityPagination';
 import { useHead } from '~/composables/useHead';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { $fetch } from '~/utils/apiFetch';
-import {
-  browseCardPreviewLimit,
-  type BrowseCardRow,
-} from '~/utils/browseCards';
+import { browseCardPreviewLimit } from '~/utils/browseCards';
 import type { CardArtStyle } from '~/utils/dashboardArt';
 import { ref } from 'vue';
 import AppHeader from '~/components/AppHeader.vue';
@@ -35,21 +34,12 @@ const {
   scrollRoot,
   loadMore,
   retry,
-} = useEntityPagination<BrowseCardRow>({
+} = useEntityPagination({
   inputs: () => ({
     search: authorQuery.value,
     previewLimit: browseCardPreviewLimit(maxAuthorsCovers.value),
   }),
-  initialize: async () => {},
-  fetchPage: async (query) => {
-    const response = await $fetch<{
-      data?: { authors?: BrowseCardRow[]; hasMore?: boolean };
-    }>('/api/authors', { query: { ...query, artPreviews: '1' } });
-    return {
-      rows: response.data?.authors ?? [],
-      hasMore: response.data?.hasMore ?? false,
-    };
-  },
+  fetchPage: (query) => fetchBrowseEntityPage('authors', query),
   failureMessage: 'Failed to load authors',
 });
 </script>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
-import { useEntityPagination } from '~/composables/useEntityPagination';
+import {
+  fetchBrowseEntityPage,
+  useEntityPagination,
+} from '~/composables/useEntityPagination';
 import { useHead } from '~/composables/useHead';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { $fetch } from '~/utils/apiFetch';
 import {
   browseCardPreviewLimit,
   type BrowseCardRow,
@@ -69,21 +71,12 @@ const {
   reset: refreshTags,
   loadMore,
   retry,
-} = useEntityPagination<BrowseCardRow>({
+} = useEntityPagination({
   inputs: () => ({
     search: tagQuery.value,
     previewLimit: browseCardPreviewLimit(maxTagsCovers.value),
   }),
-  initialize: async () => {},
-  fetchPage: async (query) => {
-    const response = await $fetch<{
-      data?: { tags?: BrowseCardRow[]; hasMore?: boolean };
-    }>('/api/tags', { query: { ...query, artPreviews: '1' } });
-    return {
-      rows: response.data?.tags ?? [],
-      hasMore: response.data?.hasMore ?? false,
-    };
-  },
+  fetchPage: (query) => fetchBrowseEntityPage('tags', query),
   failureMessage: 'Failed to load tags',
 });
 </script>

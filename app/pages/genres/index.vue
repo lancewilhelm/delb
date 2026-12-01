@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
-import { useEntityPagination } from '~/composables/useEntityPagination';
+import {
+  fetchBrowseEntityPage,
+  useEntityPagination,
+} from '~/composables/useEntityPagination';
 import { useHead } from '~/composables/useHead';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { $fetch } from '~/utils/apiFetch';
 import {
   browseCardPreviewLimit,
   type BrowseCardRow,
@@ -73,21 +75,12 @@ const {
   reset: refreshGenres,
   loadMore,
   retry,
-} = useEntityPagination<BrowseCardRow>({
+} = useEntityPagination({
   inputs: () => ({
     search: genreQuery.value,
     previewLimit: browseCardPreviewLimit(maxCovers.value),
   }),
-  initialize: async () => {},
-  fetchPage: async (query) => {
-    const response = await $fetch<{
-      data?: { genres?: BrowseCardRow[]; hasMore?: boolean };
-    }>('/api/genres', { query: { ...query, artPreviews: '1' } });
-    return {
-      rows: response.data?.genres ?? [],
-      hasMore: response.data?.hasMore ?? false,
-    };
-  },
+  fetchPage: (query) => fetchBrowseEntityPage('genres', query),
   failureMessage: 'Failed to load genres',
 });
 </script>
