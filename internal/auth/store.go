@@ -66,7 +66,7 @@ func findUserByIDQ(ctx context.Context, q queryable, id string) (*User, error) {
 		WHERE id = ?
 		LIMIT 1
 	`, id)
-	return scanUser(row)
+	return scanUserRow(row)
 }
 
 func (s *Store) FindUserByEmail(ctx context.Context, email string) (*User, error) {
@@ -80,7 +80,7 @@ func findUserByEmailQ(ctx context.Context, q queryable, email string) (*User, er
 		WHERE lower(email) = lower(?)
 		LIMIT 1
 	`, email)
-	return scanUser(row)
+	return scanUserRow(row)
 }
 
 func (s *Store) FindCredentialPassword(ctx context.Context, userID string) (string, bool, error) {
@@ -707,7 +707,7 @@ func (s *Store) ListUsers(ctx context.Context, q ListUsersQuery) (ListUsersRespo
 
 	users := []User{}
 	for rows.Next() {
-		u, err := scanUserRows(rows)
+		u, err := scanUser(rows)
 		if err != nil {
 			return ListUsersResponse{}, err
 		}
@@ -1128,47 +1128,18 @@ func (s *Store) AdminSetUserPassword(ctx context.Context, targetUserID, newHash 
 	return tx.Commit()
 }
 
-func scanUser(row *sql.Row) (*User, error) {
-	var (
-		u             User
-		emailVerified int64
-		image         sql.NullString
-		createdAt     int64
-		updatedAt     int64
-		banned        sql.NullInt64
-		banReason     sql.NullString
-		banExpires    sql.NullInt64
-	)
-	err := row.Scan(
-		&u.ID, &u.Name, &u.Email, &emailVerified, &image,
-		&createdAt, &updatedAt, &u.Role, &banned, &banReason, &banExpires,
-	)
+func scanUserRow(row *sql.Row) (*User, error) {
+	user, err := scanUser(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	u.EmailVerified = emailVerified != 0
-	if image.Valid {
-		v := image.String
-		u.Image = &v
-	}
-	u.CreatedAt = formatTimestamp(createdAt)
-	u.UpdatedAt = formatTimestamp(updatedAt)
-	u.Banned = banned.Valid && banned.Int64 != 0
-	if banReason.Valid {
-		v := banReason.String
-		u.BanReason = &v
-	}
-	if banExpires.Valid {
-		v := formatTimestamp(banExpires.Int64)
-		u.BanExpires = &v
-	}
-	return &u, nil
+	return &user, nil
 }
 
-func scanUserRows(rows *sql.Rows) (User, error) {
+func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var (
 		u             User
 		emailVerified int64
@@ -1179,7 +1150,7 @@ func scanUserRows(rows *sql.Rows) (User, error) {
 		banReason     sql.NullString
 		banExpires    sql.NullInt64
 	)
-	if err := rows.Scan(
+	if err := row.Scan(
 		&u.ID, &u.Name, &u.Email, &emailVerified, &image,
 		&createdAt, &updatedAt, &u.Role, &banned, &banReason, &banExpires,
 	); err != nil {
