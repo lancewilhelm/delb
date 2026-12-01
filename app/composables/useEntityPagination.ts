@@ -1,8 +1,24 @@
+import { $fetch } from '~/utils/apiFetch';
+import type { BrowseCardPage, BrowseCardRow } from '~/utils/browseCards';
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+
+type BrowseEntity = Exclude<BrowseCardPage, 'shelves'>;
+type BrowseEntityResponse = {
+  data?: Partial<Record<BrowseEntity, BrowseCardRow[]>> & { hasMore?: boolean };
+};
+
+export async function fetchBrowseEntityPage(
+  entity: BrowseEntity,
+  query: Record<string, string>,
+) {
+  const { data } = await $fetch<BrowseEntityResponse>(`/api/${entity}`, {
+    query: { ...query, artPreviews: '1' },
+  });
+  return { rows: data?.[entity] ?? [], hasMore: data?.hasMore ?? false };
+}
 
 export function useEntityPagination<T>(options: {
   inputs: () => { search: string; previewLimit: number };
-  initialize: () => Promise<void>;
   fetchPage: (
     query: Record<string, string>,
   ) => Promise<{ rows: T[]; hasMore: boolean }>;
@@ -75,15 +91,12 @@ export function useEntityPagination<T>(options: {
     },
     { deep: true, flush: 'sync' },
   );
-  onMounted(async () => {
-    try {
-      await options.initialize();
-    } finally {
-      if (!disposed) {
-        ready = true;
-        void reset();
-      }
-    }
+  onMounted(() => {
+    queueMicrotask(() => {
+      if (disposed) return;
+      ready = true;
+      void reset();
+    });
   });
   onBeforeUnmount(() => {
     disposed = true;

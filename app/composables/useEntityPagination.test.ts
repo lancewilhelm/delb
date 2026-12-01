@@ -37,7 +37,6 @@ async function settle() {
 test('pagination snapshots inputs, prevents duplicate requests, and ignores stale outcomes', async () => {
   const search = ref('');
   const preview = ref(8);
-  const initialization = deferred<undefined>();
   const calls: {
     query: Record<string, string>;
     result: ReturnType<typeof deferred<{ rows: string[]; hasMore: boolean }>>;
@@ -51,7 +50,6 @@ test('pagination snapshots inputs, prevents duplicate requests, and ignores stal
             search: search.value,
             previewLimit: preview.value,
           }),
-          initialize: () => initialization.promise,
           fetchPage: (query) => {
             const result = deferred<{ rows: string[]; hasMore: boolean }>();
             calls.push({ query, result });
@@ -67,7 +65,6 @@ test('pagination snapshots inputs, prevents duplicate requests, and ignores stal
   assert.equal(pagination.loading.value, true);
   assert.equal(calls.length, 0);
   search.value = 'before';
-  initialization.resolve(undefined);
   await settle();
   assert.equal(calls.length, 1);
   assert.equal(pagination.loading.value, true);
@@ -109,7 +106,6 @@ test('initial request failure ends loading and reports the error', async () => {
       setup() {
         pagination = useEntityPagination({
           inputs: () => ({ search: '', previewLimit: 8 }),
-          initialize: async () => {},
           fetchPage: () => request.promise,
           failureMessage: 'Failed',
         });
@@ -127,8 +123,7 @@ test('initial request failure ends loading and reports the error', async () => {
   app.unmount();
 });
 
-test('unmount during initialization does not start a request', async () => {
-  const initialization = deferred<undefined>();
+test('unmount before the initial fetch does not start a request', async () => {
   let calls = 0;
   let pagination!: ReturnType<typeof useEntityPagination<string>>;
   const app = renderer.createApp(
@@ -136,7 +131,6 @@ test('unmount during initialization does not start a request', async () => {
       setup() {
         pagination = useEntityPagination({
           inputs: () => ({ search: '', previewLimit: 8 }),
-          initialize: () => initialization.promise,
           fetchPage: async () => {
             calls++;
             return { rows: [], hasMore: false };
@@ -150,7 +144,6 @@ test('unmount during initialization does not start a request', async () => {
   app.mount({ children: [] });
   assert.equal(pagination.loading.value, true);
   app.unmount();
-  initialization.resolve(undefined);
   await settle();
   assert.equal(calls, 0);
 });
@@ -165,7 +158,6 @@ test('append errors and zero progress preserve rows and allow retry', async () =
       setup() {
         pagination = useEntityPagination({
           inputs: () => ({ search: '', previewLimit: 8 }),
-          initialize: async () => {},
           fetchPage: () => {
             const result = deferred<{ rows: string[]; hasMore: boolean }>();
             calls.push(result);
