@@ -169,33 +169,15 @@ func toSafeFilename(input, fallback string) string {
 
 // BuildBookStorageRelativePath computes library/<authorDir>/<title (id8)>/<filename> (POSIX).
 func BuildBookStorageRelativePath(authorNames []string, title, bookID, filename string) string {
-	authorDisplay := MakeAuthorFolderName(authorNames)
-	authorDir := ToSafePathSegment(authorDisplay, "Unknown Author", 80)
-	bookDir := ToSafePathSegment(MakeBookFolderName(title, bookID), "Untitled", 80)
 	fileName := toSafeFilename(NormalizeSpaces(filename), "file")
-	return BaseDir + "/" + authorDir + "/" + bookDir + "/" + fileName
+	return CanonicalBookDir(authorNames, title, bookID) + "/" + fileName
 }
 
-// CanonicalBookPaths holds the canonical POSIX relative paths for a book.
-type CanonicalBookPaths struct {
-	BookDir   string
-	CoverPath string
-	EpubPath  string
-}
-
-// GetCanonicalBookPaths mirrors server/utils/books/storage/paths.ts getCanonicalBookPaths.
-func GetCanonicalBookPaths(authorNames []string, title, bookID string) CanonicalBookPaths {
+func CanonicalBookDir(authorNames []string, title, bookID string) string {
 	authorDisplay := MakeAuthorFolderName(authorNames)
 	authorDir := ToSafePathSegment(authorDisplay, "Unknown Author", 80)
 	bookFolder := ToSafePathSegment(MakeBookFolderName(title, bookID), "Untitled", 80)
-	bookDir := BaseDir + "/" + authorDir + "/" + bookFolder
-	titleSafe := ToSafePathSegment(NormalizeSpaces(title), "Untitled", 80)
-	epubFilename := ToSafePathSegment(titleSafe+".epub", "book.epub", 80)
-	return CanonicalBookPaths{
-		BookDir:   bookDir,
-		CoverPath: bookDir + "/" + CoverFilename,
-		EpubPath:  bookDir + "/" + epubFilename,
-	}
+	return BaseDir + "/" + authorDir + "/" + bookFolder
 }
 
 // BuildBookCoverURL mirrors server/utils/books/cover-url.ts buildBookCoverUrl.

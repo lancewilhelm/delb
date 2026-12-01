@@ -109,7 +109,7 @@ func ResolveBookStorageDir(ctx context.Context, db *sql.DB, libraryRoot, bookID 
 		if err != nil {
 			return "", "", err
 		}
-		relDirPosix = GetCanonicalBookPaths(authors, title, bookID).BookDir
+		relDirPosix = CanonicalBookDir(authors, title, bookID)
 	}
 
 	absDir, err = ResolveUnderLibrary(absRoot, relDirPosix)

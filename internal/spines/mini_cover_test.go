@@ -106,8 +106,8 @@ func setupSpineTestEnv(t *testing.T) (*db.OpenResult, string, http.Handler, *htt
 	bookID := created.Data.Book.ID
 
 	// Place a cover file in the canonical book folder so spines sit right next to cover.webp.
-	canonical := storage.GetCanonicalBookPaths([]string{"Ada Writer"}, "File Spine Book", bookID)
-	coverAbs, err := storage.ResolveUnderLibrary(libDir, canonical.CoverPath)
+	coverPath := storage.CanonicalBookDir([]string{"Ada Writer"}, "File Spine Book", bookID) + "/" + storage.CoverFilename
+	coverAbs, err := storage.ResolveUnderLibrary(libDir, coverPath)
 	if err != nil {
 		t.Fatalf("resolve cover: %v", err)
 	}
@@ -117,7 +117,7 @@ func setupSpineTestEnv(t *testing.T) (*db.OpenResult, string, http.Handler, *htt
 	if err := os.WriteFile(coverAbs, makeSolidPNG(t, 40, 60, color.RGBA{R: 50, G: 70, B: 90, A: 255}), 0o644); err != nil {
 		t.Fatalf("write cover: %v", err)
 	}
-	if _, err := opened.DB.ExecContext(ctx, `UPDATE books SET cover_image_path = ? WHERE id = ?`, canonical.CoverPath, bookID); err != nil {
+	if _, err := opened.DB.ExecContext(ctx, `UPDATE books SET cover_image_path = ? WHERE id = ?`, coverPath, bookID); err != nil {
 		t.Fatalf("update cover_image_path: %v", err)
 	}
 

@@ -438,7 +438,7 @@ func MoveBookStorageToCanonical(
 		return MoveBookStorageResult{}, err
 	}
 
-	canonical := GetCanonicalBookPaths(orderedAuthors, title, bookID)
+	targetDirPosix := CanonicalBookDir(orderedAuthors, title, bookID)
 
 	type fileRow struct {
 		id           string
@@ -495,7 +495,6 @@ func MoveBookStorageToCanonical(
 		return MoveBookStorageResult{Moved: false, Reason: "no-files"}, nil
 	}
 
-	targetDirPosix := canonical.BookDir
 	if NormalizePosix(currentDirPosix) == NormalizePosix(targetDirPosix) {
 		cleanupEmptyLibraryDirs(absRoot)
 		return MoveBookStorageResult{
