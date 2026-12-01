@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -143,9 +142,6 @@ func readGlobalSettingsMap(ctx context.Context, db *sql.DB) map[string]any {
 	var raw string
 	err := db.QueryRowContext(ctx, `SELECT settings FROM global_settings WHERE user_id = ? LIMIT 1`, GlobalSettingsID).Scan(&raw)
 	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			return map[string]any{}
-		}
 		return map[string]any{}
 	}
 	var m map[string]any
