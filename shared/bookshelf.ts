@@ -33,15 +33,6 @@ export type Bookshelf = {
   version?: 2;
   pictures?: ShelfPicture[];
 };
-export type ShelfCatalogBook = {
-  id: string;
-  pages?: number | null;
-  dimensions?: Pick<
-    ShelfBook,
-    'width' | 'height' | 'manualWidth' | 'manualHeight' | 'sourcePages'
-  > | null;
-};
-
 export function itemWidth(item: ShelfItem): number {
   return Math.max(
     ...item.books.map((book) =>
@@ -98,14 +89,6 @@ export function shiftStackBook(
   )
     return null;
   return items;
-}
-function normalizedPages(pages: number | null | undefined): number | null {
-  return typeof pages === 'number' &&
-    Number.isInteger(pages) &&
-    pages >= 0 &&
-    pages <= 1000000
-    ? pages
-    : null;
 }
 export function estimatedWidth(pages: number | null | undefined): number {
   return pages && pages > 0
@@ -304,113 +287,6 @@ export function planShelfDrop(
     bottom,
     valid: !!items,
   };
-}
-
-// Called only after the complete accessible catalog has loaded successfully.
-export function reconcileBookshelf(
-  value: Bookshelf,
-  catalog: ShelfCatalogBook[],
-): { bookshelf: Bookshelf; needsAdjustment: string[]; changed: boolean } {
-  const bookshelf = structuredClone(value);
-  const visible = new Map(catalog.map((book) => [book.id, book]));
-  const found = new Set<string>();
-  const needsAdjustment: string[] = [];
-  let changed = false;
-  for (const bookcase of bookshelf.bookcases)
-    for (const shelf of bookcase.shelves) {
-      for (const item of shelf.items) {
-        const previous = item.books.length;
-        item.books = item.books.filter((book) => visible.has(book.id));
-        if (previous !== item.books.length) changed = true;
-        for (const book of item.books) {
-          found.add(book.id);
-          const pages = normalizedPages(visible.get(book.id)?.pages);
-          if (!book.manualWidth && book.sourcePages !== pages) {
-            const old = book.width;
-            book.width = estimatedWidth(pages);
-            const sorted = [...shelf.items]
-              .filter((other) => other.books.length)
-              .sort((a, b) => a.x - b.x);
-            const fits =
-              itemHeight(item) <= shelf.height - SHELF_FLOOR &&
-              sorted.every(
-                (current, i) =>
-                  current.x + itemWidth(current) <= bookcase.width - 2 &&
-                  (!i ||
-                    sorted[i - 1]!.x + itemWidth(sorted[i - 1]!) <= current.x),
-              );
-            if (fits) {
-              book.sourcePages = pages;
-              changed = true;
-            } else {
-              book.width = old;
-              needsAdjustment.push(book.id);
-            }
-          }
-        }
-      }
-      shelf.items = shelf.items.filter((item) => item.books.length);
-    }
-  const shelves = bookshelf.bookcases.flatMap((bookcase) =>
-    bookcase.shelves.map((shelf) => ({ shelf, bookcase })),
-  );
-  let appendIndex = Math.max(
-    0,
-    shelves.findLastIndex(({ shelf }) => shelf.items.length > 0),
-  );
-  for (const catalogBook of catalog) {
-    if (found.has(catalogBook.id)) continue;
-    const newBook: ShelfBook = catalogBook.dimensions
-      ? {
-          id: catalogBook.id,
-          ...catalogBook.dimensions,
-        }
-      : {
-          id: catalogBook.id,
-          width: estimatedWidth(normalizedPages(catalogBook.pages)),
-          height: stableHeight(catalogBook.id),
-          manualWidth: false,
-          manualHeight: false,
-          sourcePages: normalizedPages(catalogBook.pages),
-        };
-    const pages = normalizedPages(catalogBook.pages);
-    if (!newBook.manualWidth && newBook.sourcePages !== pages) {
-      newBook.width = estimatedWidth(pages);
-      newBook.sourcePages = pages;
-    }
-    const item: ShelfItem = { x: 2, horizontal: false, books: [newBook] };
-    let { shelf, bookcase } = shelves[appendIndex]!;
-    let lastX = Math.max(
-      2,
-      ...shelf.items.map((entry) => entry.x + itemWidth(entry)),
-    );
-    while (
-      lastX + itemWidth(item) > bookcase.width - 2 ||
-      itemHeight(item) > shelf.height - SHELF_FLOOR
-    ) {
-      appendIndex++;
-      if (!shelves[appendIndex]) {
-        const next = {
-          id: crypto.randomUUID(),
-          width: SHELF_WIDTH,
-          shelves: [emptyShelf(), emptyShelf(), emptyShelf()],
-        };
-        bookshelf.bookcases.push(next);
-        shelves.push(
-          ...next.shelves.map((shelf) => ({ shelf, bookcase: next })),
-        );
-      }
-      ({ shelf, bookcase } = shelves[appendIndex]!);
-      lastX = Math.max(
-        2,
-        ...shelf.items.map((entry) => entry.x + itemWidth(entry)),
-      );
-    }
-    item.x = lastX;
-    shelf.items.push(item);
-    changed = true;
-  }
-  return { bookshelf, needsAdjustment, changed };
 }
 
 function record(value: unknown): value is Record<string, unknown> {
