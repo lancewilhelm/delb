@@ -29,7 +29,6 @@ type SelectedSeriesSpine struct {
 	Revision string `json:"revision"`
 }
 
-// ParseSelectedSeriesSpines mirrors shared/spine-series-references.ts parseSelectedSeriesSpines.
 func ParseSelectedSeriesSpines(raw any) ([]SelectedSeriesSpine, bool) {
 	arr, ok := raw.([]any)
 	if !ok || len(arr) > MaxSeriesSpineReferences {
