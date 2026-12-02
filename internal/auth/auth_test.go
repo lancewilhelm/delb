@@ -636,3 +636,38 @@ func TestAuthRateLimiting(t *testing.T) {
 		t.Fatalf("3rd signup = (%d, X-Retry-After=%q), want 429 with header", r3.StatusCode, r3.Header.Get("X-Retry-After"))
 	}
 }
+
+func TestAdminActionsReportMissingTarget(t *testing.T) {
+	env := newTestEnv(t)
+	status, body, ownerCookie := env.doJSON(http.MethodPost, "/api/auth/sign-up/email", "", map[string]any{
+		"name":     "Synthetic Owner",
+		"email":    "target-lookup@example.invalid",
+		"password": "synthetic-owner-password",
+	})
+	if status != http.StatusOK || ownerCookie == "" {
+		t.Fatalf("sign-up = %d %v", status, body)
+	}
+
+	for _, tc := range []struct {
+		action string
+		fields map[string]any
+	}{
+		{action: "remove-user"},
+		{action: "set-role", fields: map[string]any{"role": "reader"}},
+		{action: "ban-user"},
+		{action: "unban-user"},
+		{action: "update-user", fields: map[string]any{"data": map[string]any{"name": "Synthetic Target"}}},
+		{action: "set-user-password", fields: map[string]any{"newPassword": "synthetic-reset-password"}},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			fields := map[string]any{"userId": "missing-target"}
+			for key, value := range tc.fields {
+				fields[key] = value
+			}
+			status, body, _ := env.doJSON(http.MethodPost, "/api/auth/admin/"+tc.action, ownerCookie, fields)
+			if status != http.StatusNotFound || body["code"] != "USER_NOT_FOUND" || body["message"] != "User not found" {
+				t.Fatalf("missing target = %d %v", status, body)
+			}
+		})
+	}
+}

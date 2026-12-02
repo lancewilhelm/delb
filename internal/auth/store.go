@@ -743,6 +743,21 @@ func guardUserDeletionQ(ctx context.Context, q queryable, userID string) error {
 	return nil
 }
 
+func loadAdminTarget(ctx context.Context, tx *sql.Tx, id string) (*User, error) {
+	user, err := findUserByIDQ(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, &APIError{
+			Status:  http.StatusNotFound,
+			Code:    "USER_NOT_FOUND",
+			Message: "User not found",
+		}
+	}
+	return user, nil
+}
+
 func (s *Store) AdminRemoveUser(ctx context.Context, actorID, targetUserID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -762,16 +777,8 @@ func (s *Store) AdminRemoveUser(ctx context.Context, actorID, targetUserID strin
 			Message: "You cannot remove yourself",
 		}
 	}
-	target, err := findUserByIDQ(ctx, tx, targetUserID)
-	if err != nil {
+	if _, err := loadAdminTarget(ctx, tx, targetUserID); err != nil {
 		return err
-	}
-	if target == nil {
-		return &APIError{
-			Status:  http.StatusNotFound,
-			Code:    "USER_NOT_FOUND",
-			Message: "User not found",
-		}
 	}
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, targetUserID); err != nil {
@@ -792,16 +799,9 @@ func (s *Store) AdminSetRole(ctx context.Context, targetUserID, newRole string) 
 		_ = tx.Rollback()
 	}()
 
-	target, err := findUserByIDQ(ctx, tx, targetUserID)
+	target, err := loadAdminTarget(ctx, tx, targetUserID)
 	if err != nil {
 		return User{}, err
-	}
-	if target == nil {
-		return User{}, &APIError{
-			Status:  http.StatusNotFound,
-			Code:    "USER_NOT_FOUND",
-			Message: "User not found",
-		}
 	}
 	if target.Role == "owner" || roleIncludesOwner(newRole) {
 		return User{}, &APIError{
@@ -833,16 +833,9 @@ func (s *Store) AdminBanUser(ctx context.Context, actorID, targetUserID, reason 
 		_ = tx.Rollback()
 	}()
 
-	target, err := findUserByIDQ(ctx, tx, targetUserID)
+	target, err := loadAdminTarget(ctx, tx, targetUserID)
 	if err != nil {
 		return User{}, err
-	}
-	if target == nil {
-		return User{}, &APIError{
-			Status:  http.StatusNotFound,
-			Code:    "USER_NOT_FOUND",
-			Message: "User not found",
-		}
 	}
 	if targetUserID == actorID {
 		return User{}, &APIError{
@@ -895,16 +888,8 @@ func (s *Store) AdminUnbanUser(ctx context.Context, targetUserID string) (User, 
 		_ = tx.Rollback()
 	}()
 
-	target, err := findUserByIDQ(ctx, tx, targetUserID)
-	if err != nil {
+	if _, err := loadAdminTarget(ctx, tx, targetUserID); err != nil {
 		return User{}, err
-	}
-	if target == nil {
-		return User{}, &APIError{
-			Status:  http.StatusNotFound,
-			Code:    "USER_NOT_FOUND",
-			Message: "User not found",
-		}
 	}
 
 	now := time.Now().UTC().Unix()
@@ -950,16 +935,9 @@ func (s *Store) AdminUpdateUser(ctx context.Context, actorID, targetUserID strin
 		_ = tx.Rollback()
 	}()
 
-	target, err := findUserByIDQ(ctx, tx, targetUserID)
+	target, err := loadAdminTarget(ctx, tx, targetUserID)
 	if err != nil {
 		return User{}, err
-	}
-	if target == nil {
-		return User{}, &APIError{
-			Status:  http.StatusNotFound,
-			Code:    "USER_NOT_FOUND",
-			Message: "User not found",
-		}
 	}
 
 	if f.HasRole && (target.Role == "owner" || roleIncludesOwner(f.Role)) {
@@ -1092,16 +1070,8 @@ func (s *Store) AdminSetUserPassword(ctx context.Context, targetUserID, newHash 
 		_ = tx.Rollback()
 	}()
 
-	target, err := findUserByIDQ(ctx, tx, targetUserID)
-	if err != nil {
+	if _, err := loadAdminTarget(ctx, tx, targetUserID); err != nil {
 		return err
-	}
-	if target == nil {
-		return &APIError{
-			Status:  http.StatusNotFound,
-			Code:    "USER_NOT_FOUND",
-			Message: "User not found",
-		}
 	}
 
 	now := time.Now().UTC().Unix()
