@@ -925,16 +925,6 @@ defineExpose({
   background: color-mix(in srgb, var(--main-color) 12%, var(--bg-color));
   font-size: 18px;
 }
-.controls-heading h3 {
-  color: var(--contrast-main-color);
-  font-size: 14px;
-  font-weight: 650;
-}
-.controls-heading p {
-  margin-top: 2px;
-  font-size: 12px;
-  opacity: 0.75;
-}
 .spine-error {
   margin-top: 12px;
   padding: 9px 10px;
@@ -1028,15 +1018,6 @@ defineExpose({
   position: absolute;
   max-width: none;
   object-fit: fill;
-}
-.crop-canvas img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-  border-radius: inherit;
-  pointer-events: none;
 }
 .preview-tools,
 .zoom-controls {
