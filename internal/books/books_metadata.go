@@ -331,6 +331,54 @@ func (s *Service) queryHardcoverRaw(ctx context.Context, token, query, userAgent
 	return parsed, nil
 }
 
+func hardcoverHits(result any) []any {
+	obj, _ := result.(map[string]any)
+	hits, _ := obj["hits"].([]any)
+	return hits
+}
+
+func hardcoverHitDocument(hit any) map[string]any {
+	obj, _ := hit.(map[string]any)
+	doc, _ := obj["document"].(map[string]any)
+	return doc
+}
+
+type hardcoverFields struct {
+	id, title, description, releaseDate string
+	pages, seriesIndex                  *float64
+	series, cover                       *string
+}
+
+func readHardcoverFields(doc map[string]any) hardcoverFields {
+	var fields hardcoverFields
+	switch id := doc["id"].(type) {
+	case string:
+		fields.id = id
+	case float64:
+		fields.id = strconv.FormatInt(int64(id), 10)
+	}
+	fields.title, _ = doc["title"].(string)
+	fields.description, _ = doc["description"].(string)
+	fields.releaseDate, _ = doc["release_date"].(string)
+	fields.pages = toFloatPtr(doc["pages"])
+
+	featured, _ := doc["featured_series"].(map[string]any)
+	series, _ := featured["series"].(map[string]any)
+	if name, ok := series["name"].(string); ok {
+		fields.series = &name
+	}
+	fields.seriesIndex = toFloatPtr(featured["details"])
+	if fields.seriesIndex == nil {
+		fields.seriesIndex = toFloatPtr(featured["position"])
+	}
+
+	image, _ := doc["image"].(map[string]any)
+	if url, ok := image["url"].(string); ok {
+		fields.cover = &url
+	}
+	return fields
+}
+
 // GET /api/books/metadata/hardcover/search
 func (s *Service) handleHardcoverSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
@@ -355,20 +403,11 @@ func (s *Service) handleHardcoverSearch(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var hits []any
-	if obj, ok := parsed.(map[string]any); ok {
-		if arr, ok := obj["hits"].([]any); ok {
-			hits = arr
-		}
-	}
-
+	hits := hardcoverHits(parsed)
 	mapped := make([]map[string]any, 0, len(hits))
 	for _, rawHit := range hits {
-		hitObj, _ := rawHit.(map[string]any)
-		doc, _ := hitObj["document"].(map[string]any)
-		if doc == nil {
-			doc = map[string]any{}
-		}
+		doc := hardcoverHitDocument(rawHit)
+		fields := readHardcoverFields(doc)
 
 		contribTypes := toStringSlice(doc["contribution_types"])
 		hasCoverArtist, hasIllustrator, hasContributor, hasCreator, hasAuthor := false, false, false, false, false
@@ -425,64 +464,32 @@ func (s *Service) handleHardcoverSearch(w http.ResponseWriter, r *http.Request) 
 			genres = make([]string, 0)
 		}
 
-		var hardcoverID string
-		switch v := doc["id"].(type) {
-		case string:
-			hardcoverID = v
-		case float64:
-			hardcoverID = strconv.FormatInt(int64(v), 10)
-		}
 		idents := make([]IdentifierInput, 0, 1)
-		if hardcoverID != "" {
-			idents = append(idents, IdentifierInput{Type: "hardcover", Value: hardcoverID})
+		if fields.id != "" {
+			idents = append(idents, IdentifierInput{Type: "hardcover", Value: fields.id})
 		}
 
 		var published *string
-		if rd, ok := doc["release_date"].(string); ok {
-			if m := dateOnlyYMDRe.FindStringSubmatch(strings.TrimSpace(rd)); m != nil {
-				sVal := m[1]
-				published = &sVal
-			}
-		}
-		pages := toFloatPtr(doc["pages"])
-
-		var seriesName *string
-		var seriesIdx *float64
-		if fs, ok := doc["featured_series"].(map[string]any); ok {
-			if sObj, ok := fs["series"].(map[string]any); ok {
-				if n, ok := sObj["name"].(string); ok {
-					seriesName = &n
-				}
-			}
-			seriesIdx = toFloatPtr(fs["details"])
-			if seriesIdx == nil {
-				seriesIdx = toFloatPtr(fs["position"])
-			}
+		if m := dateOnlyYMDRe.FindStringSubmatch(strings.TrimSpace(fields.releaseDate)); m != nil {
+			date := m[1]
+			published = &date
 		}
 
-		var cover *string
-		if imgObj, ok := doc["image"].(map[string]any); ok {
-			if u, ok := imgObj["url"].(string); ok {
-				cover = &u
-			}
-		}
-		title, _ := doc["title"].(string)
-		desc, _ := doc["description"].(string)
 		slug, _ := doc["slug"].(string)
 
 		mapped = append(mapped, map[string]any{
 			"id":             doc["id"],
-			"title":          title,
+			"title":          fields.title,
 			"authors":        authors,
-			"cover":          cover,
-			"description":    desc,
+			"cover":          fields.cover,
+			"description":    fields.description,
 			"hardcover_slug": slug,
 			"genres":         genres,
 			"identifiers":    idents,
 			"published":      published,
-			"pages":          pages,
-			"series":         seriesName,
-			"seriesIndex":    seriesIdx,
+			"pages":          fields.pages,
+			"series":         fields.series,
+			"seriesIndex":    fields.seriesIndex,
 		})
 	}
 
@@ -564,65 +571,40 @@ func (s *Service) fetchTopMetadataItem(ctx context.Context, query string) (strin
 			return provider, nil, httpapi.NewError(http.StatusBadGateway, "Failed to fetch metadata from Hardcover.")
 		}
 		var topDoc map[string]any
-		if obj, ok := parsed.(map[string]any); ok {
-			if hits, ok := obj["hits"].([]any); ok && len(hits) > 0 {
-				if h, ok := hits[0].(map[string]any); ok {
-					topDoc, _ = h["document"].(map[string]any)
-				}
-			}
+		if hits := hardcoverHits(parsed); len(hits) > 0 {
+			topDoc = hardcoverHitDocument(hits[0])
 		}
 		if topDoc == nil {
 			return provider, nil, httpapi.NewError(http.StatusNotFound, "No results found.")
 		}
-		var idStr string
-		switch v := topDoc["id"].(type) {
-		case string:
-			idStr = v
-		case float64:
-			idStr = strconv.FormatInt(int64(v), 10)
-		}
-		title, _ := topDoc["title"].(string)
-		desc, _ := topDoc["description"].(string)
-		published, _ := topDoc["release_date"].(string)
-		var seriesName string
-		var seriesIdx *float64
-		if fs, ok := topDoc["featured_series"].(map[string]any); ok {
-			if so, ok := fs["series"].(map[string]any); ok {
-				seriesName, _ = so["name"].(string)
-			}
-			seriesIdx = toFloatPtr(fs["details"])
-			if seriesIdx == nil {
-				seriesIdx = toFloatPtr(fs["position"])
-			}
-		}
+		fields := readHardcoverFields(topDoc)
 		item := &googleBookItem{
-			ID: idStr,
+			ID: fields.id,
 			VolumeInfo: googleVolumeInfo{
-				Title:         strings.TrimSpace(title),
+				Title:         strings.TrimSpace(fields.title),
 				Authors:       toStringSlice(topDoc["author_names"]),
-				PublishedDate: strings.TrimSpace(published),
-				Description:   strings.TrimSpace(desc),
+				PublishedDate: strings.TrimSpace(fields.releaseDate),
+				Description:   strings.TrimSpace(fields.description),
 				Categories:    toStringSlice(topDoc["genres"]),
-				PageCount:     toFloatPtr(topDoc["pages"]),
-				Series:        strings.TrimSpace(seriesName),
-				SeriesIndex:   seriesIdx,
+				PageCount:     fields.pages,
+				SeriesIndex:   fields.seriesIndex,
 			},
 		}
-		if idStr != "" {
-			norm := identStripDashRe.ReplaceAllString(strings.TrimSpace(idStr), "")
-			if norm != "" {
-				item.VolumeInfo.IndustryIdentifiers = []struct {
-					Type       string `json:"type"`
-					Identifier string `json:"identifier"`
-				}{{Type: "HARDCOVER", Identifier: norm}}
-			}
+		if fields.series != nil {
+			item.VolumeInfo.Series = strings.TrimSpace(*fields.series)
 		}
-		if imgObj, ok := topDoc["image"].(map[string]any); ok {
-			if u, ok := imgObj["url"].(string); ok && strings.TrimSpace(u) != "" {
+		if identifier := identStripDashRe.ReplaceAllString(strings.TrimSpace(fields.id), ""); identifier != "" {
+			item.VolumeInfo.IndustryIdentifiers = []struct {
+				Type       string `json:"type"`
+				Identifier string `json:"identifier"`
+			}{{Type: "HARDCOVER", Identifier: identifier}}
+		}
+		if fields.cover != nil {
+			if cover := strings.TrimSpace(*fields.cover); cover != "" {
 				item.VolumeInfo.ImageLinks = &struct {
 					Thumbnail      string `json:"thumbnail,omitempty"`
 					SmallThumbnail string `json:"smallThumbnail,omitempty"`
-				}{Thumbnail: strings.TrimSpace(u)}
+				}{Thumbnail: cover}
 			}
 		}
 		return provider, item, nil

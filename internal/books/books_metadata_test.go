@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -32,7 +33,7 @@ type metadataTestEnv struct {
 	logs   *bytes.Buffer
 }
 
-func newMetadataTestEnv(t *testing.T, googleBooksURL string) *metadataTestEnv {
+func newMetadataTestEnv(t *testing.T, googleBooksURL string, providerClient *http.Client) *metadataTestEnv {
 	t.Helper()
 	ctx := context.Background()
 	tmp := t.TempDir()
@@ -60,6 +61,7 @@ func newMetadataTestEnv(t *testing.T, googleBooksURL string) *metadataTestEnv {
 		AuthService:         authSvc,
 		LibraryDir:          libDir,
 		Logger:              logger,
+		HTTPClient:          providerClient,
 		GoogleBooksEndpoint: googleBooksURL,
 	})
 	settingsSvc := settings.NewService(settings.ServiceOptions{
@@ -176,7 +178,7 @@ func TestGoogleBooksSearchAPIKeyAndErrors(t *testing.T) {
 	}))
 	defer mockGB.Close()
 
-	env := newMetadataTestEnv(t, mockGB.URL)
+	env := newMetadataTestEnv(t, mockGB.URL, nil)
 
 	// 1. Without configured API key: omits `key` query param.
 	code, raw, _ := env.doJSON(http.MethodGet, "/api/books/metadata/search?q=Dune", nil)
@@ -301,7 +303,7 @@ func TestGoogleBooksMetadataImportCreateAPIKeyAndQuotaError(t *testing.T) {
 	}))
 	defer mockGB.Close()
 
-	env := newMetadataTestEnv(t, mockGB.URL)
+	env := newMetadataTestEnv(t, mockGB.URL, nil)
 	env.signUpOwner()
 
 	// 1. Import without API key configured -> omits `key`, succeeds.
@@ -358,4 +360,165 @@ func TestGoogleBooksMetadataImportCreateAPIKeyAndQuotaError(t *testing.T) {
 	if !strings.Contains(msg, "quota exceeded") || !strings.Contains(msg, "Hardcover") {
 		t.Fatalf("expected actionable quota error on import, got %q", msg)
 	}
+}
+
+type metadataTransportFunc func(*http.Request) (*http.Response, error)
+
+func (f metadataTransportFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func requireMetadataJSON(t *testing.T, got any, expected string) {
+	t.Helper()
+	var want any
+	if err := json.Unmarshal([]byte(expected), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestHardcoverSearchAndTopImport(t *testing.T) {
+	const complete = `{
+		"hits": [
+			{"document": {
+				"id": " edition-42 ", "title": " Fixture Hardcover ", "description": " Fixture description ",
+				"slug": "fixture-hardcover", "release_date": " 2003-04 ", "pages": "320",
+				"author_names": [" Fallback Author ", "fallback author"],
+				"contribution_types": ["Author", "Cover Artist"],
+				"contributions": [
+					{"author":{"name":" Catalog Author "},"contribution":" Author "},
+					{"author":{"name":"catalog author"},"contribution":"author"},
+					{"author":{"name":"Cover Artist"},"contribution":"cover artist"},
+					{"author":{"name":"Uncredited"}}
+				],
+				"genres": [" Fantasy ", "fantasy", "Drama"],
+				"featured_series": {"series":{"name":" Fixture Series "}, "details":"unknown", "position":"2.5"},
+				"image": {"url":"  "}
+			}},
+			{"document": {
+				"id": 81, "title": "Other Record", "release_date": " 2001-01-30 ",
+				"featured_series": {"series":{"name":""}, "details":0, "position":8},
+				"image": {"url":" https://covers.example.invalid/cover.png "}
+			}}
+		]
+	}`
+	const malformed = `{"hits":[{"document":"invalid"},{"document":{"id":81,"title":"Second Hit"}}]}`
+	client := &http.Client{Transport: metadataTransportFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodPost || req.URL.Host != "api.hardcover.app" || req.URL.Path != "/v1/graphql" ||
+			req.Header.Get("Authorization") != "Bearer hardcover-fixture-token" {
+			t.Errorf("unexpected provider request %s %s", req.Method, req.URL)
+		}
+		var payload struct {
+			Variables map[string]string `json:"variables"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			return nil, err
+		}
+		status := http.StatusOK
+		var results string
+		switch query := payload.Variables["query"]; query {
+		case "complete":
+			results = complete
+		case "malformed":
+			results = malformed
+		case "empty":
+			results = `{"hits":[]}`
+		case "upstream-error":
+			status = http.StatusServiceUnavailable
+			results = `null`
+		default:
+			t.Errorf("unexpected provider query %q", query)
+			results = `null`
+		}
+		body := `{"data":{"search":{"results":` + results + `}}}`
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	env := newMetadataTestEnv(t, "", client)
+	env.signUpOwner()
+	for endpoint, body := range map[string]any{
+		"/api/settings/global":                map[string]any{"settings": map[string]any{"metadataProvider": "hardcover"}},
+		"/api/settings/admin/hardcover-token": map[string]any{"token": "hardcover-fixture-token"},
+	} {
+		if code, raw, _ := env.doJSON(http.MethodPut, endpoint, body); code != http.StatusOK {
+			t.Fatalf("set %s = %d (%s)", endpoint, code, raw)
+		}
+	}
+
+	const search = "/api/books/metadata/hardcover/search?q="
+	const create = "/api/books/metadata-import/create"
+	code, raw, parsed := env.doJSON(http.MethodGet, search+"complete", nil)
+	if code != http.StatusOK {
+		t.Fatalf("Hardcover search = %d (%s)", code, raw)
+	}
+	data := parsed["data"].(map[string]any)
+	requireMetadataJSON(t, data["raw"], complete)
+	requireMetadataJSON(t, data["results"], `[
+		{"id":" edition-42 ","title":" Fixture Hardcover ","description":" Fixture description ",
+		 "hardcover_slug":"fixture-hardcover","authors":["Catalog Author","Uncredited"],"genres":["Fantasy","Drama"],
+		 "identifiers":[{"type":"hardcover","value":" edition-42 "}],"published":null,"pages":320,
+		 "series":" Fixture Series ","seriesIndex":2.5,"cover":"  "},
+		{"id":81,"title":"Other Record","description":"","hardcover_slug":"","authors":[],"genres":[],
+		 "identifiers":[{"type":"hardcover","value":"81"}],"published":"2001-01-30","pages":null,
+		 "series":"","seriesIndex":0,"cover":" https://covers.example.invalid/cover.png "}
+	]`)
+
+	code, raw, parsed = env.doJSON(http.MethodPost, create, map[string]any{"query": "complete"})
+	if code != http.StatusOK {
+		t.Fatalf("Hardcover top import = %d (%s)", code, raw)
+	}
+	data = parsed["data"].(map[string]any)
+	if data["provider"] != "hardcover" {
+		t.Fatalf("unexpected import provider: %v", data)
+	}
+	bookID := data["book"].(map[string]any)["id"].(string)
+	code, raw, parsed = env.doJSON(http.MethodGet, "/api/books/"+bookID, nil)
+	if code != http.StatusOK {
+		t.Fatalf("stored book = %d (%s)", code, raw)
+	}
+	data = parsed["data"].(map[string]any)
+	book := data["book"].(map[string]any)
+	series := book["series"].(map[string]any)
+	requireMetadataJSON(t, []any{book["title"], book["description"], book["published"], book["pages"], series["name"], series["index"], book["coverImagePath"]},
+		`["Fixture Hardcover","Fixture description","2003-04",320,"Fixture Series",2.5,null]`)
+	requireMetadataJSON(t, book["identifiers"], `[{"type":"hardcover","value":"edition42"}]`)
+	authors := data["authors"].([]any)
+	if len(authors) != 1 || authors[0].(map[string]any)["name"] != "Fallback Author" {
+		t.Fatalf("stored authors = %v", authors)
+	}
+	genres := data["genres"].([]any)
+	if len(genres) != 2 || genres[0].(map[string]any)["name"] != "Drama" || genres[1].(map[string]any)["name"] != "Fantasy" {
+		t.Fatalf("stored genres = %v", genres)
+	}
+	t.Log("Search and stored top import preserve their metadata and normalizing rules")
+
+	code, raw, parsed = env.doJSON(http.MethodGet, search+"malformed", nil)
+	if code != http.StatusOK {
+		t.Fatalf("search with malformed hit = %d (%s)", code, raw)
+	}
+	data = parsed["data"].(map[string]any)
+	requireMetadataJSON(t, data["raw"], malformed)
+	results := data["results"].([]any)
+	if len(results) != 2 || results[1].(map[string]any)["title"] != "Second Hit" {
+		t.Fatalf("search results = %v", results)
+	}
+	requireMetadataJSON(t, results[0], `{"id":null,"title":"","description":"","cover":null,"hardcover_slug":"","authors":[],"genres":[],"identifiers":[],"published":null,"pages":null,"series":null,"seriesIndex":null}`)
+
+	for _, tc := range []struct {
+		query          string
+		search, create int
+	}{
+		{"malformed", http.StatusOK, http.StatusNotFound},
+		{"empty", http.StatusOK, http.StatusNotFound},
+		{"upstream-error", http.StatusInternalServerError, http.StatusBadGateway},
+	} {
+		if code, raw, _ := env.doJSON(http.MethodGet, search+tc.query, nil); code != tc.search {
+			t.Fatalf("search %s = %d (%s), want %d", tc.query, code, raw, tc.search)
+		}
+		if code, raw, _ := env.doJSON(http.MethodPost, create, map[string]any{"query": tc.query}); code != tc.create {
+			t.Fatalf("top import %s = %d (%s), want %d", tc.query, code, raw, tc.create)
+		}
+	}
+	t.Log("Malformed first hits, empty hits, and upstream HTTP errors keep their endpoint responses")
 }
