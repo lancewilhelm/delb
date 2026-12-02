@@ -301,6 +301,26 @@ func TestMCPConnectionsAndServerParity(t *testing.T) {
 	roClient := env.connectMCP(roConn.Token)
 	rwClient := env.connectMCP(rwConn.Token)
 
+	for _, tool := range []string{"get_book", "get_reading_progress", "log_reading_progress", "set_reading_status", "set_tbr_note", "update_book_metadata", "set_shelf_membership"} {
+		args := map[string]any{}
+		if tool == "set_shelf_membership" {
+			args["shelfId"] = shelfID
+		}
+
+		if got := callToolExpectErr(t, rwClient, tool, args); got != "Invalid bookId." {
+			t.Fatalf("%s with missing bookId = %q", tool, got)
+		}
+		for _, invalid := range []any{nil, 42, "", strings.Repeat("🎨", 65)} {
+			args["bookId"] = invalid
+			if got := callToolExpectErr(t, rwClient, tool, args); got != "Invalid bookId." {
+				t.Fatalf("%s with invalid bookId %T = %q", tool, invalid, got)
+			}
+		}
+	}
+	if got := callToolExpectErr(t, rwClient, "set_shelf_membership", map[string]any{}); got != "Invalid shelfId." {
+		t.Fatalf("missing shelfId and bookId = %q", got)
+	}
+
 	// Verify all 11 tools + log_reading_progress idempotentHint == false
 	toolsRes, err := rwClient.ListTools(context.Background(), nil)
 	if err != nil {
