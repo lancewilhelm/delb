@@ -173,7 +173,7 @@ func (s *Service) handleGetStatus(w http.ResponseWriter, r *http.Request) {
 			"startedAt":  formatNullUnixSecISO(startedAt),
 			"finishedAt": formatNullUnixSecISO(finishedAt),
 			"dnfAt":      formatNullUnixSecISO(dnfAt),
-			"tbrRank":    nullInt64Ptr(tbrRank),
+			"tbrRank":    sqlutil.NullInt64Ptr(tbrRank),
 		},
 	})
 }
@@ -309,7 +309,7 @@ func transitionBookStatusesWithAuth(
 				_ = vRows.Close()
 				return statusTransitionResult{}, err
 			}
-			visiblePages[id] = nullInt64Ptr(pages)
+			visiblePages[id] = sqlutil.NullInt64Ptr(pages)
 		}
 		if err := vRows.Close(); err != nil {
 			return statusTransitionResult{}, err
@@ -394,15 +394,15 @@ func transitionBookStatusesWithAuth(
 		if change.statusSet {
 			status = change.status
 		}
-		startedAt := nullInt64Ptr(old.startedAt)
+		startedAt := sqlutil.NullInt64Ptr(old.startedAt)
 		if change.startedAtSet {
 			startedAt = change.startedAt
 		}
-		finishedAt := nullInt64Ptr(old.finishedAt)
+		finishedAt := sqlutil.NullInt64Ptr(old.finishedAt)
 		if change.finishedAtSet {
 			finishedAt = change.finishedAt
 		}
-		dnfAt := nullInt64Ptr(old.dnfAt)
+		dnfAt := sqlutil.NullInt64Ptr(old.dnfAt)
 		if change.dnfAtSet {
 			dnfAt = change.dnfAt
 		}
@@ -933,7 +933,7 @@ func loadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string,
 		firstLog = &state.history[0]
 	}
 	state.latest = computeLatestReadingProgress(
-		firstLog, nullFloat64Ptr(state.positionProgress), nullInt64Ptr(state.positionUpdatedAt), state.syncEnabled,
+		firstLog, sqlutil.NullFloat64Ptr(state.positionProgress), sqlutil.NullInt64Ptr(state.positionUpdatedAt), state.syncEnabled,
 	)
 	return state, nil
 }
@@ -959,7 +959,7 @@ func ReadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string,
 	var readerPos *ReaderPositionSnapshot
 	if state.positionUpdatedAt.Valid {
 		readerPos = &ReaderPositionSnapshot{
-			Progress:  nullFloat64Ptr(state.positionProgress),
+			Progress:  sqlutil.NullFloat64Ptr(state.positionProgress),
 			UpdatedAt: formatUnixSecISO(state.positionUpdatedAt.Int64),
 		}
 	}
@@ -976,7 +976,7 @@ func ReadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string,
 
 	return &ReadingProgressSnapshot{
 		BookID:              bookID,
-		PageCount:           nullInt64Ptr(state.pageCount),
+		PageCount:           sqlutil.NullInt64Ptr(state.pageCount),
 		ProgressSyncEnabled: state.syncEnabled,
 		ReaderPosition:      readerPos,
 		History:             history,
@@ -1205,8 +1205,8 @@ func (s *Service) handleGetReadingPosition(w http.ResponseWriter, r *http.Reques
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"location": nullStringPtr(loc),
-			"progress": nullFloat64Ptr(prog),
+			"location": sqlutil.NullStringPtr(loc),
+			"progress": sqlutil.NullFloat64Ptr(prog),
 		},
 	})
 }
@@ -1353,7 +1353,7 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 			s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position query failed", "Failed to update reading position", err)
 			return
 		}
-		savedLocation, savedProgress = nullStringPtr(retLoc), nullFloat64Ptr(retProg)
+		savedLocation, savedProgress = sqlutil.NullStringPtr(retLoc), sqlutil.NullFloat64Ptr(retProg)
 	} else if err != nil {
 		s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position upsert failed", "Failed to update reading position", err)
 		return
@@ -1423,8 +1423,8 @@ func queryProgressHistory(ctx context.Context, db library.Queryable, userID, boo
 		if err := rows.Scan(&row.id, &row.progressPercent, &page, &location, &row.source, &row.occurredAtSec, &row.createdAtSec, &row.eventAtSec); err != nil {
 			return nil, err
 		}
-		row.pageNumber = nullInt64Ptr(page)
-		row.location = nullStringPtr(location)
+		row.pageNumber = sqlutil.NullInt64Ptr(page)
+		row.location = sqlutil.NullStringPtr(location)
 		history = append(history, row)
 	}
 	if err := rows.Err(); err != nil {
@@ -1881,7 +1881,7 @@ func (s *Service) handleGetTbr(w http.ResponseWriter, r *http.Request) {
 			book = &tbrBook{
 				ID:                id,
 				Title:             title,
-				Description:       nullStringPtr(desc),
+				Description:       sqlutil.NullStringPtr(desc),
 				CoverThumbnailURL: coverURL,
 				Rank:              rank.Int64,
 				Rationale:         rationale.String,

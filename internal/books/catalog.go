@@ -245,11 +245,11 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 		preview := entityPreview{
 			ID:            bookID.String,
 			Title:         title.String,
-			SeriesIndex:   nullFloat64Ptr(seriesIndex),
-			Pages:         nullInt64Ptr(pages),
-			SpineRevision: nullStringPtr(spine),
-			ShelfWidth:    nullInt64Ptr(shelfWidth),
-			ShelfHeight:   nullInt64Ptr(shelfHeight),
+			SeriesIndex:   sqlutil.NullFloat64Ptr(seriesIndex),
+			Pages:         sqlutil.NullInt64Ptr(pages),
+			SpineRevision: sqlutil.NullStringPtr(spine),
+			ShelfWidth:    sqlutil.NullInt64Ptr(shelfWidth),
+			ShelfHeight:   sqlutil.NullInt64Ptr(shelfHeight),
 		}
 		var msPtr *int64
 		if updatedAt.Valid {
@@ -565,7 +565,7 @@ func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, 
 	}
 
 	last := page[len(page)-1]
-	nextCursor := NextBookCursor(sortKey, hasMore, last.ID, last.CreatedAt, last.SortTitle, nullInt64Ptr(last.PublishedAt), nullInt64Ptr(last.Pages),
+	nextCursor := NextBookCursor(sortKey, hasMore, last.ID, last.CreatedAt, last.SortTitle, sqlutil.NullInt64Ptr(last.PublishedAt), sqlutil.NullInt64Ptr(last.Pages),
 		finishedAtForCursor(r.Context(), s.db, sortKey, userID, last.ID))
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -1181,8 +1181,8 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 					"title":             b.title,
 					"subtitle":          subtitle,
 					"identifiers":       isbnIdents,
-					"published":         nullStringPtr(b.published),
-					"coverImagePath":    nullStringPtr(b.cover),
+					"published":         sqlutil.NullStringPtr(b.published),
+					"coverImagePath":    sqlutil.NullStringPtr(b.cover),
 					"updatedAt":         formatUnixSecISO(b.updatedAt),
 					"coverThumbnailUrl": coverThumbURL,
 				})

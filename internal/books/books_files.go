@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
@@ -302,7 +303,7 @@ func (s *Service) processOneBookUpload(
 			if err := library.AssertBookEditor(ctx, s.db, userID, replaceBookID); err != nil {
 				return err
 			}
-			existingCoverImagePath = nullStringPtr(existingCover)
+			existingCoverImagePath = sqlutil.NullStringPtr(existingCover)
 		}
 
 		if !allowDuplicate {
@@ -905,7 +906,7 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 		}
 
 		decision := storage.DBCoverDecision(s.db, bookID)
-		prevCoverPtr := nullStringPtr(coverImagePath)
+		prevCoverPtr := sqlutil.NullStringPtr(coverImagePath)
 		recRes, err := storage.RecoverPendingCoverUpdates(r.Context(), bookDirAbs, s.libraryDir, prevCoverPtr, bookID, &decision)
 		if err != nil {
 			return err

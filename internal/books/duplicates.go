@@ -157,7 +157,7 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 		out[id] = DuplicateCandidateBook{
 			ID:             id,
 			Title:          title,
-			CoverImagePath: nullStringPtr(cover),
+			CoverImagePath: sqlutil.NullStringPtr(cover),
 			UpdatedAt:      formatNullUnixSecISO(updatedAt),
 			AuthorNames:    make([]string, 0),
 			Identifiers:    make([]IdentifierInput, 0),
