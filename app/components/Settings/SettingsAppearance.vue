@@ -212,19 +212,19 @@ const readerMinSpreadWidth = userSettingsStore.settingRef<number>(
 // Theme items
 // ------------------------------
 
-const allThemes = computed(() =>
-  JSON.parse(JSON.stringify(themesList)).sort((a: Theme, b: Theme) => {
-    if (sortedByName.value) {
-      return reverseSort.value
-        ? b.name.localeCompare(a.name)
-        : a.name.localeCompare(b.name);
-    }
-    if (reverseSort.value) {
-      return hexToLuminance(b.bgColor) - hexToLuminance(a.bgColor);
-    }
-    return hexToLuminance(a.bgColor) - hexToLuminance(b.bgColor);
-  }),
-);
+function compareThemes(a: Theme, b: Theme) {
+  if (sortedByName.value) {
+    return reverseSort.value
+      ? b.name.localeCompare(a.name)
+      : a.name.localeCompare(b.name);
+  }
+  if (reverseSort.value) {
+    return hexToLuminance(b.bgColor) - hexToLuminance(a.bgColor);
+  }
+  return hexToLuminance(a.bgColor) - hexToLuminance(b.bgColor);
+}
+
+const allThemes = computed(() => [...themesList].sort(compareThemes));
 
 const favoriteThemes = computed(() =>
   [
@@ -240,17 +240,7 @@ const favoriteThemes = computed(() =>
         theme.name,
       );
     })
-    .sort((a: Theme, b: Theme) => {
-      if (sortedByName.value) {
-        return reverseSort.value
-          ? b.name.localeCompare(a.name)
-          : a.name.localeCompare(b.name);
-      }
-      if (reverseSort.value) {
-        return hexToLuminance(b.bgColor) - hexToLuminance(a.bgColor);
-      }
-      return hexToLuminance(a.bgColor) - hexToLuminance(b.bgColor);
-    }),
+    .sort(compareThemes),
 );
 
 function hexToLuminance(hex: string) {
