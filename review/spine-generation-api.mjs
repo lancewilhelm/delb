@@ -1,60 +1,20 @@
-import { setRole, setTagRules, tagBook } from './library-fixtures.mjs';
+import {
+  account,
+  request,
+  setRole,
+  setTagRules,
+  tagBook,
+} from './library-fixtures.mjs';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import sharp from './test-image.mjs';
 import { createClient } from './sqlite-client.mjs';
-import { fetchAuth } from './fetch-auth.mjs';
 
-const base = (
-  process.env.DELB_REVIEW_URL ||
-  process.env.BASE_URL ||
-  'http://127.0.0.1:4317'
-).replace(/\/$/, '');
-const suffix = randomBytes(6).toString('hex');
-async function signup(role) {
-  const email = `spine-${role}-${suffix}@example.invalid`;
-  const response = await fetchAuth(`${base}/api/auth/sign-up/email`, {
-    method: 'POST',
-    headers: { Origin: base, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: role,
-      email,
-      password: randomBytes(20).toString('hex'),
-    }),
-  });
-  assert.equal(response.status, 200, await response.clone().text());
-  const { user } = await response.json();
-  return {
-    id: user.id,
-    email,
-    cookie: response.headers
-      .getSetCookie()
-      .map((value) => value.split(';')[0])
-      .join('; '),
-  };
-}
-async function request(path, account, method = 'GET', body) {
-  const response = await fetch(base + path, {
-    method,
-    headers: {
-      Origin: base,
-      ...(account ? { Cookie: account.cookie } : {}),
-      ...(body && !(body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-    },
-    ...(body
-      ? { body: body instanceof FormData ? body : JSON.stringify(body) }
-      : {}),
-  });
-  return response;
-}
-const owner = await signup('owner'),
-  editor = await signup('editor'),
-  viewer = await signup('viewer'),
-  outsider = await signup('outsider');
+const owner = await account('owner'),
+  editor = await account('editor'),
+  viewer = await account('viewer'),
+  outsider = await account('outsider');
 await setRole(owner, editor, 'editor');
-const created = await request('/api/books', owner, 'POST', {
+const created = await request(owner, '/api/books', 'POST', {
   title: 'Spine fixture',
   authors: ['Sample Author'],
   seriesName: 'Synthetic sequence',
@@ -65,7 +25,7 @@ const id = (await created.json()).data.book.id,
   path = `/api/books/${id}/spine`;
 const restrictedTag = await tagBook(owner, id, 'Restricted spine');
 await setTagRules(owner, outsider, { blockTagIds: [restrictedTag.id] });
-const admin = await signup('admin');
+const admin = await account('admin');
 await setRole(owner, admin, 'admin');
 const connection = `/api/books/${id}/spine-generate/connection`;
 const adminConnection = '/api/settings/admin/chatgpt-image';
@@ -77,41 +37,41 @@ await setupDb.execute({
 });
 setupDb.close();
 const generation = `/api/books/${id}/spine-generate`;
-assert.equal((await request(adminPrompt, null)).status, 401);
-assert.equal((await request(adminPrompt, editor)).status, 403);
+assert.equal((await request(null, adminPrompt)).status, 401);
+assert.equal((await request(editor, adminPrompt)).status, 403);
 assert.equal(
-  (await request(adminPrompt, editor, 'PUT', { prompt: 'x', previous: null }))
+  (await request(editor, adminPrompt, 'PUT', { prompt: 'x', previous: null }))
     .status,
   403,
 );
-const promptSettings = await (await request(adminPrompt, owner)).json();
+const promptSettings = await (await request(owner, adminPrompt)).json();
 assert.equal(promptSettings.prompt, promptSettings.defaultPrompt);
 assert.equal(promptSettings.savedPrompt, null);
 assert.equal(
   (
-    await request(adminPrompt, owner, 'PUT', {
+    await request(owner, adminPrompt, 'PUT', {
       prompt: 'missing placeholders',
       previous: null,
     })
   ).status,
   400,
 );
-assert.equal((await request(connection, null)).status, 401);
-assert.equal((await request(connection, viewer)).status, 403);
-assert.equal((await request(connection, outsider)).status, 404);
+assert.equal((await request(null, connection)).status, 401);
+assert.equal((await request(viewer, connection)).status, 403);
+assert.equal((await request(outsider, connection)).status, 404);
 assert.equal(
-  (await request(generation, viewer, 'POST', new FormData())).status,
+  (await request(viewer, generation, 'POST', new FormData())).status,
   403,
 );
 assert.equal(
-  (await request(adminConnection, editor, 'POST', { action: 'start' })).status,
+  (await request(editor, adminConnection, 'POST', { action: 'start' })).status,
   403,
 );
 assert.equal(
-  (await request(connection, editor, 'POST', { action: 'start' })).status,
+  (await request(editor, connection, 'POST', { action: 'start' })).status,
   405,
 );
-let response = await request(adminConnection, owner, 'POST', {
+let response = await request(owner, adminConnection, 'POST', {
   action: 'start',
 });
 assert.equal(response.status, 200, await response.clone().text());
@@ -119,7 +79,7 @@ const challenge = await response.json();
 assert.equal(challenge.code, 'TEST-CODE');
 assert.equal(
   (
-    await request(adminConnection, admin, 'POST', {
+    await request(admin, adminConnection, 'POST', {
       action: 'poll',
       attemptId: challenge.attemptId,
     })
@@ -127,7 +87,7 @@ assert.equal(
   410,
 );
 await new Promise((resolve) => setTimeout(resolve, 3100));
-response = await request(adminConnection, owner, 'POST', {
+response = await request(owner, adminConnection, 'POST', {
   action: 'poll',
   attemptId: challenge.attemptId,
 });
@@ -141,13 +101,13 @@ assert.equal(stored.rows.length, 1);
 assert.ok(!String(stored.rows[0].encrypted_tokens).includes('synthetic-'));
 database.close();
 assert.equal(
-  (await (await request(connection, editor)).json()).connected,
+  (await (await request(editor, connection)).json()).connected,
   true,
 );
-assert.equal((await (await request(connection, owner)).json()).connected, true);
+assert.equal((await (await request(owner, connection)).json()).connected, true);
 const empty = new FormData();
 empty.append('prompt', '');
-assert.equal((await request(generation, editor, 'POST', empty)).status, 404);
+assert.equal((await request(editor, generation, 'POST', empty)).status, 404);
 const cover = await sharp({
   create: { width: 100, height: 180, channels: 3, background: '#cc3344' },
 })
@@ -155,10 +115,10 @@ const cover = await sharp({
   .toBuffer();
 const upload = new FormData();
 upload.append('file', new Blob([cover], { type: 'image/png' }), 'cover.png');
-response = await request(`/api/books/${id}/cover`, editor, 'POST', upload);
+response = await request(editor, `/api/books/${id}/cover`, 'POST', upload);
 assert.equal(response.status, 200, await response.clone().text());
-async function makeSeriesSpine(account, title, index, color) {
-  const bookResponse = await request('/api/books', account, 'POST', {
+async function makeSeriesSpine(actor, title, index, color) {
+  const bookResponse = await request(actor, '/api/books', 'POST', {
     title,
     authors: ['Sample Author'],
     seriesName: 'Synthetic sequence',
@@ -179,8 +139,8 @@ async function makeSeriesSpine(account, title, index, color) {
     JSON.stringify({ left: 0, right: 0, top: 0, bottom: 0, stretch: false }),
   );
   const saved = await request(
+    actor,
     `/api/books/${bookId}/spine`,
-    account,
     'POST',
     form,
   );
@@ -215,8 +175,8 @@ const hiddenSpine = await makeSeriesSpine(owner, 'Hidden volume', 4, '#eeaa11');
 const hiddenTag = await tagBook(owner, hiddenSpine.bookId, 'Hidden reference');
 await setTagRules(owner, editor, { blockTagIds: [hiddenTag.id] });
 const referencePath = `/api/books/${id}/spine-generate/series-references`;
-assert.equal((await request(referencePath, viewer)).status, 403);
-response = await request(referencePath, editor);
+assert.equal((await request(viewer, referencePath)).status, 403);
+response = await request(editor, referencePath);
 assert.equal(response.status, 200, await response.clone().text());
 const refs = await response.json();
 assert.deepEqual(
@@ -238,7 +198,7 @@ tooMany.append(
     })),
   ),
 );
-assert.equal((await request(generation, editor, 'POST', tooMany)).status, 400);
+assert.equal((await request(editor, generation, 'POST', tooMany)).status, 400);
 const tooManyForUpdate = new FormData();
 tooManyForUpdate.append(
   'seriesReferences',
@@ -255,13 +215,13 @@ tooManyForUpdate.append(
   'draft.png',
 );
 assert.equal(
-  (await request(generation, editor, 'POST', tooManyForUpdate)).status,
+  (await request(editor, generation, 'POST', tooManyForUpdate)).status,
   400,
 );
 const invalidRefs = new FormData();
 invalidRefs.append('seriesReferences', JSON.stringify([hiddenSpine]));
 assert.equal(
-  (await request(generation, editor, 'POST', invalidRefs)).status,
+  (await request(editor, generation, 'POST', invalidRefs)).status,
   409,
 );
 const staleRefs = new FormData();
@@ -270,23 +230,23 @@ staleRefs.append(
   JSON.stringify([{ ...visibleSpine, revision: 'stale' }]),
 );
 assert.equal(
-  (await request(generation, editor, 'POST', staleRefs)).status,
+  (await request(editor, generation, 'POST', staleRefs)).status,
   409,
 );
 const first = new FormData();
 first.append('prompt', 'Use gold lettering');
-response = await request(generation, editor, 'POST', first);
+response = await request(editor, generation, 'POST', first);
 assert.equal(response.status, 200, await response.clone().text());
 const bytes = Buffer.from(await response.arrayBuffer());
 const metadata = await sharp(bytes).metadata();
 assert.equal(metadata.width, 180);
 assert.equal(metadata.height, 100);
 assert.equal(
-  (await (await request(`${path}?variant=metadata`, editor)).json()).exists,
+  (await (await request(editor, `${path}?variant=metadata`)).json()).exists,
   false,
 );
 const customPrompt = `${promptSettings.prompt}\nFavor gold embossing.`;
-response = await request(adminPrompt, owner, 'PUT', {
+response = await request(owner, adminPrompt, 'PUT', {
   prompt: customPrompt,
   previous: null,
 });
@@ -294,7 +254,7 @@ assert.equal(response.status, 200, await response.clone().text());
 assert.equal((await response.json()).savedPrompt, customPrompt);
 assert.equal(
   (
-    await request(adminPrompt, admin, 'PUT', {
+    await request(admin, adminPrompt, 'PUT', {
       prompt: promptSettings.prompt,
       previous: null,
     })
@@ -302,7 +262,7 @@ assert.equal(
   409,
 );
 assert.equal(
-  (await (await request(adminPrompt, owner)).json()).prompt,
+  (await (await request(owner, adminPrompt)).json()).prompt,
   customPrompt,
 );
 const second = new FormData();
@@ -316,7 +276,7 @@ second.append(
   new Blob([bytes], { type: 'image/png' }),
   'draft.png',
 );
-response = await request(generation, editor, 'POST', second);
+response = await request(editor, generation, 'POST', second);
 assert.equal(response.status, 200, await response.clone().text());
 const updated = Buffer.from(await response.arrayBuffer());
 const save = new FormData();
@@ -326,10 +286,10 @@ save.append(
   'edits',
   JSON.stringify({ left: 0, right: 0, top: 0, bottom: 0, stretch: false }),
 );
-response = await request(path, editor, 'POST', save);
+response = await request(editor, path, 'POST', save);
 assert.equal(response.status, 200, await response.clone().text());
 assert.equal(
-  (await (await request(`${path}?variant=metadata`, viewer)).json()).exists,
+  (await (await request(viewer, `${path}?variant=metadata`)).json()).exists,
   true,
 );
 const calls = (
@@ -353,13 +313,13 @@ assert.match(calls[1].prompt, /Spine fixture/);
 assert.match(calls[1].prompt, /Sample Author/);
 assert.match(calls[1].prompt, /second reference/);
 assert.ok(!calls[1].prompt.includes('{{title}}'));
-response = await request(adminPrompt, owner, 'PUT', {
+response = await request(owner, adminPrompt, 'PUT', {
   prompt: promptSettings.defaultPrompt,
   previous: customPrompt,
 });
 assert.equal(response.status, 200);
 assert.equal(
-  (await (await request(adminPrompt, owner)).json()).prompt,
+  (await (await request(owner, adminPrompt)).json()).prompt,
   promptSettings.defaultPrompt,
 );
 assert.ok(
@@ -378,7 +338,7 @@ const revocableSpine = await makeSeriesSpine(
 const revocable = new FormData();
 revocable.append('prompt', 'WAIT_FOR_PERMISSION REVOKE_REFERENCE');
 revocable.append('seriesReferences', JSON.stringify([revocableSpine]));
-const revocablePending = request(generation, editor, 'POST', revocable);
+const revocablePending = request(editor, generation, 'POST', revocable);
 const files = await import('node:fs/promises');
 for (let attempt = 0; attempt < 100; attempt++) {
   if (
@@ -405,7 +365,7 @@ await setTagRules(owner, editor, {
 assert.equal((await revocablePending).status, 409);
 const delayed = new FormData();
 delayed.append('prompt', 'WAIT_FOR_PERMISSION');
-const pending = request(generation, editor, 'POST', delayed);
+const pending = request(editor, generation, 'POST', delayed);
 for (let attempt = 0; attempt < 100; attempt++) {
   if (
     (
@@ -422,11 +382,11 @@ assert.ok(
 );
 await setRole(owner, editor, 'reader');
 assert.equal((await pending).status, 403);
-assert.equal((await request(connection, editor)).status, 403);
-assert.equal((await request(adminConnection, editor, 'DELETE')).status, 403);
-assert.equal((await request(adminConnection, owner, 'DELETE')).status, 200);
+assert.equal((await request(editor, connection)).status, 403);
+assert.equal((await request(editor, adminConnection, 'DELETE')).status, 403);
+assert.equal((await request(owner, adminConnection, 'DELETE')).status, 200);
 assert.equal(
-  (await (await request(adminConnection, owner)).json()).connected,
+  (await (await request(owner, adminConnection)).json()).connected,
   false,
 );
 const finalDb = createClient({ url: 'file:./review/demo/synthetic.db' });

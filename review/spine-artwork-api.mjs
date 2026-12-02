@@ -1,53 +1,13 @@
-import { setRole, setTagRules, tagBook } from './library-fixtures.mjs';
+import {
+  account,
+  request,
+  setRole,
+  setTagRules,
+  tagBook,
+} from './library-fixtures.mjs';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import sharp from './test-image.mjs';
-import { fetchAuth } from './fetch-auth.mjs';
 
-const base = (
-  process.env.DELB_REVIEW_URL ||
-  process.env.BASE_URL ||
-  'http://127.0.0.1:4317'
-).replace(/\/$/, '');
-const suffix = randomBytes(6).toString('hex');
-async function signup(role) {
-  const email = `spine-${role}-${suffix}@example.invalid`;
-  const response = await fetchAuth(`${base}/api/auth/sign-up/email`, {
-    method: 'POST',
-    headers: { Origin: base, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: role,
-      email,
-      password: randomBytes(20).toString('hex'),
-    }),
-  });
-  assert.equal(response.status, 200, await response.clone().text());
-  const { user } = await response.json();
-  return {
-    id: user.id,
-    email,
-    cookie: response.headers
-      .getSetCookie()
-      .map((value) => value.split(';')[0])
-      .join('; '),
-  };
-}
-async function request(path, account, method = 'GET', body) {
-  const response = await fetch(base + path, {
-    method,
-    headers: {
-      Origin: base,
-      ...(account ? { Cookie: account.cookie } : {}),
-      ...(body && !(body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-    },
-    ...(body
-      ? { body: body instanceof FormData ? body : JSON.stringify(body) }
-      : {}),
-  });
-  return response;
-}
 function upload(bytes, revision, edits, file = true) {
   const form = new FormData();
   if (file)
@@ -56,12 +16,12 @@ function upload(bytes, revision, edits, file = true) {
   form.append('edits', JSON.stringify(edits));
   return form;
 }
-const owner = await signup('owner'),
-  editor = await signup('editor'),
-  viewer = await signup('viewer'),
-  outsider = await signup('outsider');
+const owner = await account('owner'),
+  editor = await account('editor'),
+  viewer = await account('viewer'),
+  outsider = await account('outsider');
 await setRole(owner, editor, 'editor');
-const created = await request('/api/books', owner, 'POST', {
+const created = await request(owner, '/api/books', 'POST', {
   title: 'Spine fixture',
   authors: ['Sample Author'],
 });
@@ -71,7 +31,7 @@ const id = (await created.json()).data.book.id,
 const restrictedTag = await tagBook(owner, id, 'Restricted spine');
 await setTagRules(owner, outsider, { blockTagIds: [restrictedTag.id] });
 async function shelfRevision() {
-  const response = await request('/api/library/bookshelf', viewer);
+  const response = await request(viewer, '/api/library/bookshelf');
   assert.equal(response.status, 200, await response.clone().text());
   const shelf = await response.json();
   return shelf.books.find((book) => book.id === id).spineRevision;
@@ -83,32 +43,32 @@ const original = await sharp({
 })
   .png()
   .toBuffer();
-assert.equal((await request(path, null)).status, 401);
-assert.equal((await request(path, outsider)).status, 404);
+assert.equal((await request(null, path)).status, 401);
+assert.equal((await request(outsider, path)).status, 404);
 assert.equal(
-  (await request(path, viewer, 'POST', upload(original, '', edits))).status,
+  (await request(viewer, path, 'POST', upload(original, '', edits))).status,
   403,
 );
-let response = await request(path, editor, 'POST', upload(original, '', edits));
+let response = await request(editor, path, 'POST', upload(original, '', edits));
 assert.equal(response.status, 200, await response.clone().text());
 let revision = (await response.json()).revision;
 assert.equal(await shelfRevision(), revision);
-assert.equal((await request(`${path}?variant=source`, viewer)).status, 403);
-response = await request(`${path}?variant=source`, owner);
+assert.equal((await request(viewer, `${path}?variant=source`)).status, 403);
+response = await request(owner, `${path}?variant=source`);
 assert.equal(response.status, 200);
 assert.deepEqual(Buffer.from(await response.arrayBuffer()), original);
-response = await request(path, viewer);
+response = await request(viewer, path);
 assert.equal(response.status, 200);
 assert.equal(response.headers.get('content-type'), 'image/webp');
-const detail = await (await request(`/api/books/${id}`, viewer)).json();
+const detail = await (await request(viewer, `/api/books/${id}`)).json();
 assert.equal(detail.data.book.spineRevision, revision);
-const list = await (await request('/api/books', viewer)).json();
+const list = await (await request(viewer, '/api/books')).json();
 assert.equal(list.data.books.find((b) => b.id === id).spineRevision, revision);
 assert.equal(
   (
     await request(
-      path,
       owner,
+      path,
       'POST',
       upload(Buffer.from('not an image'), revision, edits),
     )
@@ -116,17 +76,17 @@ assert.equal(
   400,
 );
 assert.equal(
-  (await request(path, owner, 'POST', upload(original, 'stale', edits))).status,
+  (await request(owner, path, 'POST', upload(original, 'stale', edits))).status,
   409,
 );
 assert.equal(
-  (await (await request(`${path}?variant=metadata`, viewer)).json()).revision,
+  (await (await request(viewer, `${path}?variant=metadata`)).json()).revision,
   revision,
 );
 const crop = { ...edits, top: 25, stretch: true };
 response = await request(
-  path,
   editor,
+  path,
   'POST',
   upload(original, revision, crop, false),
 );
@@ -135,24 +95,24 @@ const previous = revision;
 revision = (await response.json()).revision;
 assert.notEqual(revision, previous);
 assert.equal(await shelfRevision(), revision);
-response = await request(path, viewer);
+response = await request(viewer, path);
 const metadata = await sharp(
   Buffer.from(await response.arrayBuffer()),
 ).metadata();
 assert.equal(metadata.width, 256);
 assert.equal(metadata.height, 768);
-response = await request(`${path}?variant=source`, owner);
+response = await request(owner, `${path}?variant=source`);
 assert.deepEqual(Buffer.from(await response.arrayBuffer()), original);
 const concurrent = await Promise.all([
   request(
-    path,
     owner,
+    path,
     'POST',
     upload(original, revision, { ...crop, left: 5 }, false),
   ),
   request(
-    path,
     editor,
+    path,
     'POST',
     upload(original, revision, { ...crop, right: 5 }, false),
   ),
@@ -160,20 +120,20 @@ const concurrent = await Promise.all([
 assert.deepEqual(concurrent.map((item) => item.status).sort(), [200, 409]);
 revision = (await concurrent.find((item) => item.status === 200).json())
   .revision;
-assert.equal((await request(path, viewer, 'DELETE', { revision })).status, 403);
+assert.equal((await request(viewer, path, 'DELETE', { revision })).status, 403);
 assert.equal(
-  (await request(path, owner, 'DELETE', { revision: previous })).status,
+  (await request(owner, path, 'DELETE', { revision: previous })).status,
   409,
 );
-assert.equal((await request(path, owner, 'DELETE', { revision })).status, 200);
+assert.equal((await request(owner, path, 'DELETE', { revision })).status, 200);
 assert.equal(await shelfRevision(), null);
-assert.equal((await request(path, viewer)).status, 404);
+assert.equal((await request(viewer, path)).status, 404);
 assert.equal(
-  (await (await request(`${path}?variant=metadata`, viewer)).json()).exists,
+  (await (await request(viewer, `${path}?variant=metadata`)).json()).exists,
   false,
 );
 assert.equal(
-  (await (await request(`/api/books/${id}`, viewer)).json()).data.book
+  (await (await request(viewer, `/api/books/${id}`)).json()).data.book
     .spineRevision,
   null,
 );
