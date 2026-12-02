@@ -2945,15 +2945,6 @@ onBeforeUnmount(() => {
   background: var(--sub-alt-color);
   box-shadow: 0 7px 18px #0003;
 }
-.crop-canvas img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-  border-radius: inherit;
-  pointer-events: none;
-}
 
 .trim-bar {
   display: flex;
@@ -3032,16 +3023,6 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-}
-.controls-heading h3 {
-  color: var(--contrast-main-color);
-  font-size: 14px;
-  font-weight: 650;
-}
-.controls-heading p {
-  margin-top: 2px;
-  font-size: 12px;
-  opacity: 0.75;
 }
 .ratio-pill {
   display: flex;
