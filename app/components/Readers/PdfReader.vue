@@ -11,7 +11,7 @@ import {
 import { onBeforeRouteLeave } from 'vue-router';
 import ReadersPdfPage from '~/components/Readers/PdfPage.vue';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
-import { v4 as uuidv4 } from 'uuid';
+import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
 import {
   pdfLocation,
   pdfPage,
@@ -43,67 +43,35 @@ const downloadUrl = computed(
   () =>
     `${endpoints.value.download}?format=pdf&fileId=${encodeURIComponent(props.fileId)}`,
 );
-const clientSessionId = uuidv4();
-let clientSequence = 0;
 let loadingTask: PDFDocumentLoadingTask | null = null;
 let disposed = false;
 let initialReady = false;
 let scrollFrame = 0;
 let resizeObserver: ResizeObserver | null = null;
 let resizeFrame = 0;
-let saveTimeout: ReturnType<typeof setTimeout> | undefined;
-type Position = {
-  location: string;
-  progress: number;
-  clientSessionId: string;
-  clientSequence: number;
-};
-let latestPosition: Position | null = null;
-let pendingPosition: Position | null = null;
-let saveQueue: Promise<void> = Promise.resolve();
+const positionQueue = createReadingPositionQueue({
+  debounceMs: 500,
+  getEndpoint: () => endpoints.value.tracking?.position,
+  async save(endpoint, body) {
+    try {
+      await $fetch(endpoint, { method: 'PUT', body });
+      saveError.value = '';
+    } catch {
+      saveError.value = 'Could not save your position.';
+      return 'retry';
+    }
+  },
+});
 
 function scheduleSave(page: number) {
-  if (!endpoints.value.tracking) return;
-  latestPosition = {
-    location: pdfLocation(props.fileId, page),
-    progress: (page / pageCount.value) * 100,
-    clientSessionId,
-    clientSequence: ++clientSequence,
-  };
-  pendingPosition = latestPosition;
-  clearTimeout(saveTimeout);
-  saveTimeout = setTimeout(() => void flushPosition(), 500);
-}
-
-async function flushPosition() {
-  clearTimeout(saveTimeout);
-  const position = pendingPosition;
-  pendingPosition = null;
-  const tracking = endpoints.value.tracking;
-  if (position && tracking) {
-    saveQueue = saveQueue.then(async () => {
-      try {
-        await $fetch(tracking.position, { method: 'PUT', body: position });
-        saveError.value = '';
-      } catch {
-        saveError.value = 'Could not save your position.';
-        if (!pendingPosition && latestPosition === position)
-          pendingPosition = position;
-      }
-    });
-  }
-  await saveQueue;
+  positionQueue.schedule(
+    pdfLocation(props.fileId, page),
+    (page / pageCount.value) * 100,
+  );
 }
 
 function onPageHide() {
-  const tracking = endpoints.value.tracking;
-  if (!latestPosition || !tracking) return;
-  void fetch(tracking.position, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(latestPosition),
-    keepalive: true,
-  }).catch(() => {});
+  void positionQueue.sendOnPageHide('latest')?.catch(() => {});
 }
 
 function updateViewport() {
@@ -277,7 +245,7 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-onBeforeRouteLeave(flushPosition);
+onBeforeRouteLeave(positionQueue.flush);
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
   window.addEventListener('pagehide', onPageHide);
@@ -293,8 +261,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true;
   cancelAnimationFrame(scrollFrame);
-  clearTimeout(saveTimeout);
-  void flushPosition();
+  void positionQueue.flush();
   resizeObserver?.disconnect();
   cancelAnimationFrame(resizeFrame);
   window.removeEventListener('keydown', onKeydown);
@@ -405,7 +372,7 @@ onBeforeUnmount(() => {
     </nav>
     <div v-if="saveError" role="alert" class="p-2 text-center text-sm">
       {{ saveError }}
-      <button type="button" class="underline" @click="flushPosition">
+      <button type="button" class="underline" @click="positionQueue.flush">
         Retry save
       </button>
     </div>

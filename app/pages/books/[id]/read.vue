@@ -18,13 +18,13 @@ const PdfReader = defineAsyncComponent(
 );
 import type Book from 'epubjs/types/book';
 import type Rendition from 'epubjs/types/rendition';
-import { v4 as uuidv4 } from 'uuid';
 import type { ReaderTheme } from '~/stores/userSettings';
 import {
   readerEndpoints,
   selectReaderFile,
   type ReaderSource,
 } from '~/utils/readerFile';
+import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
 
 useHead({
   title: 'Reader',
@@ -73,17 +73,32 @@ const isAwaitingLocations = ref(false);
 let bookInstance: Book | null = null;
 const renditionRef = ref<Rendition | null>(null);
 
-let saveTimeout: ReturnType<typeof setTimeout> | null = null;
-let pendingPosition: {
-  location: string;
-  progress: number | null;
-  clientSequence: number;
-} | null = null;
-const clientSessionId = uuidv4();
-let clientSequence = 0;
 let navigationVersion = 0;
 let readerActive = true;
-let saveQueue: Promise<void> = Promise.resolve();
+const positionQueue = createReadingPositionQueue({
+  debounceMs: 1500,
+  getEndpoint: () => endpoints.value.tracking?.position,
+  async save(endpoint, body) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to save reading position (${res.status})`);
+      }
+      saveErrorMessage.value = null;
+    } catch (err) {
+      const e = err as FetchErrorLike;
+      saveErrorMessage.value =
+        e?.data?.message ||
+        e?.statusMessage ||
+        e?.message ||
+        'Could not save reading position';
+    }
+  },
+});
 
 const userSettingsStore = useUserSettingsStore();
 const isSettingsOpen = ref(false);
@@ -186,60 +201,17 @@ function extractProgress(cfi: string | null) {
   return Math.max(0, Math.min(100, pct * 100));
 }
 
-/**
- * Debounces saving the reading position.
- * @param location The current location.
- * @param progress The current progress percentage.
- */
 function scheduleSave(location: string | null, progress: number | null) {
-  if (!location || !endpoints.value.tracking) return;
-
-  pendingPosition = { location, progress, clientSequence: ++clientSequence };
-  if (saveTimeout) clearTimeout(saveTimeout);
-  saveTimeout = setTimeout(() => {
-    void flushPosition();
-  }, 1500);
-}
-
-async function flushPosition() {
-  if (saveTimeout) clearTimeout(saveTimeout);
-  saveTimeout = null;
-  const pending = pendingPosition;
-  pendingPosition = null;
-  if (pending) {
-    saveQueue = saveQueue.then(() =>
-      saveReadingPosition(
-        pending.location,
-        pending.progress,
-        pending.clientSequence,
-      ),
-    );
-    await saveQueue;
-  } else {
-    await saveQueue;
-  }
+  if (location) positionQueue.schedule(location, progress);
 }
 
 function flushPositionOnPageHide() {
-  const tracking = endpoints.value.tracking;
-  if (!pendingPosition || !tracking) return;
-  const { location, progress, clientSequence } = pendingPosition;
-  void fetch(tracking.position, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      location,
-      clientSessionId,
-      clientSequence,
-      ...(progress == null ? {} : { progress }),
-    }),
-    keepalive: true,
-  });
+  void positionQueue.sendOnPageHide('pending');
 }
 
 onBeforeRouteLeave(async () => {
   readerActive = false;
-  await flushPosition();
+  await positionQueue.flush();
 });
 
 /** Navigate to the previous book page. */
@@ -649,51 +621,6 @@ async function loadLatestProgressLog() {
 }
 
 /**
- * Saves the reading position to the backend db
- * @param location The location to save
- * @param progress The progress to save
- */
-async function saveReadingPosition(
-  location: string,
-  progress: number | null,
-  clientSequence: number,
-) {
-  const tracking = endpoints.value.tracking;
-  if (!tracking) return;
-
-  const body: {
-    location: string;
-    progress?: number;
-    clientSessionId: string;
-    clientSequence: number;
-  } = { location, clientSessionId, clientSequence };
-  if (progress != null) {
-    body.progress = progress;
-  }
-
-  try {
-    const res = await fetch(tracking.position, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-
-    if (!res.ok) {
-      throw new Error(`Failed to save reading position (${res.status})`);
-    }
-
-    saveErrorMessage.value = null;
-  } catch (err) {
-    const e = err as FetchErrorLike;
-    saveErrorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Could not save reading position';
-  }
-}
-
-/**
  * Fetch the book information and assigns it to applicaple refs
  */
 async function loadBookMetadata() {
@@ -931,7 +858,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
   window.removeEventListener('pagehide', flushPositionOnPageHide);
   readerActive = false;
-  void flushPosition();
+  void positionQueue.flush();
   if (fullscreenHideTimeout) clearTimeout(fullscreenHideTimeout);
   (
     renditionRef.value as { off?: (event: string, handler: () => void) => void }

@@ -120,6 +120,56 @@ try {
       Buffer.from(data, 'base64'),
     );
   }
+  function positionSentOnPageHide() {
+    return evaluate(`(() => {
+      const fetch = window.fetch;
+      let location = null;
+      window.fetch = (url, options) => {
+        if (typeof url === 'string' && url.endsWith('/reading-position') && options?.keepalive) {
+          location = JSON.parse(options.body).location;
+        }
+        return fetch(url, options);
+      };
+      try {
+        window.dispatchEvent(new PageTransitionEvent('pagehide'));
+        return location;
+      } finally {
+        window.fetch = fetch;
+      }
+    })()`);
+  }
+  async function holdPositionSave(book) {
+    await call('Fetch.enable', {
+      patterns: [{ urlPattern: `*/${book.id}/reading-position` }],
+    });
+    let held;
+    const intercept = async (event) => {
+      const { method, params } = JSON.parse(event.data);
+      if (method !== 'Fetch.requestPaused') return;
+      if (!held && params.request.method === 'PUT') held = params;
+      else await call('Fetch.continueRequest', { requestId: params.requestId });
+    };
+    ws.addEventListener('message', intercept);
+    return {
+      async position() {
+        await waitFor(() => held, 'held position save');
+        return JSON.parse(held.request.postData).location;
+      },
+      async fail() {
+        await call('Fetch.fulfillRequest', {
+          requestId: held.requestId,
+          responseCode: 503,
+        });
+      },
+      async release() {
+        await call('Fetch.continueRequest', { requestId: held.requestId });
+      },
+      async close() {
+        ws.removeEventListener('message', intercept);
+        await call('Fetch.disable');
+      },
+    };
+  }
   await call('Page.enable');
   await call('Runtime.enable');
   await call('Network.enable');
@@ -330,9 +380,40 @@ try {
   );
   ws.removeEventListener('message', interceptor);
   await call('Fetch.disable');
+  assert.match(await positionSentOnPageHide(), /:2$/);
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
   await until(`location.pathname==='/books/${pdf.id}'`);
-  pass('failed-save feedback, retry, and Escape return');
+  pass('failed-save feedback, retry, page-hide resend, and Escape return');
+
+  await call('Emulation.setDeviceMetricsOverride', {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await until(control('Read book'));
+  await click('Read book');
+  await pageReady(2);
+  const heldPdf = await holdPositionSave(pdf);
+  await click('Previous page');
+  assert.match(await heldPdf.position(), /:1$/);
+  await click('Next page');
+  await click('Next page');
+  await pageReady(3);
+  await click('Back to book');
+  await heldPdf.fail();
+  await until(`location.pathname==='/books/${pdf.id}'`);
+  await waitFor(
+    async () => (await position()).location?.endsWith(':3'),
+    'newer PDF page saved on route exit',
+  );
+  await heldPdf.close();
+  await until(control('Read book'));
+  await click('Read book');
+  await pageReady(3);
+  pass(
+    'PDF resumes the newer page after an older save fails during route exit',
+  );
 
   await navigate(`/books/${broken.id}/read`);
   await until("document.body.textContent.includes('Could not open this PDF')");
@@ -363,12 +444,6 @@ try {
   } finally {
     db.close();
   }
-  await call('Emulation.setDeviceMetricsOverride', {
-    width: 1280,
-    height: 900,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
   await navigate(`/books/${epub.id}`);
   await until(
     "[...document.querySelectorAll('a')].some(link=>link.textContent.trim()==='Read PDF')",
@@ -403,9 +478,55 @@ try {
   await click('Table of contents');
   await until("document.body.textContent.includes('Chapter 2')");
   await screenshot('epub');
+  const savedCfi = await epubPosition();
+  const heldEpub = await holdPositionSave(epub);
+  const openChapter = (number) =>
+    evaluate(
+      `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Chapter ${number}').click()`,
+    );
+  const chapterReady = (number) =>
+    until(
+      `[...document.querySelectorAll('iframe')].some(frame => frame.contentDocument?.querySelector('h1')?.textContent === 'Chapter ${number}' && frame.getBoundingClientRect().top < innerHeight && frame.getBoundingClientRect().bottom > 0)`,
+    );
+  await openChapter(2);
+  await chapterReady(2);
+  const failedCfi = await heldEpub.position();
+  assert.notEqual(failedCfi, savedCfi);
+  await heldEpub.fail();
+  await until(
+    "document.body.textContent.includes('Failed to save reading position (503)')",
+  );
+  assert.equal(await epubPosition(), savedCfi);
+  assert.equal(await positionSentOnPageHide(), null);
+  await heldEpub.close();
+  const newerEpub = await holdPositionSave(epub);
+  await openChapter(1);
+  const resumedCfi = await waitFor(
+    positionSentOnPageHide,
+    'pending EPUB position sent on page hide',
+  );
+  assert.equal(await newerEpub.position(), resumedCfi);
+  assert.notEqual(resumedCfi, failedCfi);
+  assert.notEqual(resumedCfi, savedCfi);
+  await click('Back to book');
+  await newerEpub.release();
+  await until(`location.pathname==='/books/${epub.id}'`);
+  await waitFor(
+    async () => (await epubPosition()) === resumedCfi,
+    'newer EPUB position saved on route exit',
+  );
+  await newerEpub.close();
+  await until(control('Read book'));
+  await click('Read book');
+  await chapterReady(1);
+  assert.equal(await epubPosition(), resumedCfi);
+  await click('Table of contents');
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
   await until(`location.pathname==='/books/${epub.id}'`);
+  pass(
+    'EPUB page hide sends only a pending position and reopening restores the newer location',
+  );
   pass(
     'mixed-format books offer Read PDF, prefer EPUB, ignore PDF positions in EPUB, navigate, display the TOC, and return to details',
   );
