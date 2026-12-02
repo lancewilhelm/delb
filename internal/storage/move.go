@@ -342,44 +342,19 @@ func RecoverStoredMoves(
 	decision OperationDecision,
 	withLock func(bookID string, work func() error) error,
 ) ([]MoveRecoveryWarning, error) {
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return nil, err
-	}
 	var warnings []MoveRecoveryWarning
-	entries, err := os.ReadDir(absRoot)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return warnings, nil
-		}
-		return nil, err
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, ".delb-move-") {
-			continue
-		}
-		dir := filepath.Join(absRoot, name)
-		raw, err := os.ReadFile(filepath.Join(dir, "journal.json"))
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				if _, statErr := os.Stat(dir); errors.Is(statErr, os.ErrNotExist) {
-					continue
-				}
-			}
-			return nil, err
-		}
+	err := walkStoredJournals(root, ".delb-move-", func(absRoot, dir string, raw []byte) error {
 		var journal moveJournal
 		if err := json.Unmarshal(raw, &journal); err != nil {
-			return nil, err
+			return err
 		}
 		if err := validateMoveJournal(absRoot, journal); err != nil {
-			return nil, err
+			return err
 		}
-		if name != ".delb-move-"+journal.ID {
-			return nil, errors.New("Invalid move journal identity")
+		if filepath.Base(dir) != ".delb-move-"+journal.ID {
+			return errors.New("Invalid move journal identity")
 		}
-		if err := withLock(journal.BookID, func() error {
+		return withLock(journal.BookID, func() error {
 			ok, err := pathExists(dir)
 			if err != nil || !ok {
 				return err
@@ -392,9 +367,10 @@ func RecoverStoredMoves(
 				warnings = append(warnings, *w)
 			}
 			return nil
-		}); err != nil {
-			return nil, err
-		}
+		})
+	})
+	if err != nil {
+		return nil, err
 	}
 	return warnings, nil
 }

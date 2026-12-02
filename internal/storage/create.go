@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/google/uuid"
 )
@@ -189,32 +188,7 @@ func RecoverStoredCreates(
 	decision OperationDecision,
 	withLock func(bookID string, work func() error) error,
 ) error {
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(absRoot)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, ".delb-create-") {
-			continue
-		}
-		dir := filepath.Join(absRoot, name)
-		raw, err := os.ReadFile(filepath.Join(dir, "journal.json"))
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				if _, statErr := os.Stat(dir); errors.Is(statErr, os.ErrNotExist) {
-					continue
-				}
-			}
-			return err
-		}
+	return walkStoredJournals(root, ".delb-create-", func(absRoot, dir string, raw []byte) error {
 		var journal createJournal
 		if err := json.Unmarshal(raw, &journal); err != nil {
 			return err
@@ -222,18 +196,15 @@ func RecoverStoredCreates(
 		if err := validateCreateJournal(absRoot, journal); err != nil {
 			return err
 		}
-		if name != ".delb-create-"+journal.ID {
+		if filepath.Base(dir) != ".delb-create-"+journal.ID {
 			return errors.New("Invalid creation journal identity")
 		}
-		if err := withLock(journal.BookID, func() error {
+		return withLock(journal.BookID, func() error {
 			ok, err := pathExists(dir)
 			if err != nil || !ok {
 				return err
 			}
 			return finishCreateJournal(ctx, absRoot, dir, journal, decision)
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+		})
+	})
 }
