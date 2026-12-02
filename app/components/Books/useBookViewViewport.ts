@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 export function useBookViewViewport(onScrollPositionChanged: () => void) {
   const scrollContainerRef = ref<HTMLElement | null>(null);
@@ -57,16 +57,49 @@ export function useBookViewViewport(onScrollPositionChanged: () => void) {
     window.removeEventListener('resize', updateContainerSize);
   }
 
+  function trackLayout({
+    dimension,
+    hasBooks,
+    loadFirstPage,
+  }: {
+    dimension: () => number;
+    hasBooks: () => boolean;
+    loadFirstPage: (preserveSelection?: boolean) => Promise<void>;
+  }) {
+    let layoutKey: string | null = null;
+    watch(
+      [dimension, () => containerSize.value.height],
+      async ([size, height]) => {
+        if (!scrollContainerRef.value || !hasBooks()) return;
+        const key = `${size}x${height}`;
+        if (layoutKey === key) return;
+        layoutKey = key;
+
+        await loadFirstPage(true);
+      },
+      { flush: 'post' },
+    );
+
+    onMounted(async () => {
+      await nextTick();
+      updateContainerSize();
+      onScroll();
+      layoutKey = `${dimension()}x${containerSize.value.height}`;
+      startObserving();
+      await loadFirstPage();
+    });
+
+    onBeforeUnmount(stopObserving);
+  }
+
   return {
     scrollContainerRef,
     contentRef,
     containerSize,
     scrollTop,
-    updateContainerSize,
     onScroll,
     resetScroll,
     isNearBottom,
-    startObserving,
-    stopObserving,
+    trackLayout,
   };
 }

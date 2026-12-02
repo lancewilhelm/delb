@@ -2,15 +2,7 @@
 import { useBookPaging } from '~/composables/useBookPaging';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  reactive,
-  ref,
-  watch,
-} from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import BooksListRow from '~/components/Books/BooksListRow.vue';
 import { bookColumnStyle, bookFieldDefinition } from '~/utils/bookFields';
 import { bookListOffsets, bookListWindow } from '~/utils/bookListLayout';
@@ -97,16 +89,12 @@ const {
   contentRef,
   containerSize,
   scrollTop,
-  updateContainerSize,
   onScroll,
   resetScroll,
   isNearBottom,
-  startObserving,
-  stopObserving,
+  trackLayout,
 } = useBookViewViewport(() => maybeLoadMoreNearBottom());
 const sentinelRef = ref<HTMLElement | null>(null);
-
-const layoutKey = ref<string | null>(null);
 
 const measurementGeneration = ref(0);
 watch(
@@ -216,36 +204,10 @@ function resetView() {
   resetScroll();
 }
 
-watch(
-  [() => listRowHeightPx.value, () => containerSize.value.height],
-  async ([rowHeight, height]) => {
-    if (!scrollContainerRef.value) return;
-    if (!books.value.length) return;
-
-    const key = `${rowHeight}x${height}`;
-    if (layoutKey.value === key) return;
-    layoutKey.value = key;
-
-    await loadFirstPage(true);
-  },
-  { flush: 'post' },
-);
-
-onMounted(async () => {
-  await nextTick();
-  updateContainerSize();
-  onScroll();
-
-  const initialKey = `${listRowHeightPx.value}x${containerSize.value.height}`;
-  layoutKey.value = initialKey;
-
-  startObserving();
-
-  await loadFirstPage();
-});
-
-onBeforeUnmount(() => {
-  stopObserving();
+trackLayout({
+  dimension: () => listRowHeightPx.value,
+  hasBooks: () => books.value.length > 0,
+  loadFirstPage,
 });
 </script>
 
