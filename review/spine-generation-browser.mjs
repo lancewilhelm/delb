@@ -1,17 +1,11 @@
 import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
 import { openBrowserSession, waitFor } from './browser-session.mjs';
-import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fetchAuth } from './fetch-auth.mjs';
+import { account, base, json, request } from './library-fixtures.mjs';
 import sharp from './test-image.mjs';
-const base = (
-  process.env.DELB_REVIEW_URL ||
-  process.env.BASE_URL ||
-  'http://127.0.0.1:4317'
-).replace(/\/$/, '');
 await assertSyntheticReview();
 const exceptions = [];
 const { call, evaluate, profile, close } = await openBrowserSession(
@@ -31,33 +25,10 @@ try {
     deviceScaleFactor: 1,
     mobile: false,
   });
-  const signup = await fetchAuth(`${base}/api/auth/sign-up/email`, {
-    method: 'POST',
-    headers: { Origin: base, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: 'Spine tester',
-      email: `spine-ui-${randomBytes(5).toString('hex')}@example.invalid`,
-      password: randomBytes(20).toString('hex'),
-    }),
-  });
-  assert.equal(signup.status, 200, await signup.clone().text());
-  const cookie = signup.headers
-    .getSetCookie()
-    .map((v) => v.split(';')[0])
-    .join('; ');
-  const api = async (route, method = 'GET', body) => {
-    const r = await fetch(`${base}${route}`, {
-      method,
-      headers: {
-        Origin: base,
-        Cookie: cookie,
-        'Content-Type': 'application/json',
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    assert.equal(r.status, 200, await r.clone().text());
-    return r.json();
-  };
+  const actor = await account('Spine tester', 'spine-ui');
+  const { cookie } = actor;
+  const api = async (route, method, body) =>
+    json(await request(actor, route, method, body));
   const id = (
     await api('/api/books', 'POST', {
       title: 'Synthetic book',
