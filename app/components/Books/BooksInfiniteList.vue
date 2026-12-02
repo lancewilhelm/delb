@@ -10,6 +10,7 @@ import {
   infiniteBookViewDefaults,
   type InfiniteBookViewProps,
 } from './infiniteBookViewProps';
+import BookViewResults from './BookViewResults.vue';
 import { useBookViewViewport } from './useBookViewViewport';
 defineOptions({ name: 'BooksInfiniteList' });
 
@@ -219,38 +220,31 @@ trackLayout({
     @scroll="onScroll"
   >
     <div ref="contentRef" class="pb-4">
-      <div
-        v-if="errorMessage"
-        class="text-sm text-(--contrast-error-color) mb-3"
+      <BookViewResults
+        :has-loaded-books="books.length > 0"
+        :loading="loading"
+        :has-more="hasMore"
+        :error-message="errorMessage"
+        :empty-message="emptyMessage"
+        footer-class="mt-4 flex flex-col items-center"
       >
-        {{ errorMessage }}
-      </div>
+        <template #debug>
+          <div v-if="debug" class="text-xs opacity-70 mb-3">
+            books={{ books.length }} limit={{ limit }} row={{
+              listRowHeightPx
+            }}
+            range={{ listMetrics.startIndex }}-{{
+              listMetrics.endIndex
+            }}
+            scroll={{ Math.round(scrollTop) }} total={{
+              Math.round(listMetrics.totalHeight)
+            }}
+            loading={{ loading }} hasMore={{ hasMore }} nextCursor={{
+              nextCursor ?? 'null'
+            }}
+          </div>
+        </template>
 
-      <div v-if="debug" class="text-xs opacity-70 mb-3">
-        books={{ books.length }} limit={{ limit }} row={{
-          listRowHeightPx
-        }}
-        range={{ listMetrics.startIndex }}-{{ listMetrics.endIndex }} scroll={{
-          Math.round(scrollTop)
-        }}
-        total={{ Math.round(listMetrics.totalHeight) }} loading={{
-          loading
-        }}
-        hasMore={{ hasMore }} nextCursor={{ nextCursor ?? 'null' }}
-      </div>
-
-      <div v-if="loading && books.length === 0" class="text-sm opacity-80">
-        Loading...
-      </div>
-
-      <div
-        v-else-if="books.length === 0 && !hasMore"
-        class="text-sm opacity-80"
-      >
-        {{ emptyMessage }}
-      </div>
-
-      <div v-else class="w-full">
         <div
           class="sticky top-0 z-10 bg-(--bg-color) border-b border-(--contrast-border-color)/50"
           :style="listRowLayoutStyle"
@@ -291,19 +285,11 @@ trackLayout({
             />
           </div>
         </div>
-      </div>
 
-      <div
-        v-if="books.length > 0 || hasMore"
-        class="mt-4 flex flex-col items-center"
-      >
-        <div ref="sentinelRef" class="h-1 w-full" />
-        <div class="text-sm opacity-70">
-          <span v-if="loading">Loading…</span>
-          <span v-else-if="!hasMore">No more results</span>
-          <span v-else>Scroll to load more…</span>
-        </div>
-      </div>
+        <template #sentinel>
+          <div ref="sentinelRef" class="h-1 w-full" />
+        </template>
+      </BookViewResults>
     </div>
   </div>
 </template>
