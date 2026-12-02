@@ -2,15 +2,9 @@
 import SpineCropSelection, {
   type CropEdge,
 } from '~/components/Books/SpineCropSelection.vue';
+import { useArtworkDialogFocus } from '~/composables/useArtworkDialogFocus';
 import { $fetch } from '~/utils/apiFetch';
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import {
   defaultSpineEdits,
@@ -29,45 +23,9 @@ const props = defineProps<{
   disabled?: boolean;
 }>();
 const emit = defineEmits<{ close: [] }>();
-const dialog = ref<HTMLElement | null>(null);
-const closeButton = ref<HTMLButtonElement | null>(null);
-let previousFocus: HTMLElement | null = null;
-watch(
+const { dialog, closeButton, trapFocus } = useArtworkDialogFocus(
   () => props.open,
-  async (open) => {
-    if (open) {
-      previousFocus =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-      await nextTick();
-      closeButton.value?.focus();
-    } else {
-      previousFocus?.focus();
-      previousFocus = null;
-    }
-  },
-  { flush: 'sync' },
 );
-function trapFocus(event: KeyboardEvent) {
-  if (event.key !== 'Tab') return;
-  const controls = Array.from(
-    dialog.value?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]):not([type="file"]), textarea:not([disabled]), [tabindex="0"]',
-    ) ?? [],
-  ).filter((element) => element.getClientRects().length > 0);
-  if (!controls.length) return;
-  const index = controls.findIndex(
-    (element) => element === document.activeElement,
-  );
-  if (event.shiftKey && index <= 0) {
-    event.preventDefault();
-    controls.at(-1)?.focus();
-  } else if (!event.shiftKey && (index < 0 || index === controls.length - 1)) {
-    event.preventDefault();
-    controls[0]?.focus();
-  }
-}
 const picker = ref<HTMLInputElement | null>(null);
 const file = ref<File | null>(null);
 const fileUrl = ref<string | null>(null);
