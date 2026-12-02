@@ -79,12 +79,9 @@ export function useCommandPalette() {
   const hoveredTheme = ref<string | null>(null);
   const appearance = useThemeAppearance();
 
-  const sortedThemesList = [...themesList].sort((a: Theme, b: Theme) =>
-    a.name.localeCompare(b.name),
-  );
   const allThemes = computed<Theme[]>(() =>
     [
-      ...sortedThemesList,
+      ...themesList,
       {
         name: 'custom',
         ...normalizeCustomTheme(userSettingsStore.activeSettings.customTheme),
@@ -492,23 +489,16 @@ export function useCommandPalette() {
   );
 
   const filteredThemes = computed<Theme[]>(() => {
-    if (selectedOption.value?.themePicker === 'favorites') {
-      const favoriteThemes = allThemes.value.filter((t) => {
-        const settings = userSettingsStore.activeSettings;
-        return settings.favoriteThemes?.includes(t.name);
-      });
-      if (!query.value) {
-        return favoriteThemes;
-      } else {
-        return fuzzysort
-          .go(query.value, favoriteThemes, { key: 'name' })
-          .map((r) => r.obj);
-      }
-    }
-    if (!query.value) return allThemes.value;
-    return fuzzysort
-      .go(query.value, allThemes.value, { key: 'name' })
-      .map((r) => r.obj);
+    const themes =
+      selectedOption.value?.themePicker === 'favorites'
+        ? allThemes.value.filter((theme) =>
+            userSettingsStore.activeSettings.favoriteThemes?.includes(
+              theme.name,
+            ),
+          )
+        : allThemes.value;
+    if (!query.value) return themes;
+    return fuzzysort.go(query.value, themes, { key: 'name' }).map((r) => r.obj);
   });
 
   function togglePalette() {
