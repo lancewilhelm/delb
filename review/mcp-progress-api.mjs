@@ -292,6 +292,10 @@ try {
     bookId: book,
   });
   assert.equal(resetSnapshot.progressSyncEnabled, true);
+  assert.deepEqual(resetSnapshot.readerPosition, {
+    progress: null,
+    updatedAt: updated.readerPosition.updatedAt,
+  });
   assert.equal(resetSnapshot.latest, null);
   assert.deepEqual(resetSnapshot.history, []);
   assert.deepEqual(
@@ -322,6 +326,88 @@ try {
     bookId: book,
     progressPercent: 80,
   });
+
+  const summaryBook = await createBook('Progress summary parity', 120);
+  const bookPath = `/api/books/${summaryBook}`;
+  const kindlePath = `/kindle/books/${summaryBook}`;
+  const setSync = async (enabled) =>
+    ok(await request(owner, `${bookPath}/progress-sync`, 'PUT', { enabled }));
+  const readSnapshot = () =>
+    call(writer, 'get_reading_progress', { bookId: summaryBook, limit: 50 });
+  await setSync(true);
+  const empty = await readSnapshot();
+  assert.equal(empty.progressSyncEnabled, true);
+  assert.equal(empty.readerPosition, null);
+  assert.equal(empty.latest, null);
+
+  await setSync(false);
+  const savedPosition = { location: 'epubcfi(/6/8)', progress: 80 };
+  await ok(
+    await request(owner, `${bookPath}/reading-position`, 'PUT', savedPosition),
+  );
+  const occurredAt = '2024-03-01';
+  for (let progressPercent = 1; progressPercent <= 51; progressPercent++) {
+    await ok(
+      await request(owner, `${bookPath}/progress-logs`, 'POST', {
+        progressPercent,
+        occurredAt,
+      }),
+    );
+  }
+  const expectedHistory = Array.from({ length: 50 }, (_, index) => 51 - index);
+  for (const enabled of [false, true]) {
+    await setSync(enabled);
+    const latest = enabled ? 80 : 51;
+    const source = enabled ? 'reader' : 'manual';
+    const mcp = await readSnapshot();
+    assert.equal(mcp.progressSyncEnabled, enabled);
+    assert.equal(mcp.pageCount, 120);
+    assert.equal(mcp.readerPosition.progress, 80);
+    assert.equal(mcp.latest.progressPercent, latest);
+    assert.equal(mcp.latest.source, source);
+    assert.deepEqual(
+      mcp.history.map((entry) => entry.progressPercent),
+      expectedHistory,
+    );
+
+    const response = await request(owner, `${bookPath}/progress`);
+    const { data: web } = await ok(response);
+    assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+    assert.match(response.headers.get('Vary'), /(?:^|,\s*)Cookie(?:,|$)/i);
+    assert.deepEqual(web.latest, {
+      progressPercent: latest,
+      pageNumber: null,
+      source,
+      occurredDate: enabled
+        ? calendarDate(mcp.readerPosition.updatedAt)
+        : occurredAt,
+    });
+    assert.equal(web.hasMore, true);
+    assert.deepEqual(
+      web.history.map((entry) => entry.id),
+      mcp.history.map((entry) => entry.id),
+    );
+    assert.ok(web.history.every((entry) => entry.occurredDate === occurredAt));
+
+    const kindle = await request(owner, kindlePath);
+    assert.equal(kindle.status, 200);
+    const html = await kindle.text();
+    assert.ok(html.includes(`Latest progress: </span>${latest}<small`));
+    assert.match(html, /Show latest 50 entries/);
+    assert.deepEqual(
+      (await ok(await request(owner, `${bookPath}/reading-position`))).data,
+      savedPosition,
+    );
+  }
+  await tagBook(owner, summaryBook, tag.name);
+  assert.equal((await request(outsider, `${bookPath}/progress`)).status, 404);
+  assert.equal((await request(outsider, kindlePath)).status, 404);
+  assert.equal(
+    await fails(stranger, 'get_reading_progress', { bookId: summaryBook }),
+    'Book or shelf not found.',
+  );
+  console.log('PASS web, Kindle, and MCP progress summary parity');
+
   await ok(
     await request(owner, '/api/mcp-connections', 'DELETE', {
       id: ownerToken.id,
