@@ -1,18 +1,11 @@
 <script setup lang="ts">
-import { useBookCardContextMenu } from '~/composables/useBookCardContextMenu';
-import { navigateTo } from '~/utils/navigation';
-import { computed, onBeforeUnmount } from 'vue';
+import { useBookCardInteractions } from '~/composables/useBookCardInteractions';
+import { computed } from 'vue';
 import BookCover from '~/components/BookCover.vue';
 import BooksBookCopyBadges from '~/components/Books/BookCopyBadges.vue';
 import BooksBookStatusBadge from '~/components/Books/BookStatusBadge.vue';
 import BooksMetadataField from '~/components/Books/BooksMetadataField.vue';
-import {
-  cancelBookDetailPrefetch,
-  primeBookPreviews,
-  scheduleBookDetailPrefetch,
-} from '~/utils/bookPreviewCache';
 import type { BookStatusChange } from '~/utils/bookReadingStatus';
-import { buildBookCoverUrl } from '~/utils/covers';
 import {
   defaultBookFields,
   type BookFieldPreference,
@@ -55,55 +48,20 @@ const props = withDefaults(
   },
 );
 
-const coverSrc = computed(() => {
-  if (!props.book.id || !props.book.coverImagePath) return null;
-  return buildBookCoverUrl({
-    bookId: props.book.id,
-    variant: 'thumb',
-    updatedAt: props.book.updatedAt,
-  });
-});
-
 const emit = defineEmits<{
   (e: 'status-change', change: BookStatusChange): void;
   /** Fired when in selection mode and the user toggles selection for this book. */
   (e: 'toggle-select', bookId: string, meta?: { shiftKey?: boolean }): void;
 }>();
 
-const getContextMenuItems = useBookCardContextMenu({
-  bookId: () => props.book.id,
-  bookTitle: () => props.book.title,
-  onChanged: (change) => emit('status-change', change),
-});
-
-function onOpenBook(e?: MouseEvent) {
-  if (props.selectable) {
-    emit('toggle-select', props.book.id, { shiftKey: e?.shiftKey });
-    return;
-  }
-
-  primeBookPreviews([props.book]);
-  navigateTo(`/books/${props.book.id}`);
-}
-
-function onPrefetchIntent() {
-  if (props.selectable || props.measureMetadata || !props.book.id) return;
-  primeBookPreviews([props.book]);
-  scheduleBookDetailPrefetch(props.book.id);
-}
-
-function onCancelPrefetchIntent() {
-  if (!props.book.id) return;
-  cancelBookDetailPrefetch(props.book.id);
-}
-
-onBeforeUnmount(() => {
-  onCancelPrefetchIntent();
-});
-
-function onToggleSelect(e: MouseEvent) {
-  emit('toggle-select', props.book.id, { shiftKey: e.shiftKey });
-}
+const {
+  coverSrc,
+  getContextMenuItems,
+  onOpenBook,
+  onPrefetchIntent,
+  onCancelPrefetchIntent,
+  onToggleSelect,
+} = useBookCardInteractions(props, emit);
 
 const visibleFields = computed(() =>
   props.fields.filter((field) => field.visible),

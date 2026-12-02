@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import { useResizeObserver } from '@vueuse/core';
-import { useBookCardContextMenu } from '~/composables/useBookCardContextMenu';
-import { navigateTo } from '~/utils/navigation';
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { useBookCardInteractions } from '~/composables/useBookCardInteractions';
+import { computed, ref } from 'vue';
 import BookCover from '~/components/BookCover.vue';
 import BooksBookCopyBadges from '~/components/Books/BookCopyBadges.vue';
 import BooksBookStatusBadge from '~/components/Books/BookStatusBadge.vue';
 import BooksMetadataField from '~/components/Books/BooksMetadataField.vue';
-import {
-  cancelBookDetailPrefetch,
-  primeBookPreviews,
-  scheduleBookDetailPrefetch,
-} from '~/utils/bookPreviewCache';
 import type { BookStatusChange } from '~/utils/bookReadingStatus';
-import { buildBookCoverUrl } from '~/utils/covers';
 import {
   bookColumnStyle,
   type BookFieldPreference,
@@ -80,44 +73,13 @@ const visibleFields = computed(() =>
   props.fields.filter((field) => field.visible),
 );
 
-const coverSrc = computed(() => {
-  if (!props.book.id || !props.book.coverImagePath) return null;
-  return buildBookCoverUrl({
-    bookId: props.book.id,
-    variant: 'thumb',
-    updatedAt: props.book.updatedAt,
-  });
-});
-
-const getContextMenuItems = useBookCardContextMenu({
-  bookId: () => props.book.id,
-  bookTitle: () => props.book.title,
-  onChanged: (change) => emit('status-change', change),
-});
-
-function onRowClick(e?: MouseEvent) {
-  if (props.selectable) {
-    emit('toggle-select', props.book.id, { shiftKey: e?.shiftKey });
-    return;
-  }
-  primeBookPreviews([props.book]);
-  navigateTo(`/books/${props.book.id}`);
-}
-
-function onPrefetchIntent() {
-  if (props.selectable || !props.book.id) return;
-  primeBookPreviews([props.book]);
-  scheduleBookDetailPrefetch(props.book.id);
-}
-
-function onCancelPrefetchIntent() {
-  if (!props.book.id) return;
-  cancelBookDetailPrefetch(props.book.id);
-}
-
-onBeforeUnmount(() => {
-  onCancelPrefetchIntent();
-});
+const {
+  coverSrc,
+  getContextMenuItems,
+  onOpenBook,
+  onPrefetchIntent,
+  onCancelPrefetchIntent,
+} = useBookCardInteractions(props, emit);
 </script>
 
 <template>
@@ -142,7 +104,7 @@ onBeforeUnmount(() => {
           :title="props.book.title"
           class="cursor-pointer h-full w-full"
           :context-menu-items="props.selectable ? [] : getContextMenuItems"
-          @click.stop="onRowClick"
+          @click.stop="onOpenBook"
         />
         <BooksBookCopyBadges
           :physical="props.book.hasPhysicalCopy"
@@ -177,7 +139,7 @@ onBeforeUnmount(() => {
           :field="field.id"
           mode="list"
           :selectable="selectable"
-          @open="onRowClick"
+          @open="onOpenBook"
         />
       </div>
     </div>
