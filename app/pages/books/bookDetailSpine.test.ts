@@ -4,73 +4,12 @@ import test from 'node:test';
 import { compileScript, parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+import {
+  createVueTestHost,
+  type VueTestNode,
+} from '../../../review/vue-test-harness';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
 import * as dateInput from '../../utils/dateInput';
-
-type HostNode = {
-  type: string;
-  text: string;
-  props: Record<string, unknown>;
-  children: HostNode[];
-  parent: HostNode | null;
-  options: HostNode[];
-  value: unknown;
-  checked: boolean;
-  style: { display: string };
-  addEventListener: () => void;
-  removeEventListener: () => void;
-};
-
-const node = (type: string): HostNode => ({
-  type,
-  text: '',
-  props: {},
-  children: [],
-  parent: null,
-  options: [],
-  value: '',
-  checked: false,
-  style: { display: '' },
-  addEventListener: () => {},
-  removeEventListener: () => {},
-});
-
-const renderer = vue.createRenderer<HostNode, HostNode>({
-  createElement: node,
-  createText: (text) => Object.assign(node('#text'), { text }),
-  createComment: (text) => Object.assign(node('#comment'), { text }),
-  setText: (el, text) => {
-    el.text = text;
-  },
-  setElementText: (el, text) => {
-    el.text = text;
-    el.children = [];
-  },
-  parentNode: (el) => el.parent,
-  nextSibling: (el) => {
-    if (!el.parent) return null;
-    return el.parent.children[el.parent.children.indexOf(el) + 1] ?? null;
-  },
-  patchProp: (el, key, _previous, value) => {
-    el.props[key] = value;
-  },
-  insert: (child, parent, anchor) => {
-    if (child.parent)
-      child.parent.children.splice(child.parent.children.indexOf(child), 1);
-    child.parent = parent;
-    const index = anchor ? parent.children.indexOf(anchor) : -1;
-    parent.children.splice(
-      index < 0 ? parent.children.length : index,
-      0,
-      child,
-    );
-  },
-  remove: (child) => {
-    if (child.parent)
-      child.parent.children.splice(child.parent.children.indexOf(child), 1);
-    child.parent = null;
-  },
-});
 
 function stubComponent(tag: string) {
   return vue.defineComponent({
@@ -212,7 +151,17 @@ function mountBookDetail(opts: {
     module.exports,
   );
 
-  const container = node('container');
+  const { renderer, container, all } = createVueTestHost({
+    mirrorValue: false,
+    nodeProps: () => ({
+      options: [],
+      value: '',
+      checked: false,
+      style: { display: '' },
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+  });
   const app = renderer.createApp({
     render: () => vue.h(module.exports.default),
   });
@@ -220,15 +169,8 @@ function mountBookDetail(opts: {
   app.directive('tooltip', {});
   app.mount(container);
 
-  const findAll = (predicate: (n: HostNode) => boolean): HostNode[] => {
-    const matches: HostNode[] = [];
-    const visit = (current: HostNode) => {
-      if (predicate(current)) matches.push(current);
-      for (const child of current.children) visit(child);
-    };
-    visit(container);
-    return matches;
-  };
+  const findAll = (predicate: (node: VueTestNode) => boolean) =>
+    all().filter(predicate);
 
   return { app, activeSettings, findAll };
 }

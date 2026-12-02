@@ -4,6 +4,7 @@ import test from 'node:test';
 import { compileScript, parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+import { createVueTestHost } from '../../review/vue-test-harness';
 
 // Compile the actual SFC, including its template.
 const source = readFileSync(
@@ -31,57 +32,6 @@ new Function('require', 'module', 'exports', code)(
 );
 const control = module.exports.default;
 
-type HostNode = {
-  type: string;
-  text: string;
-  props: Record<string, unknown>;
-  children: HostNode[];
-  parent: HostNode | null;
-};
-const node = (type: string): HostNode => ({
-  type,
-  text: '',
-  props: {},
-  children: [],
-  parent: null,
-});
-const renderer = vue.createRenderer<HostNode, HostNode>({
-  createElement: node,
-  createText: (text) => Object.assign(node('#text'), { text }),
-  createComment: (text) => Object.assign(node('#comment'), { text }),
-  setText: (el, text) => {
-    el.text = text;
-  },
-  setElementText: (el, text) => {
-    el.text = text;
-    el.children = [];
-  },
-  parentNode: (el) => el.parent,
-  nextSibling: (el) => {
-    if (!el.parent) return null;
-    return el.parent.children[el.parent.children.indexOf(el) + 1] ?? null;
-  },
-  patchProp: (el, key, _previous, value) => {
-    el.props[key] = value;
-  },
-  insert: (child, parent, anchor) => {
-    if (child.parent)
-      child.parent.children.splice(child.parent.children.indexOf(child), 1);
-    child.parent = parent;
-    const index = anchor ? parent.children.indexOf(anchor) : -1;
-    parent.children.splice(
-      index < 0 ? parent.children.length : index,
-      0,
-      child,
-    );
-  },
-  remove: (child) => {
-    if (child.parent)
-      child.parent.children.splice(child.parent.children.indexOf(child), 1);
-    child.parent = null;
-  },
-});
-
 class MockObserver {
   static instances: MockObserver[] = [];
   disconnected = false;
@@ -107,8 +57,10 @@ class MockObserver {
 }
 
 function mount() {
+  const { renderer, container, node, all } = createVueTestHost({
+    mirrorValue: false,
+  });
   const root = vue.markRaw(node('scroll-root'));
-  const container = node('container');
   const props = vue.reactive({
     root: root as unknown as HTMLElement,
     rowCount: 8,
@@ -127,13 +79,7 @@ function mount() {
       }),
   });
   app.mount(container);
-  const find = (type: string): HostNode | undefined => {
-    const visit = (current: HostNode): HostNode | undefined =>
-      current.type === type
-        ? current
-        : current.children.map(visit).find(Boolean);
-    return visit(container);
-  };
+  const find = (type: string) => all().find((current) => current.type === type);
   return {
     root,
     container,

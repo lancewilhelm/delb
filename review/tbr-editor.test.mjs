@@ -1,21 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { compileScript, parse } from '@vue/compiler-sfc';
-import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+import {
+  compileVueTestComponent,
+  createVueTestHost,
+} from './vue-test-harness.ts';
 
-function compileComponent(path) {
-  const { descriptor } = parse(
-    readFileSync(new URL(path, import.meta.url), 'utf8'),
-  );
-  const compiled = compileScript(descriptor, {
-    id: 'tbr-component-test',
-    inlineTemplate: true,
-  });
-  return transformSync(compiled.content, { loader: 'ts', format: 'cjs' }).code;
-}
-const code = compileComponent('../app/components/Books/TbrRationaleEditor.vue');
+const code = compileVueTestComponent(
+  new URL('../app/components/Books/TbrRationaleEditor.vue', import.meta.url),
+  'tbr-component-test',
+);
 
 const StubLink = {
   props: ['to'],
@@ -66,55 +60,18 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
     fetch,
     ...Object.values(globals),
   );
-  const node = (type, text = '') => ({
-    type,
-    tagName: type.toUpperCase(),
-    text,
-    value: '',
-    props: {},
-    children: [],
-    parent: null,
-    addEventListener() {},
-    removeEventListener() {},
-    focus() {},
-    getRootNode() {
-      return globalThis.document;
-    },
-  });
-  const renderer = vue.createRenderer({
-    createElement: node,
-    createText: (text) => node('#text', text),
-    createComment: (text) => node('#comment', text),
-    setText(el, text) {
-      el.text = text;
-    },
-    setElementText(el, text) {
-      el.text = text;
-      el.children = [];
-    },
-    parentNode: (el) => el.parent,
+  const { renderer, container, all } = createVueTestHost({
+    nodeProps: (type) => ({
+      tagName: type.toUpperCase(),
+      addEventListener() {},
+      removeEventListener() {},
+      focus() {},
+      getRootNode() {
+        return globalThis.document;
+      },
+    }),
     nextSibling: () => null,
-    patchProp(el, key, _old, value) {
-      el.props[key] = value;
-      if (key === 'value') el.value = value;
-    },
-    insert(child, parent, anchor) {
-      if (child.parent)
-        child.parent.children.splice(child.parent.children.indexOf(child), 1);
-      child.parent = parent;
-      const index = anchor ? parent.children.indexOf(anchor) : -1;
-      parent.children.splice(
-        index < 0 ? parent.children.length : index,
-        0,
-        child,
-      );
-    },
-    remove(child) {
-      child.parent?.children.splice(child.parent.children.indexOf(child), 1);
-      child.parent = null;
-    },
   });
-  const container = node('container');
   const app = renderer.createApp(module.exports.default, props);
   app.component('Icon', { render: () => null });
   app.component('NuxtLink', {
@@ -140,10 +97,6 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
       }),
   });
   app.mount(container);
-  const all = (parent = container) => [
-    parent,
-    ...parent.children.flatMap((child) => all(child)),
-  ];
   const find = (predicate) => {
     const found = all().find(predicate);
     assert.ok(found, 'Expected rendered control');
@@ -301,7 +254,10 @@ test('a delayed reorder refresh cannot replace a rationale saved while it was in
     },
     {},
     {
-      compiledCode: compileComponent('../app/pages/to-be-read.vue'),
+      compiledCode: compileVueTestComponent(
+        new URL('../app/pages/to-be-read.vue', import.meta.url),
+        'tbr-component-test',
+      ),
       globals: {
         definePageMeta() {},
         useHead() {},
