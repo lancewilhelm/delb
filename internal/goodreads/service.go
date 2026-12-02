@@ -72,11 +72,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (s *Service) writeErr(w http.ResponseWriter, logMsg string, err error) {
-	if httpapi.WriteHTTPError(w, err) {
-		return
-	}
-	s.logger.Error(logMsg, "error", err)
-	httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
+	httpapi.WriteHandlerError(w, s.logger, logMsg, err)
 }
 
 // PreviewRow pairs a parsed row with the importer's match.

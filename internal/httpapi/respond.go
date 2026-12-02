@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -61,8 +62,7 @@ func WriteErrorWithData(w http.ResponseWriter, status int, message string, data 
 	WriteJSON(w, status, payload)
 }
 
-// WriteHTTPError unwraps an *HTTPError and writes its status/message, falling
-// back to 500 Internal Server Error for unexpected errors.
+// WriteHTTPError writes the response from err if it is or wraps an *HTTPError.
 func WriteHTTPError(w http.ResponseWriter, err error) bool {
 	if err == nil {
 		return false
@@ -73,6 +73,20 @@ func WriteHTTPError(w http.ResponseWriter, err error) bool {
 		return true
 	}
 	return false
+}
+
+// WriteHandlerError writes an HTTP error or logs an unexpected error and responds with a generic 500.
+func WriteHandlerError(w http.ResponseWriter, logger *slog.Logger, logMsg string, err error) {
+	WriteHandlerErrorWithFallback(w, logger, logMsg, "Internal Server Error", err)
+}
+
+// WriteHandlerErrorWithFallback uses fallback as the 500 response message for unexpected errors.
+func WriteHandlerErrorWithFallback(w http.ResponseWriter, logger *slog.Logger, logMsg, fallback string, err error) {
+	if WriteHTTPError(w, err) {
+		return
+	}
+	logger.Error(logMsg, "error", err)
+	WriteError(w, http.StatusInternalServerError, fallback)
 }
 
 // ReadBodyBounded reads at most maxBytes from r.Body. If the body exceeds

@@ -189,19 +189,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (s *Service) writeErr(w http.ResponseWriter, logMsg string, err error) {
-	if httpapi.WriteHTTPError(w, err) {
-		return
-	}
-	s.logger.Error(logMsg, "error", err)
-	httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
+	httpapi.WriteHandlerError(w, s.logger, logMsg, err)
 }
 
 func (s *Service) writeErrWithFallback(w http.ResponseWriter, logMsg string, fallback string, err error) {
-	if httpapi.WriteHTTPError(w, err) {
-		return
-	}
-	s.logger.Error(logMsg, "error", err)
-	httpapi.WriteError(w, http.StatusInternalServerError, fallback)
+	httpapi.WriteHandlerErrorWithFallback(w, s.logger, logMsg, fallback, err)
 }
 
 func formatUnixSecISO(sec int64) string {

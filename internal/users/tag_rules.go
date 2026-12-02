@@ -214,9 +214,5 @@ func (s *Service) handlePutTagRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) writeErr(w http.ResponseWriter, msg string, err error) {
-	if httpapi.WriteHTTPError(w, err) {
-		return
-	}
-	s.logger.Error(msg, "error", err)
-	httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
+	httpapi.WriteHandlerError(w, s.logger, msg, err)
 }
