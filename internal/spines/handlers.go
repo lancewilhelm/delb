@@ -239,10 +239,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 				if opID != "" {
-					if _, err := tx.ExecContext(r.Context(), `
-						INSERT INTO storage_operations (id, book_id, kind, created_at)
-						VALUES (?, ?, 'delete', ?)
-					`, opID, bookID, time.Now().UTC().Unix()); err != nil {
+					if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "delete", time.Now().UTC().Unix()); err != nil {
 						return err
 					}
 				}
@@ -367,10 +364,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 				return httpapi.NewError(http.StatusConflict, "Spine artwork changed. Reload before saving.")
 			}
 
-			if _, err := tx.ExecContext(r.Context(), `
-				INSERT INTO storage_operations (id, book_id, kind, created_at)
-				VALUES (?, ?, 'cover', ?)
-			`, opID, bookID, time.Now().UTC().Unix()); err != nil {
+			if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "cover", time.Now().UTC().Unix()); err != nil {
 				return err
 			}
 

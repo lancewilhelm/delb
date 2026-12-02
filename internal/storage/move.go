@@ -635,9 +635,7 @@ func MoveBookStorageToCanonical(
 			}
 		}
 		now := time.Now().UTC().Unix()
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO storage_operations (id, book_id, kind, created_at) VALUES (?, ?, 'move', ?)
-		`, opID, bookID, now); err != nil {
+		if err := RecordOperation(ctx, tx, opID, bookID, "move", now); err != nil {
 			return err
 		}
 		for _, upd := range updates {
