@@ -327,12 +327,12 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 		`INSERT INTO books VALUES (101, 'The Calibre Novel', 'Calibre Novel, The', '2020-05-01', 'Author One/Calibre Book (1)', 2.0)`,
 		`INSERT INTO authors VALUES (1, 'Jane Doe', 'Doe, Jane')`,
 		`INSERT INTO tags VALUES (1, 'Sci-Fi')`,
-		`INSERT INTO publishers VALUES (1, 'Orbit')`,
-		`INSERT INTO series VALUES (1, 'Star Saga')`,
+		`INSERT INTO publishers VALUES (7, 'Orbit')`,
+		`INSERT INTO series VALUES (12, 'Star Saga')`,
 		`INSERT INTO books_authors_link VALUES (101, 1)`,
 		`INSERT INTO books_tags_link VALUES (101, 1)`,
-		`INSERT INTO books_publishers_link VALUES (101, 1)`,
-		`INSERT INTO books_series_link VALUES (101, 1)`,
+		`INSERT INTO books_publishers_link VALUES (101, 7)`,
+		`INSERT INTO books_series_link VALUES (101, 12)`,
 		`INSERT INTO comments VALUES (101, '<p>Great book</p>')`,
 		`INSERT INTO identifiers VALUES (101, 'isbn', '9780000000101')`,
 	} {
@@ -370,9 +370,36 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 		t.Fatalf("unexpected imported book title=%q cover=%q", title, coverPath)
 	}
 
-	// Rescan updates metadata idempotently
-	if _, err := calDB.Exec(`UPDATE books SET title = 'The Calibre Novel Updated' WHERE id = 101`); err != nil {
-		t.Fatal(err)
+	assertCatalog := func(wantPublisher, wantSeries string) {
+		t.Helper()
+		var publisher, series string
+		var seriesIndex float64
+		err := env.db.QueryRow(`
+			SELECT p.name, s.name, b.series_index
+			FROM books b
+			JOIN publishers p ON p.id = b.publisher_id
+			JOIN series s ON s.id = b.series_id
+			WHERE b.id = ?
+		`, bookID).Scan(&publisher, &series, &seriesIndex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if publisher != wantPublisher || series != wantSeries || seriesIndex != 2 {
+			t.Fatalf("imported catalog = (%q, %q, %v), want (%q, %q, 2)", publisher, series, seriesIndex, wantPublisher, wantSeries)
+		}
+	}
+	assertCatalog("Orbit", "Star Saga")
+
+	for _, stmt := range []string{
+		`ALTER TABLE publishers ADD COLUMN sort TEXT`,
+		`ALTER TABLE series ADD COLUMN link TEXT`,
+		`UPDATE publishers SET name = 'Orbit Updated', sort = 'Updated, Orbit' WHERE id = 7`,
+		`UPDATE series SET name = 'Star Saga Updated', link = 'https://example.invalid/series' WHERE id = 12`,
+		`UPDATE books SET title = 'The Calibre Novel Updated' WHERE id = 101`,
+	} {
+		if _, err := calDB.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
 	}
 	status, _ = env.doJSON(&owner, http.MethodPost, "/api/settings/admin/calibre", map[string]any{
 		"action": "rescan",
@@ -384,4 +411,5 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 	if title != "The Calibre Novel Updated" {
 		t.Fatalf("rescan did not update title: %q", title)
 	}
+	assertCatalog("Orbit Updated", "Star Saga Updated")
 }
