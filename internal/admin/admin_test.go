@@ -319,18 +319,18 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 		`CREATE TABLE publishers (id INTEGER PRIMARY KEY, name TEXT)`,
 		`CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT)`,
 		`CREATE TABLE books_authors_link (book INTEGER, author INTEGER)`,
-		`CREATE TABLE books_tags_link (book INTEGER, tag INTEGER)`,
+		`CREATE TABLE books_tags_link (book_id INTEGER, tag_id INTEGER)`,
 		`CREATE TABLE books_publishers_link (book INTEGER, publisher INTEGER)`,
 		`CREATE TABLE books_series_link (book INTEGER, series INTEGER)`,
 		`CREATE TABLE comments (book INTEGER, text TEXT)`,
 		`CREATE TABLE identifiers (book INTEGER, type TEXT, val TEXT)`,
 		`INSERT INTO books VALUES (101, 'The Calibre Novel', 'Calibre Novel, The', '2020-05-01', 'Author One/Calibre Book (1)', 2.0)`,
-		`INSERT INTO authors VALUES (1, 'Jane Doe', 'Doe, Jane')`,
-		`INSERT INTO tags VALUES (1, 'Sci-Fi')`,
+		`INSERT INTO authors VALUES (3, 'Jane Doe', 'Doe, Jane')`,
+		`INSERT INTO tags VALUES (5, 'Sci-Fi')`,
 		`INSERT INTO publishers VALUES (7, 'Orbit')`,
 		`INSERT INTO series VALUES (12, 'Star Saga')`,
-		`INSERT INTO books_authors_link VALUES (101, 1)`,
-		`INSERT INTO books_tags_link VALUES (101, 1)`,
+		`INSERT INTO books_authors_link VALUES (101, 3), (0, 3), (101, NULL)`,
+		`INSERT INTO books_tags_link VALUES (101, 5), (NULL, 5), (101, -1)`,
 		`INSERT INTO books_publishers_link VALUES (101, 7)`,
 		`INSERT INTO books_series_link VALUES (101, 12)`,
 		`INSERT INTO comments VALUES (101, '<p>Great book</p>')`,
@@ -348,6 +348,11 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 	})
 	if status != http.StatusOK {
 		t.Fatalf("calibre dryRun = %d %v", status, dryResp)
+	}
+	drySummary, _ := dryResp["data"].(map[string]any)
+	scanned, _ := drySummary["scanned"].(map[string]any)
+	if scanned["calibreBookAuthorLinks"] != float64(1) || scanned["calibreBookTagLinks"] != float64(1) {
+		t.Fatalf("expected one valid author link and one valid tag link, got %v", scanned)
 	}
 	var count int
 	_ = env.db.QueryRow(`SELECT COUNT(*) FROM books WHERE calibre_book_id = 101`).Scan(&count)
@@ -368,6 +373,20 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 	}
 	if title != "The Calibre Novel" || !strings.HasSuffix(coverPath, "/thumb.webp") {
 		t.Fatalf("unexpected imported book title=%q cover=%q", title, coverPath)
+	}
+	var author, tag string
+	if err := env.db.QueryRow(`
+		SELECT a.name, t.name
+		FROM book_authors ba
+		JOIN authors a ON a.id = ba.author_id
+		JOIN book_tags bt ON bt.book_id = ba.book_id
+		JOIN tags t ON t.id = bt.tag_id
+		WHERE ba.book_id = ?
+	`, bookID).Scan(&author, &tag); err != nil {
+		t.Fatalf("imported book author and tag missing: %v", err)
+	}
+	if author != "Jane Doe" || tag != "Sci-Fi" {
+		t.Fatalf("unexpected imported author=%q tag=%q", author, tag)
 	}
 
 	assertCatalog := func(wantPublisher, wantSeries string) {

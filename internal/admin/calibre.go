@@ -244,11 +244,11 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 
 	calibreAuthorsByBookID := make(map[int64][]int64)
 	for _, l := range snap.BookAuthors {
-		calibreAuthorsByBookID[l.CalibreBookID] = append(calibreAuthorsByBookID[l.CalibreBookID], l.CalibreAuthorID)
+		calibreAuthorsByBookID[l.CalibreBookID] = append(calibreAuthorsByBookID[l.CalibreBookID], l.CalibreEntityID)
 	}
 	calibreTagsByBookID := make(map[int64][]int64)
 	for _, l := range snap.BookTags {
-		calibreTagsByBookID[l.CalibreBookID] = append(calibreTagsByBookID[l.CalibreBookID], l.CalibreTagID)
+		calibreTagsByBookID[l.CalibreBookID] = append(calibreTagsByBookID[l.CalibreBookID], l.CalibreEntityID)
 	}
 	calibrePublisherByBookID := make(map[int64]int64)
 	for _, l := range snap.BookPublishers {
