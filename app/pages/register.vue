@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
+import { useAuthFormError } from '~/composables/useAuthFormError';
 import { useHead } from '~/composables/useHead';
-import { useGlobalSettingsStore } from '~/stores/globalSettings';
-import { useUserSettingsStore } from '~/stores/userSettings';
 import { navigateTo } from '~/utils/navigation';
-import { onBeforeUnmount, ref } from 'vue';
+import { ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import AuthFormError from '~/components/AuthFormError.vue';
 import { getRegisterErrorMessage } from '~/utils/authErrors';
@@ -17,22 +16,8 @@ const email = ref('');
 const name = ref('');
 const password = ref('');
 const verifyPassword = ref('');
-const errorMessage = ref('');
+const { errorMessage, showError } = useAuthFormError();
 const isSubmitting = ref(false);
-
-let errorTimeout: ReturnType<typeof setTimeout> | undefined;
-
-function showError(message: string) {
-  errorMessage.value = message;
-  if (errorTimeout) clearTimeout(errorTimeout);
-  errorTimeout = setTimeout(() => {
-    errorMessage.value = '';
-  }, 5000);
-}
-
-onBeforeUnmount(() => {
-  if (errorTimeout) clearTimeout(errorTimeout);
-});
 
 async function handleSubmit() {
   if (isSubmitting.value) return;
@@ -63,7 +48,7 @@ async function handleSubmit() {
     showError('Passwords do not match.');
     return;
   }
-  const { signUp, fetchSession } = useAuth();
+  const { signUp, refreshAfterSignIn } = useAuth();
   isSubmitting.value = true;
   try {
     const payload = {
@@ -80,24 +65,7 @@ async function handleSubmit() {
       return;
     }
 
-    // Fetch the session
-    await fetchSession();
-
-    // Pull settings immediately after register/login so theme + prefs apply without a reload.
-    const userSettingsStore = useUserSettingsStore();
-    const globalSettingsStore = useGlobalSettingsStore();
-    try {
-      await Promise.all([
-        userSettingsStore.pull(),
-        globalSettingsStore.pullLatest(),
-      ]);
-    } catch (pullError) {
-      logger.warn(
-        { error: pullError },
-        'Settings pull after registration failed; continuing to app',
-      );
-    }
-
+    await refreshAfterSignIn('registration');
     return navigateTo('/');
   } catch (error) {
     logger.error({ error }, 'Error signing up');

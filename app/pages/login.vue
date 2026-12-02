@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
+import { useAuthFormError } from '~/composables/useAuthFormError';
 import { useHead } from '~/composables/useHead';
-import { useGlobalSettingsStore } from '~/stores/globalSettings';
-import { useUserSettingsStore } from '~/stores/userSettings';
 import { navigateTo } from '~/utils/navigation';
-import { onBeforeUnmount, ref } from 'vue';
+import { ref } from 'vue';
 import AuthFormError from '~/components/AuthFormError.vue';
 import { getLoginErrorMessage } from '~/utils/authErrors';
 import { logger } from '~/utils/logger';
@@ -13,22 +12,8 @@ useHead({
 });
 const email = ref('');
 const password = ref('');
-const errorMessage = ref('');
+const { errorMessage, showError } = useAuthFormError();
 const isSubmitting = ref(false);
-
-let errorTimeout: ReturnType<typeof setTimeout> | undefined;
-
-function showError(message: string) {
-  errorMessage.value = message;
-  if (errorTimeout) clearTimeout(errorTimeout);
-  errorTimeout = setTimeout(() => {
-    errorMessage.value = '';
-  }, 5000);
-}
-
-onBeforeUnmount(() => {
-  if (errorTimeout) clearTimeout(errorTimeout);
-});
 
 async function handleSubmit() {
   if (isSubmitting.value) return;
@@ -43,7 +28,7 @@ async function handleSubmit() {
     return;
   }
 
-  const { signIn, fetchSession } = useAuth();
+  const { signIn, refreshAfterSignIn } = useAuth();
   isSubmitting.value = true;
   try {
     const { error } = await signIn.email({
@@ -57,30 +42,7 @@ async function handleSubmit() {
       return;
     }
 
-    // Fetch the session
-    await fetchSession();
-
-    // Settings sync is now:
-    // - pulled once on app load when logged in
-    // - pushed on change from the settings stores
-
-    const userSettingsStore = useUserSettingsStore();
-    const globalSettingsStore = useGlobalSettingsStore();
-    try {
-      await Promise.all([
-        userSettingsStore.pull(),
-        globalSettingsStore.pullLatest(),
-      ]);
-    } catch (pullError) {
-      logger.warn(
-        { error: pullError },
-        'Settings pull after login failed; continuing to app',
-      );
-    }
-
-    // Load the theme immediately after pulling settings so there's no "default theme"
-    // flash between login and the app.
-    // Navigate to the home page
+    await refreshAfterSignIn('login');
     return navigateTo('/');
   } catch (error) {
     logger.error({ error }, 'Login failed');

@@ -13,6 +13,7 @@ import {
   type SessionPayload,
   type User,
 } from '~/utils/authClient';
+import { logger } from '~/utils/logger';
 import { navigateTo } from '~/utils/navigation';
 import { normalizeRole, roleCanEditCatalog, roleIsAdmin } from '~/utils/roles';
 
@@ -106,6 +107,24 @@ export function useAuth() {
     return inFlightSessionFetch;
   };
 
+  async function refreshAfterSignIn(source: 'login' | 'registration') {
+    await fetchSession();
+
+    const userSettingsStore = useUserSettingsStore();
+    const globalSettingsStore = useGlobalSettingsStore();
+    try {
+      await Promise.all([
+        userSettingsStore.pull(),
+        globalSettingsStore.pullLatest(),
+      ]);
+    } catch (error) {
+      logger.warn(
+        { error },
+        `Settings pull after ${source} failed; continuing to app`,
+      );
+    }
+  }
+
   async function signOut() {
     // Close any global UI before navigation.
     const uiStore = useUiStore();
@@ -143,6 +162,7 @@ export function useAuth() {
     signOut,
     options,
     fetchSession,
+    refreshAfterSignIn,
     client,
   };
 }
