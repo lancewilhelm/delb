@@ -522,3 +522,72 @@ func TestHardcoverSearchAndTopImport(t *testing.T) {
 	}
 	t.Log("Malformed first hits, empty hits, and upstream HTTP errors keep their endpoint responses")
 }
+
+func TestMetadataImportDuplicateDestination(t *testing.T) {
+	env := newMetadataTestEnv(t, "", nil)
+	env.signUpOwner()
+	const endpoint = "/api/books/metadata-import/create"
+	params := map[string]any{
+		"provider": "googleBooks",
+		"item": map[string]any{
+			"id": "fixture-import",
+			"volumeInfo": map[string]any{
+				"title":   "Duplicate destination",
+				"authors": []string{"Synthetic Author"},
+			},
+		},
+	}
+
+	fields := params["item"].(map[string]any)["volumeInfo"].(map[string]any)
+	identifiers := []map[string]string{{"type": "ISBN_13", "identifier": "9780000000001"}}
+	fields["industryIdentifiers"] = identifiers
+	params["duplicateAction"] = "use_existing"
+	params["existingBookId"] = "missing-book"
+	if code, raw, _ := env.doJSON(http.MethodPost, endpoint, params); code != http.StatusOK {
+		t.Fatalf("import with no existing candidates = %d (%s)", code, raw)
+	}
+
+	delete(fields, "industryIdentifiers")
+	params["duplicateAction"] = "add_new"
+	if code, raw, _ := env.doJSON(http.MethodPost, endpoint, params); code != http.StatusOK {
+		t.Fatalf("add another candidate = %d (%s)", code, raw)
+	}
+	fields["industryIdentifiers"] = identifiers
+	delete(params, "duplicateAction")
+	delete(params, "existingBookId")
+	code, raw, out := env.doJSON(http.MethodPost, endpoint, params)
+	if code != http.StatusConflict {
+		t.Fatalf("find candidates = %d (%s)", code, raw)
+	}
+	candidates := out["data"].(map[string]any)["candidates"].([]any)
+	if len(candidates) != 2 {
+		t.Fatalf("expected exactly two candidates, got %v", candidates)
+	}
+	candidateID := func(i int) string {
+		return candidates[i].(map[string]any)["book"].(map[string]any)["id"].(string)
+	}
+
+	for _, action := range []string{"use_existing", "replace_existing"} {
+		params["duplicateAction"] = action
+		params["existingBookId"] = "missing-book"
+		code, raw, out = env.doJSON(http.MethodPost, endpoint, params)
+		if code != http.StatusBadRequest || out["message"] != "Invalid existingBookId for duplicate resolution" {
+			t.Fatalf("%s with an invalid destination = %d (%s)", action, code, raw)
+		}
+
+		for _, destination := range []struct{ selected, want string }{
+			{"", candidateID(0)},
+			{candidateID(1), candidateID(1)},
+		} {
+			params["existingBookId"] = destination.selected
+			code, raw, out = env.doJSON(http.MethodPost, endpoint, params)
+			if code != http.StatusOK {
+				t.Fatalf("%s with destination %q = %d (%s)", action, destination.selected, code, raw)
+			}
+			data := out["data"].(map[string]any)
+			if got := data["book"].(map[string]any)["id"]; got != destination.want || data["duplicateResolution"] != action {
+				t.Fatalf("%s with destination %q selected %v, want %s", action, destination.selected, data, destination.want)
+			}
+		}
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -841,42 +842,37 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if len(candidates) > 0 && (duplicateAction == "use_existing" || duplicateAction == "replace_existing") {
+		if selectedExistingBookID == "" {
+			selectedExistingBookID = candidates[0].Book.ID
+		} else if !slices.ContainsFunc(candidates, func(candidate DuplicateCandidate) bool {
+			return candidate.Book.ID == selectedExistingBookID
+		}) {
+			httpapi.WriteError(w, http.StatusBadRequest, "Invalid existingBookId for duplicate resolution")
+			return
+		}
+	}
+
 	validateExistingDest := func(tx *sql.Tx, bookID string) error {
 		return library.AssertBookEditor(r.Context(), tx, userID, bookID)
 	}
 
 	// Duplicate resolution: use_existing
 	if len(candidates) > 0 && duplicateAction == "use_existing" {
-		useBookID := selectedExistingBookID
-		if useBookID == "" {
-			useBookID = candidates[0].Book.ID
-		}
-		allowed := false
-		for _, c := range candidates {
-			if c.Book.ID == useBookID {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid existingBookId for duplicate resolution")
-			return
-		}
-
 		tx, err := s.db.BeginTx(r.Context(), nil)
 		if err != nil {
 			s.writeErr(w, "metadata-import use_existing tx failed", err)
 			return
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err := validateExistingDest(tx, useBookID); err != nil {
+		if err := validateExistingDest(tx, selectedExistingBookID); err != nil {
 			s.writeErr(w, "metadata-import use_existing validate failed", err)
 			return
 		}
 		if hasPhysicalCopy {
 			if _, err := tx.ExecContext(r.Context(), `
 				UPDATE books SET has_physical_copy = 1, updated_at = ? WHERE id = ?
-			`, time.Now().UTC().Unix(), useBookID); err != nil {
+			`, time.Now().UTC().Unix(), selectedExistingBookID); err != nil {
 				s.writeErr(w, "metadata-import use_existing update failed", err)
 				return
 			}
@@ -886,11 +882,11 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		var existingTitle string
-		_ = s.db.QueryRowContext(r.Context(), `SELECT title FROM books WHERE id = ? LIMIT 1`, useBookID).Scan(&existingTitle)
+		_ = s.db.QueryRowContext(r.Context(), `SELECT title FROM books WHERE id = ? LIMIT 1`, selectedExistingBookID).Scan(&existingTitle)
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data": map[string]any{
-				"book":                map[string]any{"id": useBookID, "title": existingTitle},
+				"book":                map[string]any{"id": selectedExistingBookID, "title": existingTitle},
 				"duplicateResolution": "use_existing",
 				"provider":            provider,
 				"query":               query,
@@ -901,29 +897,13 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 
 	// Duplicate resolution: replace_existing
 	if len(candidates) > 0 && duplicateAction == "replace_existing" {
-		replaceBookID := selectedExistingBookID
-		if replaceBookID == "" {
-			replaceBookID = candidates[0].Book.ID
-		}
-		allowed := false
-		for _, c := range candidates {
-			if c.Book.ID == replaceBookID {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid existingBookId for duplicate resolution")
-			return
-		}
-
-		err := storage.WithBookStorageLock(r.Context(), s.libraryDir, replaceBookID, func() error {
+		err := storage.WithBookStorageLock(r.Context(), s.libraryDir, selectedExistingBookID, func() error {
 			tx, err := s.db.BeginTx(r.Context(), nil)
 			if err != nil {
 				return err
 			}
 			defer func() { _ = tx.Rollback() }()
-			if err := validateExistingDest(tx, replaceBookID); err != nil {
+			if err := validateExistingDest(tx, selectedExistingBookID); err != nil {
 				return err
 			}
 
@@ -954,7 +934,7 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 					    has_physical_copy = 1, updated_at = ?
 					WHERE id = ?
 				`, title, MakeTitleSortKey(title), description, published, publishedAt,
-					language, pages, publisherID, seriesID, serIdxVal, now, replaceBookID); err != nil {
+					language, pages, publisherID, seriesID, serIdxVal, now, selectedExistingBookID); err != nil {
 					return err
 				}
 			} else {
@@ -965,12 +945,12 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 					    updated_at = ?
 					WHERE id = ?
 				`, title, MakeTitleSortKey(title), description, published, publishedAt,
-					language, pages, publisherID, seriesID, serIdxVal, now, replaceBookID); err != nil {
+					language, pages, publisherID, seriesID, serIdxVal, now, selectedExistingBookID); err != nil {
 					return err
 				}
 			}
 
-			if _, err := tx.ExecContext(r.Context(), `DELETE FROM book_authors WHERE book_id = ?`, replaceBookID); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `DELETE FROM book_authors WHERE book_id = ?`, selectedExistingBookID); err != nil {
 				return err
 			}
 			for i, name := range authorNames {
@@ -978,11 +958,11 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 				if err != nil {
 					return err
 				}
-				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, ?)`, replaceBookID, aid, i+1); err != nil {
+				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, ?)`, selectedExistingBookID, aid, i+1); err != nil {
 					return err
 				}
 			}
-			if _, err := tx.ExecContext(r.Context(), `DELETE FROM book_genres WHERE book_id = ?`, replaceBookID); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `DELETE FROM book_genres WHERE book_id = ?`, selectedExistingBookID); err != nil {
 				return err
 			}
 			for _, name := range categories {
@@ -990,15 +970,15 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 				if err != nil {
 					return err
 				}
-				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_genres (book_id, genre_id) VALUES (?, ?) ON CONFLICT(book_id, genre_id) DO NOTHING`, replaceBookID, gid); err != nil {
+				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_genres (book_id, genre_id) VALUES (?, ?) ON CONFLICT(book_id, genre_id) DO NOTHING`, selectedExistingBookID, gid); err != nil {
 					return err
 				}
 			}
-			if _, err := tx.ExecContext(r.Context(), `DELETE FROM book_identifiers WHERE book_id = ?`, replaceBookID); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `DELETE FROM book_identifiers WHERE book_id = ?`, selectedExistingBookID); err != nil {
 				return err
 			}
 			for _, ident := range industryIdentifiers {
-				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_identifiers (book_id, type, value) VALUES (?, ?, ?)`, replaceBookID, ident.Type, ident.Value); err != nil {
+				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_identifiers (book_id, type, value) VALUES (?, ?, ?)`, selectedExistingBookID, ident.Type, ident.Value); err != nil {
 					return err
 				}
 			}
@@ -1007,12 +987,12 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 			}
 
 			// Ensure canonical directory & optional cover best-effort.
-			s.ensureCanonicalDirBestEffort(authorNames, title, replaceBookID)
+			s.ensureCanonicalDirBestEffort(authorNames, title, selectedExistingBookID)
 			if coverURL != "" {
-				s.fetchAndAttachImportedCoverBestEffort(r.Context(), userID, replaceBookID, authorNames, title, coverURL, validateExistingDest)
+				s.fetchAndAttachImportedCoverBestEffort(r.Context(), userID, selectedExistingBookID, authorNames, title, coverURL, validateExistingDest)
 			}
-			_, _ = storage.MoveBookStorageToCanonical(r.Context(), s.db, s.libraryDir, replaceBookID, func(tx *sql.Tx) error {
-				return validateExistingDest(tx, replaceBookID)
+			_, _ = storage.MoveBookStorageToCanonical(r.Context(), s.db, s.libraryDir, selectedExistingBookID, func(tx *sql.Tx) error {
+				return validateExistingDest(tx, selectedExistingBookID)
 			})
 			return nil
 		})
@@ -1023,7 +1003,7 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data": map[string]any{
-				"book":                map[string]any{"id": replaceBookID, "title": title},
+				"book":                map[string]any{"id": selectedExistingBookID, "title": title},
 				"duplicateResolution": "replace_existing",
 				"provider":            provider,
 				"query":               query,
