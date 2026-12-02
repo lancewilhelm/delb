@@ -1198,26 +1198,18 @@ onMounted(() => {
           <!-- Render per-view. -->
           <div class="flex flex-col flex-1 min-h-0">
             <!-- Only the books grid scrolls (BooksInfiniteGrid owns the scroller) -->
-            <BooksInfiniteGrid
-              v-if="!bookshelfActive && effectiveBooksViewMode === 'grid'"
-              :key="`grid-${booksGridKey}-${booksSortKey}-${booksSortDir}-${effectiveBooksViewMode}`"
-              :sort="booksSortKey"
-              :sort-dir="booksSortDir"
-              :endpoint="booksEndpoint"
-              :empty-message="
-                titleFilter.trim()
-                  ? 'No books match this title.'
-                  : shelfId
-                    ? 'This Shelf is empty. Add books to get started.'
-                    : undefined
+            <component
+              v-if="
+                !bookshelfActive &&
+                (effectiveBooksViewMode === 'grid' ||
+                  effectiveBooksViewMode === 'list')
               "
-              :selection-enabled="true"
-              class="flex-1 min-h-0"
-              @error="handleBooksGridError"
-            />
-            <BooksInfiniteList
-              v-else-if="!bookshelfActive && effectiveBooksViewMode === 'list'"
-              :key="`list-${booksGridKey}-${booksSortKey}-${booksSortDir}-${effectiveBooksViewMode}`"
+              :is="
+                effectiveBooksViewMode === 'grid'
+                  ? BooksInfiniteGrid
+                  : BooksInfiniteList
+              "
+              :key="`${effectiveBooksViewMode}-${booksGridKey}-${booksSortKey}-${booksSortDir}-${effectiveBooksViewMode}`"
               :sort="booksSortKey"
               :sort-dir="booksSortDir"
               :endpoint="booksEndpoint"
