@@ -7,6 +7,7 @@ import fuzzysort from 'fuzzysort';
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 import { normalizeCustomTheme } from '../utils/customTheme';
 import { searchPaletteOptions } from '../utils/commandPaletteSearch';
+import { scrollSearchOptionIntoView } from '../utils/searchOptionScroll';
 import { COVER_GLOSS_OPTIONS, type CoverGloss } from '../utils/covers';
 
 function createPalette() {
@@ -19,7 +20,8 @@ function createPalette() {
     .replace(/import \{ normalizeCustomTheme \} from [^;]+;/, '')
     .replace(/import \{[\s\S]*?\} from '~\/utils\/appearanceContrast';/, '')
     .replace(/import \{ searchPaletteOptions \} from [^;]+;/, '')
-    .replace(/import \{[\s\S]*?\} from '~\/utils\/dashboardArt';/, '');
+    .replace(/import \{[\s\S]*?\} from '~\/utils\/dashboardArt';/, '')
+    .replace(/import \{ scrollSearchOptionIntoView \} from [^;]+;/, '');
   const code = transformSync(source, { loader: 'ts', format: 'cjs' }).code;
   const settings = reactive({
     appearanceContrast: 100,
@@ -143,6 +145,7 @@ function createPalette() {
     fuzzysort,
     normalizeCustomTheme,
     searchPaletteOptions,
+    scrollSearchOptionIntoView,
     themesList: [{ name: 'paper' }, { name: 'night' }],
     fontFamilyOptions: ['Nunito'],
     bookTitleFonts: ['interface', 'PT Serif', 'Noto Serif'],

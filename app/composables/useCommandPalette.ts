@@ -30,6 +30,7 @@ import {
   MIN_WALL_DRIFT_SPEED,
   type WallMotion,
 } from '~/utils/dashboardArt';
+import { scrollSearchOptionIntoView } from '~/utils/searchOptionScroll';
 
 interface Theme {
   name: string;
@@ -656,20 +657,10 @@ export function useCommandPalette() {
   }
 
   function scrollToHighlighted() {
-    const container = optionsRef.value;
-    const el = rowRefs.value[highlightedIndex.value];
-    if (!container || !el) return;
-
-    const headerHeight = 84; // px (from h-12 utility)
-    const elTop = el.offsetTop;
-    const elBottom = elTop + el.offsetHeight;
-
-    const visibleTop = container.scrollTop + headerHeight;
-    const visibleBottom = container.scrollTop + container.clientHeight;
-
-    if (elTop < visibleTop) container.scrollTop = elTop - headerHeight;
-    else if (elBottom > visibleBottom)
-      container.scrollTop = elBottom - container.clientHeight;
+    scrollSearchOptionIntoView({
+      container: optionsRef.value,
+      option: rowRefs.value[highlightedIndex.value],
+    });
   }
 
   function scrollToCurrentThemeIfOpen() {
