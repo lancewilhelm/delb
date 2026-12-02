@@ -99,9 +99,11 @@ const {
   scrollTop,
   updateContainerSize,
   onScroll,
+  resetScroll,
+  isNearBottom,
   startObserving,
   stopObserving,
-} = useBookViewViewport(maybeLoadMoreNearBottom);
+} = useBookViewViewport(() => maybeLoadMoreNearBottom());
 const sentinelRef = ref<HTMLElement | null>(null);
 
 const layoutKey = ref<string | null>(null);
@@ -131,14 +133,14 @@ const {
   onBookToggleSelect,
   onBookStatusChanged,
   loadFirstPage,
-  loadNextPage,
+  maybeLoadMoreNearBottom,
 } = useBookPaging({
   props,
   limit: () => limit.value,
   scrollContainerRef,
   sentinelRef,
   resetView,
-  maybeLoadMoreNearBottom,
+  isNearBottom: () => isNearBottom(listMetrics.value.totalHeight),
   onError: (message) => emit('error', message),
   debugLog,
 });
@@ -211,23 +213,7 @@ const visibleBooks = computed(() =>
 
 function resetView() {
   measuredRowHeights.clear();
-  if (scrollContainerRef.value) {
-    scrollContainerRef.value.scrollTop = 0;
-    scrollTop.value = 0;
-  }
-}
-
-function maybeLoadMoreNearBottom() {
-  if (!hasMore.value || loading.value) return;
-  const container = scrollContainerRef.value;
-  if (!container) return;
-  const thresholdPx = Math.max(1000, containerSize.value.height);
-  const remainingPx =
-    listMetrics.value.totalHeight -
-    (scrollTop.value + containerSize.value.height);
-  if (remainingPx <= thresholdPx) {
-    void loadNextPage();
-  }
+  resetScroll();
 }
 
 watch(

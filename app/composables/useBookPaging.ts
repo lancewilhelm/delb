@@ -22,7 +22,7 @@ type BookPagingOptions = {
   scrollContainerRef: Ref<HTMLElement | null>;
   sentinelRef: Ref<HTMLElement | null>;
   resetView: () => void;
-  maybeLoadMoreNearBottom: () => void;
+  isNearBottom: () => boolean;
   onError: (message: string) => void;
   debugLog: (message: string, data: Record<string, unknown>) => void;
 };
@@ -46,7 +46,7 @@ export function useBookPaging({
   scrollContainerRef,
   sentinelRef,
   resetView,
-  maybeLoadMoreNearBottom,
+  isNearBottom,
   onError,
   debugLog,
 }: BookPagingOptions) {
@@ -214,6 +214,11 @@ export function useBookPaging({
     if (nextCursor.value) await fetchPage(nextCursor.value);
   }
 
+  function maybeLoadMoreNearBottom() {
+    if (!hasMore.value || loading.value || !scrollContainerRef.value) return;
+    if (isNearBottom()) void loadNextPage();
+  }
+
   watch(
     [() => props.endpoint, () => props.sort, () => props.sortDir],
     async () => {
@@ -236,6 +241,6 @@ export function useBookPaging({
     onBookToggleSelect,
     onBookStatusChanged,
     loadFirstPage,
-    loadNextPage,
+    maybeLoadMoreNearBottom,
   };
 }

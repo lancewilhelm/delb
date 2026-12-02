@@ -82,9 +82,11 @@ const {
   scrollTop,
   updateContainerSize,
   onScroll,
+  resetScroll,
+  isNearBottom,
   startObserving,
   stopObserving,
-} = useBookViewViewport(maybeLoadMoreNearBottom);
+} = useBookViewViewport(() => maybeLoadMoreNearBottom());
 const sentinelRef = ref<HTMLElement | null>(null);
 const measuredRowHeight = ref<number | null>(null);
 const rowSizerRef = ref<HTMLElement | null>(null);
@@ -151,14 +153,14 @@ const {
   onBookToggleSelect,
   onBookStatusChanged,
   loadFirstPage,
-  loadNextPage,
+  maybeLoadMoreNearBottom,
 } = useBookPaging({
   props,
   limit: () => limit.value,
   scrollContainerRef,
   sentinelRef,
-  resetView,
-  maybeLoadMoreNearBottom,
+  resetView: resetScroll,
+  isNearBottom: () => isNearBottom(gridMetrics.value.totalHeight),
   onError: (message) => emit('error', message),
   debugLog,
 });
@@ -330,26 +332,6 @@ const gridOffsetStyle = computed<Record<string, string>>(() => ({
   right: '0',
   transform: `translateY(${gridMetrics.value.offsetY}px)`,
 }));
-
-function resetView() {
-  if (scrollContainerRef.value) {
-    scrollContainerRef.value.scrollTop = 0;
-    scrollTop.value = 0;
-  }
-}
-
-function maybeLoadMoreNearBottom() {
-  if (!hasMore.value || loading.value) return;
-  const container = scrollContainerRef.value;
-  if (!container) return;
-  const thresholdPx = Math.max(1000, containerSize.value.height);
-  const remainingPx =
-    gridMetrics.value.totalHeight -
-    (scrollTop.value + containerSize.value.height);
-  if (remainingPx <= thresholdPx) {
-    void loadNextPage();
-  }
-}
 
 // If layout changes (columns/height), restart paging to avoid mixed chunk sizes
 watch(
