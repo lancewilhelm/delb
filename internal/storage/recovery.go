@@ -6,6 +6,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -126,6 +129,40 @@ func RecoverAll(ctx context.Context, db *sql.DB, libraryRoot string, logger *slo
 	}
 	if err := RecoverStoredDeletes(ctx, libraryRoot, DBDeleteDecision(db), withLock); err != nil {
 		return err
+	}
+	return nil
+}
+
+// walkStoredJournals reads and replays one journal at a time in directory order.
+func walkStoredJournals(root, prefix string, visit func(root, dir string, raw []byte) error) error {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(absRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+		dir := filepath.Join(absRoot, entry.Name())
+		raw, err := os.ReadFile(filepath.Join(dir, "journal.json"))
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				if _, statErr := os.Stat(dir); errors.Is(statErr, os.ErrNotExist) {
+					continue
+				}
+			}
+			return err
+		}
+		if err := visit(absRoot, dir, raw); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/google/uuid"
 )
@@ -175,32 +174,7 @@ func RecoverStoredDeletes(
 	decision OperationDecision,
 	withLock func(bookID string, work func() error) error,
 ) error {
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(absRoot)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, ".delb-delete-") {
-			continue
-		}
-		dir := filepath.Join(absRoot, name)
-		raw, err := os.ReadFile(filepath.Join(dir, "journal.json"))
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				if _, statErr := os.Stat(dir); errors.Is(statErr, os.ErrNotExist) {
-					continue
-				}
-			}
-			return err
-		}
+	return walkStoredJournals(root, ".delb-delete-", func(absRoot, dir string, raw []byte) error {
 		var journal deleteJournal
 		if err := json.Unmarshal(raw, &journal); err != nil {
 			return err
@@ -208,18 +182,15 @@ func RecoverStoredDeletes(
 		if err := validateDeleteJournal(absRoot, journal); err != nil {
 			return err
 		}
-		if name != ".delb-delete-"+journal.ID {
+		if filepath.Base(dir) != ".delb-delete-"+journal.ID {
 			return errors.New("Invalid delete journal identity")
 		}
-		if err := withLock(journal.BookID, func() error {
+		return withLock(journal.BookID, func() error {
 			ok, err := pathExists(dir)
 			if err != nil || !ok {
 				return err
 			}
 			return finishDeleteJournal(ctx, absRoot, dir, journal, decision)
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+		})
+	})
 }
