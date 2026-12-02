@@ -1,54 +1,16 @@
-import { setTagRules } from './library-fixtures.mjs';
+import {
+  account,
+  requestJSON as request,
+  setTagRules,
+} from './library-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
-import { randomBytes } from 'node:crypto';
 import { createClient } from './sqlite-client.mjs';
-import { fetchAuth } from './fetch-auth.mjs';
 
-const base = (
-  process.env.DELB_REVIEW_URL ||
-  process.env.BASE_URL ||
-  'http://127.0.0.1:4317'
-).replace(/\/$/, '');
 await assertSyntheticReview();
 const db = createClient({ url: 'file:./review/demo/synthetic.db' });
-async function request(path, cookie, method = 'GET', body) {
-  const response = await fetch(base + path, {
-    method,
-    signal: AbortSignal.timeout(20000),
-    headers: {
-      Origin: base,
-      ...(cookie ? { Cookie: cookie } : {}),
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
-  return { status: response.status, data: await response.json() };
-}
-async function signup(name) {
-  const email = `tbr-${name}-${randomBytes(5).toString('hex')}@example.invalid`;
-  const response = await fetchAuth(base + '/api/auth/sign-up/email', {
-    method: 'POST',
-    headers: { Origin: base, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name,
-      email,
-      password: randomBytes(20).toString('hex'),
-    }),
-  });
-  assert.equal(response.status, 200, await response.clone().text());
-  const { user } = await response.json();
-  return {
-    id: user.id,
-    email,
-    cookie: response.headers
-      .getSetCookie()
-      .map((v) => v.split(';')[0])
-      .join('; '),
-  };
-}
-const owner = await signup('owner');
-const reader = await signup('reader');
+const owner = await account('owner');
+const reader = await account('reader');
 const ids = Array.from(
   { length: 63 },
   (_, i) => `tbr-book-${String(i).padStart(2, '0')}`,
@@ -68,11 +30,14 @@ try {
     args: [ids[0]],
   });
 
-  assert.equal((await request('/api/tbr')).status, 401);
-  assert.equal((await request(`/api/books/${ids[0]}/rationale`)).status, 401);
+  assert.equal((await request(null, '/api/tbr')).status, 401);
+  assert.equal(
+    (await request(null, `/api/books/${ids[0]}/rationale`)).status,
+    401,
+  );
   assert.equal(
     (
-      await request('/api/books/bulk/status', reader.cookie, 'POST', {
+      await request(reader, '/api/books/bulk/status', 'POST', {
         bookIds: ids,
         status: 'to_be_read',
       })
@@ -80,15 +45,15 @@ try {
     200,
   );
   const queue = async () => {
-    const result = await request('/api/tbr', reader.cookie);
+    const result = await request(reader, '/api/tbr');
     assert.equal(result.status, 200);
     return result.data.data;
   };
   assert.equal((await queue()).count, 63);
   assert.equal(new Set((await queue()).books.map((book) => book.id)).size, 63);
-  const allDashboard = await request('/api/dashboard', reader.cookie);
+  const allDashboard = await request(reader, '/api/dashboard');
   assert.equal(allDashboard.data.data.counts.to_be_read, 63);
-  assert.equal((await request('/api/tbr', owner.cookie)).data.data.count, 0);
+  assert.equal((await request(owner, '/api/tbr')).data.data.count, 0);
   console.log(
     'PASS TBR authentication, full queue, deduplication and library dashboard count',
   );
@@ -96,28 +61,28 @@ try {
   const notePath = `/api/books/${ids[1]}/rationale`;
   assert.equal(
     (
-      await request(notePath, reader.cookie, 'PUT', {
+      await request(reader, notePath, 'PUT', {
         rationale: '  Reader reason  ',
       })
     ).data.data.rationale,
     'Reader reason',
   );
-  assert.equal((await request(notePath, owner.cookie)).data.data.rationale, '');
-  await request(notePath, owner.cookie, 'PUT', {
+  assert.equal((await request(owner, notePath)).data.data.rationale, '');
+  await request(owner, notePath, 'PUT', {
     rationale: 'Owner reason',
     userId: reader.id,
   });
   assert.equal(
-    (await request(notePath, reader.cookie)).data.data.rationale,
+    (await request(reader, notePath)).data.data.rationale,
     'Reader reason',
   );
   assert.equal(
-    (await request(notePath, reader.cookie, 'PUT', { rationale: {} })).status,
+    (await request(reader, notePath, 'PUT', { rationale: {} })).status,
     400,
   );
   assert.equal(
     (
-      await request(notePath, reader.cookie, 'PUT', {
+      await request(reader, notePath, 'PUT', {
         rationale: 'x'.repeat(10001),
       })
     ).status,
@@ -133,7 +98,7 @@ try {
 
   assert.equal(
     (
-      await request(`/api/books/${ids[62]}/status`, reader.cookie, 'POST', {
+      await request(reader, `/api/books/${ids[62]}/status`, 'POST', {
         tbrRank: 1,
       })
     ).status,
@@ -146,7 +111,7 @@ try {
   );
   assert.equal(
     (
-      await request(`/api/books/${ids[20]}/status`, reader.cookie, 'POST', {
+      await request(reader, `/api/books/${ids[20]}/status`, 'POST', {
         tbrRank: 1,
       })
     ).status,
@@ -159,17 +124,17 @@ try {
   await db.execute('DROP TRIGGER tbr_fail_rank');
   assert.equal(
     (
-      await request(`/api/books/${ids[1]}/status`, reader.cookie, 'POST', {
+      await request(reader, `/api/books/${ids[1]}/status`, 'POST', {
         status: 'reading',
       })
     ).status,
     200,
   );
   assert.equal(
-    (await request(notePath, reader.cookie)).data.data.rationale,
+    (await request(reader, notePath)).data.data.rationale,
     'Reader reason',
   );
-  await request(`/api/books/${ids[1]}/status`, reader.cookie, 'POST', {
+  await request(reader, `/api/books/${ids[1]}/status`, 'POST', {
     status: 'to_be_read',
   });
   assert.equal((await queue()).books.at(-1).id, ids[1]);
@@ -186,13 +151,12 @@ try {
     (await queue()).books.map((book) => [book.id, book.rank]),
     beforeRestriction.filter(([id]) => id === ids[0]),
   );
-  assert.equal((await request(notePath, reader.cookie)).status, 404);
-  const restricted = await request('/api/dashboard', reader.cookie);
+  assert.equal((await request(reader, notePath)).status, 404);
+  const restricted = await request(reader, '/api/dashboard');
   assert.equal(restricted.data.data.counts.total, 1);
   assert.equal(restricted.data.data.counts.to_be_read, 1);
   assert.equal(
-    (await request(notePath, reader.cookie, 'PUT', { rationale: 'Blocked' }))
-      .status,
+    (await request(reader, notePath, 'PUT', { rationale: 'Blocked' })).status,
     404,
   );
   await setTagRules(owner, reader);
@@ -202,18 +166,15 @@ try {
     beforeRestriction,
   );
   assert.equal(
-    (await request(notePath, reader.cookie)).data.data.rationale,
+    (await request(reader, notePath)).data.data.rationale,
     'Reader reason',
   );
   assert.deepEqual(
     (await queue()).books.map((book) => book.rank),
     Array.from({ length: 63 }, (_, i) => i + 1),
   );
-  await request(notePath, reader.cookie, 'PUT', { rationale: '' });
-  assert.equal(
-    (await request(notePath, reader.cookie)).data.data.rationale,
-    '',
-  );
+  await request(reader, notePath, 'PUT', { rationale: '' });
+  assert.equal((await request(reader, notePath)).data.data.rationale, '');
   console.log(
     'PASS revocation/restoration, visible books, contiguous ranks and retained/cleared rationale',
   );
