@@ -9,7 +9,7 @@ export const base = (
 ).replace(/\/$/, '');
 
 export async function request(actor, path, method = 'GET', body) {
-  assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.match(base, /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/);
   const send = path.startsWith('/api/auth/') ? fetchAuth : fetch;
   return send(base + path, {
     method,
@@ -51,11 +51,11 @@ export async function json(response) {
   return (await expectStatus(response)).json();
 }
 
-export async function account(name) {
+export async function account(name, emailPrefix = name) {
   const response = await expectStatus(
     await request(null, '/api/auth/sign-up/email', 'POST', {
       name,
-      email: `${name}-${randomBytes(6).toString('hex')}@example.invalid`,
+      email: `${emailPrefix}-${randomBytes(6).toString('hex')}@example.invalid`,
       password: randomBytes(20).toString('hex'),
     }),
   );
