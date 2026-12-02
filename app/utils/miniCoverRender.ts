@@ -1,3 +1,4 @@
+import { sampleImagePixels } from '~/utils/browserImage';
 /**
  * Pure Canvas 2D renderer for printable 20 × 10 × 30 mm mini book covers.
  *
@@ -71,39 +72,30 @@ export function hashedSpineColor(bookId: string): string {
  * for letterboxing in Fit mode. Returns null if sampling fails (e.g. tainted).
  */
 export function sampleEdgeColor(img: HTMLImageElement): string | null {
-  try {
-    const w = 24;
-    const h = 48;
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, w, h);
-    const data = ctx.getImageData(0, 0, w, h).data;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    let count = 0;
-    for (const y of [0, 1, h - 2, h - 1]) {
-      for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4;
-        if (data[i + 3]! < 64) continue;
-        r += data[i]!;
-        g += data[i + 1]!;
-        b += data[i + 2]!;
-        count++;
-      }
+  const w = 24;
+  const h = 48;
+  const data = sampleImagePixels(img, w, h);
+  if (!data) return null;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let count = 0;
+  for (const y of [0, 1, h - 2, h - 1]) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (data[i + 3]! < 64) continue;
+      r += data[i]!;
+      g += data[i + 1]!;
+      b += data[i + 2]!;
+      count++;
     }
-    if (!count) return null;
-    const hex = (n: number) =>
-      Math.max(0, Math.min(255, Math.round(n)))
-        .toString(16)
-        .padStart(2, '0');
-    return `#${hex(r / count)}${hex(g / count)}${hex(b / count)}`;
-  } catch {
-    return null;
   }
+  if (!count) return null;
+  const hex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${hex(r / count)}${hex(g / count)}${hex(b / count)}`;
 }
 
 function drawCoverFill(

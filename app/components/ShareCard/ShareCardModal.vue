@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loadImage, sampleImagePixels } from '~/utils/browserImage';
 import { formatLocalYmd } from '~/utils/dateInput';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import ModalWindow from '~/components/ModalWindow.vue';
@@ -229,31 +230,6 @@ function readTheme(): ShareCardTheme {
   };
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Cover failed to load'));
-    img.src = src;
-  });
-}
-
-function samplePixels(img: HTMLImageElement): Uint8ClampedArray | null {
-  try {
-    const c = document.createElement('canvas');
-    c.width = 36;
-    c.height = 54;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, c.width, c.height);
-    return ctx.getImageData(0, 0, c.width, c.height).data;
-  } catch {
-    // A cross-origin cover would taint the canvas; fall back to the theme.
-    return null;
-  }
-}
-
 async function loadFonts() {
   if (typeof document === 'undefined' || !document.fonts) return;
   await Promise.all(
@@ -345,6 +321,7 @@ async function load(bookId: string) {
             variant: 'source',
             updatedAt: data.book.updatedAt,
           }),
+          'Cover failed to load',
         );
         if (token !== loadToken) return;
         cover.value = {
@@ -352,7 +329,7 @@ async function load(bookId: string) {
           width: img.naturalWidth,
           height: img.naturalHeight,
         };
-        pixels = samplePixels(img);
+        pixels = sampleImagePixels(img);
       } catch {
         cover.value = null;
       }
