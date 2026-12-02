@@ -2641,6 +2641,8 @@ onBeforeUnmount(() => {
   </ModalWindow>
 </template>
 
+<style scoped src="../artworkControls.css"></style>
+
 <style scoped>
 .mini-cover-studio {
   width: 100%;
@@ -3217,65 +3219,11 @@ onBeforeUnmount(() => {
   color: var(--contrast-main-color);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 12px;
-}
-.actions button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 7px 10px;
-  border: 1px solid var(--contrast-border-color);
-  border-radius: 8px;
-  background: var(--bg-color);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background-color 140ms,
-    border-color 140ms;
-}
-.actions button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--main-color) 10%, var(--bg-color));
-  border-color: var(--contrast-main-color);
-}
-.actions button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.actions .upload-action {
-  background: var(--main-color);
-  border-color: var(--main-color);
-  color: var(--contrast-inverse-color);
-}
-.actions .upload-action:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--main-color) 85%, var(--bg-color));
-}
-
-.generation {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid
-    color-mix(in srgb, var(--contrast-border-color) 40%, transparent);
-}
 .generation-label {
   display: grid;
   gap: 6px;
   margin-top: 10px;
   font-size: 12px;
-}
-.generation-label textarea {
-  width: 100%;
-  padding: 8px;
-  border: 1px solid var(--contrast-border-color);
-  border-radius: 8px;
-  background: var(--bg-color);
-  resize: vertical;
 }
 .series-references {
   display: grid;
