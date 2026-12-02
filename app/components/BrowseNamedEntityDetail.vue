@@ -5,8 +5,7 @@ import { $fetch } from '~/utils/apiFetch';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
-import BooksInfiniteGrid from '~/components/Books/BooksInfiniteGrid.vue';
-import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
+import BrowseEntityBookResults from '~/components/BrowseEntityBookResults.vue';
 import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
 import BooksViewToggle from '~/components/Books/BooksViewToggle.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
@@ -147,23 +146,12 @@ onMounted(async () => {
         </div>
       </div>
 
-      <BooksInfiniteGrid
-        v-if="effectiveBooksViewMode === 'grid'"
-        :key="`${gridKey}-${effectiveBooksViewMode}`"
+      <BrowseEntityBookResults
+        :mode="effectiveBooksViewMode"
+        :scope-key="gridKey"
         :endpoint="endpoint"
         :sort="uiStore.booksSortKey"
         :sort-dir="uiStore.booksSortDirection"
-        class="flex-1 min-h-0"
-        @error="handleGridError"
-        @update:count="(n: number) => (bookCount = n)"
-      />
-      <BooksInfiniteList
-        v-else
-        :key="`${gridKey}-${effectiveBooksViewMode}`"
-        :endpoint="endpoint"
-        :sort="uiStore.booksSortKey"
-        :sort-dir="uiStore.booksSortDirection"
-        class="flex-1 min-h-0"
         @error="handleGridError"
         @update:count="(n: number) => (bookCount = n)"
       />
