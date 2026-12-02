@@ -6,6 +6,25 @@ export function setAppRouter(router: Router) {
   activeRouter = router;
 }
 
+export function navigateBackOrReplace(router: Router, targetPath: string) {
+  if (typeof window !== 'undefined') {
+    const back: unknown = window.history.state?.back;
+    if (typeof back === 'string') {
+      try {
+        const backUrl = new URL(back, window.location.origin);
+        if (backUrl.pathname === targetPath) {
+          router.back();
+          return;
+        }
+      } catch {
+        // Fall back to replacing the current route.
+      }
+    }
+  }
+
+  router.replace(targetPath);
+}
+
 export interface NavigateToOptions {
   replace?: boolean;
   external?: boolean;

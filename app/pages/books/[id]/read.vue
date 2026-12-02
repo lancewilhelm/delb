@@ -19,6 +19,7 @@ const PdfReader = defineAsyncComponent(
 import type Book from 'epubjs/types/book';
 import type Rendition from 'epubjs/types/rendition';
 import type { ReaderTheme } from '~/stores/userSettings';
+import { navigateBackOrReplace } from '~/utils/navigation';
 import {
   readerEndpoints,
   selectReaderFile,
@@ -121,26 +122,7 @@ const router = useRouter();
 
 /** Navigate back to the book page. */
 function backToBook() {
-  const targetPath = endpoints.value.back;
-
-  // If the previous history entry is already the book page, going "back" avoids
-  // duplicating the book route (book → read → replace-to-book => book twice).
-  if (typeof window !== 'undefined') {
-    const back = (window.history.state as { back?: unknown } | null)?.back;
-    if (typeof back === 'string') {
-      try {
-        const backUrl = new URL(back, window.location.origin);
-        if (backUrl.pathname === targetPath) {
-          router.back();
-          return;
-        }
-      } catch {
-        // Ignore invalid URLs and fall back to replace.
-      }
-    }
-  }
-
-  router.replace(targetPath);
+  navigateBackOrReplace(router, endpoints.value.back);
 }
 
 /** Toggle the settings menu. */

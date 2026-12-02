@@ -6,6 +6,7 @@ import { $fetch } from '~/utils/apiFetch';
 import { buildBookCoverUrl } from '~/utils/covers';
 import { invalidateBookDetail } from '~/utils/bookPreviewCache';
 import { clearDashboardCache } from '~/utils/dashboardCache';
+import { navigateBackOrReplace } from '~/utils/navigation';
 import {
   computed,
   nextTick,
@@ -1359,27 +1360,10 @@ function backToBook(options?: { skipUnsavedWarning?: boolean }) {
     return;
   }
   if (activeBookId.value) {
-    const targetPath = `/books/${encodeURIComponent(activeBookId.value)}`;
-
-    // If the previous history entry is already the book page, going "back"
-    // avoids duplicating the book route (book -> edit -> replace-to-book =>
-    // book twice in history).
-    if (typeof window !== 'undefined') {
-      const back = (window.history.state as { back?: unknown } | null)?.back;
-      if (typeof back === 'string') {
-        try {
-          const backUrl = new URL(back, window.location.origin);
-          if (backUrl.pathname === targetPath) {
-            router.back();
-            return;
-          }
-        } catch {
-          // Ignore invalid URLs and fall back to replace.
-        }
-      }
-    }
-
-    router.replace(targetPath);
+    navigateBackOrReplace(
+      router,
+      `/books/${encodeURIComponent(activeBookId.value)}`,
+    );
     return;
   }
 
