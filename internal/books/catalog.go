@@ -212,8 +212,7 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 	}
 	defer func() { _ = rows.Close() }()
 
-	byID := make(map[string]*entitySummary)
-	order := make([]string, 0)
+	out := make([]entitySummary, 0)
 	for rows.Next() {
 		var (
 			id, name    string
@@ -231,16 +230,13 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 		if err := rows.Scan(&id, &name, &bookCount, &bookID, &title, &cover, &updatedAt, &seriesIndex, &pages, &spine, &shelfWidth, &shelfHeight); err != nil {
 			return nil, false, err
 		}
-		ent, ok := byID[id]
-		if !ok {
-			ent = &entitySummary{
+		if len(out) == 0 || out[len(out)-1].ID != id {
+			out = append(out, entitySummary{
 				ID:        id,
 				Name:      name,
 				BookCount: bookCount,
 				Books:     make([]entityPreview, 0),
-			}
-			byID[id] = ent
-			order = append(order, id)
+			})
 		}
 		if !bookID.Valid || bookID.String == "" {
 			continue
@@ -266,19 +262,16 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 			preview.CoverImagePath = &cover.String
 			preview.CoverThumbnailURL = storage.BuildBookCoverURL(bookID.String, msPtr, "thumb")
 		}
+		ent := &out[len(out)-1]
 		ent.Books = append(ent.Books, preview)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, false, err
 	}
 
-	hasMore := len(order) > limit
+	hasMore := len(out) > limit
 	if hasMore {
-		order = order[:limit]
-	}
-	out := make([]entitySummary, len(order))
-	for i, id := range order {
-		out[i] = *byID[id]
+		out = out[:limit]
 	}
 	return out, hasMore, nil
 }
