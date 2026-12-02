@@ -318,6 +318,67 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 		t.Fatalf("create book: %d", resp.StatusCode)
 	}
 
+	for _, suffix := range []string{"/spine", "/mini-cover/spine"} {
+		route := "/api/books/" + bookID + suffix
+		for _, test := range []struct {
+			body    string
+			status  int
+			message string
+		}{
+			{"", http.StatusBadRequest, "Missing spine revision"},
+			{"null", http.StatusBadRequest, "Missing spine revision"},
+			{"{}", http.StatusBadRequest, "Missing spine revision"},
+			{`{"revision":3}`, http.StatusBadRequest, "Missing spine revision"},
+			{`{"revision":`, http.StatusBadRequest, "Missing spine revision"},
+			{strings.Repeat(" ", 4097), http.StatusRequestEntityTooLarge, "Request body too large"},
+			{`{"revision":null}`, http.StatusConflict, "changed. Reload before saving."},
+			{`{"revision":""}`, http.StatusConflict, "changed. Reload before saving."},
+		} {
+			req, _ := http.NewRequest(http.MethodDelete, srv.URL+route, strings.NewReader(test.body))
+			req.Header.Set("Origin", srv.URL)
+			req.Header.Set("Cookie", ownerCookie)
+			req.Header.Set("Content-Type", "application/json")
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if res.StatusCode != test.status || !bytes.Contains(body, []byte(test.message)) {
+				t.Fatalf("DELETE %s expected %d %q, got %d: %s", suffix, test.status, test.message, res.StatusCode, body)
+			}
+		}
+		for _, test := range []struct {
+			fields  [][2]string
+			status  int
+			message string
+		}{
+			{nil, http.StatusBadRequest, "Invalid spine edits"},
+			{[][2]string{{"edits", "{"}, {"edits", "{}"}}, http.StatusBadRequest, "Invalid spine edits"},
+			{[][2]string{{"edits", "{}"}}, http.StatusBadRequest, "Invalid spine edits or revision"},
+		} {
+			var buf bytes.Buffer
+			mw := multipart.NewWriter(&buf)
+			for _, field := range test.fields {
+				_ = mw.WriteField(field[0], field[1])
+			}
+			_ = mw.Close()
+			req, _ := http.NewRequest(http.MethodPost, srv.URL+route, &buf)
+			req.Header.Set("Origin", srv.URL)
+			req.Header.Set("Cookie", ownerCookie)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if res.StatusCode != test.status || !bytes.Contains(body, []byte(test.message)) {
+				t.Fatalf("POST %s expected %d %q, got %d: %s", suffix, test.status, test.message, res.StatusCode, body)
+			}
+		}
+	}
+
 	// Upload spine artwork + concurrent edit + delete
 	uploadSpine := func(cookie, rev string, edits spines.SpineEdits, img []byte) (*http.Response, []byte) {
 		var buf bytes.Buffer
