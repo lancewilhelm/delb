@@ -2,13 +2,18 @@ package books_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lancewilhelm/delb/internal/books"
+	"github.com/lancewilhelm/delb/internal/httpapi"
 )
 
 var (
@@ -199,6 +204,90 @@ func TestSharedLinkServesTheBookWithoutASession(t *testing.T) {
 	var files int
 	if err := f.owner.db.QueryRow(`SELECT title, (SELECT count(*) FROM book_files WHERE book_id = books.id) FROM books WHERE id = ?`, f.bookID).Scan(&title, &files); err != nil || title != "Synthetic Lighthouse" || files != 1 {
 		t.Fatalf("book after write attempts = (%q, %d, %v)", title, files, err)
+	}
+}
+
+func TestCoverSourceSelection(t *testing.T) {
+	f := newSharedFixture(t)
+	token, _ := f.owner.mustCreateLink(f.bookID)
+	reader := f.owner.newReader("Blocked Reader", "blocked@example.invalid")
+	blockBookFor(t, f.owner, f.bookID, "blocked@example.invalid")
+
+	var ownerID, readerID string
+	for email, id := range map[string]*string{"dates@example.test": &ownerID, "blocked@example.invalid": &readerID} {
+		if err := f.owner.db.QueryRow(`SELECT id FROM users WHERE email = ?`, email).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bookPath := f.owner.srv.URL + "/api/books/" + f.bookID + "/cover?variant=source"
+	sharedPath := f.owner.srv.URL + "/api/shared/" + token + "/cover?variant=source"
+	wantsHTTP := func(t *testing.T, client *http.Client, url string, status int, content string) {
+		t.Helper()
+		response, err := client.Get(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != status || (status == http.StatusOK && string(body) != content) {
+			t.Fatalf("cover response = %d %q, want status %d and content %q", response.StatusCode, body, status, content)
+		}
+	}
+	wantsPathError := func(t *testing.T, err error) {
+		t.Helper()
+		var httpErr *httpapi.HTTPError
+		if !errors.As(err, &httpErr) || httpErr.Status != http.StatusNotFound {
+			t.Fatalf("cover source error = %v, want 404", err)
+		}
+	}
+
+	t.Run("access", func(t *testing.T) {
+		wantsHTTP(t, http.DefaultClient, bookPath, http.StatusUnauthorized, "")
+		wantsHTTP(t, reader.client, bookPath, http.StatusNotFound, "")
+		_, err := books.ResolveBookCoverSourcePath(context.Background(), f.owner.db, f.owner.lib, readerID, f.bookID)
+		wantsPathError(t, err)
+	})
+
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"competing sources", map[string]string{"cover.jpg": "first source", "cover.png": "second source", "thumb.webp": "thumb"}, "cover.jpg"},
+		{"empty preferred source", map[string]string{"cover.jpg": "", "cover.png": "second source", "thumb.webp": "thumb"}, "cover.png"},
+		{"thumbnail fallback", map[string]string{"thumb.webp": "thumb"}, "thumb.webp"},
+		{"all sources unavailable", map[string]string{"cover.jpg": ""}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			subdir := filepath.Base(t.Name())
+			dir := filepath.Join(f.owner.lib, "cover-candidates", subdir)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for name, data := range tt.files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			storedPath := "library/cover-candidates/" + subdir + "/cover.jpg"
+			if _, err := f.owner.db.Exec(`UPDATE books SET cover_image_path = ? WHERE id = ?`, storedPath, f.bookID); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := books.ResolveBookCoverSourcePath(context.Background(), f.owner.db, f.owner.lib, ownerID, f.bookID)
+			status := http.StatusOK
+			if tt.want == "" {
+				wantsPathError(t, err)
+				status = http.StatusNotFound
+			} else if want := filepath.Join(dir, tt.want); err != nil || got != want {
+				t.Fatalf("cover source = (%q, %v), want %q", got, err, want)
+			}
+			wantsHTTP(t, f.owner.client, bookPath, status, tt.files[tt.want])
+			wantsHTTP(t, http.DefaultClient, sharedPath, status, tt.files[tt.want])
+		})
 	}
 }
 
