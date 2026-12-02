@@ -205,8 +205,7 @@ func (s *Service) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
 	if !s.checkRateLimit(w, r, "sign-in") {
 		return
 	}
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 
@@ -325,8 +324,7 @@ func (s *Service) handleSignUpEmail(w http.ResponseWriter, r *http.Request) {
 	if !s.checkRateLimit(w, r, "sign-up") {
 		return
 	}
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 
@@ -398,8 +396,7 @@ func (s *Service) handleSignUpEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleSignOut(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 
@@ -423,8 +420,7 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	if !s.checkRateLimit(w, r, "change-password") {
 		return
 	}
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	swu, ok := s.requireSession(w, r)
@@ -516,8 +512,7 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleChangeEmail(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	swu, ok := s.requireSession(w, r)
@@ -556,8 +551,7 @@ func (s *Service) handleChangeEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	swu, ok := s.requireSession(w, r)
@@ -641,8 +635,7 @@ func (s *Service) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	actor, ok := s.requireAdminSession(w, r)
@@ -730,8 +723,7 @@ func (s *Service) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) handleAdminRemoveUser(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	swu, ok := s.requireAdminSession(w, r)
@@ -764,8 +756,7 @@ func (s *Service) handleAdminRemoveUser(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) handleAdminSetRole(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	actor, ok := s.requireAdminSession(w, r)
@@ -807,8 +798,7 @@ func (s *Service) handleAdminSetRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	swu, ok := s.requireAdminSession(w, r)
@@ -844,8 +834,7 @@ func (s *Service) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminUnbanUser(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	actor, ok := s.requireAdminSession(w, r)
@@ -879,8 +868,7 @@ func (s *Service) handleAdminUnbanUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	swu, ok := s.requireAdminSession(w, r)
@@ -1014,8 +1002,7 @@ func (s *Service) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) handleAdminSetUserPassword(w http.ResponseWriter, r *http.Request) {
-	if csrfErr := ValidateCSRF(r, s.baseURL, s.trustedOrigins); csrfErr != nil {
-		writeAPIError(w, csrfErr)
+	if s.rejectInvalidCSRF(w, r) {
 		return
 	}
 	actor, ok := s.requireAdminSession(w, r)

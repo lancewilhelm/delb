@@ -10,6 +10,16 @@ func (s *Service) ValidateCSRF(r *http.Request) *APIError {
 	return ValidateCSRF(r, s.baseURL, s.trustedOrigins)
 }
 
+// rejectInvalidCSRF writes the JSON error when CSRF validation rejects the request.
+func (s *Service) rejectInvalidCSRF(w http.ResponseWriter, r *http.Request) bool {
+	err := s.ValidateCSRF(r)
+	if err == nil {
+		return false
+	}
+	writeAPIError(w, err)
+	return true
+}
+
 // PublicOrigin is the origin that browsers use for Delb: BETTER_AUTH_URL's
 // origin when it is set, and the request's own origin otherwise.
 func (s *Service) PublicOrigin(r *http.Request) string {
