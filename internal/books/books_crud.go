@@ -1564,72 +1564,56 @@ func ComputeMetadataVersion(ctx context.Context, q library.Queryable, bookID str
 		return "", err
 	}
 
-	authorRows, err := q.QueryContext(ctx, `
+	readNames := func(query string) ([]nameRow, error) {
+		rows, err := q.QueryContext(ctx, query, bookID)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]nameRow, 0)
+		for rows.Next() {
+			var row nameRow
+			if err := rows.Scan(&row.Name); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			names = append(names, row)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		return names, nil
+	}
+
+	authorsOut, err := readNames(`
 		SELECT a.name
 		FROM book_authors ba
 		INNER JOIN authors a ON a.id = ba.author_id
 		WHERE ba.book_id = ?
 		ORDER BY ba.position ASC, a.id ASC
-	`, bookID)
+	`)
 	if err != nil {
 		return "", err
 	}
-	authorsOut := make([]nameRow, 0)
-	for authorRows.Next() {
-		var n string
-		if err := authorRows.Scan(&n); err != nil {
-			_ = authorRows.Close()
-			return "", err
-		}
-		authorsOut = append(authorsOut, nameRow{Name: n})
-	}
-	if err := authorRows.Close(); err != nil {
-		return "", err
-	}
 
-	tagRows, err := q.QueryContext(ctx, `
+	tagsOut, err := readNames(`
 		SELECT t.name
 		FROM book_tags bt
 		INNER JOIN tags t ON t.id = bt.tag_id
 		WHERE bt.book_id = ?
 		ORDER BY t.name ASC
-	`, bookID)
+	`)
 	if err != nil {
 		return "", err
 	}
-	tagsOut := make([]nameRow, 0)
-	for tagRows.Next() {
-		var n string
-		if err := tagRows.Scan(&n); err != nil {
-			_ = tagRows.Close()
-			return "", err
-		}
-		tagsOut = append(tagsOut, nameRow{Name: n})
-	}
-	if err := tagRows.Close(); err != nil {
-		return "", err
-	}
 
-	genreRows, err := q.QueryContext(ctx, `
+	genresOut, err := readNames(`
 		SELECT g.name
 		FROM book_genres bg
 		INNER JOIN genres g ON g.id = bg.genre_id
 		WHERE bg.book_id = ?
 		ORDER BY g.name ASC
-	`, bookID)
+	`)
 	if err != nil {
-		return "", err
-	}
-	genresOut := make([]nameRow, 0)
-	for genreRows.Next() {
-		var n string
-		if err := genreRows.Scan(&n); err != nil {
-			_ = genreRows.Close()
-			return "", err
-		}
-		genresOut = append(genresOut, nameRow{Name: n})
-	}
-	if err := genreRows.Close(); err != nil {
 		return "", err
 	}
 
