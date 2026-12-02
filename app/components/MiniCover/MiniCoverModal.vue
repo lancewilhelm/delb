@@ -2,6 +2,7 @@
 import SpineCropSelection, {
   type CropEdge,
 } from '~/components/Books/SpineCropSelection.vue';
+import { useArtworkDialogFocus } from '~/composables/useArtworkDialogFocus';
 import {
   computed,
   nextTick,
@@ -98,15 +99,12 @@ type StagedSpineAsset = {
 
 const store = useMiniCoverStore();
 
-const dialog = ref<HTMLElement | null>(null);
-const closeButton = ref<HTMLButtonElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const filePicker = ref<HTMLInputElement | null>(null);
 const trimCanvasRef = ref<HTMLElement | null>(null);
 const generateSectionRef = ref<HTMLElement | null>(null);
 const uploadButtonRef = ref<HTMLButtonElement | null>(null);
 
-let previousFocus: HTMLElement | null = null;
 let loadToken = 0;
 
 const open = computed(() => store.openBookId != null);
@@ -569,43 +567,7 @@ const foldedPanels = computed<{
   };
 });
 
-watch(
-  open,
-  async (isOpen) => {
-    if (isOpen) {
-      previousFocus =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-      await nextTick();
-      closeButton.value?.focus();
-    } else {
-      previousFocus?.focus();
-      previousFocus = null;
-    }
-  },
-  { flush: 'sync' },
-);
-
-function trapFocus(event: KeyboardEvent) {
-  if (event.key !== 'Tab') return;
-  const controls = Array.from(
-    dialog.value?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]):not([type="file"]), textarea:not([disabled]), [tabindex="0"]',
-    ) ?? [],
-  ).filter((element) => element.getClientRects().length > 0);
-  if (!controls.length) return;
-  const index = controls.findIndex(
-    (element) => element === document.activeElement,
-  );
-  if (event.shiftKey && index <= 0) {
-    event.preventDefault();
-    controls.at(-1)?.focus();
-  } else if (!event.shiftKey && (index < 0 || index === controls.length - 1)) {
-    event.preventDefault();
-    controls[0]?.focus();
-  }
-}
+const { dialog, closeButton, trapFocus } = useArtworkDialogFocus(open);
 
 function revokeAsset(asset: StagedSpineAsset | null) {
   if (asset?.url) URL.revokeObjectURL(asset.url);
