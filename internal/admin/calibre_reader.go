@@ -45,14 +45,9 @@ type calibreNamedRow struct {
 	Link      *string
 }
 
-type calibreBookAuthorLink struct {
+type calibreBookEntityLink struct {
 	CalibreBookID   int64
-	CalibreAuthorID int64
-}
-
-type calibreBookTagLink struct {
-	CalibreBookID int64
-	CalibreTagID  int64
+	CalibreEntityID int64
 }
 
 type calibreBookPublisherLink struct {
@@ -100,8 +95,8 @@ type calibreSnapshot struct {
 	Tags           []calibreTagRow
 	Publishers     []calibreNamedRow
 	Series         []calibreNamedRow
-	BookAuthors    []calibreBookAuthorLink
-	BookTags       []calibreBookTagLink
+	BookAuthors    []calibreBookEntityLink
+	BookTags       []calibreBookEntityLink
 	BookPublishers []calibreBookPublisherLink
 	BookSeries     []calibreBookSeriesLink
 	Comments       []calibreCommentRow
@@ -445,57 +440,28 @@ func (r *calibreReader) firstExistingCol(ctx context.Context, table string, cand
 	return ""
 }
 
-func (r *calibreReader) getBookAuthorLinks(ctx context.Context) ([]calibreBookAuthorLink, error) {
-	const table = "books_authors_link"
+func (r *calibreReader) getBookEntityLinks(ctx context.Context, table, entity string) ([]calibreBookEntityLink, error) {
 	if ok, err := r.hasTable(ctx, table); err != nil || !ok {
 		return nil, err
 	}
 	bookCol := r.firstExistingCol(ctx, table, "book", "book_id")
-	authorCol := r.firstExistingCol(ctx, table, "author", "author_id")
-	if bookCol == "" || authorCol == "" {
+	entityCol := r.firstExistingCol(ctx, table, entity, entity+"_id")
+	if bookCol == "" || entityCol == "" {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT `+escapeSQLIdent(bookCol)+`, `+escapeSQLIdent(authorCol)+` FROM `+escapeSQLIdent(table))
+	rows, err := r.db.QueryContext(ctx, `SELECT `+escapeSQLIdent(bookCol)+`, `+escapeSQLIdent(entityCol)+` FROM `+escapeSQLIdent(table))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []calibreBookAuthorLink
+	var out []calibreBookEntityLink
 	for rows.Next() {
-		var bid, aid sql.NullInt64
-		if err := rows.Scan(&bid, &aid); err != nil {
+		var bookID, entityID sql.NullInt64
+		if err := rows.Scan(&bookID, &entityID); err != nil {
 			return nil, err
 		}
-		if bid.Int64 > 0 && aid.Int64 > 0 {
-			out = append(out, calibreBookAuthorLink{CalibreBookID: bid.Int64, CalibreAuthorID: aid.Int64})
-		}
-	}
-	return out, rows.Err()
-}
-
-func (r *calibreReader) getBookTagLinks(ctx context.Context) ([]calibreBookTagLink, error) {
-	const table = "books_tags_link"
-	if ok, err := r.hasTable(ctx, table); err != nil || !ok {
-		return nil, err
-	}
-	bookCol := r.firstExistingCol(ctx, table, "book", "book_id")
-	tagCol := r.firstExistingCol(ctx, table, "tag", "tag_id")
-	if bookCol == "" || tagCol == "" {
-		return nil, nil
-	}
-	rows, err := r.db.QueryContext(ctx, `SELECT `+escapeSQLIdent(bookCol)+`, `+escapeSQLIdent(tagCol)+` FROM `+escapeSQLIdent(table))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []calibreBookTagLink
-	for rows.Next() {
-		var bid, tid sql.NullInt64
-		if err := rows.Scan(&bid, &tid); err != nil {
-			return nil, err
-		}
-		if bid.Int64 > 0 && tid.Int64 > 0 {
-			out = append(out, calibreBookTagLink{CalibreBookID: bid.Int64, CalibreTagID: tid.Int64})
+		if bookID.Int64 > 0 && entityID.Int64 > 0 {
+			out = append(out, calibreBookEntityLink{CalibreBookID: bookID.Int64, CalibreEntityID: entityID.Int64})
 		}
 	}
 	return out, rows.Err()
@@ -880,11 +846,11 @@ func (r *calibreReader) getSnapshot(ctx context.Context) (*calibreSnapshot, erro
 	if err != nil {
 		return nil, err
 	}
-	baLinks, err := r.getBookAuthorLinks(ctx)
+	baLinks, err := r.getBookEntityLinks(ctx, "books_authors_link", "author")
 	if err != nil {
 		return nil, err
 	}
-	btLinks, err := r.getBookTagLinks(ctx)
+	btLinks, err := r.getBookEntityLinks(ctx, "books_tags_link", "tag")
 	if err != nil {
 		return nil, err
 	}
