@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
@@ -183,7 +184,7 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		authorID string
 		position sql.NullInt64
 	}
-	bPh := makePlaceholders(len(bookIDs))
+	bPh := sqlutil.Placeholders(len(bookIDs))
 	bArgs := make([]any, len(bookIDs))
 	for i, id := range bookIDs {
 		bArgs[i] = id
@@ -218,7 +219,7 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		for id := range authorSet {
 			aIDs = append(aIDs, id)
 		}
-		rows, err := db.QueryContext(ctx, `SELECT id, name FROM authors WHERE id IN (`+makePlaceholders(len(aIDs))+`)`, aIDs...)
+		rows, err := db.QueryContext(ctx, `SELECT id, name FROM authors WHERE id IN (`+sqlutil.Placeholders(len(aIDs))+`)`, aIDs...)
 		if err != nil {
 			return nil, err
 		}
@@ -241,7 +242,7 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		for id := range pubSet {
 			pIDs = append(pIDs, id)
 		}
-		rows, err := db.QueryContext(ctx, `SELECT id, name FROM publishers WHERE id IN (`+makePlaceholders(len(pIDs))+`)`, pIDs...)
+		rows, err := db.QueryContext(ctx, `SELECT id, name FROM publishers WHERE id IN (`+sqlutil.Placeholders(len(pIDs))+`)`, pIDs...)
 		if err != nil {
 			return nil, err
 		}
@@ -264,7 +265,7 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		for id := range serSet {
 			sIDs = append(sIDs, id)
 		}
-		rows, err := db.QueryContext(ctx, `SELECT id, name FROM series WHERE id IN (`+makePlaceholders(len(sIDs))+`)`, sIDs...)
+		rows, err := db.QueryContext(ctx, `SELECT id, name FROM series WHERE id IN (`+sqlutil.Placeholders(len(sIDs))+`)`, sIDs...)
 		if err != nil {
 			return nil, err
 		}
@@ -345,7 +346,7 @@ func enrichBookViewPage(ctx context.Context, db *sql.DB, items []bookListItemJSO
 		ids[i] = it.ID
 		args[i] = it.ID
 	}
-	ph := makePlaceholders(len(ids))
+	ph := sqlutil.Placeholders(len(ids))
 
 	// Tags
 	tagsByBook := make(map[string][]namedRef)
@@ -760,14 +761,14 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 	}
 	if hasStatusFilter {
 		if includeNone && len(statuses) > 0 {
-			where = append(where, "(ubs.status IN ("+makePlaceholders(len(statuses))+") OR ubs.status IS NULL)")
+			where = append(where, "(ubs.status IN ("+sqlutil.Placeholders(len(statuses))+") OR ubs.status IS NULL)")
 			for _, st := range statuses {
 				args = append(args, st)
 			}
 		} else if includeNone {
 			where = append(where, "ubs.status IS NULL")
 		} else {
-			where = append(where, "ubs.status IN ("+makePlaceholders(len(statuses))+")")
+			where = append(where, "ubs.status IN ("+sqlutil.Placeholders(len(statuses))+")")
 			for _, st := range statuses {
 				args = append(args, st)
 			}

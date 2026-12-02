@@ -16,6 +16,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
@@ -296,7 +297,7 @@ func transitionBookStatusesWithAuth(
 			SELECT DISTINCT b.id, b.pages
 			FROM books b
 			INNER JOIN visible_books vb ON vb.book_id = b.id
-			WHERE b.id IN (`+makePlaceholders(len(bookIDs))+`) AND vb.user_id = ?
+			WHERE b.id IN (`+sqlutil.Placeholders(len(bookIDs))+`) AND vb.user_id = ?
 		`, args...)
 		if err != nil {
 			return statusTransitionResult{}, err

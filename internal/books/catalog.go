@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
@@ -1072,7 +1073,7 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 			for i, sb := range scoredList {
 				bIDs[i] = sb.row.id
 			}
-			bPh := makePlaceholders(len(bIDs))
+			bPh := sqlutil.Placeholders(len(bIDs))
 
 			type aPos struct {
 				name string

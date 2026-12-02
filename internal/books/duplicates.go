@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 )
 
 const FuzzyDuplicateThreshold = 0.82
@@ -128,7 +130,7 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 	if len(ids) == 0 {
 		return out, nil
 	}
-	ph := makePlaceholders(len(ids))
+	ph := sqlutil.Placeholders(len(ids))
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		args[i] = id

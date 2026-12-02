@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 )
@@ -112,7 +113,7 @@ func (s *Service) handleBulkCopies(w http.ResponseWriter, r *http.Request) {
 		res, err := tx.ExecContext(r.Context(), `
 			UPDATE books
 			SET `+strings.Join(setClauses, ", ")+`
-			WHERE id IN (`+makePlaceholders(len(chunk))+`)
+			WHERE id IN (`+sqlutil.Placeholders(len(chunk))+`)
 			  AND EXISTS (
 				SELECT 1 FROM visible_books vb
 				WHERE vb.book_id = books.id AND vb.user_id = ?

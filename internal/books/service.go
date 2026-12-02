@@ -240,13 +240,6 @@ func nullFloat64Ptr(v sql.NullFloat64) *float64 {
 	return &f
 }
 
-func makePlaceholders(n int) string {
-	if n <= 0 {
-		return ""
-	}
-	return strings.TrimRight(strings.Repeat("?,", n), ",")
-}
-
 func clampIntQuery(raw string, minVal, maxVal, fallback int) int {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
