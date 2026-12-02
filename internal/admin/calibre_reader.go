@@ -38,18 +38,11 @@ type calibreTagRow struct {
 	Name         string
 }
 
-type calibrePublisherRow struct {
-	CalibrePublisherID int64
-	Name               string
-	Sort               *string
-	Link               *string
-}
-
-type calibreSeriesRow struct {
-	CalibreSeriesID int64
-	Name            string
-	Sort            *string
-	Link            *string
+type calibreNamedRow struct {
+	CalibreID int64
+	Name      string
+	Sort      *string
+	Link      *string
 }
 
 type calibreBookAuthorLink struct {
@@ -105,8 +98,8 @@ type calibreSnapshot struct {
 	Books          []calibreBookRow
 	Authors        []calibreAuthorRow
 	Tags           []calibreTagRow
-	Publishers     []calibrePublisherRow
-	Series         []calibreSeriesRow
+	Publishers     []calibreNamedRow
+	Series         []calibreNamedRow
 	BookAuthors    []calibreBookAuthorLink
 	BookTags       []calibreBookTagLink
 	BookPublishers []calibreBookPublisherLink
@@ -408,102 +401,37 @@ func (r *calibreReader) getTags(ctx context.Context) ([]calibreTagRow, error) {
 	return out, rows.Err()
 }
 
-func (r *calibreReader) getPublishers(ctx context.Context) ([]calibrePublisherRow, error) {
-	if ok, err := r.hasTable(ctx, "publishers"); err != nil || !ok {
+func (r *calibreReader) getNamedRows(ctx context.Context, table string) ([]calibreNamedRow, error) {
+	if ok, err := r.hasTable(ctx, table); err != nil || !ok {
 		return nil, err
 	}
-	hasSort, _ := r.hasColumn(ctx, "publishers", "sort")
-	hasLink, _ := r.hasColumn(ctx, "publishers", "link")
-	fields := []string{"id", "name"}
-	if hasSort {
-		fields = append(fields, "sort")
+	sortField, linkField := "NULL", "NULL"
+	if ok, _ := r.hasColumn(ctx, table, "sort"); ok {
+		sortField = "sort"
 	}
-	if hasLink {
-		fields = append(fields, "link")
+	if ok, _ := r.hasColumn(ctx, table, "link"); ok {
+		linkField = "link"
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT `+strings.Join(fields, ", ")+` FROM publishers ORDER BY id ASC`)
+	query := `SELECT id, name, ` + sortField + `, ` + linkField + ` FROM ` + escapeSQLIdent(table) + ` ORDER BY id ASC`
+	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []calibrePublisherRow
+	var out []calibreNamedRow
 	for rows.Next() {
 		var id sql.NullInt64
-		var name, sortVal, linkVal sql.NullString
-		dests := []any{&id, &name}
-		if hasSort {
-			dests = append(dests, &sortVal)
-		}
-		if hasLink {
-			dests = append(dests, &linkVal)
-		}
-		if err := rows.Scan(dests...); err != nil {
+		var name sql.NullString
+		var row calibreNamedRow
+		if err := rows.Scan(&id, &name, &row.Sort, &row.Link); err != nil {
 			return nil, err
 		}
-		n := name.String
-		if n == "" {
-			n = "Unknown"
+		row.CalibreID = id.Int64
+		row.Name = name.String
+		if row.Name == "" {
+			row.Name = "Unknown"
 		}
-		item := calibrePublisherRow{CalibrePublisherID: id.Int64, Name: n}
-		if hasSort && sortVal.Valid {
-			v := sortVal.String
-			item.Sort = &v
-		}
-		if hasLink && linkVal.Valid {
-			v := linkVal.String
-			item.Link = &v
-		}
-		out = append(out, item)
-	}
-	return out, rows.Err()
-}
-
-func (r *calibreReader) getSeries(ctx context.Context) ([]calibreSeriesRow, error) {
-	if ok, err := r.hasTable(ctx, "series"); err != nil || !ok {
-		return nil, err
-	}
-	hasSort, _ := r.hasColumn(ctx, "series", "sort")
-	hasLink, _ := r.hasColumn(ctx, "series", "link")
-	fields := []string{"id", "name"}
-	if hasSort {
-		fields = append(fields, "sort")
-	}
-	if hasLink {
-		fields = append(fields, "link")
-	}
-	rows, err := r.db.QueryContext(ctx, `SELECT `+strings.Join(fields, ", ")+` FROM series ORDER BY id ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []calibreSeriesRow
-	for rows.Next() {
-		var id sql.NullInt64
-		var name, sortVal, linkVal sql.NullString
-		dests := []any{&id, &name}
-		if hasSort {
-			dests = append(dests, &sortVal)
-		}
-		if hasLink {
-			dests = append(dests, &linkVal)
-		}
-		if err := rows.Scan(dests...); err != nil {
-			return nil, err
-		}
-		n := name.String
-		if n == "" {
-			n = "Unknown"
-		}
-		item := calibreSeriesRow{CalibreSeriesID: id.Int64, Name: n}
-		if hasSort && sortVal.Valid {
-			v := sortVal.String
-			item.Sort = &v
-		}
-		if hasLink && linkVal.Valid {
-			v := linkVal.String
-			item.Link = &v
-		}
-		out = append(out, item)
+		out = append(out, row)
 	}
 	return out, rows.Err()
 }
@@ -944,11 +872,11 @@ func (r *calibreReader) getSnapshot(ctx context.Context) (*calibreSnapshot, erro
 	if err != nil {
 		return nil, err
 	}
-	pubList, err := r.getPublishers(ctx)
+	pubList, err := r.getNamedRows(ctx, "publishers")
 	if err != nil {
 		return nil, err
 	}
-	serList, err := r.getSeries(ctx)
+	serList, err := r.getNamedRows(ctx, "series")
 	if err != nil {
 		return nil, err
 	}

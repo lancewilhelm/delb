@@ -233,13 +233,13 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 	for _, t := range snap.Tags {
 		calibreTagByID[t.CalibreTagID] = t
 	}
-	calibrePublisherByID := make(map[int64]calibrePublisherRow, len(snap.Publishers))
+	calibrePublisherByID := make(map[int64]calibreNamedRow, len(snap.Publishers))
 	for _, p := range snap.Publishers {
-		calibrePublisherByID[p.CalibrePublisherID] = p
+		calibrePublisherByID[p.CalibreID] = p
 	}
-	calibreSeriesByID := make(map[int64]calibreSeriesRow, len(snap.Series))
+	calibreSeriesByID := make(map[int64]calibreNamedRow, len(snap.Series))
 	for _, sr := range snap.Series {
-		calibreSeriesByID[sr.CalibreSeriesID] = sr
+		calibreSeriesByID[sr.CalibreID] = sr
 	}
 
 	calibreAuthorsByBookID := make(map[int64][]int64)
