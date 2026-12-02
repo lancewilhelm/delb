@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function waitFor(check, label) {
-  for (let attempt = 0; attempt < 200; attempt++) {
+export async function waitFor(check, label, attempts = 200) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const result = await check();
     if (result) return result;
     await delay(100);
@@ -13,7 +13,11 @@ export async function waitFor(check, label) {
   throw Error('Timed out: ' + label);
 }
 
-export async function openBrowserSession(profilePrefix, onMessage) {
+export async function openBrowserSession(
+  profilePrefix,
+  onMessage,
+  { startupAttempts, commandTimeoutMs = 30_000 } = {},
+) {
   const profile = await mkdtemp(path.join(tmpdir(), profilePrefix));
   let browser;
   let browserClosed;
@@ -46,6 +50,7 @@ export async function openBrowserSession(profilePrefix, onMessage) {
         '--no-first-run',
         '--disable-background-networking',
         '--proxy-server=http://127.0.0.1:1',
+        '--no-default-browser-check',
         'about:blank',
       ],
       { stdio: 'ignore' },
@@ -54,15 +59,19 @@ export async function openBrowserSession(profilePrefix, onMessage) {
     browser.on('error', (error) => {
       browserError = error;
     });
-    const port = await waitFor(async () => {
-      if (browserError) throw browserError;
-      if (browser.exitCode !== null || browser.signalCode !== null)
-        throw Error('Chrome exited before opening its debugging port');
-      return readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').then(
-        (info) => info.split('\n')[0],
-        () => '',
-      );
-    }, 'Chrome');
+    const port = await waitFor(
+      async () => {
+        if (browserError) throw browserError;
+        if (browser.exitCode !== null || browser.signalCode !== null)
+          throw Error('Chrome exited before opening its debugging port');
+        return readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').then(
+          (info) => info.split('\n')[0],
+          () => '',
+        );
+      },
+      'Chrome',
+      startupAttempts,
+    );
     const targets = await (
       await fetch(`http://127.0.0.1:${port}/json/list`)
     ).json();
@@ -98,7 +107,7 @@ export async function openBrowserSession(profilePrefix, onMessage) {
         socket.send(JSON.stringify({ id, method, params }));
         setTimeout(() => {
           if (pending.delete(id)) reject(Error(method + ' timed out'));
-        }, 30000).unref();
+        }, commandTimeoutMs).unref();
       });
     }
 
