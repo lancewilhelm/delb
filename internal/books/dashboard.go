@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 )
@@ -293,13 +294,13 @@ func (s *Service) queryDashboardBooks(
 		if logProg.Valid && logSource.Valid && logOccurred.Valid && logEvent.Valid {
 			logRow = &progressLogRow{
 				progressPercent: logProg.Float64,
-				pageNumber:      nullInt64Ptr(logPage),
+				pageNumber:      sqlutil.NullInt64Ptr(logPage),
 				source:          logSource.String,
 				occurredAtSec:   logOccurred.Int64,
 				eventAtSec:      logEvent.Int64,
 			}
 		}
-		latest := computeLatestReadingProgress(logRow, nullFloat64Ptr(posProg), nullInt64Ptr(posUpd), syncEnabled)
+		latest := computeLatestReadingProgress(logRow, sqlutil.NullFloat64Ptr(posProg), sqlutil.NullInt64Ptr(posUpd), syncEnabled)
 		var progOut *float64
 		var progAt *string
 		if latest != nil {
@@ -320,17 +321,17 @@ func (s *Service) queryDashboardBooks(
 		found = append(found, dashboardBook{
 			ID:               id,
 			Title:            title,
-			CoverImagePath:   nullStringPtr(cover),
+			CoverImagePath:   sqlutil.NullStringPtr(cover),
 			HasPhysicalCopy:  hasPhys != 0,
 			HasAudiobookCopy: hasAudio != 0,
 			UpdatedAt:        formatUnixSecISO(updatedAt),
 			AddedAt:          formatUnixSecISO(createdAt),
 			Progress:         progOut,
 			FinishedDate:     finDate,
-			SpineRevision:    nullStringPtr(spineRev),
-			Pages:            nullInt64Ptr(pages),
-			ShelfWidth:       nullInt64Ptr(shelfWidth),
-			ShelfHeight:      nullInt64Ptr(shelfHeight),
+			SpineRevision:    sqlutil.NullStringPtr(spineRev),
+			Pages:            sqlutil.NullInt64Ptr(pages),
+			ShelfWidth:       sqlutil.NullInt64Ptr(shelfWidth),
+			ShelfHeight:      sqlutil.NullInt64Ptr(shelfHeight),
 			Authors:          authorNames,
 			ProgressAt:       progAt,
 			HasFile:          hasFile != 0,

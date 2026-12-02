@@ -161,13 +161,13 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 		rawItems = append(rawItems, searchBookItem{
 			ID:         id,
 			Title:      title,
-			Published:  nullStringPtr(pub),
-			Status:     nullStringPtr(status),
+			Published:  sqlutil.NullStringPtr(pub),
+			Status:     sqlutil.NullStringPtr(status),
 			StartedAt:  formatNullUnixSecISO(startedAt),
 			FinishedAt: formatNullUnixSecISO(finishedAt),
 			DnfAt:      formatNullUnixSecISO(dnfAt),
-			TbrRank:    nullInt64Ptr(tbrRank),
-			Note:       nullStringPtr(note),
+			TbrRank:    sqlutil.NullInt64Ptr(tbrRank),
+			Note:       sqlutil.NullStringPtr(note),
 			Authors:    []string{},
 		})
 	}
@@ -426,20 +426,20 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 		ID:                   id,
 		Title:                title,
 		Description:          descPtr,
-		Published:            nullStringPtr(pub),
-		Language:             nullStringPtr(lang),
-		Pages:                nullInt64Ptr(pages),
+		Published:            sqlutil.NullStringPtr(pub),
+		Language:             sqlutil.NullStringPtr(lang),
+		Pages:                sqlutil.NullInt64Ptr(pages),
 		HasPhysicalCopy:      hasPhys != 0,
 		HasAudiobookCopy:     hasAudio != 0,
-		Publisher:            nullStringPtr(pubName),
-		Series:               nullStringPtr(serName),
-		SeriesIndex:          nullFloat64Ptr(serIdx),
-		Status:               nullStringPtr(status),
+		Publisher:            sqlutil.NullStringPtr(pubName),
+		Series:               sqlutil.NullStringPtr(serName),
+		SeriesIndex:          sqlutil.NullFloat64Ptr(serIdx),
+		Status:               sqlutil.NullStringPtr(status),
 		StartedAt:            formatNullUnixSecISO(startedAt),
 		FinishedAt:           formatNullUnixSecISO(finishedAt),
 		DnfAt:                formatNullUnixSecISO(dnfAt),
-		TbrRank:              nullInt64Ptr(tbrRank),
-		Note:                 nullStringPtr(note),
+		TbrRank:              sqlutil.NullInt64Ptr(tbrRank),
+		Note:                 sqlutil.NullStringPtr(note),
 		MetadataVersion:      metaVer,
 		Authors:              authorNames,
 		DescriptionTruncated: descTrunc,
@@ -756,30 +756,6 @@ func (s *Service) logReadingProgress(ctx context.Context, actor *Actor, bookID s
 			return authorizeWrite(ctx, tx, actor, "personal")
 		},
 	)
-}
-
-func nullStringPtr(v sql.NullString) *string {
-	if !v.Valid {
-		return nil
-	}
-	s := v.String
-	return &s
-}
-
-func nullInt64Ptr(v sql.NullInt64) *int64 {
-	if !v.Valid {
-		return nil
-	}
-	n := v.Int64
-	return &n
-}
-
-func nullFloat64Ptr(v sql.NullFloat64) *float64 {
-	if !v.Valid {
-		return nil
-	}
-	f := v.Float64
-	return &f
 }
 
 func formatNullUnixSecISO(v sql.NullInt64) *string {

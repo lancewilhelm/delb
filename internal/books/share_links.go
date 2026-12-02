@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 )
@@ -269,10 +270,10 @@ func (s *Service) handleSharedBook(w http.ResponseWriter, r *http.Request) {
 	}
 	out := sharedBookJSON{
 		Title:       book.Title,
-		Description: nullStringPtr(book.Description),
-		Published:   nullStringPtr(book.Published),
-		Language:    nullStringPtr(book.Language),
-		Pages:       nullInt64Ptr(book.Pages),
+		Description: sqlutil.NullStringPtr(book.Description),
+		Published:   sqlutil.NullStringPtr(book.Published),
+		Language:    sqlutil.NullStringPtr(book.Language),
+		Pages:       sqlutil.NullInt64Ptr(book.Pages),
 		HasCover:    strings.TrimSpace(book.CoverImagePath.String) != "",
 		Authors:     make([]sharedNameJSON, 0),
 	}
@@ -287,7 +288,7 @@ func (s *Service) handleSharedBook(w http.ResponseWriter, r *http.Request) {
 		out.Publisher = &sharedNameJSON{Name: publisher.String}
 	}
 	if series.Valid {
-		out.Series = &sharedSeries{Name: series.String, Index: nullFloat64Ptr(book.SeriesIndex)}
+		out.Series = &sharedSeries{Name: series.String, Index: sqlutil.NullFloat64Ptr(book.SeriesIndex)}
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT a.name FROM book_authors ba

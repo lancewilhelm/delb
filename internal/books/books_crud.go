@@ -120,23 +120,23 @@ type bookBaseJSON struct {
 func (b bookRow) toBaseJSON() bookBaseJSON {
 	return bookBaseJSON{
 		ID:               b.ID,
-		AddedByUserID:    nullStringPtr(b.AddedByUserID),
+		AddedByUserID:    sqlutil.NullStringPtr(b.AddedByUserID),
 		AddedAt:          formatUnixSecISO(b.AddedAt),
 		Title:            b.Title,
 		SortTitle:        b.SortTitle,
-		CalibreBookID:    nullInt64Ptr(b.CalibreBookID),
-		Description:      nullStringPtr(b.Description),
-		Published:        nullStringPtr(b.Published),
+		CalibreBookID:    sqlutil.NullInt64Ptr(b.CalibreBookID),
+		Description:      sqlutil.NullStringPtr(b.Description),
+		Published:        sqlutil.NullStringPtr(b.Published),
 		PublishedAt:      formatNullUnixSecISO(b.PublishedAt),
-		Language:         nullStringPtr(b.Language),
+		Language:         sqlutil.NullStringPtr(b.Language),
 		HasPhysicalCopy:  b.HasPhysicalCopy != 0,
 		HasAudiobookCopy: b.HasAudiobookCopy != 0,
-		Pages:            nullInt64Ptr(b.Pages),
-		CoverImagePath:   nullStringPtr(b.CoverImagePath),
-		PublisherID:      nullStringPtr(b.PublisherID),
-		SeriesID:         nullStringPtr(b.SeriesID),
-		SeriesIndex:      nullFloat64Ptr(b.SeriesIndex),
-		CreatedByUserID:  nullStringPtr(b.CreatedByUserID),
+		Pages:            sqlutil.NullInt64Ptr(b.Pages),
+		CoverImagePath:   sqlutil.NullStringPtr(b.CoverImagePath),
+		PublisherID:      sqlutil.NullStringPtr(b.PublisherID),
+		SeriesID:         sqlutil.NullStringPtr(b.SeriesID),
+		SeriesIndex:      sqlutil.NullFloat64Ptr(b.SeriesIndex),
+		CreatedByUserID:  sqlutil.NullStringPtr(b.CreatedByUserID),
 		CreatedAt:        formatUnixSecISO(b.CreatedAt),
 		UpdatedAt:        formatUnixSecISO(b.UpdatedAt),
 	}
@@ -813,7 +813,7 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 	var nextCursor *string
 	if hasMore && len(page) > 0 {
 		last := page[len(page)-1]
-		nextCursor = NextBookCursor(sortKey, true, last.ID, last.CreatedAt, last.SortTitle, nullInt64Ptr(last.PublishedAt), nullInt64Ptr(last.Pages),
+		nextCursor = NextBookCursor(sortKey, true, last.ID, last.CreatedAt, last.SortTitle, sqlutil.NullInt64Ptr(last.PublishedAt), sqlutil.NullInt64Ptr(last.Pages),
 			finishedAtForCursor(r.Context(), s.db, sortKey, userID, last.ID))
 	}
 
@@ -1275,7 +1275,7 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 	if book.SeriesID.Valid && book.SeriesID.String != "" {
 		var sid, sname string
 		if err := s.db.QueryRowContext(r.Context(), `SELECT id, name FROM series WHERE id = ? LIMIT 1`, book.SeriesID.String).Scan(&sid, &sname); err == nil {
-			seriesOut = &seriesDetailRef{ID: sid, Name: sname, Index: nullFloat64Ptr(book.SeriesIndex)}
+			seriesOut = &seriesDetailRef{ID: sid, Name: sname, Index: sqlutil.NullFloat64Ptr(book.SeriesIndex)}
 		}
 	}
 
@@ -1299,7 +1299,7 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 			s.writeErrWithFallback(w, "GET /api/books/{id} author scan failed", "Failed to fetch book", err)
 			return
 		}
-		authorsOut = append(authorsOut, authorDetailRef{ID: aid, Name: name, Position: nullInt64Ptr(pos)})
+		authorsOut = append(authorsOut, authorDetailRef{ID: aid, Name: name, Position: sqlutil.NullInt64Ptr(pos)})
 	}
 	_ = aRows.Close()
 
@@ -1401,7 +1401,7 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 			userStatusStartedAt = formatNullUnixSecISO(stStart)
 			userStatusFinishedAt = formatNullUnixSecISO(stFinish)
 			userStatusDnfAt = formatNullUnixSecISO(stDnf)
-			userStatusTbrRank = nullInt64Ptr(stRank)
+			userStatusTbrRank = sqlutil.NullInt64Ptr(stRank)
 		}
 	}
 
@@ -1643,13 +1643,13 @@ func ComputeMetadataVersion(ctx context.Context, q library.Queryable, bookID str
 	payload := versionPayload{
 		Book: bookMetaSnap{
 			Title:       title,
-			Description: nullStringPtr(desc),
-			Published:   nullStringPtr(pub),
-			Language:    nullStringPtr(lang),
-			Pages:       nullInt64Ptr(pages),
-			Publisher:   nullStringPtr(pubName),
-			Series:      nullStringPtr(serName),
-			SeriesIndex: nullFloat64Ptr(serIdx),
+			Description: sqlutil.NullStringPtr(desc),
+			Published:   sqlutil.NullStringPtr(pub),
+			Language:    sqlutil.NullStringPtr(lang),
+			Pages:       sqlutil.NullInt64Ptr(pages),
+			Publisher:   sqlutil.NullStringPtr(pubName),
+			Series:      sqlutil.NullStringPtr(serName),
+			SeriesIndex: sqlutil.NullFloat64Ptr(serIdx),
 		},
 		Authors:     authorsOut,
 		Tags:        tagsOut,

@@ -457,17 +457,17 @@ func LoadExistingReading(ctx context.Context, q library.Queryable, userID string
 			e := get(id)
 			st := status
 			e.Status = &st
-			e.StartedAt = nullInt64Ptr(started)
+			e.StartedAt = sqlutil.NullInt64Ptr(started)
 			if status == "finished" {
-				e.EndedAt = nullInt64Ptr(finished)
+				e.EndedAt = sqlutil.NullInt64Ptr(finished)
 			} else if status == "dnf" {
-				e.EndedAt = nullInt64Ptr(dnf)
+				e.EndedAt = sqlutil.NullInt64Ptr(dnf)
 			}
 			if e.EndedAt != nil {
 				d := calendarDateLocal(*e.EndedAt)
 				e.EndedDate = &d
 			}
-			e.TbrRank = nullInt64Ptr(rank)
+			e.TbrRank = sqlutil.NullInt64Ptr(rank)
 		}
 		if err := rows.Close(); err != nil {
 			return nil, err
@@ -584,7 +584,7 @@ func ApplyImportedReading(ctx context.Context, db *sql.DB, userID string, items 
 				_ = rows.Close()
 				return result, err
 			}
-			visiblePages[id] = nullInt64Ptr(pages)
+			visiblePages[id] = sqlutil.NullInt64Ptr(pages)
 		}
 		if err := rows.Close(); err != nil {
 			return result, err

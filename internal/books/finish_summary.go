@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 )
 
@@ -190,14 +191,14 @@ func ReadFinishSummary(ctx context.Context, db *sql.DB, userID, bookID string) (
 			ID:             bookID,
 			Title:          title,
 			Authors:        []string{},
-			Pages:          nullInt64Ptr(pages),
-			CoverImagePath: nullStringPtr(cover),
+			Pages:          sqlutil.NullInt64Ptr(pages),
+			CoverImagePath: sqlutil.NullStringPtr(cover),
 			UpdatedAt:      formatUnixSecISO(updatedAt),
 		},
 		Progress: FinishProgressSeries{Days: []FinishProgressDay{}},
 	}
 	if seriesName.Valid && strings.TrimSpace(seriesName.String) != "" {
-		summary.Book.Series = &finishSummarySeries{Name: seriesName.String, Index: nullFloat64Ptr(seriesIdx)}
+		summary.Book.Series = &finishSummarySeries{Name: seriesName.String, Index: sqlutil.NullFloat64Ptr(seriesIdx)}
 	}
 	if summary.Book.Pages != nil && *summary.Book.Pages <= 0 {
 		summary.Book.Pages = nil
@@ -233,7 +234,7 @@ func ReadFinishSummary(ctx context.Context, db *sql.DB, userID, bookID string) (
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	summary.Rating = nullInt64Ptr(rating)
+	summary.Rating = sqlutil.NullInt64Ptr(rating)
 
 	var (
 		statusRaw  string

@@ -216,30 +216,6 @@ func formatNullUnixSecISO(v sql.NullInt64) *string {
 	return &s
 }
 
-func nullStringPtr(v sql.NullString) *string {
-	if !v.Valid {
-		return nil
-	}
-	s := v.String
-	return &s
-}
-
-func nullInt64Ptr(v sql.NullInt64) *int64 {
-	if !v.Valid {
-		return nil
-	}
-	n := v.Int64
-	return &n
-}
-
-func nullFloat64Ptr(v sql.NullFloat64) *float64 {
-	if !v.Valid {
-		return nil
-	}
-	f := v.Float64
-	return &f
-}
-
 func clampIntQuery(raw string, minVal, maxVal, fallback int) int {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
