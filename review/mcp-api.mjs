@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 import { createClient } from './sqlite-client.mjs';
 import { spawnSync } from 'node:child_process';
 
-import { account, base, call, connect, ok, request } from './mcp-fixtures.mjs';
+import {
+  account,
+  base,
+  call,
+  createMcpTestClients,
+  ok,
+  request,
+} from './mcp-fixtures.mjs';
 
-const clients = [];
+const clients = createMcpTestClients();
 const db = createClient({ url: 'file:./review/demo/synthetic.db' });
 try {
   const owner = await account('owner');
@@ -102,12 +109,9 @@ try {
     assert.equal(python.status, 0, python.stderr);
     assert.match(python.stdout, /PASS Python MCP transport/);
   }
-  const reader = await connect(ro.token);
-  clients.push(reader);
-  const writer = await connect(rw.token);
-  clients.push(writer);
-  const stranger = await connect(other.token);
-  clients.push(stranger);
+  const reader = await clients.connect(ro.token);
+  const writer = await clients.connect(rw.token);
+  const stranger = await clients.connect(other.token);
   const names = (await reader.listTools()).tools.map((t) => t.name);
   assert.ok(
     names.includes('search_books') && names.includes('set_reading_status'),
@@ -253,6 +257,6 @@ try {
     'PASS MCP token lifecycle, transport, permissions and personal changes',
   );
 } finally {
-  await Promise.allSettled(clients.map((client) => client.close()));
+  await clients.close();
   db.close();
 }

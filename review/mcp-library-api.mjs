@@ -6,13 +6,14 @@ import {
   base,
   calendarDate,
   call,
-  connect,
+  createMcpTestClients,
+  createMcpTestConnection,
   fails,
   ok,
   request,
 } from './mcp-fixtures.mjs';
 
-const clients = [];
+const clients = createMcpTestClients();
 try {
   const owner = await account('owner');
   const reader = await account('reader');
@@ -29,31 +30,22 @@ try {
   const first = await createBook('First TBR');
   const second = await createBook('Second TBR');
   const reading = await createBook('Reading book');
-  const ownerToken = await ok(
-    await request(owner, '/api/mcp-connections', 'POST', {
-      name: 'Hermes',
-      canWrite: true,
-    }),
-  );
-  const readOnlyToken = await ok(
-    await request(owner, '/api/mcp-connections', 'POST', {
-      name: 'Read only',
-      canWrite: false,
-    }),
-  );
-  const readerToken = await ok(
-    await request(reader, '/api/mcp-connections', 'POST', {
-      name: 'Viewer',
-      canWrite: true,
-      canEditMetadata: true,
-    }),
-  );
-  const writer = await connect(ownerToken.token);
-  clients.push(writer);
-  const readOnly = await connect(readOnlyToken.token);
-  clients.push(readOnly);
-  const viewer = await connect(readerToken.token);
-  clients.push(viewer);
+  const ownerToken = await createMcpTestConnection(owner, {
+    name: 'Hermes',
+    canWrite: true,
+  });
+  const readOnlyToken = await createMcpTestConnection(owner, {
+    name: 'Read only',
+    canWrite: false,
+  });
+  const readerToken = await createMcpTestConnection(reader, {
+    name: 'Viewer',
+    canWrite: true,
+    canEditMetadata: true,
+  });
+  const writer = await clients.connect(ownerToken.token);
+  const readOnly = await clients.connect(readOnlyToken.token);
+  const viewer = await clients.connect(readerToken.token);
   const toolNames = (await writer.listTools()).tools.map((t) => t.name);
   for (const name of ['list_my_tbr', 'set_tbr_note', 'update_book_metadata'])
     assert.ok(toolNames.includes(name));
@@ -307,15 +299,12 @@ try {
     expectedVersion: current.metadataVersion,
     changes: { title: 'Permission removed' },
   });
-  const metadataOnlyToken = await ok(
-    await request(owner, '/api/mcp-connections', 'POST', {
-      name: 'Metadata only',
-      canWrite: false,
-      canEditMetadata: true,
-    }),
-  );
-  const metadataOnly = await connect(metadataOnlyToken.token);
-  clients.push(metadataOnly);
+  const metadataOnlyToken = await createMcpTestConnection(owner, {
+    name: 'Metadata only',
+    canWrite: false,
+    canEditMetadata: true,
+  });
+  const metadataOnly = await clients.connect(metadataOnlyToken.token);
   const metadataOnlyBook = await call(metadataOnly, 'get_book', {
     bookId: first,
   });
@@ -348,5 +337,5 @@ try {
     'PASS MCP status dates, TBR order and notes, and metadata permissions and conflicts',
   );
 } finally {
-  await Promise.allSettled(clients.map((client) => client.close()));
+  await clients.close();
 }

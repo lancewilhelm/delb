@@ -5,13 +5,14 @@ import {
   account,
   calendarDate,
   call,
-  connect,
+  createMcpTestClients,
+  createMcpTestConnection,
   fails,
   ok,
   request,
 } from './mcp-fixtures.mjs';
 
-const clients = [];
+const clients = createMcpTestClients();
 try {
   const owner = await account('owner');
   const reader = await account('reader');
@@ -32,25 +33,16 @@ try {
   await setTagRules(owner, outsider, { blockTagIds: [tag.id] });
   const noPages = await createBook('No page count', null);
   async function newToken(user, canWrite) {
-    return ok(
-      await request(user, '/api/mcp-connections', 'POST', {
-        name: 'Progress',
-        canWrite,
-      }),
-    );
+    return createMcpTestConnection(user, { name: 'Progress', canWrite });
   }
   const ownerToken = await newToken(owner, true);
   const readOnlyToken = await newToken(owner, false);
   const viewerToken = await newToken(reader, true);
   const outsiderToken = await newToken(outsider, true);
-  const writer = await connect(ownerToken.token, 'progress-test');
-  clients.push(writer);
-  const readOnly = await connect(readOnlyToken.token, 'progress-test');
-  clients.push(readOnly);
-  const viewer = await connect(viewerToken.token, 'progress-test');
-  clients.push(viewer);
-  const stranger = await connect(outsiderToken.token, 'progress-test');
-  clients.push(stranger);
+  const writer = await clients.connect(ownerToken.token, 'progress-test');
+  const readOnly = await clients.connect(readOnlyToken.token, 'progress-test');
+  const viewer = await clients.connect(viewerToken.token, 'progress-test');
+  const stranger = await clients.connect(outsiderToken.token, 'progress-test');
   const tools = (await writer.listTools()).tools;
   assert.equal(
     tools.find((tool) => tool.name === 'log_reading_progress').annotations
@@ -423,5 +415,5 @@ try {
     'PASS MCP progress history, page conversion, reader position, authorization and visibility',
   );
 } finally {
-  await Promise.allSettled(clients.map((client) => client.close()));
+  await clients.close();
 }
