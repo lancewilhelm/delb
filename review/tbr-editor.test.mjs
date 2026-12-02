@@ -1,117 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as vue from 'vue';
-import {
-  compileVueTestComponent,
-  createVueTestHost,
-} from './vue-test-harness.ts';
+import { mountBookDetailFixture, settle } from './book-detail-test-fixture.mjs';
+import { compileVueTestComponent } from './vue-test-harness.ts';
 
 const code = compileVueTestComponent(
   new URL('../app/components/Books/TbrRationaleEditor.vue', import.meta.url),
   'tbr-component-test',
 );
 
-const StubLink = {
-  props: ['to'],
-  setup:
-    (props, { slots }) =>
-    () =>
-      vue.h('a', { href: props.to }, slots.default?.()),
-};
-const StubNull = { render: () => null };
-const StubTbrEditor = {
-  props: ['bookId', 'rationale'],
-  setup: (props) => () =>
-    vue.h('div', {
-      'data-editor-book': props.bookId,
-      'data-editor-value': props.rationale,
-    }),
-};
-
 function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
-  const module = { exports: {} };
-  new Function(
-    'require',
-    'module',
-    'exports',
-    '$fetch',
-    ...Object.keys(globals),
+  return mountBookDetailFixture({
     compiledCode,
-  )(
-    (name) => {
-      if (name === 'vue') return vue;
-      if (name === 'vue-router') return { RouterLink: StubLink };
-      if (name === '~/utils/apiFetch') return { $fetch: fetch };
-      if (name === '~/utils/bookPreviewCache')
-        return { primeBookPreviews: () => undefined };
-      if (name === '~/utils/descriptionHtml')
-        return { sanitizeDescriptionHtml: (value) => value };
-      if (name === '~/composables/useHead')
-        return { useHead: globals.useHead ?? (() => undefined) };
-      if (name === '~/stores/ui') return { useUiStore: globals.useUiStore };
-      if (name === '~/components/Books/TbrRationaleEditor.vue')
-        return { __esModule: true, default: StubTbrEditor };
-      if (name.startsWith('~/components/'))
-        return { __esModule: true, default: StubNull };
-      throw new Error(`Unexpected require: ${name}`);
-    },
-    module,
-    module.exports,
     fetch,
-    ...Object.values(globals),
-  );
-  const { renderer, container, all } = createVueTestHost({
-    nodeProps: (type) => ({
-      tagName: type.toUpperCase(),
-      addEventListener() {},
-      removeEventListener() {},
-      focus() {},
-      getRootNode() {
-        return globalThis.document;
-      },
-    }),
-    nextSibling: () => null,
+    props,
+    globals,
+    imports: {
+      '~/utils/bookPreviewCache': { primeBookPreviews: () => undefined },
+    },
+    host: {
+      nextSibling: () => null,
+    },
   });
-  const app = renderer.createApp(module.exports.default, props);
-  app.component('Icon', { render: () => null });
-  app.component('NuxtLink', {
-    props: ['to'],
-    setup:
-      (props, { slots }) =>
-      () =>
-        vue.h('a', { href: props.to }, slots.default?.()),
-  });
-  for (const name of [
-    'AppHeader',
-    'ViewSelectorDropdown',
-    'BookCover',
-    'ClientOnly',
-  ])
-    app.component(name, { render: () => null });
-  app.component('BooksTbrRationaleEditor', {
-    props: ['bookId', 'rationale'],
-    setup: (props) => () =>
-      vue.h('div', {
-        'data-editor-book': props.bookId,
-        'data-editor-value': props.rationale,
-      }),
-  });
-  app.mount(container);
-  const find = (predicate) => {
-    const found = all().find(predicate);
-    assert.ok(found, 'Expected rendered control');
-    return found;
-  };
-  const text = () =>
-    all()
-      .map((el) => el.text)
-      .join(' ');
-  return { app, find, text };
 }
-const settle = async () => {
-  await new Promise(setImmediate);
-  await vue.nextTick();
-};
 
 test('the real rationale editor retains a failed draft, retries it, and cancels without saving', async () => {
   const previous = globalThis.document;
