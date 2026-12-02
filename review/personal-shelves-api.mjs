@@ -1,51 +1,14 @@
-import { setRole, setTagRules, tagBook } from './library-fixtures.mjs';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import { createClient } from './sqlite-client.mjs';
-import { fetchAuth } from './fetch-auth.mjs';
-const base = (
-  process.env.DELB_REVIEW_URL ||
-  process.env.BASE_URL ||
-  'http://127.0.0.1:4317'
-).replace(/\/$/, '');
-const suffix = randomBytes(6).toString('hex');
+import {
+  account,
+  json as ok,
+  request,
+  setRole,
+  setTagRules,
+  tagBook,
+} from './library-fixtures.mjs';
 const db = createClient({ url: 'file:./review/demo/synthetic.db' });
-async function account(name) {
-  const email = `${name}-${suffix}@example.invalid`;
-  const r = await fetchAuth(`${base}/api/auth/sign-up/email`, {
-    method: 'POST',
-    headers: { Origin: base, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name,
-      email,
-      password: randomBytes(20).toString('hex'),
-    }),
-  });
-  assert.equal(r.status, 200, await r.clone().text());
-  return {
-    email,
-    id: (await r.json()).user.id,
-    cookie: r.headers
-      .getSetCookie()
-      .map((v) => v.split(';')[0])
-      .join('; '),
-  };
-}
-async function request(actor, path, method = 'GET', body) {
-  return fetch(`${base}${path}`, {
-    method,
-    headers: {
-      ...(actor ? { Cookie: actor.cookie } : {}),
-      Origin: base,
-      'Content-Type': 'application/json',
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-}
-async function ok(r) {
-  assert.equal(r.status, 200, await r.clone().text());
-  return r.json();
-}
 try {
   const owner = await account('owner');
   const reader = await account('reader');

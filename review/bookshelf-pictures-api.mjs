@@ -1,54 +1,14 @@
-import { setRole, setTagRules, tagBook } from './library-fixtures.mjs';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import sharp from './test-image.mjs';
 import { createClient } from './sqlite-client.mjs';
-import { fetchAuth } from './fetch-auth.mjs';
-const base = (
-  process.env.DELB_REVIEW_URL ||
-  process.env.BASE_URL ||
-  'http://127.0.0.1:4317'
-).replace(/\/$/, '');
-const suffix = randomBytes(6).toString('hex');
-async function account(name) {
-  const email = `${name}-${suffix}@example.invalid`;
-  const response = await fetchAuth(`${base}/api/auth/sign-up/email`, {
-    method: 'POST',
-    headers: { Origin: base, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name,
-      email,
-      password: randomBytes(20).toString('hex'),
-    }),
-  });
-  assert.equal(response.status, 200, await response.clone().text());
-  return {
-    id: (await response.json()).user.id,
-    cookie: response.headers
-      .getSetCookie()
-      .map((value) => value.split(';')[0])
-      .join('; '),
-  };
-}
-async function request(actor, path, method = 'GET', body) {
-  return fetch(base + path, {
-    method,
-    headers: {
-      ...(actor ? { Cookie: actor.cookie } : {}),
-      Origin: base,
-      ...(body instanceof FormData
-        ? {}
-        : { 'Content-Type': 'application/json' }),
-    },
-    ...(body === undefined
-      ? {}
-      : { body: body instanceof FormData ? body : JSON.stringify(body) }),
-  });
-}
-async function ok(response) {
-  assert.equal(response.status, 200, await response.clone().text());
-  return response.json();
-}
+import {
+  account,
+  json as ok,
+  request,
+  setRole,
+  setTagRules,
+  tagBook,
+} from './library-fixtures.mjs';
 async function upload(actor, path, bytes) {
   const form = new FormData();
   form.append('file', new Blob([bytes]), 'test.png');
