@@ -81,7 +81,7 @@ Progress logs live in `user_book_progress_log` to support charting and history.
 - Page-number logging requires `books.pages` to be set so percent can be computed.
 - Reader sync is per book and off by default; when enabled it appends
   `source=reader` logs.
-- `PUT /api/books/{id}/progress-logs/{logId}` replaces the entry's value and date
+- `PUT /api/books/{id}/progress-logs/{logId}` replaces the entry's value. Supply `occurredAt` to change its date or time.
   using the same payload as POST. It keeps the entry ID and creation time and
   records the correction as manual. `DELETE` on the same path removes one entry.
   Both require current book visibility and entry ownership. The saved reader
@@ -115,4 +115,6 @@ The Started, Finished, and DNF fields on the book details page use `UiDateInput`
 
 ## Displayed progress
 
-The book details **My reading** section shows the latest progress and up to 50 recent history entries. The book details bar, dashboard, Kindle view, and MCP use the latest log with sync off. With sync on, they also consider the saved reader percentage. Earlier entries stay in history. A date-only manual entry for the current day is ordered by when it was saved. Progress history and reader positions belong to the signed-in reader.
+The book details **My reading** section shows the latest progress and up to 50 recent history entries. The book details bar, dashboard, Kindle view, and MCP use the latest log with sync off. With sync on, they also consider the saved reader percentage. The most recent reading event wins, and a manual entry wins a tie with a reader save. Earlier entries stay in history regardless of their percentage.
+
+Manual entries use the save time when the request omits the occurrence time or supplies today's date without a time. Backdated entries use the supplied date or timestamp. Older date-only entries for the day they were saved still rank by their creation time. Progress history and reader positions belong to the signed-in reader.

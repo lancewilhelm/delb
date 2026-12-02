@@ -222,7 +222,8 @@ func (s *Service) queryDashboardBooks(
 		SELECT
 			b.id, b.title, b.cover_image_path, b.has_physical_copy, b.has_audiobook_copy, b.updated_at, b.created_at,
 			pos.progress, pos.updated_at, coalesce(pref.progress_sync_enabled, 0) <> 0,
-			pl.progress_percent, pl.page_number, pl.source, pl.occurred_at, pl.created_at,
+			pl.progress_percent, pl.page_number, pl.source, pl.occurred_at,
+			delb_progress_event_time(pl.source, pl.occurred_at, pl.created_at),
 			ubs.finished_at,
 			(SELECT revision FROM book_spines WHERE book_id = b.id),
 			b.pages, CASE WHEN bsd.manual_width = 1 THEN bsd.width END, bsd.height,
@@ -269,7 +270,7 @@ func (s *Service) queryDashboardBooks(
 			logPage     sql.NullInt64
 			logSource   sql.NullString
 			logOccurred sql.NullInt64
-			logCreated  sql.NullInt64
+			logEvent    sql.NullInt64
 			finishedAt  sql.NullInt64
 			spineRev    sql.NullString
 			pages       sql.NullInt64
@@ -281,7 +282,7 @@ func (s *Service) queryDashboardBooks(
 		if err := rows.Scan(
 			&id, &title, &cover, &hasPhys, &hasAudio, &updatedAt, &createdAt,
 			&posProg, &posUpd, &syncEnabled,
-			&logProg, &logPage, &logSource, &logOccurred, &logCreated,
+			&logProg, &logPage, &logSource, &logOccurred, &logEvent,
 			&finishedAt, &spineRev,
 			&pages, &shelfWidth, &shelfHeight,
 			&authors, &hasFile,
@@ -289,13 +290,13 @@ func (s *Service) queryDashboardBooks(
 			return nil, err
 		}
 		var logRow *progressLogRow
-		if logProg.Valid && logSource.Valid && logOccurred.Valid && logCreated.Valid {
+		if logProg.Valid && logSource.Valid && logOccurred.Valid && logEvent.Valid {
 			logRow = &progressLogRow{
 				progressPercent: logProg.Float64,
 				pageNumber:      nullInt64Ptr(logPage),
 				source:          logSource.String,
 				occurredAtSec:   logOccurred.Int64,
-				createdAtSec:    logCreated.Int64,
+				eventAtSec:      logEvent.Int64,
 			}
 		}
 		latest := computeLatestReadingProgress(logRow, nullFloat64Ptr(posProg), nullInt64Ptr(posUpd), syncEnabled)

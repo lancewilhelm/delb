@@ -212,13 +212,14 @@ func (s *Service) kindleLogProgress(r *http.Request, userID string) (kindleNotic
 		}
 		percent = &value
 	}
-	occurred, invalid := parseDateString(r.PostForm.Get("date"))
+	date := strings.TrimSpace(r.PostForm.Get("date"))
+	occurred, invalid := parseDateString(date)
 	if invalid {
 		return "", httpapi.NewError(http.StatusBadRequest, "Enter a date as YYYY-MM-DD.")
 	}
-	when := time.Now().UTC().Unix()
+	var when *ManualProgressTime
 	if occurred != nil {
-		when = *occurred
+		when = &ManualProgressTime{UnixSeconds: *occurred, DateOnly: ymdStrictRe.MatchString(date)}
 	}
 	_, err = RecordManualProgress(r.Context(), s.db, userID, r.PathValue("id"), percent, page, when, nil)
 	return kindleProgressSaved, err

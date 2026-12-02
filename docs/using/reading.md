@@ -238,11 +238,13 @@ New and re-added books join the end. A book leaves the queue when you lose all a
 2. Enter a percentage, or a page number when the book has a page count.
 3. Submit the progress entry and check the history.
 
+Delb records the time you save. Choose an earlier date to log past reading. The latest reading event sets the displayed progress, even if its page or percentage is lower. A backdated entry stays in its place in history. A manual entry wins when it and a reader save have the same timestamp.
+
 A manual entry records reading history. With Progress sync disabled, it does not change the saved reading position. With Progress sync enabled, reopening the reader can restore from the latest logged percentage: after EPUB locations finish generating, or by selecting the corresponding PDF page.
 
 To connect the reader with your progress, turn on **Update progress from Delb’s reader** under **My reading**. It starts off. With the switch off, Delb saves your place in the EPUB or PDF and shows only logged progress on the book page and dashboard. With the switch on, Delb also updates progress from the reader.
 
-In **My reading**, select the pencil beside a progress entry to change its date, page, or percentage. Select the trash icon to remove an entry. In either case, select the checkmark in that row to apply the change or the X to cancel. These actions keep your saved location and reading status. If sync is on, progress can still reflect your saved reader position.
+In **My reading**, select the pencil beside a progress entry to change its date, page, or percentage. Delb keeps the original timestamp when you leave the date as it is. Select the trash icon to remove an entry. In either case, select the checkmark in that row to apply the change or the X to cancel. These actions keep your saved location and reading status. If sync is on, progress can still reflect your saved reader position.
 
 To remove the bar under the author, open **My reading** and select **Clear progress** beside **Progress history**. Confirm to delete your progress history for the book. Your reading status and saved location stay available. If sync is on, the reader can record new progress the next time it saves your place.
 

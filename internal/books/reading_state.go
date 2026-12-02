@@ -1004,10 +1004,10 @@ func RecordManualProgress(
 	userID, bookID string,
 	progressPercent *float64,
 	pageNumber *int64,
-	occurredSec int64,
+	when *ManualProgressTime,
 	authorize func(tx *sql.Tx) error,
 ) (*ManualProgressLog, error) {
-	return saveManualProgress(ctx, db, userID, bookID, "", progressPercent, pageNumber, occurredSec, authorize)
+	return saveManualProgress(ctx, db, userID, bookID, "", progressPercent, pageNumber, when, authorize)
 }
 
 func saveManualProgress(
@@ -1016,7 +1016,7 @@ func saveManualProgress(
 	userID, bookID, logID string,
 	progressPercent *float64,
 	pageNumber *int64,
-	occurredSec int64,
+	when *ManualProgressTime,
 	authorize func(tx *sql.Tx) error,
 ) (*ManualProgressLog, error) {
 	if progressPercent != nil && (*progressPercent < 0 || *progressPercent > 100) {
@@ -1067,10 +1067,20 @@ func saveManualProgress(
 		return nil, httpapi.NewError(http.StatusBadRequest, "Provide progressPercent or pageNumber.")
 	}
 
-	var createdSec int64
+	savedAt := time.Now()
+	var suppliedTime *int64
+	if when != nil {
+		sec := when.atSaveTime(savedAt)
+		suppliedTime = &sec
+	}
+	var occurredSec, createdSec int64
 	if logID == "" {
 		logID = uuid.NewString()
-		createdSec = time.Now().UTC().Unix()
+		createdSec = savedAt.Unix()
+		occurredSec = createdSec
+		if suppliedTime != nil {
+			occurredSec = *suppliedTime
+		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO user_book_progress_log (
 				id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
@@ -1079,10 +1089,10 @@ func saveManualProgress(
 	} else {
 		err = tx.QueryRowContext(ctx, `
 			UPDATE user_book_progress_log
-			SET progress_percent = ?, page_number = ?, location = NULL, source = 'manual', occurred_at = ?
+			SET progress_percent = ?, page_number = ?, location = NULL, source = 'manual', occurred_at = coalesce(?, occurred_at)
 			WHERE id = ? AND user_id = ? AND book_id = ?
-			RETURNING created_at
-		`, *pct, pageNumber, occurredSec, logID, userID, bookID).Scan(&createdSec)
+			RETURNING occurred_at, created_at
+		`, *pct, pageNumber, suppliedTime, logID, userID, bookID).Scan(&occurredSec, &createdSec)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, httpapi.NewError(http.StatusNotFound, "Progress entry not found")
 		}
@@ -1380,17 +1390,6 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-const progressEventTimeSQL = `CASE
-	WHEN source = 'manual'
-	  AND date(occurred_at, 'unixepoch', 'localtime') = date(created_at, 'unixepoch', 'localtime')
-	  AND time(occurred_at, 'unixepoch', 'localtime') = '00:00:00'
-	THEN created_at
-	ELSE occurred_at
-END`
-
-// Timestamps are stored to the second. Use insertion order for logs with the same timestamps.
-const progressHistoryOrderSQL = progressEventTimeSQL + ` DESC, occurred_at DESC, created_at DESC, rowid DESC`
-
 type progressLogRow struct {
 	id              string
 	progressPercent float64
@@ -1399,11 +1398,12 @@ type progressLogRow struct {
 	source          string
 	occurredAtSec   int64
 	createdAtSec    int64
+	eventAtSec      int64
 }
 
 func queryProgressHistory(ctx context.Context, db library.Queryable, userID, bookID string, limit int) ([]progressLogRow, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, progress_percent, page_number, location, source, occurred_at, created_at
+		SELECT id, progress_percent, page_number, location, source, occurred_at, created_at, `+progressEventTimeSQL+`
 		FROM user_book_progress_log
 		WHERE user_id = ? AND book_id = ?
 		ORDER BY `+progressHistoryOrderSQL+`
@@ -1419,7 +1419,7 @@ func queryProgressHistory(ctx context.Context, db library.Queryable, userID, boo
 		var row progressLogRow
 		var page sql.NullInt64
 		var location sql.NullString
-		if err := rows.Scan(&row.id, &row.progressPercent, &page, &location, &row.source, &row.occurredAtSec, &row.createdAtSec); err != nil {
+		if err := rows.Scan(&row.id, &row.progressPercent, &page, &location, &row.source, &row.occurredAtSec, &row.createdAtSec, &row.eventAtSec); err != nil {
 			return nil, err
 		}
 		row.pageNumber = nullInt64Ptr(page)
@@ -1441,22 +1441,7 @@ type latestProgressSummary struct {
 
 func computeLatestReadingProgress(log *progressLogRow, posProgress *float64, posUpdatedSec *int64, syncEnabled bool) *latestProgressSummary {
 	usePosition := syncEnabled && posProgress != nil && posUpdatedSec != nil
-	var posTime int64 = math.MinInt64
-	if usePosition {
-		posTime = *posUpdatedSec
-	}
-	var logTime int64 = math.MinInt64
-	if log != nil {
-		occ := time.Unix(log.occurredAtSec, 0).In(time.Local)
-		cre := time.Unix(log.createdAtSec, 0).In(time.Local)
-		sameDay := occ.Year() == cre.Year() && occ.Month() == cre.Month() && occ.Day() == cre.Day()
-		if log.source == "manual" && sameDay && occ.Hour() == 0 && occ.Minute() == 0 && occ.Second() == 0 {
-			logTime = log.createdAtSec
-		} else {
-			logTime = log.occurredAtSec
-		}
-	}
-	if log != nil && logTime >= posTime {
+	if log != nil && (!usePosition || log.eventAtSec >= *posUpdatedSec) {
 		return &latestProgressSummary{
 			ProgressPercent: log.progressPercent,
 			PageNumber:      log.pageNumber,
@@ -1686,7 +1671,7 @@ func (s *Service) handleSaveProgressLog(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	occurredSec := time.Now().UTC().Unix()
+	var when *ManualProgressTime
 	if rawOcc, ok := body["occurredAt"]; ok {
 		_, val, invalid := parseFlexibleDateJSON(rawOcc)
 		if invalid {
@@ -1694,11 +1679,15 @@ func (s *Service) handleSaveProgressLog(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if val != nil {
-			occurredSec = *val
+			when = &ManualProgressTime{UnixSeconds: *val}
+			var date string
+			if json.Unmarshal(rawOcc, &date) == nil {
+				when.DateOnly = ymdStrictRe.MatchString(strings.TrimSpace(date))
+			}
 		}
 	}
 
-	log, err := saveManualProgress(r.Context(), s.db, userID, bookID, r.PathValue("logId"), progressPercent, pageNumber, occurredSec, nil)
+	log, err := saveManualProgress(r.Context(), s.db, userID, bookID, r.PathValue("logId"), progressPercent, pageNumber, when, nil)
 	if err != nil {
 		s.writeErrWithFallback(w, "Save progress log failed", "Failed to save progress log", err)
 		return
