@@ -469,6 +469,7 @@ func (r *calibreReader) getBookEntityLinks(ctx context.Context, table, entity st
 
 func (r *calibreReader) getBookPublisherLinks(ctx context.Context) ([]calibreBookPublisherLink, error) {
 	const linkTable = "books_publishers_link"
+	var query string
 	if ok, err := r.hasTable(ctx, linkTable); err != nil {
 		return nil, err
 	} else if ok {
@@ -477,28 +478,14 @@ func (r *calibreReader) getBookPublisherLinks(ctx context.Context) ([]calibreBoo
 		if bookCol == "" || pubCol == "" {
 			return nil, nil
 		}
-		rows, err := r.db.QueryContext(ctx, `SELECT `+escapeSQLIdent(bookCol)+`, `+escapeSQLIdent(pubCol)+` FROM `+escapeSQLIdent(linkTable))
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rows.Close() }()
-		var out []calibreBookPublisherLink
-		for rows.Next() {
-			var bid, pid sql.NullInt64
-			if err := rows.Scan(&bid, &pid); err != nil {
-				return nil, err
-			}
-			if bid.Int64 > 0 && pid.Int64 > 0 {
-				out = append(out, calibreBookPublisherLink{CalibreBookID: bid.Int64, CalibrePublisherID: pid.Int64})
-			}
-		}
-		return out, rows.Err()
-	}
-
-	if ok, _ := r.hasColumn(ctx, "books", "publisher"); !ok {
+		query = `SELECT ` + escapeSQLIdent(bookCol) + `, ` + escapeSQLIdent(pubCol) + ` FROM ` + escapeSQLIdent(linkTable)
+	} else if ok, _ := r.hasColumn(ctx, "books", "publisher"); ok {
+		query = `SELECT id, publisher FROM books WHERE publisher IS NOT NULL`
+	} else {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT id, publisher FROM books WHERE publisher IS NOT NULL`)
+
+	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -681,43 +668,30 @@ func (r *calibreReader) getLanguages(ctx context.Context) ([]calibreLanguageRow,
 	}
 	bookCol := r.firstExistingCol(ctx, linkTable, "book", "book_id")
 	directLangCol := r.firstExistingCol(ctx, linkTable, "lang_code", "lang")
+	var query string
 	if bookCol != "" && directLangCol != "" {
-		rows, err := r.db.QueryContext(ctx, `SELECT `+escapeSQLIdent(bookCol)+`, `+escapeSQLIdent(directLangCol)+` FROM `+escapeSQLIdent(linkTable))
-		if err != nil {
+		query = `SELECT ` + escapeSQLIdent(bookCol) + `, ` + escapeSQLIdent(directLangCol) + ` FROM ` + escapeSQLIdent(linkTable)
+	} else {
+		langIDCol := r.firstExistingCol(ctx, linkTable, "language", "lang_id")
+		if bookCol == "" || langIDCol == "" {
+			return nil, nil
+		}
+		if ok, err := r.hasTable(ctx, "languages"); err != nil || !ok {
 			return nil, err
 		}
-		defer func() { _ = rows.Close() }()
-		var out []calibreLanguageRow
-		for rows.Next() {
-			var bid sql.NullInt64
-			var lc sql.NullString
-			if err := rows.Scan(&bid, &lc); err != nil {
-				return nil, err
-			}
-			if bid.Int64 > 0 && lc.String != "" {
-				out = append(out, calibreLanguageRow{CalibreBookID: bid.Int64, LangCode: lc.String})
-			}
+		langPK := r.firstExistingCol(ctx, "languages", "id")
+		codeCol := r.firstExistingCol(ctx, "languages", "lang_code", "code", "lang")
+		if langPK == "" || codeCol == "" {
+			return nil, nil
 		}
-		return out, rows.Err()
+		query = `
+		SELECT bl.` + escapeSQLIdent(bookCol) + `, l.` + escapeSQLIdent(codeCol) + `
+		FROM ` + escapeSQLIdent(linkTable) + ` bl
+		JOIN languages l ON l.` + escapeSQLIdent(langPK) + ` = bl.` + escapeSQLIdent(langIDCol) + `
+	`
 	}
 
-	langIDCol := r.firstExistingCol(ctx, linkTable, "language", "lang_id")
-	if bookCol == "" || langIDCol == "" {
-		return nil, nil
-	}
-	if ok, err := r.hasTable(ctx, "languages"); err != nil || !ok {
-		return nil, err
-	}
-	langPK := r.firstExistingCol(ctx, "languages", "id")
-	codeCol := r.firstExistingCol(ctx, "languages", "lang_code", "code", "lang")
-	if langPK == "" || codeCol == "" {
-		return nil, nil
-	}
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT bl.`+escapeSQLIdent(bookCol)+`, l.`+escapeSQLIdent(codeCol)+`
-		FROM `+escapeSQLIdent(linkTable)+` bl
-		JOIN languages l ON l.`+escapeSQLIdent(langPK)+` = bl.`+escapeSQLIdent(langIDCol)+`
-	`)
+	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
