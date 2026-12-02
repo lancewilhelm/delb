@@ -159,17 +159,7 @@ func BeginStoredCreate(root, bookID, directory, file string, decision OperationD
 	}
 	dir := filepath.Join(absRoot, ".delb-create-"+journal.ID)
 	preparing := filepath.Join(absRoot, ".delb-preparing-create-"+journal.ID)
-	if err := os.Mkdir(preparing, 0o755); err != nil {
-		return nil, err
-	}
-	raw, err := json.Marshal(journal)
-	if err != nil {
-		return nil, err
-	}
-	if err := WriteFileSyncExclusive(filepath.Join(preparing, "journal.json"), raw); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(preparing, dir); err != nil {
+	if err := publishStoredJournal(preparing, dir, journal); err != nil {
 		return nil, err
 	}
 	return &StoredCreateHandle{

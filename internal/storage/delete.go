@@ -139,18 +139,7 @@ func DeleteStoredFiles(
 
 	dir := filepath.Join(absRoot, ".delb-delete-"+journal.ID)
 	preparing := filepath.Join(absRoot, ".delb-preparing-delete-"+journal.ID)
-	if err := os.Mkdir(preparing, 0o755); err != nil {
-		return err
-	}
-
-	journalBytes, err := json.Marshal(journal)
-	if err != nil {
-		return err
-	}
-	if err := WriteFileSyncExclusive(filepath.Join(preparing, "journal.json"), journalBytes); err != nil {
-		return err
-	}
-	if err := os.Rename(preparing, dir); err != nil {
+	if err := publishStoredJournal(preparing, dir, journal); err != nil {
 		return err
 	}
 
