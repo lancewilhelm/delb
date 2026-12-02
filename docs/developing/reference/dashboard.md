@@ -50,7 +50,7 @@ Wall depends on how many recent covers the reader can see, so a small library ne
 
 With fewer than four books, Owners, Admins, and Editors also get **Add books** in the hero. An empty library's hero reads **No books yet** in place of the total, in every art style. It tells Owners, Admins, and Editors to add a book or import a folder, and tells a Reader to ask an Editor or Admin to add some.
 
-Both wall layouts choose a random starting cover from the overview's first page when the dashboard opens. With drift on, new pages extend that same cover sequence.
+Both wall layouts choose a random starting cover from the overview's first page when the dashboard opens. The Wall waits for the first overview request before showing covers. With drift on, new pages extend the sequence as rows enter the grid.
 
 Books without a cover image, or whose image fails to load, use the generated title cover.
 
