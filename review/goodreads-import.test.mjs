@@ -1,25 +1,19 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { compileScript, parse } from '@vue/compiler-sfc';
-import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+import {
+  compileVueTestComponent,
+  createVueTestHost,
+} from './vue-test-harness.ts';
 
 const bookReadingStatus = await import('../app/utils/bookReadingStatus.ts');
 const goodreadsImport = await import('../app/utils/goodreadsImport.ts');
 const responseError = await import('../app/utils/responseError.ts');
 
-function compileComponent(path) {
-  const { descriptor } = parse(
-    readFileSync(new URL(path, import.meta.url), 'utf8'),
-  );
-  const compiled = compileScript(descriptor, {
-    id: 'goodreads-import-test',
-    inlineTemplate: true,
-  });
-  return transformSync(compiled.content, { loader: 'ts', format: 'cjs' }).code;
-}
-const code = compileComponent('../app/components/Settings/SettingsImport.vue');
+const code = compileVueTestComponent(
+  new URL('../app/components/Settings/SettingsImport.vue', import.meta.url),
+  'goodreads-import-test',
+);
 
 function mount(fetch, canEditCatalog = true) {
   const module = { exports: {} };
@@ -51,54 +45,13 @@ function mount(fetch, canEditCatalog = true) {
     module,
     module.exports,
   );
-  const node = (type, text = '') => ({
-    type,
-    text,
-    value: '',
-    props: {},
-    children: [],
-    parent: null,
-    options: [],
-    addEventListener() {},
-    removeEventListener() {},
+  const { renderer, container, all } = createVueTestHost({
+    nodeProps: () => ({
+      options: [],
+      addEventListener() {},
+      removeEventListener() {},
+    }),
   });
-  const renderer = vue.createRenderer({
-    createElement: node,
-    createText: (text) => node('#text', text),
-    createComment: (text) => node('#comment', text),
-    setText(el, text) {
-      el.text = text;
-    },
-    setElementText(el, text) {
-      el.text = text;
-      el.children = [];
-    },
-    parentNode: (el) => el.parent,
-    nextSibling: (el) => {
-      const siblings = el.parent?.children ?? [];
-      return siblings[siblings.indexOf(el) + 1] ?? null;
-    },
-    patchProp(el, key, _old, value) {
-      el.props[key] = value;
-      if (key === 'value') el.value = value;
-    },
-    insert(child, parent, anchor) {
-      if (child.parent)
-        child.parent.children.splice(child.parent.children.indexOf(child), 1);
-      child.parent = parent;
-      const index = anchor ? parent.children.indexOf(anchor) : -1;
-      parent.children.splice(
-        index < 0 ? parent.children.length : index,
-        0,
-        child,
-      );
-    },
-    remove(child) {
-      child.parent?.children.splice(child.parent.children.indexOf(child), 1);
-      child.parent = null;
-    },
-  });
-  const container = node('container');
   const app = renderer.createApp(module.exports.default);
   app.component('Icon', { render: () => null });
   app.component('RouterLink', {
@@ -109,10 +62,6 @@ function mount(fetch, canEditCatalog = true) {
         vue.h('a', { href: props.to }, slots.default?.()),
   });
   app.mount(container);
-  const all = (parent = container) => [
-    parent,
-    ...parent.children.flatMap((child) => all(child)),
-  ];
   const textOf = (el) =>
     all(el)
       .map((n) => n.text)

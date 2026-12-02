@@ -1,24 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { compileScript, parse } from '@vue/compiler-sfc';
-import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+import {
+  compileVueTestComponent,
+  createVueTestHost,
+} from './vue-test-harness.ts';
 const dateInput = await import('../app/utils/dateInput.ts');
-const { descriptor } = parse(
-  readFileSync(
-    new URL('../app/components/Books/BookProgressHistory.vue', import.meta.url),
-    'utf8',
-  ),
+const code = compileVueTestComponent(
+  new URL('../app/components/Books/BookProgressHistory.vue', import.meta.url),
+  'progress-test',
 );
-const compiled = compileScript(descriptor, {
-  id: 'progress-test',
-  inlineTemplate: true,
-});
-const code = transformSync(compiled.content, {
-  loader: 'ts',
-  format: 'cjs',
-}).code;
 const StubLink = {
   props: ['to'],
   setup:
@@ -70,59 +61,19 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
     fetch,
     ...Object.values(globals),
   );
-  const node = (type, text = '') => ({
-    type,
-    tagName: type.toUpperCase(),
-    text,
-    value: '',
-    props: {},
-    style: {},
-    children: [],
-    parent: null,
-    addEventListener() {},
-    removeEventListener() {},
-    focus() {},
-    getRootNode() {
-      return globalThis.document;
-    },
-  });
-  const renderer = vue.createRenderer({
-    createElement: node,
-    createText: (text) => node('#text', text),
-    createComment: (text) => node('#comment', text),
-    setText(el, text) {
-      el.text = text;
-    },
-    setElementText(el, text) {
-      el.text = text;
-      el.children = [];
-    },
+  const { renderer, container, all } = createVueTestHost({
+    nodeProps: (type) => ({
+      tagName: type.toUpperCase(),
+      style: {},
+      addEventListener() {},
+      removeEventListener() {},
+      focus() {},
+      getRootNode() {
+        return globalThis.document;
+      },
+    }),
     parentNode: (el) => el?.parent ?? null,
-    nextSibling: (el) => {
-      if (!el?.parent) return null;
-      return el.parent.children[el.parent.children.indexOf(el) + 1] ?? null;
-    },
-    patchProp(el, key, _old, value) {
-      el.props[key] = value;
-      if (key === 'value') el.value = value;
-    },
-    insert(child, parent, anchor) {
-      if (child.parent)
-        child.parent.children.splice(child.parent.children.indexOf(child), 1);
-      child.parent = parent;
-      const index = anchor ? parent.children.indexOf(anchor) : -1;
-      parent.children.splice(
-        index < 0 ? parent.children.length : index,
-        0,
-        child,
-      );
-    },
-    remove(child) {
-      child.parent?.children.splice(child.parent.children.indexOf(child), 1);
-      child.parent = null;
-    },
   });
-  const container = node('container');
   const app = renderer.createApp(module.exports.default, props);
   app.component('Icon', { render: () => null });
   app.component('NuxtLink', {
@@ -148,10 +99,6 @@ function mount(fetch, props, { compiledCode = code, globals = {} } = {}) {
       }),
   });
   app.mount(container);
-  const all = (parent = container) => [
-    parent,
-    ...parent.children.flatMap((child) => all(child)),
-  ];
   const find = (predicate) => {
     const found = all().find(predicate);
     assert.ok(found, 'Expected rendered control');
