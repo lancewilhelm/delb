@@ -189,11 +189,13 @@ type BookGetResponse = {
   };
 };
 
+type NameSuggestion = { id: string; name: string };
+
 type NameSearchResponse = {
   success?: boolean;
   message?: string;
   data?: {
-    results?: { id: string; name: string }[];
+    results?: NameSuggestion[];
   };
 };
 
@@ -539,38 +541,48 @@ const identifierValueInput = ref('');
 // Authors (chips + typeahead)
 const authorInput = ref('');
 const authorChips = ref<NameChip[]>([]);
-const authorSuggestions = ref<{ id: string; name: string }[]>([]);
-const authorSuggestOpen = ref(false);
-const authorSearching = ref(false);
-let authorSearchTimer: ReturnType<typeof setTimeout> | null = null;
+const {
+  suggestions: authorSuggestions,
+  open: authorSuggestOpen,
+  searching: authorSearching,
+  schedule: scheduleAuthorSuggestions,
+} = createSuggestionSearch('/api/authors/search', 5, () => authorChips.value);
 
 const tagInput = ref('');
 const tagChips = ref<NameChip[]>([]);
-const tagSuggestions = ref<{ id: string; name: string }[]>([]);
-const tagSuggestOpen = ref(false);
-const tagSearching = ref(false);
-let tagSearchTimer: ReturnType<typeof setTimeout> | null = null;
+const {
+  suggestions: tagSuggestions,
+  open: tagSuggestOpen,
+  searching: tagSearching,
+  schedule: scheduleTagSuggestions,
+} = createSuggestionSearch('/api/tags/search', 8, () => tagChips.value);
 
 const genreInput = ref('');
 const genreChips = ref<NameChip[]>([]);
-const genreSuggestions = ref<{ id: string; name: string }[]>([]);
-const genreSuggestOpen = ref(false);
-const genreSearching = ref(false);
-let genreSearchTimer: ReturnType<typeof setTimeout> | null = null;
+const {
+  suggestions: genreSuggestions,
+  open: genreSuggestOpen,
+  searching: genreSearching,
+  schedule: scheduleGenreSuggestions,
+} = createSuggestionSearch('/api/genres/search', 8, () => genreChips.value);
 
 const publisherInput = ref('');
-const publisherSuggestions = ref<{ id: string; name: string }[]>([]);
-const publisherSuggestOpen = ref(false);
-const publisherSearching = ref(false);
 const publisherFocused = ref(false);
-let publisherSearchTimer: ReturnType<typeof setTimeout> | null = null;
+const {
+  suggestions: publisherSuggestions,
+  open: publisherSuggestOpen,
+  searching: publisherSearching,
+  schedule: schedulePublisherSuggestions,
+} = createSuggestionSearch('/api/publishers/search', 5);
 
 const seriesInput = ref('');
-const seriesSuggestions = ref<{ id: string; name: string }[]>([]);
-const seriesSuggestOpen = ref(false);
-const seriesSearching = ref(false);
 const seriesFocused = ref(false);
-let seriesSearchTimer: ReturnType<typeof setTimeout> | null = null;
+const {
+  suggestions: seriesSuggestions,
+  open: seriesSuggestOpen,
+  searching: seriesSearching,
+  schedule: scheduleSeriesSuggestions,
+} = createSuggestionSearch('/api/series/search', 5);
 
 const titleMissing = computed(() => !form.title.trim());
 const authorsMissing = computed(
@@ -683,294 +695,95 @@ function chipCommitOnEnter(
   return { chips: next, input: '', committed: true };
 }
 
-async function fetchSuggestions(
+function createSuggestionSearch(
   endpoint: string,
-  query: string,
-  take: number,
-): Promise<{ id: string; name: string }[]> {
-  const q = normalizeName(query);
-  if (!q) return [];
+  limit: number,
+  selectedChips?: () => NameChip[],
+) {
+  const suggestions = ref<NameSuggestion[]>([]);
+  const open = ref(false);
+  const searching = ref(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const res = await fetch(
-    `${endpoint}?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(String(take))}`,
-    { method: 'GET', headers: { Accept: 'application/json' } },
-  );
-  if (!res.ok) return [];
+  async function search(query: string) {
+    searching.value = true;
+    try {
+      const response = await fetch(
+        `${endpoint}?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(String(limit))}`,
+        { method: 'GET', headers: { Accept: 'application/json' } },
+      );
+      const json = response.ok
+        ? ((await response.json()) as NameSearchResponse)
+        : null;
+      const results = (json?.data?.results ?? []).slice(0, limit);
+      const chips = selectedChips?.();
+      suggestions.value = chips
+        ? results.filter((result) => {
+            const name = normalizeName(result.name).toLowerCase();
+            return !chips.some(
+              (chip) =>
+                (chip.id && chip.id === result.id) ||
+                chip.name.toLowerCase() === name,
+            );
+          })
+        : results;
+      open.value = true;
+    } finally {
+      searching.value = false;
+    }
+  }
 
-  const json = (await res.json()) as NameSearchResponse;
-  return (json?.data?.results ?? []).slice(0, take);
+  function schedule(input: string) {
+    clearTimeout(timer);
+    const query = normalizeName(input);
+    if (!query) {
+      suggestions.value = [];
+      open.value = false;
+      return;
+    }
+    timer = setTimeout(() => void search(query), 250);
+  }
+
+  onBeforeUnmount(() => clearTimeout(timer));
+  return { suggestions, open, searching, schedule };
 }
 
-async function fetchAuthorSuggestions(query: string) {
-  const q = normalizeName(query);
-  if (!q) {
-    authorSuggestions.value = [];
+watch(authorInput, (value) => {
+  const committed = chipCommitFromComma(authorChips.value, value);
+  if (committed.committed) {
+    authorChips.value = committed.chips;
+    authorInput.value = committed.input;
     authorSuggestOpen.value = false;
-    return;
   }
+  scheduleAuthorSuggestions(authorInput.value);
+});
 
-  authorSearching.value = true;
-  try {
-    const results = await fetchSuggestions('/api/authors/search', q, 5);
-
-    const filtered = results.filter((r) => {
-      const nm = normalizeName(r.name).toLowerCase();
-      return !authorChips.value.some(
-        (c) => (c.id && c.id === r.id) || c.name.toLowerCase() === nm,
-      );
-    });
-
-    authorSuggestions.value = filtered;
-    authorSuggestOpen.value = true;
-  } finally {
-    authorSearching.value = false;
-  }
-}
-
-async function fetchTagSuggestions(query: string) {
-  const q = normalizeName(query);
-  if (!q) {
-    tagSuggestions.value = [];
+watch(tagInput, (value) => {
+  const committed = chipCommitFromComma(tagChips.value, value);
+  if (committed.committed) {
+    tagChips.value = committed.chips;
+    tagInput.value = committed.input;
     tagSuggestOpen.value = false;
-    return;
   }
+  scheduleTagSuggestions(tagInput.value);
+});
 
-  tagSearching.value = true;
-  try {
-    const results = await fetchSuggestions('/api/tags/search', q, 8);
-
-    const filtered = results.filter((r) => {
-      const nm = normalizeName(r.name).toLowerCase();
-      return !tagChips.value.some(
-        (c) => (c.id && c.id === r.id) || c.name.toLowerCase() === nm,
-      );
-    });
-
-    tagSuggestions.value = filtered;
-    tagSuggestOpen.value = true;
-  } finally {
-    tagSearching.value = false;
-  }
-}
-
-async function fetchGenreSuggestions(query: string) {
-  const q = normalizeName(query);
-  if (!q) {
-    genreSuggestions.value = [];
+watch(genreInput, (value) => {
+  const committed = chipCommitFromComma(genreChips.value, value);
+  if (committed.committed) {
+    genreChips.value = committed.chips;
+    genreInput.value = committed.input;
     genreSuggestOpen.value = false;
-    return;
   }
+  scheduleGenreSuggestions(genreInput.value);
+});
 
-  genreSearching.value = true;
-  try {
-    const results = await fetchSuggestions('/api/genres/search', q, 8);
+watch(publisherInput, (value) => {
+  if (publisherFocused.value) schedulePublisherSuggestions(value);
+});
 
-    const filtered = results.filter((r) => {
-      const nm = normalizeName(r.name).toLowerCase();
-      return !genreChips.value.some(
-        (c) => (c.id && c.id === r.id) || c.name.toLowerCase() === nm,
-      );
-    });
-
-    genreSuggestions.value = filtered;
-    genreSuggestOpen.value = true;
-  } finally {
-    genreSearching.value = false;
-  }
-}
-
-async function fetchPublisherSuggestions(query: string) {
-  const q = normalizeName(query);
-  if (!q) {
-    publisherSuggestions.value = [];
-    publisherSuggestOpen.value = false;
-    return;
-  }
-
-  publisherSearching.value = true;
-  try {
-    const results = await fetchSuggestions('/api/publishers/search', q, 5);
-    publisherSuggestions.value = results;
-    publisherSuggestOpen.value = true;
-  } finally {
-    publisherSearching.value = false;
-  }
-}
-
-async function fetchSeriesSuggestions(query: string) {
-  const q = normalizeName(query);
-  if (!q) {
-    seriesSuggestions.value = [];
-    seriesSuggestOpen.value = false;
-    return;
-  }
-
-  seriesSearching.value = true;
-  try {
-    const results = await fetchSuggestions('/api/series/search', q, 5);
-    seriesSuggestions.value = results;
-    seriesSuggestOpen.value = true;
-  } finally {
-    seriesSearching.value = false;
-  }
-}
-
-watch(
-  () => authorInput.value,
-  (v) => {
-    const committed = chipCommitFromComma(authorChips.value, v);
-    if (committed.committed) {
-      authorChips.value = committed.chips;
-      authorInput.value = committed.input;
-      authorSuggestOpen.value = false;
-    }
-
-    // Debounced search for typeahead (only when there is a non-empty token being typed)
-    if (authorSearchTimer) {
-      clearTimeout(authorSearchTimer);
-      authorSearchTimer = null;
-    }
-
-    const q = normalizeName(authorInput.value);
-    if (!q) {
-      authorSuggestions.value = [];
-      authorSuggestOpen.value = false;
-      return;
-    }
-
-    authorSearchTimer = setTimeout(() => {
-      fetchAuthorSuggestions(q);
-    }, 250);
-  },
-);
-
-watch(
-  () => tagInput.value,
-  (v) => {
-    const committed = chipCommitFromComma(tagChips.value, v);
-    if (committed.committed) {
-      tagChips.value = committed.chips;
-      tagInput.value = committed.input;
-      tagSuggestOpen.value = false;
-    }
-
-    if (tagSearchTimer) {
-      clearTimeout(tagSearchTimer);
-      tagSearchTimer = null;
-    }
-
-    const q = normalizeName(tagInput.value);
-    if (!q) {
-      tagSuggestions.value = [];
-      tagSuggestOpen.value = false;
-      return;
-    }
-
-    tagSearchTimer = setTimeout(() => {
-      fetchTagSuggestions(q);
-    }, 250);
-  },
-);
-
-watch(
-  () => genreInput.value,
-  (v) => {
-    const committed = chipCommitFromComma(genreChips.value, v);
-    if (committed.committed) {
-      genreChips.value = committed.chips;
-      genreInput.value = committed.input;
-      genreSuggestOpen.value = false;
-    }
-
-    if (genreSearchTimer) {
-      clearTimeout(genreSearchTimer);
-      genreSearchTimer = null;
-    }
-
-    const q = normalizeName(genreInput.value);
-    if (!q) {
-      genreSuggestions.value = [];
-      genreSuggestOpen.value = false;
-      return;
-    }
-
-    genreSearchTimer = setTimeout(() => {
-      fetchGenreSuggestions(q);
-    }, 250);
-  },
-);
-
-watch(
-  () => publisherInput.value,
-  (v) => {
-    // Only search/show suggestions while the input is actively focused.
-    // This prevents the dropdown from opening on initial hydration when the field has a value.
-    if (!publisherFocused.value) return;
-
-    if (publisherSearchTimer) {
-      clearTimeout(publisherSearchTimer);
-      publisherSearchTimer = null;
-    }
-
-    const q = normalizeName(v);
-    if (!q) {
-      publisherSuggestions.value = [];
-      publisherSuggestOpen.value = false;
-      return;
-    }
-
-    publisherSearchTimer = setTimeout(() => {
-      fetchPublisherSuggestions(q);
-    }, 250);
-  },
-);
-
-watch(
-  () => seriesInput.value,
-  (v) => {
-    // Only search/show suggestions while the input is actively focused.
-    // This prevents the dropdown from opening on initial hydration when the field has a value.
-    if (!seriesFocused.value) return;
-
-    if (seriesSearchTimer) {
-      clearTimeout(seriesSearchTimer);
-      seriesSearchTimer = null;
-    }
-
-    const q = normalizeName(v);
-    if (!q) {
-      seriesSuggestions.value = [];
-      seriesSuggestOpen.value = false;
-      return;
-    }
-
-    seriesSearchTimer = setTimeout(() => {
-      fetchSeriesSuggestions(q);
-    }, 250);
-  },
-);
-
-onBeforeUnmount(() => {
-  if (authorSearchTimer) {
-    clearTimeout(authorSearchTimer);
-    authorSearchTimer = null;
-  }
-  if (tagSearchTimer) {
-    clearTimeout(tagSearchTimer);
-    tagSearchTimer = null;
-  }
-  if (genreSearchTimer) {
-    clearTimeout(genreSearchTimer);
-    genreSearchTimer = null;
-  }
-  if (publisherSearchTimer) {
-    clearTimeout(publisherSearchTimer);
-    publisherSearchTimer = null;
-  }
-  if (seriesSearchTimer) {
-    clearTimeout(seriesSearchTimer);
-    seriesSearchTimer = null;
-  }
+watch(seriesInput, (value) => {
+  if (seriesFocused.value) scheduleSeriesSuggestions(value);
 });
 
 function setError(msg: string) {
