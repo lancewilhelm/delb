@@ -118,7 +118,7 @@ func (s *Service) handleBookFileUpload(w http.ResponseWriter, r *http.Request) {
 			if _, err = tx.ExecContext(ctx, "INSERT INTO book_files (id, book_id, format, relative_path, created_at) VALUES (?,?,?,?,?)", newID, bookID, format, rel, now); err != nil {
 				return err
 			}
-			if _, err = tx.ExecContext(ctx, "INSERT INTO storage_operations (id,book_id,kind,created_at) VALUES (?,?,'cover',?)", op, bookID, now); err != nil {
+			if err = storage.RecordOperation(ctx, tx, op, bookID, "cover", now); err != nil {
 				return err
 			}
 			return tx.Commit()

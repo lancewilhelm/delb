@@ -122,10 +122,7 @@ func MigrateDBSpinesToFiles(
 					return err
 				}
 				defer func() { _ = tx.Rollback() }()
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO storage_operations (id, book_id, kind, created_at)
-					VALUES (?, ?, 'cover', ?)
-				`, opID, row.bookID, time.Now().UTC().Unix()); err != nil {
+				if err := storage.RecordOperation(ctx, tx, opID, row.bookID, "cover", time.Now().UTC().Unix()); err != nil {
 					return err
 				}
 				if _, err := tx.ExecContext(ctx, `

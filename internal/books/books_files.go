@@ -431,9 +431,7 @@ func (s *Service) processOneBookUpload(
 				if replaceBookID != "" {
 					kind = "replace"
 				}
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO storage_operations (id, book_id, kind, created_at) VALUES (?, ?, ?, ?)
-				`, operationID, bookID, kind, now); err != nil {
+				if err := storage.RecordOperation(ctx, tx, operationID, bookID, kind, now); err != nil {
 					return err
 				}
 			}
@@ -1039,10 +1037,7 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 					return err
 				}
 				now := time.Now().UTC().Unix()
-				if _, err := tx.ExecContext(r.Context(), `
-					INSERT INTO storage_operations (id, book_id, kind, created_at)
-					VALUES (?, ?, 'cover', ?)
-				`, opID, bookID, now); err != nil {
+				if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "cover", now); err != nil {
 					return err
 				}
 				if _, err := tx.ExecContext(r.Context(), `

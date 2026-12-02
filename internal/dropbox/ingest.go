@@ -195,10 +195,7 @@ func ingestDropboxFile(
 		return nil, err
 	}
 
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO storage_operations (id, book_id, kind, created_at)
-		VALUES (?, ?, 'dropbox', ?)
-	`, operationID, bookID, nowSec); err != nil {
+	if err := storage.RecordOperation(ctx, tx, operationID, bookID, "dropbox", nowSec); err != nil {
 		return nil, fmt.Errorf("insert dropbox storage operation: %w", err)
 	}
 

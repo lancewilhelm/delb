@@ -2180,10 +2180,7 @@ func (s *Service) handleDeleteBook(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if operationID != "" {
-				if _, err := tx.ExecContext(r.Context(), `
-					INSERT INTO storage_operations (id, book_id, kind, created_at)
-					VALUES (?, ?, 'delete', ?)
-				`, operationID, bookID, time.Now().UTC().Unix()); err != nil {
+				if err := storage.RecordOperation(r.Context(), tx, operationID, bookID, "delete", time.Now().UTC().Unix()); err != nil {
 					return err
 				}
 			}

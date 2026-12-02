@@ -484,10 +484,7 @@ func (s *Service) handleBookMiniCoverSpine(w http.ResponseWriter, r *http.Reques
 					return err
 				}
 				if opID != "" {
-					if _, err := tx.ExecContext(r.Context(), `
-						INSERT INTO storage_operations (id, book_id, kind, created_at)
-						VALUES (?, ?, 'delete', ?)
-					`, opID, bookID, time.Now().UTC().Unix()); err != nil {
+					if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "delete", time.Now().UTC().Unix()); err != nil {
 						return err
 					}
 				}
@@ -641,10 +638,7 @@ func (s *Service) handleBookMiniCoverSpine(w http.ResponseWriter, r *http.Reques
 			}
 
 			now := time.Now().UTC().Unix()
-			if _, err := tx.ExecContext(r.Context(), `
-				INSERT INTO storage_operations (id, book_id, kind, created_at)
-				VALUES (?, ?, 'cover', ?)
-			`, opID, bookID, now); err != nil {
+			if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "cover", now); err != nil {
 				return err
 			}
 
