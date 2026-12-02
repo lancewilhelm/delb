@@ -38,27 +38,7 @@ type moveJournal struct {
 
 // DBMoveDecision returns an OperationDecision backed by storage_operations for move ops.
 func DBMoveDecision(db *sql.DB) OperationDecision {
-	return OperationDecision{
-		IsCommitted: func(ctx context.Context, id string) (bool, error) {
-			var existing string
-			err := db.QueryRowContext(ctx, `
-				SELECT id FROM storage_operations WHERE id = ? AND kind = 'move' LIMIT 1
-			`, id).Scan(&existing)
-			if errors.Is(err, sql.ErrNoRows) {
-				return false, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			return true, nil
-		},
-		Remove: func(ctx context.Context, id string) error {
-			_, err := db.ExecContext(ctx, `
-				DELETE FROM storage_operations WHERE id = ? AND kind = 'move'
-			`, id)
-			return err
-		},
-	}
+	return operationDecisionByKind(db, "move")
 }
 
 func validateMoveJournal(root string, j moveJournal) error {

@@ -22,27 +22,7 @@ type createJournal struct {
 
 // DBCreateDecision returns an OperationDecision backed by storage_operations for create ops.
 func DBCreateDecision(db *sql.DB) OperationDecision {
-	return OperationDecision{
-		IsCommitted: func(ctx context.Context, id string) (bool, error) {
-			var existing string
-			err := db.QueryRowContext(ctx, `
-				SELECT id FROM storage_operations WHERE id = ? AND kind = 'create' LIMIT 1
-			`, id).Scan(&existing)
-			if errors.Is(err, sql.ErrNoRows) {
-				return false, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			return true, nil
-		},
-		Remove: func(ctx context.Context, id string) error {
-			_, err := db.ExecContext(ctx, `
-				DELETE FROM storage_operations WHERE id = ? AND kind = 'create'
-			`, id)
-			return err
-		},
-	}
+	return operationDecisionByKind(db, "create")
 }
 
 func validateCreateJournal(root string, j createJournal) error {
