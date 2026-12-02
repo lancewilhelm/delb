@@ -38,10 +38,12 @@ import {
   type BookEditorLeavePrompt,
 } from '~/utils/bookEditorDirty';
 import {
+  createMetadataImportFields,
   mapHardcoverResult,
   type GoogleBookItem,
   type GoogleBooksSearchResponse,
   type HardcoverSearchResponse,
+  type MetadataImportSelection,
 } from '~/utils/bookMetadata';
 import {
   extractFetchErrorMessage,
@@ -61,35 +63,6 @@ const props = withDefaults(
     bookId: null,
   },
 );
-
-interface ImportFields {
-  title: boolean;
-  authors: boolean;
-  description: boolean;
-  publisher: boolean;
-  published: boolean;
-  language: boolean;
-  genres: boolean;
-  cover: boolean;
-
-  // new: identifiers + series + pages
-  identifiers: boolean;
-  series: boolean;
-  seriesIndex: boolean;
-  pages: boolean;
-}
-
-interface MetadataImportSelection {
-  /**
-   * The modal emits a Google-Books-shaped item for both Google Books and Hardcover.
-   * For Hardcover, the server proxy already:
-   * - filters non-author contributions (e.g. cover artists)
-   * - provides tags/genres, identifiers, series, seriesIndex, publishedDate when available
-   */
-  source?: 'googleBooks' | 'hardcover';
-  item: GoogleBookItem;
-  fields: ImportFields;
-}
 
 function normalizeNameFromExternal(input: string): string {
   return (input ?? '').toString().replace(/\s+/g, ' ').trim();
@@ -1480,20 +1453,7 @@ async function handleAutoFetchMetadata() {
     // Import everything (all fields true) from top hit
     await handleMetadataSelect({
       item,
-      fields: {
-        title: true,
-        authors: true,
-        description: true,
-        publisher: true,
-        published: true,
-        language: true,
-        genres: true,
-        cover: true,
-        identifiers: true,
-        series: true,
-        seriesIndex: true,
-        pages: true,
-      },
+      fields: createMetadataImportFields(true),
     });
   } catch (e: unknown) {
     setError(
@@ -1505,7 +1465,9 @@ async function handleAutoFetchMetadata() {
   }
 }
 
-async function handleMetadataSelect(selection: MetadataImportSelection) {
+async function handleMetadataSelect(
+  selection: Pick<MetadataImportSelection, 'item' | 'fields'>,
+) {
   // Keep this lean: apply selected fields directly to the edit form / chips.
   // Note: Hardcover results are mapped by the modal into a Google-Books-shaped `item`,
   // so we can treat both sources the same here.

@@ -3,21 +3,21 @@ import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import {
+  createMetadataImportFields,
   mapHardcoverResult,
   type GoogleBookItem,
   type GoogleBooksSearchResponse,
   type HardcoverSearchResponse,
+  type MetadataImportFields,
+  type MetadataImportSelection,
+  type MetadataProviderKey,
 } from '~/utils/bookMetadata';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import { computed, reactive, ref, watch } from 'vue';
 import BookCover from '~/components/BookCover.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
-type MetadataProviderKey = 'googleBooks' | 'hardcover';
-
-type SearchResultSource = MetadataProviderKey;
-
 type SearchResult = {
-  source: SearchResultSource;
+  source: MetadataProviderKey;
   id: string;
 
   // unified fields used by the UI
@@ -35,30 +35,6 @@ type SearchResult = {
   googleItem?: GoogleBookItem;
 };
 
-// Track which fields to import for each result
-interface ImportFields {
-  title: boolean;
-  authors: boolean;
-  description: boolean;
-  publisher: boolean;
-  published: boolean;
-  language: boolean;
-  genres: boolean;
-  cover: boolean;
-
-  // New fields
-  identifiers: boolean;
-  series: boolean;
-  seriesIndex: boolean;
-  pages: boolean;
-}
-
-interface ImportSelection {
-  source: SearchResultSource;
-  item: GoogleBookItem;
-  fields: ImportFields;
-}
-
 const props = defineProps<{
   open: boolean;
   initialQuery?: string;
@@ -67,7 +43,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  select: [selection: ImportSelection];
+  select: [selection: MetadataImportSelection];
 }>();
 
 const fullMode = computed(() => props.mode === 'full');
@@ -83,7 +59,7 @@ const searchNonce = ref(0);
 const // unified results for display (could be from multiple providers)
   searchResults = ref<SearchResult[]>([]);
 
-const selectedFields = ref<Record<string, ImportFields>>({});
+const selectedFields = ref<Record<string, MetadataImportFields>>({});
 
 function resetSearchState() {
   // Invalidate any in-flight searches so their results can't repopulate state after close.
@@ -262,7 +238,7 @@ async function performSearch() {
       // Initialize fields for each result (now supports both Google and Hardcover)
       merged.forEach((r) => {
         if (r.googleItem) {
-          initializeFields(resultKey(r), r.googleItem);
+          selectedFields.value[resultKey(r)] = availableFields(r.googleItem);
         }
       });
     } else {
@@ -346,8 +322,8 @@ function resultKey(item: SearchResult): string {
   return `${item.source}:${item.id}`;
 }
 
-function initializeFields(itemKey: string, item: GoogleBookItem) {
-  selectedFields.value[itemKey] = {
+function availableFields(item: GoogleBookItem): MetadataImportFields {
+  return {
     title: !!item.volumeInfo.title,
     authors: !!(item.volumeInfo.authors && item.volumeInfo.authors.length),
     description: !!item.volumeInfo.description,
@@ -367,23 +343,9 @@ function initializeFields(itemKey: string, item: GoogleBookItem) {
   };
 }
 
-function getFields(itemKey: string): ImportFields {
+function getFields(itemKey: string): MetadataImportFields {
   if (!selectedFields.value[itemKey]) {
-    selectedFields.value[itemKey] = {
-      title: false,
-      authors: false,
-      description: false,
-      publisher: false,
-      published: false,
-      language: false,
-      genres: false,
-      cover: false,
-
-      identifiers: false,
-      series: false,
-      seriesIndex: false,
-      pages: false,
-    };
+    selectedFields.value[itemKey] = createMetadataImportFields(false);
   }
   return selectedFields.value[itemKey];
 }
@@ -400,23 +362,10 @@ function importMetadata(result: SearchResult) {
   }
 
   const item = result.googleItem;
-  const fields: ImportFields = fullMode.value
-    ? {
-        title: true,
-        authors: true,
-        description: true,
-        publisher: true,
-        published: true,
-        language: true,
-        genres: true,
-        cover: true,
-        identifiers: true,
-        series: true,
-        seriesIndex: true,
-        pages: true,
-      }
+  const fields = fullMode.value
+    ? createMetadataImportFields(true)
     : getFields(resultKey(result));
-  const selectedData: ImportSelection = {
+  const selectedData: MetadataImportSelection = {
     source: result.source,
     item,
     fields,
@@ -435,45 +384,12 @@ function importMetadata(result: SearchResult) {
   // });
 }
 
-function selectAllFields(itemId: string, item: GoogleBookItem) {
-  const fields = getFields(itemId);
-  fields.title = !!item.volumeInfo.title;
-  fields.authors = !!(
-    item.volumeInfo.authors && item.volumeInfo.authors.length
-  );
-  fields.description = !!item.volumeInfo.description;
-  fields.publisher = !!item.volumeInfo.publisher;
-  fields.published = !!item.volumeInfo.publishedDate;
-  fields.language = !!item.volumeInfo.language;
-  fields.genres = !!(
-    item.volumeInfo.categories && item.volumeInfo.categories.length
-  );
-  fields.cover = !!getThumbnail(item);
-
-  fields.identifiers = !!(
-    item.volumeInfo.industryIdentifiers &&
-    item.volumeInfo.industryIdentifiers.length
-  );
-  fields.series = !!item.volumeInfo.series;
-  fields.seriesIndex = typeof item.volumeInfo.seriesIndex === 'number';
-  fields.pages = typeof item.volumeInfo.pageCount === 'number';
+function selectAllFields(itemKey: string, item: GoogleBookItem) {
+  Object.assign(getFields(itemKey), availableFields(item));
 }
 
 function clearAllFields(itemKey: string) {
-  const fields = getFields(itemKey);
-  fields.title = false;
-  fields.authors = false;
-  fields.description = false;
-  fields.publisher = false;
-  fields.published = false;
-  fields.language = false;
-  fields.genres = false;
-  fields.cover = false;
-
-  fields.identifiers = false;
-  fields.series = false;
-  fields.seriesIndex = false;
-  fields.pages = false;
+  Object.assign(getFields(itemKey), createMetadataImportFields(false));
 }
 
 function getThumbnail(item: GoogleBookItem): string {

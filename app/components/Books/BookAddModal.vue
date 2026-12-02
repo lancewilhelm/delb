@@ -8,6 +8,10 @@ import BookMetadataSearchModal from '~/components/BookMetadataSearchModal.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import { buildBookCoverUrl } from '~/utils/covers';
 import BookCover from '~/components/BookCover.vue';
+import type {
+  MetadataImportSelection,
+  MetadataProviderKey,
+} from '~/utils/bookMetadata';
 
 defineOptions({ name: 'BookAddModal' });
 
@@ -49,7 +53,6 @@ const markPhysicalCopy = ref(false);
 const creating = ref(false);
 const metadataSearchOpen = ref(false);
 
-type MetadataProviderKey = 'googleBooks' | 'hardcover';
 type PendingMetadataImport = {
   provider: MetadataProviderKey;
   item: unknown;
@@ -847,10 +850,9 @@ const subtitleText = computed(() => {
   return 'Create a new book entry from scratch. The record is created when you save.';
 });
 
-function handleMetadataSearchSelect(selection: {
-  source: MetadataProviderKey;
-  item: unknown;
-}) {
+function handleMetadataSearchSelect(
+  selection: Pick<MetadataImportSelection, 'source' | 'item'>,
+) {
   metadataSearchOpen.value = false;
   createFromMetadataItem({
     provider: selection.source,
