@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import {
+  openBrowserSession,
+  waitFor as waitForBrowser,
+} from './browser-session.mjs';
 import { createClient } from './sqlite-client.mjs';
 import { fetchAuth } from './fetch-auth.mjs';
 
@@ -34,32 +35,12 @@ assert.ok(
   !process.argv.includes('--controls') || count >= 100,
   'Controls need at least 100 books',
 );
-const profile = await mkdtemp(path.join(tmpdir(), 'delb-shelf-perf-chrome-'));
-const browser = spawn(
-  process.env.CHROME_BIN ||
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  [
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`,
-    '--no-first-run',
-    '--disable-background-networking',
-    '--proxy-server=http://127.0.0.1:1',
-    '--no-default-browser-check',
-    'about:blank',
-  ],
-  { stdio: 'ignore' },
-);
-let ws;
+const attempts = 300;
+const intervalMs = 25;
+const waitFor = (check, label) =>
+  waitForBrowser(check, label, attempts, intervalMs);
+let session;
 let inspectFailure;
-async function waitFor(check, label) {
-  for (let i = 0; i < 300; i++) {
-    const value = await check();
-    if (value) return value;
-    await delay(25);
-  }
-  throw Error('Timed out: ' + label);
-}
 const db = createClient({ url: 'file:./review/demo/synthetic.db' });
 try {
   const suffix = randomBytes(6).toString('hex');
@@ -85,32 +66,11 @@ try {
     sql: 'INSERT INTO authors(id,name,sort_name,created_at,updated_at) VALUES (?,?,?,1,1)',
     args: [author, author, author],
   });
-  const port = await waitFor(async () => {
-    try {
-      return (
-        await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')
-      ).split('\n')[0];
-    } catch {
-      return null;
-    }
-  }, 'Chrome debugging endpoint');
-  const targets = await (
-    await fetch(`http://127.0.0.1:${port}/json/list`)
-  ).json();
-  ws = new WebSocket(
-    targets.find((t) => t.type === 'page').webSocketDebuggerUrl,
-  );
-  await new Promise((resolve) =>
-    ws.addEventListener('open', resolve, { once: true }),
-  );
-  let sequence = 0;
-  const pending = new Map();
   let responses = [];
   let requests = [];
   const failures = [];
   const heldArtwork = [];
-  ws.addEventListener('message', (event) => {
-    const message = JSON.parse(event.data);
+  function observeBrowser(message) {
     if (message.method === 'Fetch.requestPaused')
       heldArtwork.push(message.params.requestId);
     if (message.method === 'Network.requestWillBeSent') {
@@ -134,34 +94,13 @@ try {
     }
     if (message.method === 'Runtime.exceptionThrown')
       failures.push(message.params.exceptionDetails.text);
-    if (!message.id) return;
-    const request = pending.get(message.id);
-    pending.delete(message.id);
-    if (request)
-      message.error
-        ? request.reject(message.error)
-        : request.resolve(message.result);
-  });
-  function call(method, params = {}) {
-    return new Promise((resolve, reject) => {
-      const id = ++sequence;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-      setTimeout(() => {
-        if (pending.delete(id)) reject(Error(method + ' timed out'));
-      }, 30000).unref();
-    });
   }
-  async function evaluate(expression) {
-    const result = await call('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (result.exceptionDetails)
-      throw Error(JSON.stringify(result.exceptionDetails));
-    return result.result.value;
-  }
+  session = await openBrowserSession(
+    'delb-shelf-perf-chrome-',
+    observeBrowser,
+    { startupAttempts: attempts, startupIntervalMs: intervalMs },
+  );
+  const { call, evaluate } = session;
   const image = artwork
     ? await evaluate(`(() => {
         const canvas = document.createElement('canvas');
@@ -687,11 +626,9 @@ try {
     console.error(JSON.stringify(await inspectFailure()));
   throw error;
 } finally {
-  db.close();
-  ws?.close();
-  browser.kill('SIGTERM');
-  await new Promise((resolve) =>
-    browser.exitCode !== null ? resolve() : browser.once('exit', resolve),
-  );
-  await rm(profile, { recursive: true, force: true });
+  try {
+    db.close();
+  } finally {
+    await session?.close();
+  }
 }
