@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -131,6 +132,21 @@ func RecoverAll(ctx context.Context, db *sql.DB, libraryRoot string, logger *slo
 		return err
 	}
 	return nil
+}
+
+// publishStoredJournal makes the journal visible to recovery after the staged write is synced.
+func publishStoredJournal(preparing, dir string, journal any) error {
+	if err := os.Mkdir(preparing, 0o755); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(journal)
+	if err != nil {
+		return err
+	}
+	if err := WriteFileSyncExclusive(filepath.Join(preparing, "journal.json"), raw); err != nil {
+		return err
+	}
+	return os.Rename(preparing, dir)
 }
 
 // walkStoredJournals reads and replays one journal at a time in directory order.
