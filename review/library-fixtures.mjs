@@ -29,6 +29,15 @@ export async function request(actor, path, method = 'GET', body) {
   });
 }
 
+export async function requestJSON(actor, path, method, body) {
+  const response = await request(actor, path, method, body);
+  return {
+    status: response.status,
+    headers: response.headers,
+    data: await response.json(),
+  };
+}
+
 export async function expectStatus(response, status = 200) {
   assert.equal(
     response.status,
