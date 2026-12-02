@@ -4,11 +4,7 @@ import { useUiStore } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import AppHeader from '~/components/AppHeader.vue';
-import BrowseEntityBookResults from '~/components/BrowseEntityBookResults.vue';
-import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
-import BooksViewToggle from '~/components/Books/BooksViewToggle.vue';
-import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import BrowseEntityDetailFrame from '~/components/BrowseEntityDetailFrame.vue';
 type FetchErrorLike = {
   data?: { message?: string };
   statusMessage?: string;
@@ -100,61 +96,27 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex flex-col w-full h-full overflow-hidden">
-    <AppHeader class="w-full" />
-
-    <div class="px-2 shrink-0 border-b border-(--contrast-border-color)">
-      <div class="flex items-center justify-between gap-2">
-        <ViewSelectorDropdown />
-        <div class="flex items-center gap-3">
-          <BooksSortDropdown /><BooksViewToggle />
-        </div>
-      </div>
-    </div>
-
-    <div
-      class="overflow-hidden flex flex-col min-h-0"
-      :class="kind === 'author' ? 'flex-1' : 'w-full h-full'"
-    >
-      <div class="p-4 shrink-0">
-        <div class="flex items-center gap-2 text-(--contrast-main-color)">
-          <Icon
-            v-tooltip="'Go back'"
-            name="lucide:arrow-left"
-            class="opacity-80 hover:opacity-100 cursor-pointer text-3xl"
-            @click="$router.back()"
-          />
-
-          <div class="flex flex-col">
-            <div class="text-2xl sm:text-3xl font-serif truncate">
-              {{ entityName }}
-            </div>
-
-            <div
-              class="text-sm sm:text-md opacity-70 italic text-(--contrast-sub-color)"
-            >
-              {{ bookCount }} book{{ bookCount === 1 ? '' : 's' }}
-            </div>
-          </div>
+  <BrowseEntityDetailFrame
+    :mode="effectiveBooksViewMode"
+    :scope-key="gridKey"
+    :endpoint="endpoint"
+    :error-message="errorMessage"
+    :fill-height="kind === 'publisher'"
+    @error="handleGridError"
+    @update:count="(n: number) => (bookCount = n)"
+  >
+    <template #heading>
+      <div class="flex flex-col">
+        <div class="text-2xl sm:text-3xl font-serif truncate">
+          {{ entityName }}
         </div>
 
         <div
-          v-if="errorMessage"
-          class="text-sm [--contrast-status-color:var(--color-red-600)] mt-2 contrast-status"
+          class="text-sm sm:text-md opacity-70 italic text-(--contrast-sub-color)"
         >
-          {{ errorMessage }}
+          {{ bookCount }} book{{ bookCount === 1 ? '' : 's' }}
         </div>
       </div>
-
-      <BrowseEntityBookResults
-        :mode="effectiveBooksViewMode"
-        :scope-key="gridKey"
-        :endpoint="endpoint"
-        :sort="uiStore.booksSortKey"
-        :sort-dir="uiStore.booksSortDirection"
-        @error="handleGridError"
-        @update:count="(n: number) => (bookCount = n)"
-      />
-    </div>
-  </div>
+    </template>
+  </BrowseEntityDetailFrame>
 </template>
