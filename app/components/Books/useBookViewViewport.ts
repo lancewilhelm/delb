@@ -29,6 +29,19 @@ export function useBookViewViewport(onScrollPositionChanged: () => void) {
     onScrollPositionChanged();
   }
 
+  function resetScroll() {
+    const container = scrollContainerRef.value;
+    if (!container) return;
+    container.scrollTop = 0;
+    scrollTop.value = 0;
+  }
+
+  function isNearBottom(totalHeight: number) {
+    const { height } = containerSize.value;
+    const remaining = totalHeight - (scrollTop.value + height);
+    return remaining <= Math.max(1000, height);
+  }
+
   function startObserving() {
     const container = scrollContainerRef.value;
     if (container && typeof ResizeObserver !== 'undefined') {
@@ -51,6 +64,8 @@ export function useBookViewViewport(onScrollPositionChanged: () => void) {
     scrollTop,
     updateContainerSize,
     onScroll,
+    resetScroll,
+    isNearBottom,
     startObserving,
     stopObserving,
   };
