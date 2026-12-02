@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function waitFor(check, label, attempts = 200) {
+export async function waitFor(check, label, attempts = 200, intervalMs = 100) {
   for (let attempt = 0; attempt < attempts; attempt++) {
     const result = await check();
     if (result) return result;
-    await delay(100);
+    await delay(intervalMs);
   }
   throw Error('Timed out: ' + label);
 }
@@ -16,7 +16,7 @@ export async function waitFor(check, label, attempts = 200) {
 export async function openBrowserSession(
   profilePrefix,
   onMessage,
-  { startupAttempts, commandTimeoutMs = 30_000 } = {},
+  { startupAttempts, startupIntervalMs, commandTimeoutMs = 30_000 } = {},
 ) {
   const profile = await mkdtemp(path.join(tmpdir(), profilePrefix));
   let browser;
@@ -71,6 +71,7 @@ export async function openBrowserSession(
       },
       'Chrome',
       startupAttempts,
+      startupIntervalMs,
     );
     const targets = await (
       await fetch(`http://127.0.0.1:${port}/json/list`)
