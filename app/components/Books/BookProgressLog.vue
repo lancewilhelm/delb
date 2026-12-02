@@ -35,7 +35,8 @@ const value = ref(
       ? String(props.latestPage)
       : '',
 );
-const date = ref(props.entry?.occurredDate ?? formatLocalYmd(new Date()));
+const initialDate = props.entry?.occurredDate ?? formatLocalYmd(new Date());
+const date = ref(initialDate);
 const saving = ref(false);
 const error = ref('');
 const input = ref<HTMLInputElement | null>(null);
@@ -86,7 +87,10 @@ async function submit() {
     }
     payload.progressPercent = parsed;
   }
-  if (date.value.trim()) payload.occurredAt = date.value.trim();
+  const selectedDate = date.value.trim();
+  if (selectedDate && selectedDate !== initialDate) {
+    payload.occurredAt = selectedDate;
+  }
   saving.value = true;
   try {
     const url = `/api/books/${encodeURIComponent(props.bookId)}/progress-logs`;

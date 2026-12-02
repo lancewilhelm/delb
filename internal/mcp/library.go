@@ -748,9 +748,9 @@ func (s *Service) setShelf(ctx context.Context, actor *Actor, shelfID, bookID st
 	}, nil
 }
 
-func (s *Service) logReadingProgress(ctx context.Context, actor *Actor, bookID string, progressPercent *float64, pageNumber *int64, occurredSec int64) (*books.ManualProgressLog, error) {
+func (s *Service) logReadingProgress(ctx context.Context, actor *Actor, bookID string, progressPercent *float64, pageNumber *int64, when *books.ManualProgressTime) (*books.ManualProgressLog, error) {
 	return books.RecordManualProgress(
-		ctx, s.db, actor.UserID, bookID, progressPercent, pageNumber, occurredSec,
+		ctx, s.db, actor.UserID, bookID, progressPercent, pageNumber, when,
 		func(tx *sql.Tx) error {
 			return authorizeWrite(ctx, tx, actor, "personal")
 		},

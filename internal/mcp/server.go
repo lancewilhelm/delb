@@ -358,7 +358,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Provide either a percentage or a page number.")
 			}
 
-			occurredSec := time.Now().UTC().Unix()
+			var when *books.ManualProgressTime
 			if raw, ok := args["occurredAt"]; ok {
 				var sDate string
 				if json.Unmarshal(raw, &sDate) != nil {
@@ -368,10 +368,10 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 				if !valid {
 					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
 				}
-				occurredSec = sec
+				when = &books.ManualProgressTime{UnixSeconds: sec, DateOnly: true}
 			}
 
-			return s.logReadingProgress(ctx, actor, bookID, progressPercent, pageNumber, occurredSec)
+			return s.logReadingProgress(ctx, actor, bookID, progressPercent, pageNumber, when)
 		})
 	})
 
