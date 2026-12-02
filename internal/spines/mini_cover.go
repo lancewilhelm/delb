@@ -1,10 +1,8 @@
 package spines
 
 import (
-	"crypto/sha1"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -179,19 +177,7 @@ func (s *Service) handleBookMiniCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var visibleID string
-	err := s.db.QueryRowContext(r.Context(), `
-		SELECT b.id
-		FROM books b
-		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-		WHERE b.id = ?
-		LIMIT 1
-	`, swu.User.ID, bookID).Scan(&visibleID)
-	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
-		return
-	}
-	if err != nil {
+	if err := library.AssertBookVisible(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "/api/books/{id}/mini-cover visibility failed", err)
 		return
 	}
@@ -330,26 +316,12 @@ func (s *Service) handleBookMiniCoverSpine(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var visibleID string
-	err := s.db.QueryRowContext(r.Context(), `
-		SELECT b.id
-		FROM books b
-		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-		WHERE b.id = ?
-		LIMIT 1
-	`, swu.User.ID, bookID).Scan(&visibleID)
-	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
-		return
-	}
-	if err != nil {
+	if err := library.AssertBookVisible(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "/api/books/{id}/mini-cover/spine visibility failed", err)
 		return
 	}
 
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Vary", "Cookie")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setSpineResponseHeaders(w)
 
 	if r.Method == http.MethodGet {
 		variant := r.URL.Query().Get("variant")
@@ -366,24 +338,14 @@ func (s *Service) handleBookMiniCoverSpine(w http.ResponseWriter, r *http.Reques
 				SELECT spine_revision, spine_edits FROM book_mini_covers WHERE book_id = ? LIMIT 1
 			`, bookID).Scan(&rev, &editsRaw)
 			if errors.Is(err, sql.ErrNoRows) || (err == nil && rev == "") {
-				httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-					"exists":   false,
-					"revision": nil,
-					"edits":    nil,
-				})
+				writeSpineMetadata(w, nil, "")
 				return
 			}
 			if err != nil {
 				s.writeErr(w, "GET /api/books/{id}/mini-cover/spine metadata failed", err)
 				return
 			}
-			var editsVal any
-			_ = json.Unmarshal([]byte(editsRaw), &editsVal)
-			httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-				"exists":   true,
-				"revision": rev,
-				"edits":    editsVal,
-			})
+			writeSpineMetadata(w, &rev, editsRaw)
 			return
 		}
 
@@ -410,16 +372,7 @@ func (s *Service) handleBookMiniCoverSpine(w http.ResponseWriter, r *http.Reques
 			return
 		}
 
-		sum := sha1.Sum([]byte(fmt.Sprintf("%s:mini:%s:%s", bookID, variant, rev)))
-		etag := `"` + hex.EncodeToString(sum[:]) + `"`
-		w.Header().Set("ETag", etag)
-		if v := strings.TrimSpace(r.URL.Query().Get("v")); v != "" && v == rev {
-			w.Header().Set("Cache-Control", "private, max-age=300, stale-while-revalidate=3600")
-		} else {
-			w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
-		}
-		if httpapi.MatchesIfNoneMatch(r.Header.Get("If-None-Match"), etag) {
-			w.WriteHeader(http.StatusNotModified)
+		if writeSpineAssetCache(w, r, fmt.Sprintf("%s:mini:%s:%s", bookID, variant, rev), rev) {
 			return
 		}
 

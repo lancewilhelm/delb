@@ -3,7 +3,6 @@ package spines
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -94,26 +93,12 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var visibleID string
-	err := s.db.QueryRowContext(r.Context(), `
-		SELECT b.id
-		FROM books b
-		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-		WHERE b.id = ?
-		LIMIT 1
-	`, swu.User.ID, bookID).Scan(&visibleID)
-	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
-		return
-	}
-	if err != nil {
+	if err := library.AssertBookVisible(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "/api/books/{id}/spine visibility failed", err)
 		return
 	}
 
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Vary", "Cookie")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setSpineResponseHeaders(w)
 
 	if r.Method == http.MethodGet {
 		variant := r.URL.Query().Get("variant")
@@ -133,24 +118,14 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 				SELECT revision, edits FROM book_spines WHERE book_id = ? LIMIT 1
 			`, bookID).Scan(&rev, &editsRaw)
 			if errors.Is(err, sql.ErrNoRows) {
-				httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-					"exists":   false,
-					"revision": nil,
-					"edits":    nil,
-				})
+				writeSpineMetadata(w, nil, "")
 				return
 			}
 			if err != nil {
 				s.writeErr(w, "GET /api/books/{id}/spine metadata failed", err)
 				return
 			}
-			var editsVal any
-			_ = json.Unmarshal([]byte(editsRaw), &editsVal)
-			httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-				"exists":   true,
-				"revision": rev,
-				"edits":    editsVal,
-			})
+			writeSpineMetadata(w, &rev, editsRaw)
 			return
 		}
 
@@ -179,18 +154,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		sum := sha1.Sum([]byte(fmt.Sprintf("%s:%s:%s", bookID, variant, rev)))
-		etag := `"` + hex.EncodeToString(sum[:]) + `"`
-		w.Header().Set("ETag", etag)
-		if v := strings.TrimSpace(r.URL.Query().Get("v")); v != "" && v == rev {
-			// Revision-pinned spine URLs cache-bust automatically on any edit.
-			w.Header().Set("Cache-Control", "private, max-age=300, stale-while-revalidate=3600")
-		} else {
-			w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
-		}
-
-		if httpapi.MatchesIfNoneMatch(r.Header.Get("If-None-Match"), etag) {
-			w.WriteHeader(http.StatusNotModified)
+		if writeSpineAssetCache(w, r, fmt.Sprintf("%s:%s:%s", bookID, variant, rev), rev) {
 			return
 		}
 
