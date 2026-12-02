@@ -172,25 +172,16 @@ func CopyVerifiedExclusive(src, dst string) error {
 
 // WriteFileSyncExclusive creates dst exclusively, writes data, fsyncs, and closes.
 func WriteFileSyncExclusive(dst string, data []byte) error {
-	f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	_, wErr := f.Write(data)
-	sErr := f.Sync()
-	cErr := f.Close()
-	if wErr != nil {
-		return wErr
-	}
-	if sErr != nil {
-		return sErr
-	}
-	return cErr
+	return writeFileSync(dst, data, os.O_EXCL)
 }
 
 // WriteFileSync creates or truncates dst, writes data, fsyncs, and closes.
 func WriteFileSync(dst string, data []byte) error {
-	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	return writeFileSync(dst, data, os.O_TRUNC)
+}
+
+func writeFileSync(dst string, data []byte, flag int) error {
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|flag, 0o644)
 	if err != nil {
 		return err
 	}
