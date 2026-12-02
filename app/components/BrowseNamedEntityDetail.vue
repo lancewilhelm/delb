@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { useHead } from '~/composables/useHead';
-import { useUiStore } from '~/stores/ui';
+import { useBrowseEntityBooks } from '~/composables/useBrowseEntityBooks';
 import { $fetch } from '~/utils/apiFetch';
-import { computed, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref } from 'vue';
 import BrowseEntityDetailFrame from '~/components/BrowseEntityDetailFrame.vue';
 type FetchErrorLike = {
   data?: { message?: string };
@@ -15,31 +14,15 @@ const props = defineProps<{ kind: 'author' | 'publisher' }>();
 const kind = props.kind;
 const label = kind === 'author' ? 'Author' : 'Publisher';
 
-const route = useRoute();
-const uiStore = useUiStore();
-
-const entityParam = computed(() => String(route.params.id || '').trim());
-const entityId = computed(() => decodeURIComponent(entityParam.value));
-
-const errorMessage = ref<string | null>(null);
 const entityName = ref(label);
-const bookCount = ref<number>(0);
-
-const gridKey = ref(0);
-
-const booksViewMode = computed(() => uiStore.booksViewMode);
-const hydrated = ref(false);
-onMounted(() => {
-  hydrated.value = true;
-});
-const effectiveBooksViewMode = computed(() =>
-  hydrated.value ? booksViewMode.value : 'grid',
-);
-
-const endpoint = computed(() => {
-  if (!entityId.value) return '/api/books';
-  return `/api/${kind}s/${encodeURIComponent(entityId.value)}/books`;
-});
+const {
+  entityId,
+  endpoint,
+  errorMessage,
+  bookCount,
+  gridKey,
+  effectiveBooksViewMode,
+} = useBrowseEntityBooks(kind, refreshHeaderName);
 
 if (kind === 'publisher') {
   useHead({ title: `${label} · ${label}` });
@@ -78,21 +61,6 @@ async function refreshHeaderName() {
       `Failed to load ${kind}`;
   }
 }
-
-function handleGridError(message: string) {
-  errorMessage.value = message;
-}
-
-watch(entityId, async () => {
-  errorMessage.value = null;
-  bookCount.value = 0;
-  gridKey.value++;
-  await refreshHeaderName();
-});
-
-onMounted(async () => {
-  await refreshHeaderName();
-});
 </script>
 
 <template>
@@ -102,8 +70,8 @@ onMounted(async () => {
     :endpoint="endpoint"
     :error-message="errorMessage"
     :fill-height="kind === 'publisher'"
-    @error="handleGridError"
-    @update:count="(n: number) => (bookCount = n)"
+    @error="errorMessage = $event"
+    @update:count="bookCount = $event"
   >
     <template #heading>
       <div class="flex flex-col">

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { useHead } from '~/composables/useHead';
-import { useUiStore } from '~/stores/ui';
+import { useBrowseEntityBooks } from '~/composables/useBrowseEntityBooks';
 import { $fetch } from '~/utils/apiFetch';
 import { navigateTo } from '~/utils/navigation';
-import { computed, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref } from 'vue';
 import BrowseEntityDetailFrame from '~/components/BrowseEntityDetailFrame.vue';
 import BrowseEntityActions from '~/components/BrowseEntityActions.vue';
 type TaxonomyKind = 'tag' | 'genre';
@@ -20,33 +19,18 @@ const { kind } = defineProps<{ kind: TaxonomyKind }>();
 const kindLabel = kind === 'tag' ? 'Tag' : 'Genre';
 const browsePath = `/${kind}s`;
 
-const route = useRoute();
-const uiStore = useUiStore();
-
-const entityId = computed(() =>
-  decodeURIComponent(String(route.params.id || '').trim()),
-);
-
-const errorMessage = ref<string | null>(null);
 const entityName = ref<string>(kindLabel);
 const loadedEntity = ref<Entity | null>(null);
 let headerGeneration = 0;
-const bookCount = ref<number>(0);
-
-const gridKey = ref(0);
-
-const booksViewMode = computed(() => uiStore.booksViewMode);
-const hydrated = ref(false);
-onMounted(() => {
-  hydrated.value = true;
-});
-const effectiveBooksViewMode = computed(() =>
-  hydrated.value ? booksViewMode.value : 'grid',
-);
-
-const endpoint = computed(() => {
-  if (!entityId.value) return '/api/books';
-  return `/api${browsePath}/${encodeURIComponent(entityId.value)}/books`;
+const {
+  entityId,
+  endpoint,
+  errorMessage,
+  bookCount,
+  gridKey,
+  effectiveBooksViewMode,
+} = useBrowseEntityBooks(kind, refreshHeaderName, () => {
+  loadedEntity.value = null;
 });
 
 async function refreshHeaderName() {
@@ -97,22 +81,6 @@ function onEntityChanged(targetId?: string) {
     targetId ? `${browsePath}/${encodeURIComponent(targetId)}` : browsePath,
   );
 }
-
-function handleGridError(message: string) {
-  errorMessage.value = message;
-}
-
-watch(entityId, async () => {
-  errorMessage.value = null;
-  loadedEntity.value = null;
-  bookCount.value = 0;
-  gridKey.value++;
-  await refreshHeaderName();
-});
-
-onMounted(async () => {
-  await refreshHeaderName();
-});
 </script>
 
 <template>
@@ -121,8 +89,8 @@ onMounted(async () => {
     :scope-key="gridKey"
     :endpoint="endpoint"
     :error-message="errorMessage"
-    @error="handleGridError"
-    @update:count="(n: number) => (bookCount = n)"
+    @error="errorMessage = $event"
+    @update:count="bookCount = $event"
   >
     <template #heading>
       <div class="text-2xl sm:text-3xl font-serif truncate">
