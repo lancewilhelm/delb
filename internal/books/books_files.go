@@ -659,20 +659,11 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 			}
 		}
 	} else {
-		for _, cand := range coverSourceCandidates {
-			relPosix := cand
-			if coverDirPosix != "." && coverDirPosix != "" {
-				relPosix = coverDirPosix + "/" + cand
-			}
-			abs, err := storage.ResolveUnderLibrary(s.libraryDir, relPosix)
-			if err != nil {
-				httpapi.WriteHTTPError(w, err)
-				return
-			}
-			if fileExistsNonEmpty(abs) {
-				chosenAbs = abs
-				break
-			}
+		var err error
+		chosenAbs, err = findBookCoverSource(s.libraryDir, coverDirPosix)
+		if err != nil {
+			httpapi.WriteHTTPError(w, err)
+			return
 		}
 	}
 
@@ -729,15 +720,18 @@ func ResolveBookCoverSourcePath(ctx context.Context, db *sql.DB, libraryDir, use
 
 	relFromLibrary := strings.TrimPrefix(storage.NormalizePosix(strings.TrimSpace(coverImagePath.String)), "library/")
 	coverDirPosix := path.Dir(relFromLibrary)
+	return findBookCoverSource(libraryDir, coverDirPosix)
+}
 
+func findBookCoverSource(libraryDir, coverDirPosix string) (string, error) {
 	for _, cand := range coverSourceCandidates {
 		relPosix := cand
 		if coverDirPosix != "." && coverDirPosix != "" {
 			relPosix = coverDirPosix + "/" + cand
 		}
-		abs, rerr := storage.ResolveUnderLibrary(libraryDir, relPosix)
-		if rerr != nil {
-			return "", rerr
+		abs, err := storage.ResolveUnderLibrary(libraryDir, relPosix)
+		if err != nil {
+			return "", err
 		}
 		if fileExistsNonEmpty(abs) {
 			return abs, nil
