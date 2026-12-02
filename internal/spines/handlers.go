@@ -246,20 +246,9 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodDelete {
-		raw, err := httpapi.ReadBodyBounded(r, maxSpineDeleteBodyBytes)
+		expectedRev, err := readSpineRevision(r)
 		if err != nil {
 			httpapi.WriteHTTPError(w, err)
-			return
-		}
-		var fields map[string]json.RawMessage
-		if len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "Missing spine revision")
-			return
-		}
-		var expectedRev string
-		revRaw, hasRev := fields["revision"]
-		if !hasRev || json.Unmarshal(revRaw, &expectedRev) != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "Missing spine revision")
 			return
 		}
 
@@ -325,38 +314,11 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	parts, err := books.ReadBoundedMultipart(r, maxSpineUploadBodyBytes)
+	upload, err := readSpineUpload(r)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
-	var (
-		filePart     *books.MultipartPart
-		editsPart    *books.MultipartPart
-		revisionPart *books.MultipartPart
-	)
-	for i := range parts {
-		p := &parts[i]
-		if p.Name == "file" && p.Filename != "" && filePart == nil {
-			filePart = p
-		} else if p.Name == "edits" && editsPart == nil {
-			editsPart = p
-		} else if p.Name == "revision" && revisionPart == nil {
-			revisionPart = p
-		}
-	}
-
-	var rawEdits any
-	if editsPart == nil || json.Unmarshal(editsPart.Data, &rawEdits) != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid spine edits")
-		return
-	}
-	edits, ok := ParseSpineEdits(rawEdits)
-	if !ok || revisionPart == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid spine edits or revision")
-		return
-	}
-	expected := string(revisionPart.Data)
 
 	var newRevision string
 	err = storage.WithBookStorageLock(r.Context(), s.libraryDir, bookID, func() error {
@@ -375,16 +337,16 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		if prevRev != expected {
+		if prevRev != upload.revision {
 			return httpapi.NewError(http.StatusConflict, "Spine artwork changed. Reload before saving.")
 		}
-		if filePart == nil && !hasPrevious {
+		if upload.file == nil && !hasPrevious {
 			return httpapi.NewError(http.StatusBadRequest, "Choose a spine image")
 		}
 
 		var original []byte
-		if filePart != nil {
-			original = filePart.Data
+		if upload.file != nil {
+			original = upload.file.Data
 		} else {
 			original, err = s.readStoredSpineBytes(prevOrigPath, prevOrigB64)
 			if err != nil {
@@ -392,7 +354,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		renderedWebP, contentType, err := RenderSpine(original, *edits)
+		renderedWebP, contentType, err := RenderSpine(original, *upload.edits)
 		if err != nil {
 			return httpapi.NewError(http.StatusBadRequest, "Use a static JPEG, PNG, WebP or AVIF under 10 MB and 24 megapixels.")
 		}
@@ -409,7 +371,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 		sourceRel := relDir + "/" + sourceName
 
 		newRevision = uuid.NewString()
-		editsJSON, err := json.Marshal(edits)
+		editsJSON, err := json.Marshal(upload.edits)
 		if err != nil {
 			return err
 		}
@@ -437,7 +399,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if currentRev != expected {
+			if currentRev != upload.revision {
 				return httpapi.NewError(http.StatusConflict, "Spine artwork changed. Reload before saving.")
 			}
 
