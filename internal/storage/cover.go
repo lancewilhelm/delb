@@ -353,7 +353,18 @@ func CommitCoverUpdate(ctx context.Context, opts CommitCoverUpdateOptions) (Cove
 		renameFn = os.Rename
 	}
 
-	entries := make([]coverJournalEntry, 0, len(opts.Files))
+	preparedJournal := coverUpdateJournal{
+		Version:                1,
+		Phase:                  "prepared",
+		PreviousCoverImagePath: opts.PreviousCoverImagePath,
+		ExpectedCoverImagePath: opts.ExpectedCoverImagePath,
+		Entries:                make([]coverJournalEntry, 0, len(opts.Files)),
+	}
+	if opts.Decision != nil {
+		preparedJournal.Version = 2
+		preparedJournal.OperationID = operationID
+		preparedJournal.BookID = opts.BookID
+	}
 	published := false
 
 	fail := func(cause error) (CoverUpdateResult, error) {
@@ -369,24 +380,7 @@ func CommitCoverUpdate(ctx context.Context, opts CommitCoverUpdateOptions) (Cove
 				return CoverUpdateResult{}, cause
 			}
 		}
-		version := 1
-		opIDField := ""
-		bookIDField := ""
-		if opts.Decision != nil {
-			version = 2
-			opIDField = operationID
-			bookIDField = opts.BookID
-		}
-		journal := coverUpdateJournal{
-			Version:                version,
-			OperationID:            opIDField,
-			BookID:                 bookIDField,
-			Phase:                  "prepared",
-			PreviousCoverImagePath: opts.PreviousCoverImagePath,
-			ExpectedCoverImagePath: opts.ExpectedCoverImagePath,
-			Entries:                entries,
-		}
-		filesRolledBack := rollbackCoverFiles(opDir, journal) == nil
+		filesRolledBack := rollbackCoverFiles(opDir, preparedJournal) == nil
 		dbRolledBack := true
 		if opts.RollbackDatabase != nil {
 			dbRolledBack = opts.RollbackDatabase() == nil
@@ -410,7 +404,7 @@ func CommitCoverUpdate(ctx context.Context, opts CommitCoverUpdateOptions) (Cove
 		if err := WriteFileSyncExclusive(filepath.Join(prepDir, stagedName), file.Data); err != nil {
 			return fail(err)
 		}
-		entries = append(entries, coverJournalEntry{
+		preparedJournal.Entries = append(preparedJournal.Entries, coverJournalEntry{
 			TargetPath:  file.TargetPath,
 			StagedName:  stagedName,
 			BackupName:  backupName,
@@ -418,24 +412,7 @@ func CommitCoverUpdate(ctx context.Context, opts CommitCoverUpdateOptions) (Cove
 		})
 	}
 
-	version := 1
-	opIDField := ""
-	bookIDField := ""
-	if opts.Decision != nil {
-		version = 2
-		opIDField = operationID
-		bookIDField = opts.BookID
-	}
-	journal := coverUpdateJournal{
-		Version:                version,
-		OperationID:            opIDField,
-		BookID:                 bookIDField,
-		Phase:                  "prepared",
-		PreviousCoverImagePath: opts.PreviousCoverImagePath,
-		ExpectedCoverImagePath: opts.ExpectedCoverImagePath,
-		Entries:                entries,
-	}
-	if err := writeCoverJournal(prepDir, journal); err != nil {
+	if err := writeCoverJournal(prepDir, preparedJournal); err != nil {
 		return fail(err)
 	}
 	if err := os.Rename(prepDir, opDir); err != nil {
@@ -446,6 +423,7 @@ func CommitCoverUpdate(ctx context.Context, opts CommitCoverUpdateOptions) (Cove
 	if err := opts.CommitDatabase(operationID); err != nil {
 		return fail(err)
 	}
+	journal := preparedJournal
 	journal.Phase = "database-committed"
 	if err := writeCoverJournal(opDir, journal); err != nil {
 		return fail(err)
