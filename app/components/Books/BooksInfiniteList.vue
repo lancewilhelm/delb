@@ -18,6 +18,7 @@ import {
   infiniteBookViewDefaults,
   type InfiniteBookViewProps,
 } from './infiniteBookViewProps';
+import { measureBookView } from './measureBookView';
 defineOptions({ name: 'BooksInfiniteList' });
 
 const props = withDefaults(defineProps<InfiniteBookViewProps>(), {
@@ -119,19 +120,7 @@ watch(
 function updateContainerSize() {
   const container = scrollContainerRef.value;
   if (!container) return;
-  let width = container.clientWidth;
-  const content = contentRef.value;
-  if (content) {
-    const style = window.getComputedStyle(content);
-    const left = Number.parseFloat(style.paddingLeft || '0') || 0;
-    const right = Number.parseFloat(style.paddingRight || '0') || 0;
-    const next = content.clientWidth - left - right;
-    width = Number.isFinite(next) ? Math.max(0, next) : width;
-  }
-  containerSize.value = {
-    width,
-    height: container.clientHeight,
-  };
+  containerSize.value = measureBookView(container, contentRef.value);
 }
 
 function onScroll() {
