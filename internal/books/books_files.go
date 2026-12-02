@@ -269,16 +269,12 @@ func (s *Service) processOneBookUpload(
 			}
 			meta := contents.Metadata
 			embeddedCover = contents.Cover
-			if meta.Title != "" {
-				title = meta.Title
-			}
-			if meta.Author != "" {
-				authorName = meta.Author
-			}
+			title = meta.Title
+			authorName = meta.Author
 			description = meta.Description
 			language = meta.Language
 			published = meta.Published
-			subjects = uniqByLower(meta.Subjects)
+			subjects = meta.Subjects
 			if meta.ISBN != "" {
 				identifiers = append(identifiers, IdentifierInput{Type: "isbn", Value: meta.ISBN})
 			}
