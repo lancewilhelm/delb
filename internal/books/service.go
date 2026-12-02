@@ -316,9 +316,10 @@ func findOrCreateAuthorByName(ctx context.Context, q library.Queryable, name str
 	return id, nil
 }
 
-func findOrCreateTagByName(ctx context.Context, q library.Queryable, name string) (string, error) {
+func findOrCreateEntityByName(ctx context.Context, q library.Queryable, kind entityKind, name string) (string, error) {
+	table := entityConfigs[kind].table
 	var id string
-	err := q.QueryRowContext(ctx, `SELECT id FROM tags WHERE name = ? LIMIT 1`, name).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT id FROM `+table+` WHERE name = ? LIMIT 1`, name).Scan(&id)
 	if err == nil {
 		return id, nil
 	}
@@ -328,67 +329,7 @@ func findOrCreateTagByName(ctx context.Context, q library.Queryable, name string
 	id = uuid.NewString()
 	now := time.Now().UTC().Unix()
 	if _, err := q.ExecContext(ctx, `
-		INSERT INTO tags (id, name, created_at, updated_at)
-		VALUES (?, ?, ?, ?)
-	`, id, name, now, now); err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
-func findOrCreateGenreByName(ctx context.Context, q library.Queryable, name string) (string, error) {
-	var id string
-	err := q.QueryRowContext(ctx, `SELECT id FROM genres WHERE name = ? LIMIT 1`, name).Scan(&id)
-	if err == nil {
-		return id, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	id = uuid.NewString()
-	now := time.Now().UTC().Unix()
-	if _, err := q.ExecContext(ctx, `
-		INSERT INTO genres (id, name, created_at, updated_at)
-		VALUES (?, ?, ?, ?)
-	`, id, name, now, now); err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
-func findOrCreatePublisherByName(ctx context.Context, q library.Queryable, name string) (string, error) {
-	var id string
-	err := q.QueryRowContext(ctx, `SELECT id FROM publishers WHERE name = ? LIMIT 1`, name).Scan(&id)
-	if err == nil {
-		return id, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	id = uuid.NewString()
-	now := time.Now().UTC().Unix()
-	if _, err := q.ExecContext(ctx, `
-		INSERT INTO publishers (id, name, created_at, updated_at)
-		VALUES (?, ?, ?, ?)
-	`, id, name, now, now); err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
-func findOrCreateSeriesByName(ctx context.Context, q library.Queryable, name string) (string, error) {
-	var id string
-	err := q.QueryRowContext(ctx, `SELECT id FROM series WHERE name = ? LIMIT 1`, name).Scan(&id)
-	if err == nil {
-		return id, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	id = uuid.NewString()
-	now := time.Now().UTC().Unix()
-	if _, err := q.ExecContext(ctx, `
-		INSERT INTO series (id, name, created_at, updated_at)
+		INSERT INTO `+table+` (id, name, created_at, updated_at)
 		VALUES (?, ?, ?, ?)
 	`, id, name, now, now); err != nil {
 		return "", err

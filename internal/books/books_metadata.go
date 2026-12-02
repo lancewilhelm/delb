@@ -930,14 +930,14 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 			var publisherID, seriesID *string
 			var serIdxVal *float64
 			if publisherName != nil {
-				pid, err := findOrCreatePublisherByName(r.Context(), tx, *publisherName)
+				pid, err := findOrCreateEntityByName(r.Context(), tx, entityPublishers, *publisherName)
 				if err != nil {
 					return err
 				}
 				publisherID = &pid
 			}
 			if seriesName != nil {
-				sid, err := findOrCreateSeriesByName(r.Context(), tx, *seriesName)
+				sid, err := findOrCreateEntityByName(r.Context(), tx, entitySeries, *seriesName)
 				if err != nil {
 					return err
 				}
@@ -986,7 +986,7 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 				return err
 			}
 			for _, name := range categories {
-				gid, err := findOrCreateGenreByName(r.Context(), tx, name)
+				gid, err := findOrCreateEntityByName(r.Context(), tx, entityGenres, name)
 				if err != nil {
 					return err
 				}
