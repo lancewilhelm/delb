@@ -1,3 +1,4 @@
+import type { MetadataProviderKey } from '~/utils/bookMetadata';
 import { useDebounceFn } from '@vueuse/core';
 import { useAuth } from '~/composables/useAuth';
 import { useIsMobileDevice } from '~/composables/useIsMobileDevice';
@@ -34,8 +35,6 @@ import {
   normalizeThemePreference,
   type ThemePreference,
 } from '~/utils/themePreference';
-
-export type MetadataProviderKey = 'googleBooks' | 'hardcover';
 
 export type BookDeleteMode = 'db_only' | 'everything';
 

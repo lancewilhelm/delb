@@ -1,3 +1,32 @@
+export type MetadataProviderKey = 'googleBooks' | 'hardcover';
+
+export function createMetadataImportFields(selected: boolean) {
+  return {
+    title: selected,
+    authors: selected,
+    description: selected,
+    publisher: selected,
+    published: selected,
+    language: selected,
+    genres: selected,
+    cover: selected,
+    identifiers: selected,
+    series: selected,
+    seriesIndex: selected,
+    pages: selected,
+  };
+}
+
+export type MetadataImportFields = ReturnType<
+  typeof createMetadataImportFields
+>;
+
+export interface MetadataImportSelection {
+  source: MetadataProviderKey;
+  item: GoogleBookItem;
+  fields: MetadataImportFields;
+}
+
 export interface GoogleBookItem {
   id: string;
   volumeInfo: {
