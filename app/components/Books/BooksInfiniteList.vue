@@ -18,7 +18,7 @@ import {
   infiniteBookViewDefaults,
   type InfiniteBookViewProps,
 } from './infiniteBookViewProps';
-import { measureBookView } from './measureBookView';
+import { useBookViewViewport } from './useBookViewViewport';
 defineOptions({ name: 'BooksInfiniteList' });
 
 const props = withDefaults(defineProps<InfiniteBookViewProps>(), {
@@ -92,13 +92,18 @@ const listRowLayoutStyle = computed<Record<string, string>>(() => ({
   minWidth: `${listContentMinWidthPx.value}px`,
 }));
 
-const scrollContainerRef = ref<HTMLElement | null>(null);
-const contentRef = ref<HTMLElement | null>(null);
+const {
+  scrollContainerRef,
+  contentRef,
+  containerSize,
+  scrollTop,
+  updateContainerSize,
+  onScroll,
+  startObserving,
+  stopObserving,
+} = useBookViewViewport(maybeLoadMoreNearBottom);
 const sentinelRef = ref<HTMLElement | null>(null);
-const scrollTop = ref(0);
-const containerSize = ref({ width: 0, height: 0 });
 
-let resizeObserver: ResizeObserver | null = null;
 const layoutKey = ref<string | null>(null);
 
 const measurementGeneration = ref(0);
@@ -116,19 +121,6 @@ watch(
   },
   { flush: 'sync' },
 );
-
-function updateContainerSize() {
-  const container = scrollContainerRef.value;
-  if (!container) return;
-  containerSize.value = measureBookView(container, contentRef.value);
-}
-
-function onScroll() {
-  const container = scrollContainerRef.value;
-  if (!container) return;
-  scrollTop.value = container.scrollTop;
-  maybeLoadMoreNearBottom();
-}
 
 const {
   books,
@@ -261,25 +253,13 @@ onMounted(async () => {
   const initialKey = `${listRowHeightPx.value}x${containerSize.value.height}`;
   layoutKey.value = initialKey;
 
-  if (scrollContainerRef.value && typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => {
-      updateContainerSize();
-    });
-    resizeObserver.observe(scrollContainerRef.value);
-  }
-
-  window.addEventListener('resize', updateContainerSize);
+  startObserving();
 
   await loadFirstPage();
 });
 
 onBeforeUnmount(() => {
-  if (resizeObserver) {
-    resizeObserver.disconnect();
-    resizeObserver = null;
-  }
-
-  window.removeEventListener('resize', updateContainerSize);
+  stopObserving();
 });
 </script>
 
