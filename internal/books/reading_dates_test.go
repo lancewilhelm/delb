@@ -31,12 +31,12 @@ type readingEnv struct {
 	lib    string
 }
 
-func newReadingEnv(t *testing.T) *readingEnv {
+func newBooksTestEnv(t *testing.T, databaseName, authSecret string) *readingEnv {
 	t.Helper()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	libDir := filepath.Join(tmp, "library")
-	opened, err := db.Open(ctx, "file:"+filepath.Join(tmp, "dates.db"))
+	opened, err := db.Open(ctx, "file:"+filepath.Join(tmp, databaseName))
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
@@ -45,7 +45,7 @@ func newReadingEnv(t *testing.T) *readingEnv {
 		t.Fatalf("db.Migrate: %v", err)
 	}
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
-	authSvc := auth.NewService(auth.ServiceOptions{DB: opened.DB, Secret: "reading-dates-secret-0123456789abcdef012345", Logger: discard})
+	authSvc := auth.NewService(auth.ServiceOptions{DB: opened.DB, Secret: authSecret, Logger: discard})
 	booksSvc := books.NewService(books.ServiceOptions{DB: opened.DB, AuthService: authSvc, LibraryDir: libDir, Logger: discard})
 	srv := httptest.NewServer(httpapi.NewHandler(httpapi.RouterOptions{
 		DB: opened.DB, Logger: discard, AuthService: authSvc,
@@ -53,14 +53,19 @@ func newReadingEnv(t *testing.T) *readingEnv {
 	}))
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
-	e := &readingEnv{t: t, srv: srv, client: &http.Client{Jar: jar}, db: opened.DB, lib: libDir}
+	return &readingEnv{t: t, srv: srv, client: &http.Client{Jar: jar}, db: opened.DB, lib: libDir}
+}
+
+func newReadingEnv(t *testing.T) *readingEnv {
+	t.Helper()
+	e := newBooksTestEnv(t, "dates.db", "reading-dates-secret-0123456789abcdef012345")
 	e.do(http.MethodPost, "/api/auth/sign-up/email", map[string]any{
 		"name": "Reader", "email": "dates@example.test", "password": "StrongPassword123!",
 	}, nil)
 	return e
 }
 
-func (e *readingEnv) do(method, path string, body any, out any) {
+func (e *readingEnv) requestJSON(method, path string, body any) (*http.Response, []byte) {
 	e.t.Helper()
 	var r io.Reader
 	if body != nil {
@@ -74,10 +79,24 @@ func (e *readingEnv) do(method, path string, body any, out any) {
 	}
 	resp, err := e.client.Do(req)
 	if err != nil {
-		e.t.Fatal(err)
+		e.t.Fatalf("%s %s: %v", method, path, err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
+	return resp, raw
+}
+
+func (e *readingEnv) doJSON(method, path string, body any) (*http.Response, map[string]any) {
+	e.t.Helper()
+	resp, raw := e.requestJSON(method, path, body)
+	var parsed map[string]any
+	_ = json.Unmarshal(raw, &parsed)
+	return resp, parsed
+}
+
+func (e *readingEnv) do(method, path string, body any, out any) {
+	e.t.Helper()
+	resp, raw := e.requestJSON(method, path, body)
 	if resp.StatusCode != http.StatusOK {
 		e.t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, raw)
 	}
