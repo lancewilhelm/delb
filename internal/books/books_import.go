@@ -65,14 +65,14 @@ func (s *Service) createCatalogEntry(ctx context.Context, userID string, in cata
 	var publisherID, seriesID *string
 	var seriesIndex *float64
 	if in.Publisher != nil && strings.TrimSpace(*in.Publisher) != "" {
-		pid, err := findOrCreatePublisherByName(ctx, tx, strings.TrimSpace(*in.Publisher))
+		pid, err := findOrCreateEntityByName(ctx, tx, entityPublishers, strings.TrimSpace(*in.Publisher))
 		if err != nil {
 			return "", err
 		}
 		publisherID = &pid
 	}
 	if in.Series != nil && strings.TrimSpace(*in.Series) != "" {
-		sid, err := findOrCreateSeriesByName(ctx, tx, strings.TrimSpace(*in.Series))
+		sid, err := findOrCreateEntityByName(ctx, tx, entitySeries, strings.TrimSpace(*in.Series))
 		if err != nil {
 			return "", err
 		}
@@ -104,7 +104,7 @@ func (s *Service) createCatalogEntry(ctx context.Context, userID string, in cata
 		}
 	}
 	for _, name := range uniqByLower(in.Categories) {
-		gid, err := findOrCreateGenreByName(ctx, tx, name)
+		gid, err := findOrCreateEntityByName(ctx, tx, entityGenres, name)
 		if err != nil {
 			return "", err
 		}

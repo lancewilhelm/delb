@@ -1124,7 +1124,7 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 
 	var publisherID *string
 	if pubNameOpt.value != nil {
-		pid, err := findOrCreatePublisherByName(r.Context(), tx, *pubNameOpt.value)
+		pid, err := findOrCreateEntityByName(r.Context(), tx, entityPublishers, *pubNameOpt.value)
 		if err != nil {
 			s.writeErr(w, "POST /api/books publisher failed", err)
 			return
@@ -1133,7 +1133,7 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	}
 	var seriesID *string
 	if serNameOpt.value != nil {
-		sid, err := findOrCreateSeriesByName(r.Context(), tx, *serNameOpt.value)
+		sid, err := findOrCreateEntityByName(r.Context(), tx, entitySeries, *serNameOpt.value)
 		if err != nil {
 			s.writeErr(w, "POST /api/books series failed", err)
 			return
@@ -1173,7 +1173,7 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, name := range tagsOpt.values {
-		tid, err := findOrCreateTagByName(r.Context(), tx, name)
+		tid, err := findOrCreateEntityByName(r.Context(), tx, entityTags, name)
 		if err != nil {
 			s.writeErr(w, "POST /api/books tag failed", err)
 			return
@@ -1189,7 +1189,7 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, name := range genresOpt.values {
-		gid, err := findOrCreateGenreByName(r.Context(), tx, name)
+		gid, err := findOrCreateEntityByName(r.Context(), tx, entityGenres, name)
 		if err != nil {
 			s.writeErr(w, "POST /api/books genre failed", err)
 			return
@@ -1871,7 +1871,7 @@ func (s *Service) UpdateBookMetadata(
 		if pubNameOpt.set {
 			publisherMutated = true
 			if pubNameOpt.value != nil {
-				pid, err := findOrCreatePublisherByName(ctx, tx, *pubNameOpt.value)
+				pid, err := findOrCreateEntityByName(ctx, tx, entityPublishers, *pubNameOpt.value)
 				if err != nil {
 					return err
 				}
@@ -1891,7 +1891,7 @@ func (s *Service) UpdateBookMetadata(
 		if serNameOpt.set {
 			seriesMutated = true
 			if serNameOpt.value != nil {
-				sid, err := findOrCreateSeriesByName(ctx, tx, *serNameOpt.value)
+				sid, err := findOrCreateEntityByName(ctx, tx, entitySeries, *serNameOpt.value)
 				if err != nil {
 					return err
 				}
@@ -1962,7 +1962,7 @@ func (s *Service) UpdateBookMetadata(
 			}
 			currentTagIDs := make(map[string]struct{}, len(tagsOpt.values))
 			for _, name := range tagsOpt.values {
-				tid, err := findOrCreateTagByName(ctx, tx, name)
+				tid, err := findOrCreateEntityByName(ctx, tx, entityTags, name)
 				if err != nil {
 					return err
 				}
@@ -1988,7 +1988,7 @@ func (s *Service) UpdateBookMetadata(
 			}
 			currentGenreIDs := make(map[string]struct{}, len(genresOpt.values))
 			for _, name := range genresOpt.values {
-				gid, err := findOrCreateGenreByName(ctx, tx, name)
+				gid, err := findOrCreateEntityByName(ctx, tx, entityGenres, name)
 				if err != nil {
 					return err
 				}

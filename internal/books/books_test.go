@@ -145,7 +145,7 @@ func TestExternalImageSSRFProtection(t *testing.T) {
 	}
 }
 
-func makeTestEPUBBytes(t *testing.T, title, author string) []byte {
+func makeTestEPUBBytes(t *testing.T, title, author string, subjects ...string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -155,7 +155,11 @@ func makeTestEPUBBytes(t *testing.T, title, author string) []byte {
 	cw, _ := zw.Create("META-INF/container.xml")
 	_, _ = cw.Write([]byte(`<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`))
 	opf, _ := zw.Create("content.opf")
-	_, _ = opf.Write([]byte(`<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:1111</dc:identifier><dc:title>` + title + `</dc:title><dc:creator>` + author + `</dc:creator></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>`))
+	_, _ = opf.Write([]byte(`<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:1111</dc:identifier><dc:title>` + title + `</dc:title><dc:creator>` + author + `</dc:creator>`))
+	for _, subject := range subjects {
+		_, _ = opf.Write([]byte(`<dc:subject>` + subject + `</dc:subject>`))
+	}
+	_, _ = opf.Write([]byte(`</metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>`))
 	ch, _ := zw.Create("c1.xhtml")
 	_, _ = ch.Write([]byte(`<html xmlns="http://www.w3.org/1999/xhtml"><body>hi</body></html>`))
 	_ = zw.Close()
@@ -234,11 +238,18 @@ func TestBooksEndToEndHTTP(t *testing.T) {
 		t.Fatalf("sign-up status = %d", resp.StatusCode)
 	}
 
+	const existingGenreID = "existing-genre"
+	const existingSubject = "Space Opera"
+	const newSubject = "Planetary Adventure"
+	if _, err := opened.DB.ExecContext(ctx, `INSERT INTO genres (id, name, created_at, updated_at) VALUES (?, ?, 1, 1)`, existingGenreID, existingSubject); err != nil {
+		t.Fatal(err)
+	}
+
 	// Upload an EPUB book.
 	var mp bytes.Buffer
 	mw := multipart.NewWriter(&mp)
 	fw, _ := mw.CreateFormFile("file", "dune.epub")
-	_, _ = fw.Write(makeTestEPUBBytes(t, "Dune", "Frank Herbert"))
+	_, _ = fw.Write(makeTestEPUBBytes(t, "Dune", "Frank Herbert", existingSubject, newSubject))
 	_ = mw.Close()
 
 	upReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/books/upload", &mp)
@@ -269,6 +280,19 @@ func TestBooksEndToEndHTTP(t *testing.T) {
 		t.Fatalf("unexpected upload response: status=%d body=%+v", upResp.StatusCode, upBody)
 	}
 	bookID := upBody.Data.Uploaded[0].ID
+	resp, detail := doJSON(http.MethodGet, "/api/books/"+bookID, nil)
+	data, _ := detail["data"].(map[string]any)
+	genres, _ := data["genres"].([]any)
+	genreIDs := make(map[string]string, len(genres))
+	for _, item := range genres {
+		genre, _ := item.(map[string]any)
+		name, _ := genre["name"].(string)
+		id, _ := genre["id"].(string)
+		genreIDs[name] = id
+	}
+	if resp.StatusCode != http.StatusOK || len(genres) != 2 || genreIDs[existingSubject] != existingGenreID || genreIDs[newSubject] == "" || genreIDs[newSubject] == existingGenreID {
+		t.Fatalf("expected upload to reuse the existing genre and create a new one, got status=%d genres=%v", resp.StatusCode, genres)
+	}
 
 	// Update metadata with tags (including literal % / _ characters), pages, and series.
 	resp, _ = doJSON(http.MethodPut, "/api/books/"+bookID, map[string]any{

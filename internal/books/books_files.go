@@ -503,7 +503,7 @@ func (s *Service) processOneBookUpload(
 					}
 				}
 				for _, subj := range subjects {
-					gid, err := findOrCreateGenreByName(ctx, tx, subj)
+					gid, err := findOrCreateEntityByName(ctx, tx, entityGenres, subj)
 					if err != nil {
 						return err
 					}
