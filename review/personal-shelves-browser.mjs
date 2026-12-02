@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
-import { spawn } from 'node:child_process';
+import { openBrowserSession, waitFor } from './browser-session.mjs';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import sharp from './test-image.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fetchAuth } from './fetch-auth.mjs';
 const base = (
   process.env.DELB_REVIEW_URL ||
@@ -14,58 +13,12 @@ const base = (
   'http://127.0.0.1:4317'
 ).replace(/\/$/, '');
 await assertSyntheticReview();
-const profile = await mkdtemp(
-  path.join(tmpdir(), 'delb-personal-shelves-chrome-'),
-);
-const browser = spawn(
-  process.env.CHROME_BIN ||
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  [
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`,
-    '--no-first-run',
-    '--disable-background-networking',
-    '--proxy-server=http://127.0.0.1:1',
-    'about:blank',
-  ],
-  { stdio: 'ignore' },
-);
-let ws;
-async function waitFor(check, label) {
-  for (let i = 0; i < 200; i++) {
-    const v = await check();
-    if (v) return v;
-    await delay(100);
-  }
-  throw Error('Timed out: ' + label);
-}
-try {
-  const port = await waitFor(async () => {
-    try {
-      return (
-        await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')
-      ).split('\n')[0];
-    } catch {
-      return null;
-    }
-  }, 'Chrome');
-  const targets = await (
-    await fetch(`http://127.0.0.1:${port}/json/list`)
-  ).json();
-  ws = new WebSocket(
-    targets.find((t) => t.type === 'page').webSocketDebuggerUrl,
-  );
-  await new Promise((resolve) =>
-    ws.addEventListener('open', resolve, { once: true }),
-  );
-  let sequence = 0;
-  const pending = new Map();
-  const exceptions = [];
-  const hydrationWarnings = [];
-  let pageUrl = '';
-  ws.addEventListener('message', (event) => {
-    const m = JSON.parse(event.data);
+const exceptions = [];
+const hydrationWarnings = [];
+let pageUrl = '';
+const { call, evaluate, profile, close } = await openBrowserSession(
+  'delb-personal-shelves-chrome-',
+  (m) => {
     if (m.method === 'Runtime.exceptionThrown') exceptions.push(m.params);
     if (m.method === 'Page.frameNavigated' && !m.params.frame.parentId)
       pageUrl = m.params.frame.url;
@@ -74,30 +27,9 @@ try {
       if (/hydration.*mismatch/i.test(message))
         hydrationWarnings.push(`${pageUrl}: ${message}`);
     }
-    const request = pending.get(m.id);
-    if (!request) return;
-    pending.delete(m.id);
-    m.error ? request.reject(m.error) : request.resolve(m.result);
-  });
-  function call(method, params = {}) {
-    return new Promise((resolve, reject) => {
-      const id = ++sequence;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-      setTimeout(() => {
-        if (pending.delete(id)) reject(Error(method + ' timed out'));
-      }, 30000).unref();
-    });
-  }
-  async function evaluate(expression) {
-    const r = await call('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (r.exceptionDetails) throw Error(JSON.stringify(r.exceptionDetails));
-    return r.result.value;
-  }
+  },
+);
+try {
   const until = (expression) => waitFor(() => evaluate(expression), expression);
   const clickText = (text) =>
     evaluate(
@@ -1242,8 +1174,5 @@ try {
     'PASS personal Shelves, selection, group move, stack offset, and picture editing',
   );
 } finally {
-  ws?.close();
-  browser.kill('SIGTERM');
-  await new Promise((resolve) => browser.once('exit', resolve));
-  await rm(profile, { recursive: true, force: true });
+  await close();
 }

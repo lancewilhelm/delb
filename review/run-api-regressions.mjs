@@ -203,6 +203,7 @@ for (const suite of requested.length ? requested : suites) {
       'review/setup-demo.mjs',
       'review/http-smoke.mjs',
       'review/pdf-fixture.mjs',
+      'review/browser-session.mjs',
       suite,
       ...(suite === 'review/tag-features-browser.mjs'
         ? ['review/tag-features-api.mjs']
