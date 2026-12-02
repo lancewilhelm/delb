@@ -808,28 +808,17 @@ func (s *Service) handlePutShelf(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
-	var fields map[string]json.RawMessage
-	if shelfID == "" || len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid Shelf arrangement")
+	const invalidRequest = "Invalid Shelf arrangement"
+	if shelfID == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, invalidRequest)
 		return
 	}
-
-	revRaw, hasRev := fields["revision"]
-	tokenRaw, hasToken := fields["token"]
-	arrRaw, hasArr := fields["arrangement"]
-	rev, revOK := parseSafeNonNegInt(revRaw)
-	var token string
-	tokenOK := hasToken && json.Unmarshal(tokenRaw, &token) == nil
-	if !hasRev || !revOK || !tokenOK || !hasArr {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid Shelf arrangement")
+	save, err := parseBookshelfSaveRequest(raw, invalidRequest, "Invalid Shelf arrangement.")
+	if err != nil {
+		httpapi.WriteHTTPError(w, err)
 		return
 	}
-
-	layout := ParseBookshelfJSON(arrRaw)
-	if layout == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid Shelf arrangement.")
-		return
-	}
+	layout := save.arrangement
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -848,12 +837,12 @@ func (s *Service) handlePutShelf(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "PUT /api/shelves/{id} visible failed", err)
 		return
 	}
-	if rev != shelf.Revision || token != s.personalShelfToken(shelfID, rows) {
+	if save.revision != shelf.Revision || save.token != s.personalShelfToken(shelfID, rows) {
 		httpapi.WriteError(w, http.StatusConflict, "This Shelf or its books changed. Reload to continue.")
 		return
 	}
 
-	if RawHasVersion2([]byte(shelf.Geometry)) && !RawHasVersion2(arrRaw) {
+	if RawHasVersion2([]byte(shelf.Geometry)) && !RawHasVersion2(save.rawArrangement) {
 		httpapi.WriteError(w, http.StatusConflict, "This Shelf needs a newer version of Delb. Reload before saving.")
 		return
 	}
