@@ -1,26 +1,8 @@
-import { defaultBookFields, normalizeBookFields } from '../utils/bookFields';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { runInNewContext } from 'node:vm';
-import { transformSync } from 'esbuild';
-import { createPinia, defineStore } from 'pinia';
-import { computed, ref } from 'vue';
-import { normalizeCustomTheme } from '../utils/customTheme';
-import { normalizeBookTitleFont } from '../utils/fontFamilies';
-import {
-  DEFAULT_APPEARANCE_CONTRAST,
-  normalizeAppearanceContrast,
-} from '../utils/appearanceContrast';
-import {
-  defaultThemePreference,
-  normalizeThemePreference,
-} from '../utils/themePreference';
-import {
-  defaultDashboardSettings,
-  normalizeDashboardSettings,
-} from '../utils/dashboardArt';
-import { normalizeBrowseCardArt } from '../utils/browseCards';
+import { ref } from 'vue';
+import { defaultThemePreference } from '../utils/themePreference';
+import { createUserSettingsTestStore } from './userSettings.testSetup';
 
 const pref = (fixed: string) => ({
   ...defaultThemePreference(),
@@ -35,36 +17,8 @@ function createStore(
   fetch: (url: string, options: FetchOptions) => Promise<unknown>,
   now: () => number = () => Date.now(),
 ) {
-  const source = readFileSync(
-    new URL('./userSettings.ts', import.meta.url),
-    'utf8',
-  )
-    .replace(/import [\s\S]*?from '~\/utils\/bookFields';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/customTheme';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/appearanceContrast';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/themePreference';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/dashboardArt';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/browseCards';/, '');
-  const code = transformSync(source, { loader: 'ts', format: 'cjs' }).code;
-  const module = { exports: {} as typeof import('./userSettings') };
   const session = ref<{ id: string } | null>({ id: 'first' });
-  runInNewContext(code, {
-    module,
-    exports: module.exports,
-    defineStore,
-    computed,
-    ref,
-    defaultBookFields,
-    normalizeBookFields,
-    normalizeCustomTheme,
-    DEFAULT_APPEARANCE_CONTRAST,
-    normalizeAppearanceContrast,
-    normalizeBookTitleFont,
-    defaultThemePreference,
-    normalizeThemePreference,
-    defaultDashboardSettings,
-    normalizeDashboardSettings,
-    normalizeBrowseCardArt,
+  const store = createUserSettingsTestStore({
     Date: class extends Date {
       static override now() {
         return now();
@@ -72,10 +26,9 @@ function createStore(
     },
     useIsMobileDevice: () => ref(false),
     useAuth: () => ({ session }),
-    useDebounceFn: () => () => {},
     $fetch: fetch,
   });
-  return { store: module.exports.useUserSettingsStore(createPinia()), session };
+  return { store, session };
 }
 
 test('bookshelf appearance has a brown default and preserves personal choices', async () => {

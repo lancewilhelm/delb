@@ -1,68 +1,19 @@
-import { defaultBookFields, normalizeBookFields } from '../utils/bookFields';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { runInNewContext } from 'node:vm';
-import { transformSync } from 'esbuild';
-import { createPinia, defineStore } from 'pinia';
-import { computed, ref } from 'vue';
-import type { UserSettings } from './userSettings';
-import { defaultCustomTheme, normalizeCustomTheme } from '../utils/customTheme';
-import { normalizeBookTitleFont } from '../utils/fontFamilies';
-import {
-  DEFAULT_APPEARANCE_CONTRAST,
-  normalizeAppearanceContrast,
-} from '../utils/appearanceContrast';
-import {
-  defaultThemePreference,
-  normalizeThemePreference,
-} from '../utils/themePreference';
-import {
-  defaultDashboardSettings,
-  normalizeDashboardSettings,
-} from '../utils/dashboardArt';
-import { normalizeBrowseCardArt } from '../utils/browseCards';
+import { ref } from 'vue';
+import { defaultCustomTheme } from '../utils/customTheme';
 import type { CoverGloss } from '../utils/covers';
+import { defaultThemePreference } from '../utils/themePreference';
+import type { UserSettings } from './userSettings';
+import { createUserSettingsTestStore } from './userSettings.testSetup';
 
-// Supply Nuxt auto-imports to exercise the actual store without a Nuxt server.
 function createStore() {
-  const source = readFileSync(
-    new URL('./userSettings.ts', import.meta.url),
-    'utf8',
-  )
-    .replace(/import [\s\S]*?from '~\/utils\/bookFields';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/customTheme';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/appearanceContrast';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/themePreference';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/dashboardArt';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/browseCards';/, '');
-  const code = transformSync(source, { loader: 'ts', format: 'cjs' }).code;
   const mobile = ref(false);
-  const module = {
-    exports: {} as typeof import('./userSettings'),
-  };
-  runInNewContext(code, {
-    module,
-    exports: module.exports,
-    defineStore,
-    computed,
-    ref,
-    defaultBookFields,
-    normalizeBookFields,
-    normalizeCustomTheme,
-    DEFAULT_APPEARANCE_CONTRAST,
-    normalizeAppearanceContrast,
-    normalizeBookTitleFont,
-    defaultThemePreference,
-    normalizeThemePreference,
-    defaultDashboardSettings,
-    normalizeDashboardSettings,
-    normalizeBrowseCardArt,
+  const store = createUserSettingsTestStore({
     useIsMobileDevice: () => mobile,
     useAuth: () => ({ session: ref(null) }),
-    useDebounceFn: () => () => {},
   });
-  return { store: module.exports.useUserSettingsStore(createPinia()), mobile };
+  return { store, mobile };
 }
 
 test('contrast persists independently without modifying theme palettes', async () => {
