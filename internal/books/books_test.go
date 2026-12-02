@@ -9,24 +9,17 @@ import (
 	"image/color"
 	"image/png"
 	"io"
-	"log/slog"
 	"mime/multipart"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/lancewilhelm/delb"
-	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/books"
-	"github.com/lancewilhelm/delb/internal/db"
-	"github.com/lancewilhelm/delb/internal/httpapi"
 )
 
 func TestSortKeysAndPublishedDates(t *testing.T) {
@@ -168,65 +161,9 @@ func makeTestEPUBBytes(t *testing.T, title, author string, subjects ...string) [
 
 func TestBooksEndToEndHTTP(t *testing.T) {
 	ctx := context.Background()
-	tmp := t.TempDir()
-	dbPath := filepath.Join(tmp, "books.db")
-	libDir := filepath.Join(tmp, "library")
-	opened, err := db.Open(ctx, "file:"+dbPath)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	defer opened.DB.Close()
-	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
-
-	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
-	authSvc := auth.NewService(auth.ServiceOptions{
-		DB:     opened.DB,
-		Secret: "books-test-secret-0123456789abcdef0123456789",
-		Logger: discard,
-	})
-	booksSvc := books.NewService(books.ServiceOptions{
-		DB:          opened.DB,
-		AuthService: authSvc,
-		LibraryDir:  libDir,
-		Logger:      discard,
-	})
-
-	handler := httpapi.NewHandler(httpapi.RouterOptions{
-		DB:          opened.DB,
-		Logger:      discard,
-		AuthService: authSvc,
-		Services:    []httpapi.RouteRegistrar{booksSvc},
-	})
-	srv := httptest.NewServer(handler)
-	defer srv.Close()
-
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
-
-	doJSON := func(method, path string, body any) (*http.Response, map[string]any) {
-		t.Helper()
-		var r io.Reader
-		if body != nil {
-			b, _ := json.Marshal(body)
-			r = bytes.NewReader(b)
-		}
-		req, _ := http.NewRequest(method, srv.URL+path, r)
-		req.Header.Set("Origin", srv.URL)
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
-		}
-		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		var parsed map[string]any
-		_ = json.Unmarshal(raw, &parsed)
-		return resp, parsed
-	}
+	env := newBooksTestEnv(t, "books.db", "books-test-secret-0123456789abcdef0123456789")
+	srv, client := env.srv, env.client
+	doJSON := env.doJSON
 
 	// Sign up owner user.
 	resp, _ := doJSON(http.MethodPost, "/api/auth/sign-up/email", map[string]any{
@@ -241,7 +178,7 @@ func TestBooksEndToEndHTTP(t *testing.T) {
 	const existingGenreID = "existing-genre"
 	const existingSubject = "Space Opera"
 	const newSubject = "Planetary Adventure"
-	if _, err := opened.DB.ExecContext(ctx, `INSERT INTO genres (id, name, created_at, updated_at) VALUES (?, ?, 1, 1)`, existingGenreID, existingSubject); err != nil {
+	if _, err := env.db.ExecContext(ctx, `INSERT INTO genres (id, name, created_at, updated_at) VALUES (?, ?, 1, 1)`, existingGenreID, existingSubject); err != nil {
 		t.Fatal(err)
 	}
 
@@ -468,65 +405,9 @@ func TestBooksEndToEndHTTP(t *testing.T) {
 
 func TestDashboardCountsFollowTagVisibility(t *testing.T) {
 	ctx := context.Background()
-	tmp := t.TempDir()
-	dbPath := filepath.Join(tmp, "dashboard-tbr.db")
-	libDir := filepath.Join(tmp, "library")
-	opened, err := db.Open(ctx, "file:"+dbPath)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	defer opened.DB.Close()
-	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
-
-	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
-	authSvc := auth.NewService(auth.ServiceOptions{
-		DB:     opened.DB,
-		Secret: "dashboard-tbr-secret-0123456789abcdef0123456789",
-		Logger: discard,
-	})
-	booksSvc := books.NewService(books.ServiceOptions{
-		DB:          opened.DB,
-		AuthService: authSvc,
-		LibraryDir:  libDir,
-		Logger:      discard,
-	})
-
-	handler := httpapi.NewHandler(httpapi.RouterOptions{
-		DB:          opened.DB,
-		Logger:      discard,
-		AuthService: authSvc,
-		Services:    []httpapi.RouteRegistrar{booksSvc},
-	})
-	srv := httptest.NewServer(handler)
-	defer srv.Close()
-
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
-
-	doJSON := func(method, path string, body any) (*http.Response, map[string]any) {
-		t.Helper()
-		var r io.Reader
-		if body != nil {
-			b, _ := json.Marshal(body)
-			r = bytes.NewReader(b)
-		}
-		req, _ := http.NewRequest(method, srv.URL+path, r)
-		req.Header.Set("Origin", srv.URL)
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
-		}
-		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		var parsed map[string]any
-		_ = json.Unmarshal(raw, &parsed)
-		return resp, parsed
-	}
+	env := newBooksTestEnv(t, "dashboard-tbr.db", "dashboard-tbr-secret-0123456789abcdef0123456789")
+	srv := env.srv
+	doJSON := env.doJSON
 
 	// Sign up user.
 	resp, _ := doJSON(http.MethodPost, "/api/auth/sign-up/email", map[string]any{
@@ -549,17 +430,17 @@ func TestDashboardCountsFollowTagVisibility(t *testing.T) {
 			`INSERT INTO user_tag_rules (user_id, tag_id, mode, created_at)
 			 SELECT u.id, t.id, 'allow', 0 FROM users u, tags t WHERE u.email = 'reader@example.test' AND t.name = '` + tag + `'`,
 		} {
-			if _, err := opened.DB.ExecContext(ctx, stmt); err != nil {
+			if _, err := env.db.ExecContext(ctx, stmt); err != nil {
 				t.Fatalf("allowOnly %q: %v", tag, err)
 			}
 		}
 	}
 	clearRules := func() {
 		t.Helper()
-		if _, err := opened.DB.ExecContext(ctx, `DELETE FROM user_tag_rules`); err != nil {
+		if _, err := env.db.ExecContext(ctx, `DELETE FROM user_tag_rules`); err != nil {
 			t.Fatalf("clear rules: %v", err)
 		}
-		if _, err := opened.DB.ExecContext(ctx, `UPDATE users SET role = 'owner' WHERE email = 'reader@example.test'`); err != nil {
+		if _, err := env.db.ExecContext(ctx, `UPDATE users SET role = 'owner' WHERE email = 'reader@example.test'`); err != nil {
 			t.Fatalf("restore owner: %v", err)
 		}
 	}
@@ -757,7 +638,7 @@ func TestDashboardCountsFollowTagVisibility(t *testing.T) {
 	}
 
 	// Spine artwork revisions reach the overview so Shelf card art can show real spines.
-	if _, err := opened.DB.ExecContext(ctx, `
+	if _, err := env.db.ExecContext(ctx, `
 		INSERT INTO book_spines (book_id, original_base64, original_type, image_base64, edits, revision)
 		VALUES (?, '', 'image/png', '', '{}', 'spine-rev-1')`, readingID); err != nil {
 		t.Fatalf("insert spine: %v", err)
@@ -781,7 +662,7 @@ func TestDashboardCountsFollowTagVisibility(t *testing.T) {
 	if readingEntry["shelfWidth"] != nil || readingEntry["shelfHeight"] == nil {
 		t.Fatalf("overview book size = %v×%v, want no width and a stored height", readingEntry["shelfWidth"], readingEntry["shelfHeight"])
 	}
-	if _, err := opened.DB.ExecContext(ctx, `
+	if _, err := env.db.ExecContext(ctx, `
 		UPDATE book_shelf_dimensions SET width = 41, height = 199, manual_width = 1 WHERE book_id = ?`, readingID); err != nil {
 		t.Fatalf("update shelf dimensions: %v", err)
 	}
@@ -806,7 +687,7 @@ func TestDashboardCountsFollowTagVisibility(t *testing.T) {
 		`UPDATE books SET pages = 320 WHERE title = 'B Finished'`,
 		`INSERT INTO book_files (id, book_id, format, relative_path, created_at) VALUES ('file-1', '` + readingID + `', 'EPUB', 'x/a.epub', 0)`,
 	} {
-		if _, err := opened.DB.ExecContext(ctx, stmt); err != nil {
+		if _, err := env.db.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("facts fixture: %v", err)
 		}
 	}

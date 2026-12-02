@@ -1,86 +1,13 @@
 package books_test
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
-	"net/http/cookiejar"
-	"net/http/httptest"
-	"path/filepath"
 	"testing"
-
-	"github.com/lancewilhelm/delb"
-	"github.com/lancewilhelm/delb/internal/auth"
-	"github.com/lancewilhelm/delb/internal/books"
-	"github.com/lancewilhelm/delb/internal/db"
-	"github.com/lancewilhelm/delb/internal/httpapi"
 )
 
 func TestGenresCRUDMergeDeleteAndMetadataImport(t *testing.T) {
-	ctx := context.Background()
-	tmp := t.TempDir()
-	dbPath := filepath.Join(tmp, "genres.db")
-	libDir := filepath.Join(tmp, "library")
-
-	opened, err := db.Open(ctx, "file:"+dbPath)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	defer opened.DB.Close()
-	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
-
-	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
-	authSvc := auth.NewService(auth.ServiceOptions{
-		DB:     opened.DB,
-		Secret: "genres-test-secret-0123456789abcdef0123456789",
-		Logger: discard,
-	})
-	booksSvc := books.NewService(books.ServiceOptions{
-		DB:          opened.DB,
-		AuthService: authSvc,
-		LibraryDir:  libDir,
-		Logger:      discard,
-	})
-
-	handler := httpapi.NewHandler(httpapi.RouterOptions{
-		DB:          opened.DB,
-		Logger:      discard,
-		AuthService: authSvc,
-		Services:    []httpapi.RouteRegistrar{booksSvc},
-	})
-	srv := httptest.NewServer(handler)
-	defer srv.Close()
-
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
-
-	doJSON := func(method, path string, body any) (*http.Response, map[string]any) {
-		t.Helper()
-		var r io.Reader
-		if body != nil {
-			b, _ := json.Marshal(body)
-			r = bytes.NewReader(b)
-		}
-		req, _ := http.NewRequest(method, srv.URL+path, r)
-		req.Header.Set("Origin", srv.URL)
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
-		}
-		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		var parsed map[string]any
-		_ = json.Unmarshal(raw, &parsed)
-		return resp, parsed
-	}
+	env := newBooksTestEnv(t, "genres.db", "genres-test-secret-0123456789abcdef0123456789")
+	doJSON := env.doJSON
 
 	// Sign up owner account.
 	resp, _ := doJSON(http.MethodPost, "/api/auth/sign-up/email", map[string]any{
