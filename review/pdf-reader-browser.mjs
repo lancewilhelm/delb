@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
-import { spawn } from 'node:child_process';
+import { openBrowserSession, waitFor } from './browser-session.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fetchAuth } from './fetch-auth.mjs';
 import { createClient } from './sqlite-client.mjs';
 import { pdfFixture } from './pdf-fixture.mjs';
@@ -18,89 +17,21 @@ const base = (
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 await assertSyntheticReview();
 const evidence = await mkdtemp(path.join(tmpdir(), 'delb-pdf-evidence-'));
-const profile = await mkdtemp(path.join(tmpdir(), 'delb-pdf-chrome-'));
-const browser = spawn(
-  process.env.CHROME_BIN ||
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  [
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`,
-    '--no-first-run',
-    '--disable-background-networking',
-    '--proxy-server=http://127.0.0.1:1',
-    '--no-default-browser-check',
-    'about:blank',
-  ],
-  { stdio: 'ignore' },
-);
-let ws;
 const exceptions = [];
 const results = [];
-async function waitFor(check, label) {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const result = await check();
-    if (result) return result;
-    await delay(100);
-  }
-  throw Error('Timed out: ' + label);
-}
+let onRequestPaused;
 function pass(label) {
   results.push(label);
   console.log('PASS', label);
 }
+const { call, evaluate, close } = await openBrowserSession(
+  'delb-pdf-chrome-',
+  ({ method, params }) => {
+    if (method === 'Runtime.exceptionThrown') exceptions.push(params);
+    if (method === 'Fetch.requestPaused') onRequestPaused?.(params);
+  },
+);
 try {
-  const port = await waitFor(async () => {
-    try {
-      return (
-        await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')
-      ).split('\n')[0];
-    } catch {
-      return null;
-    }
-  }, 'Chrome');
-  const targets = await (
-    await fetch(`http://127.0.0.1:${port}/json/list`)
-  ).json();
-  ws = new WebSocket(
-    targets.find((target) => target.type === 'page').webSocketDebuggerUrl,
-  );
-  await new Promise((resolve) =>
-    ws.addEventListener('open', resolve, { once: true }),
-  );
-  let sequence = 0;
-  const pending = new Map();
-  ws.addEventListener('message', (event) => {
-    const message = JSON.parse(event.data);
-    if (message.method === 'Runtime.exceptionThrown')
-      exceptions.push(message.params);
-    const request = pending.get(message.id);
-    if (!request) return;
-    pending.delete(message.id);
-    message.error
-      ? request.reject(message.error)
-      : request.resolve(message.result);
-  });
-  function call(method, params = {}) {
-    return new Promise((resolve, reject) => {
-      const id = ++sequence;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-      setTimeout(() => {
-        if (pending.delete(id)) reject(Error(method + ' timed out'));
-      }, 30000).unref();
-    });
-  }
-  async function evaluate(expression) {
-    const result = await call('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (result.exceptionDetails)
-      throw Error(JSON.stringify(result.exceptionDetails));
-    return result.result.value;
-  }
   const until = (expression) => waitFor(() => evaluate(expression), expression);
   const control = (label) =>
     `document.querySelector('[aria-label="${label}"]')`;
@@ -143,13 +74,10 @@ try {
       patterns: [{ urlPattern: `*/${book.id}/reading-position` }],
     });
     let held;
-    const intercept = async (event) => {
-      const { method, params } = JSON.parse(event.data);
-      if (method !== 'Fetch.requestPaused') return;
+    onRequestPaused = async (params) => {
       if (!held && params.request.method === 'PUT') held = params;
       else await call('Fetch.continueRequest', { requestId: params.requestId });
     };
-    ws.addEventListener('message', intercept);
     return {
       async position() {
         await waitFor(() => held, 'held position save');
@@ -165,7 +93,7 @@ try {
         await call('Fetch.continueRequest', { requestId: held.requestId });
       },
       async close() {
-        ws.removeEventListener('message', intercept);
+        onRequestPaused = undefined;
         await call('Fetch.disable');
       },
     };
@@ -353,15 +281,11 @@ try {
     patterns: [{ urlPattern: '*reading-position', requestStage: 'Request' }],
   });
   let failSave = true;
-  const interceptor = async (event) => {
-    const message = JSON.parse(event.data);
-    if (message.method !== 'Fetch.requestPaused') return;
-    const { requestId, request } = message.params;
+  onRequestPaused = async ({ requestId, request }) => {
     if (failSave && request.method === 'PUT')
       await call('Fetch.failRequest', { requestId, errorReason: 'Failed' });
     else await call('Fetch.continueRequest', { requestId });
   };
-  ws.addEventListener('message', interceptor);
   await click('Next page');
   await pageReady(2);
   await until(
@@ -378,7 +302,7 @@ try {
   await until(
     "!document.body.textContent.includes('Could not save your position.')",
   );
-  ws.removeEventListener('message', interceptor);
+  onRequestPaused = undefined;
   await call('Fetch.disable');
   assert.match(await positionSentOnPageHide(), /:2$/);
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
@@ -538,8 +462,5 @@ try {
   );
   console.log('Evidence:', evidence);
 } finally {
-  ws?.close();
-  browser.kill('SIGTERM');
-  await new Promise((resolve) => browser.once('exit', resolve));
-  await rm(profile, { recursive: true, force: true });
+  await close();
 }

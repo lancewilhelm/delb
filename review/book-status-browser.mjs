@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
-import { spawn } from 'node:child_process';
+import {
+  openBrowserSession,
+  waitFor as waitForBrowser,
+} from './browser-session.mjs';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fetchAuth } from './fetch-auth.mjs';
@@ -16,34 +18,11 @@ const base = (
 ).replace(/\/$/, '');
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 await assertSyntheticReview();
-const chrome =
-  process.env.CHROME_BIN ||
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const profile = await mkdtemp(path.join(tmpdir(), 'delb-status-chrome-'));
-const browser = spawn(
-  chrome,
-  [
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`,
-    '--no-first-run',
-    '--disable-background-networking',
-    '--proxy-server=http://127.0.0.1:1',
-    '--no-default-browser-check',
-    'about:blank',
-  ],
-  { stdio: 'ignore' },
-);
 const results = [];
-let ws;
-async function waitFor(check, label) {
-  for (let i = 0; i < 100; i++) {
-    const value = await check();
-    if (value) return value;
-    await delay(100);
-  }
-  throw Error('Timed out: ' + label);
-}
+const paused = [];
+let recordNetworkMessage;
+const attempts = 100;
+const waitFor = (check, label) => waitForBrowser(check, label, attempts);
 function pass(label) {
   results.push(label);
   console.log('PASS', label);
@@ -61,59 +40,15 @@ async function api(route, cookie, body) {
   assert.equal(response.status, 200, await response.clone().text());
   return response.json();
 }
-try {
-  const port = await waitFor(async () => {
-    try {
-      return (
-        await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')
-      ).split('\n')[0];
-    } catch {
-      return null;
-    }
-  }, 'Chrome debugging endpoint');
-  const targets = await (
-    await fetch(`http://127.0.0.1:${port}/json/list`)
-  ).json();
-  ws = new WebSocket(
-    targets.find((t) => t.type === 'page').webSocketDebuggerUrl,
-  );
-  await new Promise((resolve) =>
-    ws.addEventListener('open', resolve, { once: true }),
-  );
-  let sequence = 0;
-  const pending = new Map();
-  const paused = [];
-  ws.addEventListener('message', (event) => {
-    const message = JSON.parse(event.data);
+const { call, evaluate, profile, close } = await openBrowserSession(
+  'delb-status-chrome-',
+  (message) => {
     if (message.method === 'Fetch.requestPaused') paused.push(message.params);
-    if (!message.id) return;
-    const request = pending.get(message.id);
-    pending.delete(message.id);
-    if (request)
-      message.error
-        ? request.reject(message.error)
-        : request.resolve(message.result);
-  });
-  function call(method, params = {}) {
-    return new Promise((resolve, reject) => {
-      const id = ++sequence;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-      setTimeout(() => {
-        if (pending.delete(id)) reject(Error(method + ' timed out'));
-      }, 20000).unref();
-    });
-  }
-  async function evaluate(expression) {
-    const result = await call('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (result.exceptionDetails)
-      throw Error(JSON.stringify(result.exceptionDetails));
-    return result.result.value;
-  }
+    recordNetworkMessage?.(message);
+  },
+  { startupAttempts: attempts, commandTimeoutMs: 20_000 },
+);
+try {
   const until = (expression) => waitFor(() => evaluate(expression), expression);
   async function click(expression, button = 'left') {
     const box = await evaluate(
@@ -409,8 +344,7 @@ try {
   }
   const loadedRequests = new Set();
   const listRequests = [];
-  ws.addEventListener('message', (event) => {
-    const message = JSON.parse(event.data);
+  recordNetworkMessage = (message) => {
     if (message.method === 'Network.loadingFinished')
       loadedRequests.add(message.params.requestId);
     if (
@@ -418,7 +352,7 @@ try {
       new URL(message.params.request.url).pathname === '/api/books'
     )
       listRequests.push(message.params.request.url);
-  });
+  };
   async function filterBooks(title) {
     await evaluate(`(() => {
       const input = document.getElementById('books-title-filter');
@@ -680,8 +614,5 @@ try {
     JSON.stringify(results, null, 2) + '\n',
   );
 } finally {
-  ws?.close();
-  browser.kill('SIGTERM');
-  await new Promise((resolve) => browser.once('exit', resolve));
-  await rm(profile, { recursive: true, force: true });
+  await close();
 }
