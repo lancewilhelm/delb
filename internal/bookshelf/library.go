@@ -375,28 +375,12 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
-	var fields map[string]json.RawMessage
-	if len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid bookshelf request")
+	save, err := parseBookshelfSaveRequest(raw, "Invalid bookshelf request", "Invalid bookshelf arrangement.")
+	if err != nil {
+		httpapi.WriteHTTPError(w, err)
 		return
 	}
-
-	revRaw, hasRev := fields["revision"]
-	tokenRaw, hasToken := fields["token"]
-	arrRaw, hasArr := fields["arrangement"]
-	rev, revOK := parseSafeNonNegInt(revRaw)
-	var token string
-	tokenOK := hasToken && json.Unmarshal(tokenRaw, &token) == nil
-	if !hasRev || !revOK || !tokenOK || !hasArr {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid bookshelf request")
-		return
-	}
-
-	arrangement := ParseBookshelfJSON(arrRaw)
-	if arrangement == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid bookshelf arrangement.")
-		return
-	}
+	arrangement := save.arrangement
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -436,12 +420,12 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if storedRev != rev || computeLibraryCatalogToken(catalog) != token {
+	if storedRev != save.revision || computeLibraryCatalogToken(catalog) != save.token {
 		httpapi.WriteError(w, http.StatusConflict, "This bookshelf or its books changed. Reload to review the latest version.")
 		return
 	}
 
-	if hasStored && RawHasVersion2([]byte(storedRaw)) && !RawHasVersion2(arrRaw) {
+	if hasStored && RawHasVersion2([]byte(storedRaw)) && !RawHasVersion2(save.rawArrangement) {
 		httpapi.WriteError(w, http.StatusConflict, "This bookshelf needs a newer version of Delb. Reload before saving.")
 		return
 	}
@@ -492,7 +476,7 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	nextRev := rev + 1
+	nextRev := save.revision + 1
 	encoded, err := json.Marshal(arrangement)
 	if err != nil {
 		s.writeErr(w, "PUT /api/library/bookshelf marshal failed", err)
