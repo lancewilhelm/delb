@@ -15,15 +15,16 @@ import (
 )
 
 var (
-	spacesRe        = regexp.MustCompile(`\s+`)
-	leadingTheRe    = regexp.MustCompile(`(?i)^the\s+`)
-	yearOnlyRe      = regexp.MustCompile(`^(\d{4})$`)
-	yearMonthDashRe = regexp.MustCompile(`^(\d{4})-(\d{1,2})$`)
-	ymdDashRe       = regexp.MustCompile(`^(\d{4})-(\d{1,2})-(\d{1,2})$`)
-	slashDateRe     = regexp.MustCompile(`^(\d{4})/(\d{1,2})(?:/(\d{1,2}))?$`)
-	dotDateRe       = regexp.MustCompile(`^(\d{4})\.(\d{1,2})(?:\.(\d{1,2}))?$`)
-	isoInstantRe    = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})`)
-	hasDigitRe      = regexp.MustCompile(`\d`)
+	spacesRe              = regexp.MustCompile(`\s+`)
+	leadingTheRe          = regexp.MustCompile(`(?i)^the\s+`)
+	yearOnlyRe            = regexp.MustCompile(`^(\d{4})$`)
+	separatedDatePatterns = []*regexp.Regexp{
+		regexp.MustCompile(`^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$`),
+		regexp.MustCompile(`^(\d{4})/(\d{1,2})(?:/(\d{1,2}))?$`),
+		regexp.MustCompile(`^(\d{4})\.(\d{1,2})(?:\.(\d{1,2}))?$`),
+	}
+	isoInstantRe = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})`)
+	hasDigitRe   = regexp.MustCompile(`\d`)
 )
 
 func normalizeSpaces(input string) string {
@@ -71,43 +72,11 @@ func ParsePublishedDate(raw string) *time.Time {
 		t := time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC)
 		return &t
 	}
-	if m := yearMonthDashRe.FindStringSubmatch(s); m != nil {
-		y, ok1 := parseYear(m[1])
-		mo, ok2 := parseMonth(m[2])
-		if !ok1 || !ok2 {
-			return nil
+	for _, pattern := range separatedDatePatterns {
+		m := pattern.FindStringSubmatch(s)
+		if m == nil {
+			continue
 		}
-		t := time.Date(y, time.Month(mo), 1, 0, 0, 0, 0, time.UTC)
-		return &t
-	}
-	if m := ymdDashRe.FindStringSubmatch(s); m != nil {
-		y, ok1 := parseYear(m[1])
-		mo, ok2 := parseMonth(m[2])
-		d, ok3 := parseDay(m[3])
-		if !ok1 || !ok2 || !ok3 || !isValidDateParts(y, mo, d) {
-			return nil
-		}
-		t := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC)
-		return &t
-	}
-	if m := slashDateRe.FindStringSubmatch(s); m != nil {
-		y, ok1 := parseYear(m[1])
-		mo, ok2 := parseMonth(m[2])
-		if !ok1 || !ok2 {
-			return nil
-		}
-		if m[3] == "" {
-			t := time.Date(y, time.Month(mo), 1, 0, 0, 0, 0, time.UTC)
-			return &t
-		}
-		d, ok3 := parseDay(m[3])
-		if !ok3 || !isValidDateParts(y, mo, d) {
-			return nil
-		}
-		t := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC)
-		return &t
-	}
-	if m := dotDateRe.FindStringSubmatch(s); m != nil {
 		y, ok1 := parseYear(m[1])
 		mo, ok2 := parseMonth(m[2])
 		if !ok1 || !ok2 {
