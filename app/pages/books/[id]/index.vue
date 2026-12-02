@@ -190,13 +190,52 @@ const selectedStatusValue = computed<string>({
   },
 });
 
-function applyStatusResponse(data?: {
+type ReadingStatusData = {
   status?: UserBookStatus | null;
   startedAt?: string | number | Date | null;
   finishedAt?: string | number | Date | null;
   dnfAt?: string | number | Date | null;
   tbrRank?: number | null;
-}) {
+};
+
+type ReadingStatusDates = {
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  dnfAt?: string | null;
+};
+
+type ReadingStatusPatch = ReadingStatusDates &
+  Pick<ReadingStatusData, 'status' | 'tbrRank'>;
+
+async function postReadingStatus({
+  id,
+  payload,
+  failureMessage,
+}: {
+  id: string;
+  payload: ReadingStatusPatch;
+  failureMessage: string;
+}): Promise<ReadingStatusData | undefined> {
+  const res = await fetch(`/api/books/${encodeURIComponent(id)}/status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text().catch(() => '');
+  const json: {
+    success?: boolean;
+    data?: ReadingStatusData;
+    message?: string;
+  } | null = text ? JSON.parse(text) : null;
+
+  if (!res.ok || json?.success === false) {
+    throw new Error(json?.message || `${failureMessage} (${res.status})`);
+  }
+
+  return json?.data;
+}
+
+function applyStatusResponse(data?: ReadingStatusData) {
   if (!book.value) return;
   if (data && 'status' in data) {
     book.value.userStatus = (data?.status ?? null) as UserBookStatus | null;
@@ -225,38 +264,17 @@ async function saveStatus(next: UserBookStatus | null) {
   statusErrorMessage.value = null;
 
   try {
-    const res = await fetch(
-      `/api/books/${encodeURIComponent(bookId.value)}/status`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: next }),
-      },
-    );
+    const data = await postReadingStatus({
+      id: bookId.value,
+      payload: { status: next },
+      failureMessage: 'Failed to save status',
+    });
 
-    const text = await res.text().catch(() => '');
-
-    const json = (text ? JSON.parse(text) : null) as {
-      success?: boolean;
-      data?: {
-        status?: UserBookStatus | null;
-        startedAt?: string | number | Date | null;
-        finishedAt?: string | number | Date | null;
-        dnfAt?: string | number | Date | null;
-        tbrRank?: number | null;
-      };
-      message?: string;
-    } | null;
-
-    if (!res.ok || json?.success === false) {
-      throw new Error(json?.message || `Failed to save status (${res.status})`);
-    }
-
-    applyStatusResponse(json?.data);
+    applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
     clearDashboardCache();
     progressHistoryRevision.value++;
-    if (json?.data?.status === 'finished' && previous !== 'finished') {
+    if (data?.status === 'finished' && previous !== 'finished') {
       shareCard.notifyFinished({
         id: bookId.value,
         title: book.value?.title || 'this book',
@@ -274,46 +292,20 @@ async function saveStatus(next: UserBookStatus | null) {
   }
 }
 
-async function saveStatusDates(payload: {
-  startedAt?: string | null;
-  finishedAt?: string | null;
-  dnfAt?: string | null;
-}) {
+async function saveStatusDates(payload: ReadingStatusDates) {
   if (!bookId.value) return;
 
   statusMetaSaving.value = true;
   statusMetaErrorMessage.value = null;
 
   try {
-    const res = await fetch(
-      `/api/books/${encodeURIComponent(bookId.value)}/status`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-    );
+    const data = await postReadingStatus({
+      id: bookId.value,
+      payload,
+      failureMessage: 'Failed to save status dates',
+    });
 
-    const text = await res.text().catch(() => '');
-    const json = (text ? JSON.parse(text) : null) as {
-      success?: boolean;
-      data?: {
-        status?: UserBookStatus | null;
-        startedAt?: string | number | Date | null;
-        finishedAt?: string | number | Date | null;
-        dnfAt?: string | number | Date | null;
-        tbrRank?: number | null;
-      };
-      message?: string;
-    } | null;
-
-    if (!res.ok || json?.success === false) {
-      throw new Error(
-        json?.message || `Failed to save status dates (${res.status})`,
-      );
-    }
-
-    applyStatusResponse(json?.data);
+    applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
     clearDashboardCache();
     progressHistoryRevision.value++;
@@ -351,35 +343,13 @@ async function saveTbrRank(next: string) {
       payload.tbrRank = parsed;
     }
 
-    const res = await fetch(
-      `/api/books/${encodeURIComponent(bookId.value)}/status`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-    );
+    const data = await postReadingStatus({
+      id: bookId.value,
+      payload,
+      failureMessage: 'Failed to save TBR rank',
+    });
 
-    const text = await res.text().catch(() => '');
-    const json = (text ? JSON.parse(text) : null) as {
-      success?: boolean;
-      data?: {
-        status?: UserBookStatus | null;
-        startedAt?: string | number | Date | null;
-        finishedAt?: string | number | Date | null;
-        dnfAt?: string | number | Date | null;
-        tbrRank?: number | null;
-      };
-      message?: string;
-    } | null;
-
-    if (!res.ok || json?.success === false) {
-      throw new Error(
-        json?.message || `Failed to save TBR rank (${res.status})`,
-      );
-    }
-
-    applyStatusResponse(json?.data);
+    applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
   } catch (err) {
     const e = err as FetchErrorLike;
