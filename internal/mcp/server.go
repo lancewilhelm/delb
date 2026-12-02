@@ -87,6 +87,14 @@ func isValidID(s string) bool {
 	return l >= 1 && l <= 128
 }
 
+func parseBookID(raw json.RawMessage) (string, error) {
+	var id string
+	if json.Unmarshal(raw, &id) != nil || !isValidID(id) {
+		return "", httpapi.NewError(http.StatusBadRequest, "Invalid bookId.")
+	}
+	return id, nil
+}
+
 func parseStrictISODateLocal(s string) (int64, bool) {
 	m := isoDateRe.FindStringSubmatch(s)
 	if m == nil {
@@ -267,9 +275,9 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if err != nil {
 				return nil, err
 			}
-			var bookID string
-			if raw, ok := args["bookId"]; !ok || json.Unmarshal(raw, &bookID) != nil || !isValidID(bookID) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid bookId.")
+			bookID, err := parseBookID(args["bookId"])
+			if err != nil {
+				return nil, err
 			}
 			return s.getBook(ctx, actor, bookID)
 		})
@@ -294,9 +302,9 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if err != nil {
 				return nil, err
 			}
-			var bookID string
-			if raw, ok := args["bookId"]; !ok || json.Unmarshal(raw, &bookID) != nil || !isValidID(bookID) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid bookId.")
+			bookID, err := parseBookID(args["bookId"])
+			if err != nil {
+				return nil, err
 			}
 			limit := 20
 			if raw, ok := args["limit"]; ok {
@@ -331,9 +339,9 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if err != nil {
 				return nil, err
 			}
-			var bookID string
-			if raw, ok := args["bookId"]; !ok || json.Unmarshal(raw, &bookID) != nil || !isValidID(bookID) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid bookId.")
+			bookID, err := parseBookID(args["bookId"])
+			if err != nil {
+				return nil, err
 			}
 
 			var progressPercent *float64
@@ -446,9 +454,9 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if err != nil {
 				return nil, err
 			}
-			var bookID string
-			if raw, ok := args["bookId"]; !ok || json.Unmarshal(raw, &bookID) != nil || !isValidID(bookID) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid bookId.")
+			bookID, err := parseBookID(args["bookId"])
+			if err != nil {
+				return nil, err
 			}
 
 			var ch books.StatusChange
@@ -532,9 +540,10 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if err != nil {
 				return nil, err
 			}
-			var bookID, note string
-			if raw, ok := args["bookId"]; !ok || json.Unmarshal(raw, &bookID) != nil || !isValidID(bookID) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid bookId.")
+			var note string
+			bookID, err := parseBookID(args["bookId"])
+			if err != nil {
+				return nil, err
 			}
 			if raw, ok := args["note"]; !ok || json.Unmarshal(raw, &note) != nil || utf16Len(note) > 10000 {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid note.")
@@ -591,9 +600,10 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if err != nil {
 				return nil, err
 			}
-			var bookID, expectedVersion string
-			if raw, ok := args["bookId"]; !ok || json.Unmarshal(raw, &bookID) != nil || !isValidID(bookID) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid bookId.")
+			var expectedVersion string
+			bookID, err := parseBookID(args["bookId"])
+			if err != nil {
+				return nil, err
 			}
 			if raw, ok := args["expectedVersion"]; !ok || json.Unmarshal(raw, &expectedVersion) != nil || !sha256HexRe.MatchString(expectedVersion) {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid expectedVersion.")
@@ -643,13 +653,14 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if err != nil {
 				return nil, err
 			}
-			var shelfID, bookID string
+			var shelfID string
 			var present bool
 			if raw, ok := args["shelfId"]; !ok || json.Unmarshal(raw, &shelfID) != nil || !isValidID(shelfID) {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid shelfId.")
 			}
-			if raw, ok := args["bookId"]; !ok || json.Unmarshal(raw, &bookID) != nil || !isValidID(bookID) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid bookId.")
+			bookID, err := parseBookID(args["bookId"])
+			if err != nil {
+				return nil, err
 			}
 			if raw, ok := args["present"]; !ok || json.Unmarshal(raw, &present) != nil {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid present flag.")
