@@ -2,6 +2,7 @@
 import SpineCropSelection, {
   type CropEdge,
 } from '~/components/Books/SpineCropSelection.vue';
+import SpineSeriesReferenceList from '~/components/Books/SpineSeriesReferenceList.vue';
 import { useArtworkDialogFocus } from '~/composables/useArtworkDialogFocus';
 import { $fetch } from '~/utils/apiFetch';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -723,32 +724,12 @@ defineExpose({
                     >Deselect one to continue.</span
                   >
                 </p>
-                <div class="series-reference-list">
-                  <label
-                    v-for="item in seriesSpines"
-                    :key="item.bookId"
-                    class="series-reference"
-                    :title="item.title"
-                  >
-                    <img
-                      :src="`/api/books/${encodeURIComponent(item.bookId)}/spine?v=${encodeURIComponent(item.revision)}`"
-                      alt=""
-                      loading="lazy"
-                    />
-                    <input
-                      v-model="selectedSeriesIds"
-                      type="checkbox"
-                      :value="item.bookId"
-                      :aria-label="`Use ${item.title} as a series reference`"
-                      :disabled="
-                        disabled ||
-                        busy ||
-                        (!selectedSeriesIds.includes(item.bookId) &&
-                          selectedSeriesIds.length >= seriesSelectionLimit)
-                      "
-                    />
-                  </label>
-                </div>
+                <SpineSeriesReferenceList
+                  v-model="selectedSeriesIds"
+                  :items="seriesSpines"
+                  :limit="seriesSelectionLimit"
+                  :disabled="disabled || busy"
+                />
                 <button
                   type="button"
                   class="reference-retry"
@@ -1143,27 +1124,6 @@ defineExpose({
 }
 .series-references p {
   opacity: 0.75;
-}
-.series-reference-list {
-  display: flex;
-  max-width: 100%;
-  overflow-x: auto;
-  gap: 8px;
-  padding: 2px 2px 5px;
-}
-.series-reference {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-}
-.series-reference img {
-  width: 36px;
-  height: 90px;
-  object-fit: contain;
-  background: var(--bg-color);
 }
 .reference-retry {
   text-decoration: underline;
