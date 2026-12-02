@@ -736,7 +736,7 @@ func (r *calibreReader) getLanguages(ctx context.Context) ([]calibreLanguageRow,
 	return out, rows.Err()
 }
 
-func (r *calibreReader) getFormatFiles(ctx context.Context, bookList []calibreBookRow, scanDiskFallback bool) ([]calibreFormatFile, error) {
+func (r *calibreReader) getFormatFiles(ctx context.Context, bookList []calibreBookRow) []calibreFormatFile {
 	out := make([]calibreFormatFile, 0)
 
 	// 1. Best-effort DB-derived mapping (books_data_link + data)
@@ -785,8 +785,8 @@ func (r *calibreReader) getFormatFiles(ctx context.Context, bookList []calibreBo
 		}
 	}
 
-	if len(out) > 0 || !scanDiskFallback {
-		return out, nil
+	if len(out) > 0 {
+		return out
 	}
 
 	// 2. Disk fallback scan
@@ -822,7 +822,7 @@ func (r *calibreReader) getFormatFiles(ctx context.Context, bookList []calibreBo
 			})
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (r *calibreReader) getSnapshot(ctx context.Context) (*calibreSnapshot, error) {
@@ -874,10 +874,7 @@ func (r *calibreReader) getSnapshot(ctx context.Context) (*calibreSnapshot, erro
 	if err != nil {
 		return nil, err
 	}
-	files, err := r.getFormatFiles(ctx, bookList, true)
-	if err != nil {
-		return nil, err
-	}
+	files := r.getFormatFiles(ctx, bookList)
 	return &calibreSnapshot{
 		Books:          bookList,
 		Authors:        authorList,
