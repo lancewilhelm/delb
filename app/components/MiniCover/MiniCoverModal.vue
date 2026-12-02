@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loadImage, sampleImagePixels } from '~/utils/browserImage';
 import SpineCropSelection, {
   type CropEdge,
 } from '~/components/Books/SpineCropSelection.vue';
@@ -587,51 +588,18 @@ function clearSessionAssets() {
   instructions.value = '';
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Image failed to load'));
-    img.src = src;
-  });
-}
-
-function sampleCoverPixels(img: HTMLImageElement): Uint8ClampedArray | null {
-  try {
-    const c = document.createElement('canvas');
-    c.width = 36;
-    c.height = 54;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, c.width, c.height);
-    return ctx.getImageData(0, 0, c.width, c.height).data;
-  } catch {
-    return null;
-  }
-}
-
 function sampleImagePixelsForDetection(
   img: HTMLImageElement,
 ): { pixels: Uint8ClampedArray; width: number; height: number } | null {
-  try {
-    const maxDim = 240;
-    const scale = Math.min(
-      1,
-      maxDim / Math.max(img.naturalWidth, img.naturalHeight),
-    );
-    const w = Math.max(1, Math.round(img.naturalWidth * scale));
-    const h = Math.max(1, Math.round(img.naturalHeight * scale));
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, w, h);
-    return { pixels: ctx.getImageData(0, 0, w, h).data, width: w, height: h };
-  } catch {
-    return null;
-  }
+  const maxDimension = 240;
+  const scale = Math.min(
+    1,
+    maxDimension / Math.max(img.naturalWidth, img.naturalHeight),
+  );
+  const width = Math.max(1, Math.round(img.naturalWidth * scale));
+  const height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const pixels = sampleImagePixels(img, width, height);
+  return pixels ? { pixels, width, height } : null;
 }
 
 function applyRecommendedFit() {
@@ -809,7 +777,7 @@ async function loadAll(bookId: string) {
           width: img.naturalWidth,
           height: img.naturalHeight,
         };
-        const px = sampleCoverPixels(img);
+        const px = sampleImagePixels(img);
         palette.value = px ? paletteFromPixels(px) : paletteFromHex(null);
       } catch {
         if (token !== loadToken) return;
