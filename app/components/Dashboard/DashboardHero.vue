@@ -69,6 +69,8 @@ const props = defineProps<{
   /** Pile, Wall, or Shelf, from the reader's dashboard settings. */
   libraryArt: LibraryArtStyle;
   readingBackdropOpacity?: number;
+  /** Wait for the first overview request before drawing Wall art. */
+  wallPending?: boolean;
   /** Whether the wall drifts (Appearance → Dashboard). */
   wallMotion: WallMotion;
   /** Drift speed level, 1–10. */
@@ -108,6 +110,7 @@ const backdropOpacity = computed(
 // A pile or a shelf looks natural at any size; the wall switches layout for
 // small libraries.
 const mode = computed(() => {
+  if (props.libraryArt === 'wall' && props.wallPending) return 'wall-pending';
   if (!props.counts) return props.libraryArt;
   if (props.libraryArt === 'pile' && props.recent.length) return 'pile';
   if (props.libraryArt === 'shelf' && previewTotal.value) return 'shelf';
@@ -158,29 +161,47 @@ const drift = useWallDrift({
 const wallRows = computed(() =>
   drift.active.value ? 7 : mode.value === 'wall-small' ? 4 : 5,
 );
-const wall = computed(() => {
+type WallLayout = {
+  cols: number;
+  firstRow: number;
+  books: DashboardBook[];
+  slots: { key: string; index: number; book: DashboardBook }[];
+};
+const wall = computed<WallLayout>((previous) => {
   const small = mode.value === 'wall-small';
   const cols = wallCols.value;
-  const start = drift.active.value ? drift.rowStart.value : 0;
-  const slots: { key: string; book: DashboardBook }[] = [];
-  // While the dashboard loads, the preferred art mode applies before any
-  // covers arrive; an empty wall has nothing to repeat.
-  if (!props.recent.length) return { cols, slots };
-  for (let r = 0; r < wallRows.value; r++) {
-    const row = start + r;
+  const firstRow = drift.active.value ? drift.rowStart.value : 0;
+  const books = props.recent;
+  const slots: WallLayout['slots'] = [];
+  if (!books.length) return { cols, firstRow, books, slots };
+
+  // Keep the same books in mounted rows when a page extends the sequence.
+  const retainedSlots =
+    !small &&
+    previous?.cols === cols &&
+    previous.firstRow <= firstRow &&
+    (previous.books === books ||
+      previous.books.every((book, index) => book.id === books[index]?.id))
+      ? previous.slots.slice((firstRow - previous.firstRow) * cols)
+      : [];
+  let nextIndex = wallBookIndex(
+    firstRow,
+    0,
+    cols,
+    books.length,
+    small,
+    wallStart.value,
+  );
+  for (let row = firstRow; row < firstRow + wallRows.value; row++) {
     for (let col = 0; col < cols; col++) {
-      const index = wallBookIndex(
-        row,
-        col,
-        cols,
-        props.recent.length,
-        small,
-        wallStart.value,
-      );
-      slots.push({ key: `${row}:${col}`, book: props.recent[index]! });
+      const index = small
+        ? wallBookIndex(row, col, cols, books.length, true, wallStart.value)
+        : (retainedSlots[slots.length]?.index ?? nextIndex);
+      slots.push({ key: `${row}:${col}`, index, book: books[index]! });
+      nextIndex = (index + 1) % books.length;
     }
   }
-  return { cols, slots };
+  return { cols, firstRow, books, slots };
 });
 
 // Ask for the next page of covers about three rows before the drift needs it.
@@ -414,7 +435,7 @@ function count(value: number | null) {
         </div>
         <!-- An empty library: faint outlines where the first books will land. -->
         <svg
-          v-else
+          v-else-if="mode === 'empty'"
           class="hero-ghost-pile"
           viewBox="0 0 560 340"
           preserveAspectRatio="xMidYMid meet"

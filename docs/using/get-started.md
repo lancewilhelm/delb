@@ -31,7 +31,7 @@ The **Library | Reading** toggle at the top chooses which view leads. The two vi
 
 Below that, **Your reading** has a card for Reading, To be read, and Finished. To be read opens your ranked queue; the others open the Books view filtered to that status. Find DNF and No status books with the Books view's status filter. **Your shelves** shows your first three shelves and a **New shelf** card; select **Show all … shelves** to see the rest.
 
-The **⋯** menu in the Library view changes its art: Pile, Wall, or Shelf. Each card's **⋯** menu changes its card art: Collage, Fan, Stack, Shelf, Pile, or Wall. The Wall starts at a random cover from your recent books each time you open the dashboard. **Wall motion** in **Appearance → Dashboard** can make the Wall drift upward through more of your covers. Shelf stands the books' spines in a row. Turn on **Spine art only** to show only books that have spine art.
+The **⋯** menu in the Library view changes its art: Pile, Wall, or Shelf. Each card's **⋯** menu changes its card art: Collage, Fan, Stack, Shelf, Pile, or Wall. The Wall starts at a random cover from your recent books each time you open the dashboard. **Wall motion** in **Appearance → Dashboard** makes new covers drift in from below. Shelf stands the books' spines in a row. Turn on **Spine art only** to show only books that have spine art.
 
 Use **Settings → Appearance → Dashboard → Reading backdrop** to adjust the art behind books in progress on wide screens. Set it to **0%** for a clear background.
 

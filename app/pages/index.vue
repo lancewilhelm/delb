@@ -58,6 +58,7 @@ const shelves = ref<DashboardShelfSummary[] | null>(
   readShelvesCache(user.value?.id),
 );
 const loading = ref(!overview.value);
+const wallPending = ref(true);
 const errorMessage = ref('');
 const shelvesFailed = ref(false);
 let requestNumber = 0;
@@ -90,7 +91,10 @@ async function loadOverview() {
     if (request !== requestNumber) return;
     errorMessage.value = 'Could not load your dashboard. Please try again.';
   } finally {
-    if (request === requestNumber) loading.value = false;
+    if (request === requestNumber) {
+      loading.value = false;
+      wallPending.value = false;
+    }
   }
 }
 
@@ -505,6 +509,7 @@ onBeforeUnmount(() => {
           :shelf-spines-only="dashboardSettings.shelfSpinesOnly"
           :library-art="dashboardSettings.libraryArt"
           :reading-backdrop-opacity="dashboardSettings.readingBackdropOpacity"
+          :wall-pending="wallPending"
           :wall-motion="dashboardSettings.wallMotion"
           :wall-drift-speed="dashboardSettings.wallDriftSpeed"
           @set-view="setView"
