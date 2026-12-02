@@ -398,11 +398,13 @@ function parseIncoming(details: unknown): { title: string; author: string } {
   };
 }
 
-async function uploadAnyway() {
+async function uploadReviewedFile(action: 'add' | 'replace') {
   const review = duplicateReview.value;
   if (!review || review.kind !== 'upload') return;
-  const file = review?.file;
-  if (!review || !file || uploading.value) return;
+  const file = review.file;
+  const replaceBookId =
+    action === 'replace' ? selectedDuplicateBookId.value.trim() : undefined;
+  if (!file || replaceBookId === '' || uploading.value) return;
 
   uploading.value = true;
   errorMessage.value = null;
@@ -412,6 +414,8 @@ async function uploadAnyway() {
     const form = new FormData();
     form.append('file', file);
     form.append('allowDuplicate', '1');
+    if (replaceBookId !== undefined)
+      form.append('replaceBookId', replaceBookId);
 
     const res = await $fetch<{
       success: boolean;
@@ -486,73 +490,12 @@ function cancelDuplicate() {
   }
 }
 
-async function replaceSelected() {
-  const review = duplicateReview.value;
-  if (!review || review.kind !== 'upload') return;
-
-  const file = review.file;
-  const replaceBookId = selectedDuplicateBookId.value.trim();
-  if (!file || !replaceBookId || uploading.value) return;
-
-  uploading.value = true;
-  errorMessage.value = null;
-  let continueQueue = false;
-
-  try {
-    const form = new FormData();
-    form.append('file', file);
-    form.append('allowDuplicate', '1');
-    form.append('replaceBookId', replaceBookId);
-
-    const res = await $fetch<{
-      success: boolean;
-      data?: {
-        results?: Array<{ success: boolean; error?: string; code?: string }>;
-      };
-    }>('/api/books/upload', { method: 'POST', body: form });
-
-    const failed = (res?.data?.results ?? []).find((r) => !r.success);
-    if (failed) {
-      errorMessage.value = failed.error || 'Upload failed';
-      return;
-    }
-
-    files.value = files.value.filter((f) => f !== file);
-
-    duplicateReviewOpen.value = false;
-    duplicateReview.value = null;
-    selectedDuplicateBookId.value = '';
-
-    emit('added');
-    emit('book-uploaded');
-
-    continueQueue = files.value.length > 0;
-
-    if (!continueQueue) {
-      close();
-    }
-  } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Upload failed';
-  } finally {
-    uploading.value = false;
-  }
-
-  if (continueQueue) {
-    await uploadBooks();
-  }
+function replaceSelected() {
+  return uploadReviewedFile('replace');
 }
 
-async function proceedWithDuplicate() {
-  const review = duplicateReview.value;
-  if (!review) return;
-  if (review.kind === 'upload') {
-    await uploadAnyway();
-  }
+function proceedWithDuplicate() {
+  return uploadReviewedFile('add');
 }
 
 // -------------------- Metadata flow --------------------
