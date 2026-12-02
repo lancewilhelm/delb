@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strings"
 
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 )
 
@@ -95,7 +95,7 @@ func FindSeriesSpines(ctx context.Context, db *sql.DB, userID, bookID string, se
 	args := []any{userID, seriesID.String, bookID}
 	whereExtra := ""
 	if includeImages {
-		ph := strings.TrimRight(strings.Repeat("?,", len(selected)), ",")
+		ph := sqlutil.Placeholders(len(selected))
 		whereExtra = " AND b.id IN (" + ph + ")"
 		for _, sel := range selected {
 			args = append(args, sel.BookID)

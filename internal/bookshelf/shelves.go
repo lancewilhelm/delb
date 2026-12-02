@@ -17,6 +17,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 )
@@ -1010,7 +1011,7 @@ func (s *Service) ChangeShelfBooks(
 			SELECT b.id
 			FROM books b
 			INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-			WHERE b.id IN (`+makePlaceholders(len(chunk))+`)
+			WHERE b.id IN (`+sqlutil.Placeholders(len(chunk))+`)
 		`, args...)
 		if err != nil {
 			return nil, err
@@ -1107,7 +1108,7 @@ func (s *Service) ChangeShelfBooks(
 			}
 			if _, err := tx.ExecContext(ctx, `
 				DELETE FROM personal_shelf_books
-				WHERE shelf_id = ? AND book_id IN (`+makePlaceholders(len(chunk))+`)
+				WHERE shelf_id = ? AND book_id IN (`+sqlutil.Placeholders(len(chunk))+`)
 			`, args...); err != nil {
 				return nil, err
 			}
@@ -1264,13 +1265,6 @@ func (s *Service) handleGetBookShelves(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Vary", "Cookie")
 	httpapi.WriteJSON(w, http.StatusOK, out)
-}
-
-func makePlaceholders(n int) string {
-	if n <= 0 {
-		return ""
-	}
-	return strings.TrimRight(strings.Repeat("?,", n), ",")
 }
 
 // EnsureNamedShelf returns the ID of the user's personal shelf with this name,

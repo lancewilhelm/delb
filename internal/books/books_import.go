@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
@@ -437,7 +438,7 @@ func LoadExistingReading(ctx context.Context, q library.Queryable, userID string
 		for _, id := range chunk {
 			args = append(args, id)
 		}
-		ph := makePlaceholders(len(chunk))
+		ph := sqlutil.Placeholders(len(chunk))
 
 		rows, err := q.QueryContext(ctx, `
 			SELECT book_id, status, started_at, finished_at, dnf_at, tbr_rank
@@ -571,7 +572,7 @@ func ApplyImportedReading(ctx context.Context, db *sql.DB, userID string, items 
 		rows, err := tx.QueryContext(ctx, `
 			SELECT b.id, b.pages FROM books b
 			INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-			WHERE b.id IN (`+makePlaceholders(len(chunk))+`)
+			WHERE b.id IN (`+sqlutil.Placeholders(len(chunk))+`)
 		`, args...)
 		if err != nil {
 			return result, err

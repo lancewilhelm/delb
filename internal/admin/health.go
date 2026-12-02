@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lancewilhelm/delb/internal/books"
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/storage"
 )
@@ -124,13 +125,6 @@ func existsFile(absPath string) bool {
 func existsDir(absPath string) bool {
 	st, err := os.Stat(absPath)
 	return err == nil && st.IsDir()
-}
-
-func makePlaceholders(n int) string {
-	if n <= 0 {
-		return ""
-	}
-	return strings.TrimRight(strings.Repeat("?,", n), ",")
 }
 
 // POST /api/settings/admin/health
@@ -382,7 +376,7 @@ func (s *Service) runDeepHealthChecks(
 					SELECT ba.book_id, a.name
 					FROM book_authors ba
 					INNER JOIN authors a ON a.id = ba.author_id
-					WHERE ba.book_id IN (`+makePlaceholders(len(args))+`)
+					WHERE ba.book_id IN (`+sqlutil.Placeholders(len(args))+`)
 					ORDER BY COALESCE(ba.position, 999) ASC, a.name ASC
 				`, args...)
 				if err != nil {
@@ -503,7 +497,7 @@ func (s *Service) runDeepHealthChecks(
 			for id := range sampleIDSet {
 				args = append(args, id)
 			}
-			ph := makePlaceholders(len(args))
+			ph := sqlutil.Placeholders(len(args))
 
 			ownerByBookID := make(map[string]map[string]any)
 			oRows, err := s.db.QueryContext(ctx, `

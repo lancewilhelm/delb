@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/lancewilhelm/delb/internal/books"
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 )
@@ -87,7 +88,7 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 		}
 		var orParts []string
 		if len(statusVals) > 0 {
-			orParts = append(orParts, "ubs.status IN ("+makePlaceholders(len(statusVals))+")")
+			orParts = append(orParts, "ubs.status IN ("+sqlutil.Placeholders(len(statusVals))+")")
 			for _, st := range statusVals {
 				args = append(args, st)
 			}
@@ -755,13 +756,6 @@ func (s *Service) logReadingProgress(ctx context.Context, actor *Actor, bookID s
 			return authorizeWrite(ctx, tx, actor, "personal")
 		},
 	)
-}
-
-func makePlaceholders(n int) string {
-	if n <= 0 {
-		return ""
-	}
-	return strings.TrimRight(strings.Repeat("?,", n), ",")
 }
 
 func nullStringPtr(v sql.NullString) *string {
