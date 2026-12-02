@@ -37,6 +37,12 @@ import {
   type BookEditorLeavePrompt,
 } from '~/utils/bookEditorDirty';
 import {
+  mapHardcoverResult,
+  type GoogleBookItem,
+  type GoogleBooksSearchResponse,
+  type HardcoverSearchResponse,
+} from '~/utils/bookMetadata';
+import {
   extractFetchErrorMessage,
   readResponseError,
 } from '~/utils/responseError';
@@ -54,35 +60,6 @@ const props = withDefaults(
     bookId: null,
   },
 );
-
-interface GoogleBookVolumeInfo {
-  title?: string;
-  authors?: string[];
-  publisher?: string;
-  publishedDate?: string;
-  description?: string;
-  industryIdentifiers?: Array<{
-    type: string;
-    identifier: string;
-  }>;
-  pageCount?: number;
-  categories?: string[];
-
-  // Not a standard Google Books field, but if present from other sources/mapping, we can import it.
-  series?: string;
-  seriesIndex?: number;
-
-  imageLinks?: {
-    smallThumbnail?: string;
-    thumbnail?: string;
-  };
-  language?: string;
-}
-
-interface GoogleBookItem {
-  id: string;
-  volumeInfo: GoogleBookVolumeInfo;
-}
 
 interface ImportFields {
   title: boolean;
@@ -210,12 +187,6 @@ type BookGetResponse = {
     book?: Book;
     authors?: { id: string; name: string; position?: number | null }[];
   };
-};
-
-type GoogleBooksSearchResponse = {
-  kind: string;
-  totalItems: number;
-  items?: GoogleBookItem[];
 };
 
 type NameSearchResponse = {
@@ -1671,96 +1642,22 @@ async function handleAutoFetchMetadata() {
     let item: GoogleBookItem | null = null;
 
     if (provider === 'hardcover') {
-      // Use the same server endpoint shape as the modal, then map into a Google-like item.
-      const resp = await $fetch<{
-        success: boolean;
-        data?: {
-          results: Array<{
-            id: number | string | null;
-            title: string;
-            authors: string[];
-            cover: string | null;
-            description: string;
-            hardcover_slug: string;
-            genres?: string[];
-            identifiers?: Array<{ type: 'hardcover'; value: string }>;
-            published?: string | null;
-            pages?: number | null;
-            series?: string | null;
-            seriesIndex?: number | null;
-            publisher?: string | null;
-            language?: string | null;
-          }>;
-        };
-        message?: string;
-      }>('/api/books/metadata/hardcover/search', {
-        method: 'GET',
-        params: { q },
-      });
+      const resp = await $fetch<HardcoverSearchResponse>(
+        '/api/books/metadata/hardcover/search',
+        {
+          method: 'GET',
+          params: { q },
+        },
+      );
 
       const top = resp?.data?.results?.[0];
       if (!top) {
         throw new Error('No results found.');
       }
 
-      // Inline mapping (kept minimal/specific to current server response)
-      const categories = Array.isArray(top.genres) ? top.genres : undefined;
-      const industryIdentifiers = Array.isArray(top.identifiers)
-        ? top.identifiers
-            .map((x) => {
-              if (!x || x.type !== 'hardcover') return null;
-              const v = normalizeIdentifierValue(x.value ?? '', x.type);
-              if (!v) return null;
-              return { type: 'HARDCOVER', identifier: v };
-            })
-            .filter(
-              (x): x is { type: string; identifier: string } => x !== null,
-            )
-        : undefined;
-
-      item = {
-        id: String(top.id ?? ''),
-        volumeInfo: {
-          title: top.title || undefined,
-          authors: Array.isArray(top.authors) ? top.authors : undefined,
-          publisher:
-            typeof top.publisher === 'string' && top.publisher.trim()
-              ? top.publisher.trim()
-              : undefined,
-          publishedDate:
-            typeof top.published === 'string' && top.published.trim()
-              ? top.published.trim()
-              : undefined,
-          description: top.description || undefined,
-          industryIdentifiers:
-            industryIdentifiers && industryIdentifiers.length
-              ? industryIdentifiers
-              : undefined,
-          categories: categories && categories.length ? categories : undefined,
-          series:
-            typeof top.series === 'string' && top.series.trim()
-              ? top.series.trim()
-              : undefined,
-          seriesIndex:
-            typeof top.seriesIndex === 'number' &&
-            !Number.isNaN(top.seriesIndex)
-              ? top.seriesIndex
-              : undefined,
-          pageCount:
-            typeof top.pages === 'number' && !Number.isNaN(top.pages)
-              ? top.pages
-              : undefined,
-          imageLinks: top.cover
-            ? {
-                thumbnail: top.cover,
-              }
-            : undefined,
-          language:
-            typeof top.language === 'string' && top.language.trim()
-              ? top.language.trim()
-              : undefined,
-        },
-      };
+      item = mapHardcoverResult(top, (value) =>
+        normalizeIdentifierValue(value ?? '', 'hardcover'),
+      );
     } else {
       // Default: Google Books
       const response = await $fetch<GoogleBooksSearchResponse>(

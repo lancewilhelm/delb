@@ -2,45 +2,16 @@
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
+import {
+  mapHardcoverResult,
+  type GoogleBookItem,
+  type GoogleBooksSearchResponse,
+  type HardcoverSearchResponse,
+} from '~/utils/bookMetadata';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import { computed, reactive, ref, watch } from 'vue';
 import BookCover from '~/components/BookCover.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
-interface GoogleBookVolumeInfo {
-  title?: string;
-  authors?: string[];
-  publisher?: string;
-  publishedDate?: string;
-  description?: string;
-  industryIdentifiers?: Array<{
-    type: string;
-    identifier: string;
-  }>;
-  pageCount?: number;
-  categories?: string[];
-
-  // Not a standard Google Books field, but if present from other sources/mapping, we can import it.
-  series?: string;
-  seriesIndex?: number;
-
-  imageLinks?: {
-    smallThumbnail?: string;
-    thumbnail?: string;
-  };
-  language?: string;
-}
-
-interface GoogleBookItem {
-  id: string;
-  volumeInfo: GoogleBookVolumeInfo;
-}
-
-interface GoogleBooksResponse {
-  kind: string;
-  totalItems: number;
-  items?: GoogleBookItem[];
-}
-
 type MetadataProviderKey = 'googleBooks' | 'hardcover';
 
 type SearchResultSource = MetadataProviderKey;
@@ -56,154 +27,13 @@ type SearchResult = {
   publishedDate?: string;
   description?: string;
   language?: string;
-
-  /**
-   * Used as the "Tags" import source in the UI.
-   * For Hardcover, this is mapped from Hardcover `genres` (not `tags`).
-   * For Google Books, this is mapped from Google Books `categories`.
-   */
   categories?: string[];
-
   industryIdentifiers?: Array<{ type: string; identifier: string }>;
   imageUrl?: string;
 
   // passthrough so existing import flow keeps working
   googleItem?: GoogleBookItem;
 };
-
-// Hardcover API response (server proxy)
-type HardcoverSearchResponse = {
-  success: boolean;
-  data?: {
-    query: string;
-    results: Array<{
-      id: number | string | null;
-      title: string;
-      authors: string[];
-      cover: string | null;
-      description: string;
-      hardcover_slug: string;
-
-      /**
-       * We want "genres" (canonical) not "tags" (subjective).
-       * Server returns `genres` as string[].
-       */
-      genres?: string[];
-
-      /**
-       * Only identifier we import from Hardcover:
-       * - type: "hardcover"
-       * - value: Hardcover book id
-       */
-      identifiers?: Array<{ type: 'hardcover'; value: string }>;
-
-      published?: string | null; // date-only if possible
-      pages?: number | null;
-
-      series?: string | null;
-      seriesIndex?: number | null;
-
-      // May be present in some Hardcover shapes / future query expansions
-      publisher?: string | null;
-      language?: string | null;
-    }>;
-  };
-  message?: string;
-};
-
-function normalizeIdentifierValue(input: string): string {
-  // keep lean: trim and strip spaces/hyphens for identifier values if user pasted formatted
-  const v = (input ?? '').toString().trim();
-  return v.replace(/[\s-]+/g, '');
-}
-
-function hardcoverIdentifierToGoogleIndustryIdentifiers(
-  ids: Array<{ type: 'hardcover'; value: string }> | undefined,
-): Array<{ type: string; identifier: string }> {
-  const safe = Array.isArray(ids) ? ids : [];
-  const mapped = safe
-    .map((x) => {
-      if (!x || typeof x !== 'object') return null;
-      if (x.type !== 'hardcover') return null;
-
-      const v =
-        'value' in x && typeof x.value === 'string'
-          ? normalizeIdentifierValue(x.value)
-          : '';
-
-      if (!v) return null;
-
-      return {
-        type: 'HARDCOVER',
-        identifier: v,
-      };
-    })
-    .filter((x): x is { type: string; identifier: string } => x !== null);
-
-  return mapped;
-}
-
-function hardcoverResultToGoogleLikeItem(
-  r: NonNullable<HardcoverSearchResponse['data']>['results'][number],
-): GoogleBookItem {
-  // Use Hardcover `genres` as Delb tags source (not Hardcover `tags`)
-  const categories = Array.isArray(r.genres) ? r.genres : undefined;
-
-  // Only import Hardcover id as an identifier (type=HARDCOVER, value=<id>)
-  const industryIdentifiers = hardcoverIdentifierToGoogleIndustryIdentifiers(
-    r.identifiers,
-  );
-
-  const publishedDate =
-    typeof r.published === 'string' && r.published.trim()
-      ? r.published.trim()
-      : undefined;
-
-  return {
-    id: String(r.id ?? ''),
-    volumeInfo: {
-      title: r.title || undefined,
-      authors: Array.isArray(r.authors) ? r.authors : undefined,
-      publisher:
-        typeof r.publisher === 'string' && r.publisher.trim()
-          ? r.publisher.trim()
-          : undefined,
-      publishedDate,
-      description: r.description || undefined,
-      industryIdentifiers: industryIdentifiers.length
-        ? industryIdentifiers
-        : undefined,
-      categories: categories && categories.length ? categories : undefined,
-
-      // Not standard Google fields, but we support importing them
-      series:
-        typeof r.series === 'string' && r.series.trim()
-          ? r.series.trim()
-          : undefined,
-      seriesIndex:
-        typeof r.seriesIndex === 'number' && !Number.isNaN(r.seriesIndex)
-          ? r.seriesIndex
-          : undefined,
-
-      // Pages support: map Hardcover pages -> Google pageCount (so importer can reuse it)
-      pageCount:
-        typeof r.pages === 'number' && !Number.isNaN(r.pages)
-          ? r.pages
-          : undefined,
-
-      imageLinks: r.cover
-        ? {
-            thumbnail: r.cover,
-          }
-        : undefined,
-
-      language:
-        typeof r.language === 'string' && r.language.trim()
-          ? r.language.trim()
-          : undefined,
-    },
-  };
-}
 
 // Track which fields to import for each result
 interface ImportFields {
@@ -447,7 +277,7 @@ async function performSearch() {
 }
 
 async function searchGoogleBooks(q: string): Promise<SearchResult[]> {
-  const response = await $fetch<GoogleBooksResponse>(
+  const response = await $fetch<GoogleBooksSearchResponse>(
     '/api/books/metadata/search',
     {
       method: 'GET',
@@ -488,29 +318,17 @@ async function searchHardcover(q: string): Promise<SearchResult[]> {
   return items
     .filter((x) => x && x.id !== null)
     .map((x) => {
-      const googleLike = hardcoverResultToGoogleLikeItem(x);
+      const googleLike = mapHardcoverResult(x, (value) =>
+        typeof value === 'string' ? value.trim().replace(/[\s-]+/g, '') : '',
+      );
       return {
         source: 'hardcover',
         id: String(x.id),
         title: x.title,
         authors: x.authors,
-        publisher:
-          typeof x.publisher === 'string' && x.publisher.trim()
-            ? x.publisher.trim()
-            : undefined,
-        publishedDate:
-          typeof x.published === 'string' && x.published.trim()
-            ? x.published.trim()
-            : undefined,
+        publisher: googleLike.volumeInfo.publisher,
+        publishedDate: googleLike.volumeInfo.publishedDate,
         description: x.description,
-        language:
-          typeof x.language === 'string' && x.language.trim()
-            ? x.language.trim()
-            : undefined,
-        categories: Array.isArray(x.genres) ? x.genres : undefined,
-        industryIdentifiers: hardcoverIdentifierToGoogleIndustryIdentifiers(
-          x.identifiers,
-        ),
         imageUrl: x.cover ?? undefined,
         googleItem: googleLike,
       };
