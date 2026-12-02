@@ -2,14 +2,7 @@
 import { useBookPaging } from '~/composables/useBookPaging';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import BookThumbnail from '~/components/BookThumbnail.vue';
 import type { BookViewBook } from '~/utils/bookFields';
 import {
@@ -80,12 +73,10 @@ const {
   contentRef,
   containerSize,
   scrollTop,
-  updateContainerSize,
   onScroll,
   resetScroll,
   isNearBottom,
-  startObserving,
-  stopObserving,
+  trackLayout,
 } = useBookViewViewport(() => maybeLoadMoreNearBottom());
 const sentinelRef = ref<HTMLElement | null>(null);
 const measuredRowHeight = ref<number | null>(null);
@@ -93,8 +84,6 @@ const rowSizerRef = ref<HTMLElement | null>(null);
 
 let measureRaf: number | null = null;
 let measureTimer: number | null = null;
-
-const layoutKey = ref<string | null>(null);
 
 const rowSizerBook: Book = {
   id: '__row-sizer__',
@@ -333,38 +322,13 @@ const gridOffsetStyle = computed<Record<string, string>>(() => ({
   transform: `translateY(${gridMetrics.value.offsetY}px)`,
 }));
 
-// If layout changes (columns/height), restart paging to avoid mixed chunk sizes
-watch(
-  [() => gridColumns.value, () => containerSize.value.height],
-  async ([cols, height]) => {
-    if (!scrollContainerRef.value) return;
-    if (!books.value.length) return;
-
-    const key = `${cols}x${height}`;
-    if (layoutKey.value === key) return;
-    layoutKey.value = key;
-
-    await loadFirstPage(true);
-  },
-  { flush: 'post' },
-);
-
-onMounted(async () => {
-  await nextTick();
-  updateContainerSize();
-  onScroll();
-
-  const initialKey = `${gridColumns.value}x${containerSize.value.height}`;
-  layoutKey.value = initialKey;
-
-  startObserving();
-
-  await loadFirstPage();
+trackLayout({
+  dimension: () => gridColumns.value,
+  hasBooks: () => books.value.length > 0,
+  loadFirstPage,
 });
 
 onBeforeUnmount(() => {
-  stopObserving();
-
   if (measureTimer !== null) {
     window.clearTimeout(measureTimer);
     measureTimer = null;
