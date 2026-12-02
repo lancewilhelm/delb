@@ -16,7 +16,7 @@ import {
   infiniteBookViewDefaults,
   type InfiniteBookViewProps,
 } from './infiniteBookViewProps';
-import { measureBookView } from './measureBookView';
+import { useBookViewViewport } from './useBookViewViewport';
 defineOptions({ name: 'BooksInfiniteGrid' });
 
 type Book = BookViewBook;
@@ -75,18 +75,23 @@ function clampInt(
   return Math.max(opts.min, Math.min(opts.max, Math.trunc(n)));
 }
 
-const scrollContainerRef = ref<HTMLElement | null>(null);
-const contentRef = ref<HTMLElement | null>(null);
+const {
+  scrollContainerRef,
+  contentRef,
+  containerSize,
+  scrollTop,
+  updateContainerSize,
+  onScroll,
+  startObserving,
+  stopObserving,
+} = useBookViewViewport(maybeLoadMoreNearBottom);
 const sentinelRef = ref<HTMLElement | null>(null);
-const scrollTop = ref(0);
-const containerSize = ref({ width: 0, height: 0 });
 const measuredRowHeight = ref<number | null>(null);
 const rowSizerRef = ref<HTMLElement | null>(null);
 
 let measureRaf: number | null = null;
 let measureTimer: number | null = null;
 
-let resizeObserver: ResizeObserver | null = null;
 const layoutKey = ref<string | null>(null);
 
 const rowSizerBook: Book = {
@@ -135,19 +140,6 @@ function scheduleRowHeightMeasure(opts: { debounceMs?: number } = {}) {
   }
 
   schedule();
-}
-
-function updateContainerSize() {
-  const container = scrollContainerRef.value;
-  if (!container) return;
-  containerSize.value = measureBookView(container, contentRef.value);
-}
-
-function onScroll() {
-  const container = scrollContainerRef.value;
-  if (!container) return;
-  scrollTop.value = container.scrollTop;
-  maybeLoadMoreNearBottom();
 }
 
 const {
@@ -383,23 +375,13 @@ onMounted(async () => {
   const initialKey = `${gridColumns.value}x${containerSize.value.height}`;
   layoutKey.value = initialKey;
 
-  if (scrollContainerRef.value && typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => {
-      updateContainerSize();
-    });
-    resizeObserver.observe(scrollContainerRef.value);
-  }
-
-  window.addEventListener('resize', updateContainerSize);
+  startObserving();
 
   await loadFirstPage();
 });
 
 onBeforeUnmount(() => {
-  if (resizeObserver) {
-    resizeObserver.disconnect();
-    resizeObserver = null;
-  }
+  stopObserving();
 
   if (measureTimer !== null) {
     window.clearTimeout(measureTimer);
@@ -409,8 +391,6 @@ onBeforeUnmount(() => {
     cancelAnimationFrame(measureRaf);
     measureRaf = null;
   }
-
-  window.removeEventListener('resize', updateContainerSize);
 });
 </script>
 
