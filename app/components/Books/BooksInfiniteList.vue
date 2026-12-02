@@ -2,7 +2,6 @@
 import { useBookPaging } from '~/composables/useBookPaging';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import type { BooksSortKey } from '~/stores/ui';
 import {
   computed,
   nextTick,
@@ -15,61 +14,16 @@ import {
 import BooksListRow from '~/components/Books/BooksListRow.vue';
 import { bookColumnStyle, bookFieldDefinition } from '~/utils/bookFields';
 import { bookListOffsets, bookListWindow } from '~/utils/bookListLayout';
+import {
+  infiniteBookViewDefaults,
+  type InfiniteBookViewProps,
+} from './infiniteBookViewProps';
 defineOptions({ name: 'BooksInfiniteList' });
 
-const props = withDefaults(
-  defineProps<{
-    /**
-     * API endpoint to fetch from.
-     * Must return `{ data: { books: Book[], nextCursor: string | null } }`.
-     *
-     * Examples:
-     * - "/api/books"
-     * - `/api/authors/${id}/books`
-     * - `/api/publishers/${id}/books`
-     */
-    endpoint?: string;
-    emptyMessage?: string;
-    /**
-     * Server-side sort mode.
-     * Defaults should be enforced by the server (date added desc).
-     */
-    sort?: BooksSortKey;
-    /**
-     * Server-side sort direction.
-     * Defaults should be enforced by the server (desc for dateAdded/publishedDate, asc for alphabetical/pages).
-     */
-    sortDir?: 'asc' | 'desc';
-    /**
-     * Prefetch distance for the infinite scroll sentinel.
-     * Default matches our preferred behavior.
-     */
-    rootMargin?: string;
-    /**
-     * Additional buffer rows beyond one viewport.
-     */
-    bufferRows?: number;
-    /**
-     * Show a simple debug line with counts/cursor/limit.
-     */
-    debug?: boolean;
-
-    /**
-     * Enable selection UI controls within the list.
-     */
-    selectionEnabled?: boolean;
-  }>(),
-  {
-    endpoint: '/api/books',
-    emptyMessage: 'No books yet. Use Upload in the header to add one.',
-    sort: 'dateAdded',
-    sortDir: 'desc',
-    rootMargin: '1000px',
-    bufferRows: 4,
-    debug: false,
-    selectionEnabled: true,
-  },
-);
+const props = withDefaults(defineProps<InfiniteBookViewProps>(), {
+  ...infiniteBookViewDefaults,
+  bufferRows: 4,
+});
 
 const emit = defineEmits<{
   (e: 'error', message: string): void;
