@@ -14,6 +14,7 @@ import {
 import SearchBookResult from '~/components/Search/BookResult.vue';
 import SearchDialogFrame from '~/components/Search/DialogFrame.vue';
 import { buildBookCoverUrl } from '~/utils/covers';
+import { scrollSearchOptionIntoView } from '~/utils/searchOptionScroll';
 
 type SearchKind = 'book' | 'author' | 'series' | 'publisher' | 'genre' | 'tag';
 
@@ -126,21 +127,10 @@ function closeModal() {
 }
 
 function scrollToHighlighted() {
-  const container = optionsRef.value;
-  const el = rowRefs.value[highlightedIndex.value];
-  if (!container || !el) return;
-
-  // header = input row (h-12) + padding, mirrors the command palette behavior
-  const headerHeight = 84;
-  const elTop = el.offsetTop;
-  const elBottom = elTop + el.offsetHeight;
-
-  const visibleTop = container.scrollTop + headerHeight;
-  const visibleBottom = container.scrollTop + container.clientHeight;
-
-  if (elTop < visibleTop) container.scrollTop = elTop - headerHeight;
-  else if (elBottom > visibleBottom)
-    container.scrollTop = elBottom - container.clientHeight;
+  scrollSearchOptionIntoView({
+    container: optionsRef.value,
+    option: rowRefs.value[highlightedIndex.value],
+  });
 }
 
 function goToResult(item: GlobalSearchResultItem) {
