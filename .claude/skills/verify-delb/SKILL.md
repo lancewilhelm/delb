@@ -7,7 +7,7 @@ description: Launch a disposable Delb server (Go API plus the embedded Vue web a
 
 Delb's primary surface is the web app at `/`, which `bin/delb` serves together with the JSON API under `/api`. Secondary surfaces are the HTTP API itself and the MCP server for agents (`/api/mcp`). This skill drives the web app. For API-only proof, the suites in `review/*-api.mjs` and `pnpm test:integration` already exist.
 
-All helpers are in `.claude/skills/verify-delb/scripts/`. Run them from inside the Delb checkout that holds your change. Every run has a short name such as `status-fix`. The name decides two paths, both next to your checkout:
+Run the commands in `.claude/skills/verify-delb/scripts/` from inside the Delb checkout that holds your change. Every run has a short name such as `status-fix`. The name decides two paths, both next to your checkout:
 
 - Worktree: `../delb-verify-<name>`. It is disposable, and cleanup removes it.
 - Evidence: `../delb-verify-evidence/<name>/`. It stays after cleanup.
