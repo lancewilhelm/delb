@@ -4,6 +4,7 @@ import test from 'node:test';
 import { compileScript, parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+import * as mouseDismissiblePanel from '../../composables/useMouseDismissiblePanel';
 import {
   createVueTestHost,
   type VueTestNode,
@@ -83,6 +84,7 @@ function mountBookDetail(opts: {
       useRoute: () => ({ params: { id: 'book-1' }, query: {} }),
       useRouter: () => ({ back: () => {} }),
     },
+    '~/composables/useMouseDismissiblePanel': mouseDismissiblePanel,
     '~/composables/useHead': { useHead: () => {} },
     '~/stores/shareCard': {
       useShareCardStore: () => ({ open: () => {}, notifyFinished: () => {} }),

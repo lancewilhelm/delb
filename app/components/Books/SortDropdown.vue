@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useMouseDismissiblePanel } from '~/composables/useMouseDismissiblePanel';
 import { useUiStore, type BooksSortKey } from '~/stores/ui';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 const uiStore = useUiStore();
 type BooksSortOption = {
   id: BooksSortKey;
@@ -43,33 +44,11 @@ function selectBooksSort(sortId: BooksSortOption['id']) {
   closeSortDropdown();
 }
 
-function onSortDocumentPointerDown(e: MouseEvent) {
-  if (!sortOpen.value) return;
-  const target = e.target as Node | null;
-
-  if (
-    (sortPanelRef.value && target && sortPanelRef.value.contains(target)) ||
-    (sortAnchorRef.value && target && sortAnchorRef.value.contains(target))
-  ) {
-    return;
-  }
-
-  closeSortDropdown();
-}
-
-function onSortDocumentKeyDown(e: KeyboardEvent) {
-  if (!sortOpen.value) return;
-  if (e.key === 'Escape') closeSortDropdown();
-}
-
-onMounted(() => {
-  document.addEventListener('mousedown', onSortDocumentPointerDown);
-  document.addEventListener('keydown', onSortDocumentKeyDown);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onSortDocumentPointerDown);
-  document.removeEventListener('keydown', onSortDocumentKeyDown);
+useMouseDismissiblePanel({
+  open: sortOpen,
+  panel: sortPanelRef,
+  anchor: sortAnchorRef,
+  close: closeSortDropdown,
 });
 </script>
 
