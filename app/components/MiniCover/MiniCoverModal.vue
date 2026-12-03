@@ -1045,6 +1045,13 @@ async function onChooseSpineFile(event: Event) {
   }
 }
 
+async function fetchSavedSpineFile(url: string, name: string) {
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  return new File([blob], name, { type: blob.type || 'image/webp' });
+}
+
 async function getReferenceSpineFileForGeneration(): Promise<File | null> {
   if (spineSource.value === 'generated' && generatedSpine.value) {
     return generatedSpine.value.file;
@@ -1052,35 +1059,22 @@ async function getReferenceSpineFileForGeneration(): Promise<File | null> {
   if (spineSource.value === 'uploaded' && uploadedSpine.value) {
     return uploadedSpine.value.file;
   }
-  if (book.value && spineSource.value === 'mini' && miniSpineRevision.value) {
-    try {
-      const res = await fetch(
+  try {
+    if (book.value && spineSource.value === 'mini' && miniSpineRevision.value) {
+      const previous = await fetchSavedSpineFile(
         `/api/books/${encodeURIComponent(book.value.id)}/mini-cover/spine?v=${encodeURIComponent(miniSpineRevision.value)}`,
+        'mini-spine.webp',
       );
-      if (res.ok) {
-        const blob = await res.blob();
-        return new File([blob], 'mini-spine.webp', {
-          type: blob.type || 'image/webp',
-        });
-      }
-    } catch {
-      return null;
+      if (previous) return previous;
     }
-  }
-  if (book.value && bookSpineRevision.value) {
-    try {
-      const res = await fetch(
+    if (book.value && bookSpineRevision.value) {
+      return await fetchSavedSpineFile(
         `/api/books/${encodeURIComponent(book.value.id)}/spine?v=${encodeURIComponent(bookSpineRevision.value)}`,
+        'book-spine.webp',
       );
-      if (res.ok) {
-        const blob = await res.blob();
-        return new File([blob], 'book-spine.webp', {
-          type: blob.type || 'image/webp',
-        });
-      }
-    } catch {
-      return null;
     }
+  } catch {
+    return null;
   }
   return null;
 }
