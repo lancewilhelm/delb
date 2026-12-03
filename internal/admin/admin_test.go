@@ -2,7 +2,6 @@ package admin_test
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"image"
@@ -17,12 +16,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lancewilhelm/delb"
 	"github.com/lancewilhelm/delb/internal/admin"
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/books"
-	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 	_ "modernc.org/sqlite"
 )
 
@@ -37,7 +35,6 @@ type testEnv struct {
 
 func newAdminTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	ctx := context.Background()
 	tmp := t.TempDir()
 	libDir := filepath.Join(tmp, "library")
 	calDir := filepath.Join(tmp, "calibre")
@@ -47,14 +44,7 @@ func newAdminTestEnv(t *testing.T) *testEnv {
 	if err := os.MkdirAll(calDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	opened, err := db.Open(ctx, "file:"+filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = opened.DB.Close() })
-	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	opened := testfixture.OpenMigratedDB(t, tmp)
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authSvc := auth.NewService(auth.ServiceOptions{
 		DB:     opened.DB,
@@ -101,34 +91,8 @@ type testUser struct {
 
 func (e *testEnv) signUp(name, email string) testUser {
 	e.t.Helper()
-	payload, _ := json.Marshal(map[string]any{
-		"name":     name,
-		"email":    email,
-		"password": "super-secret-password-1234",
-	})
-	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/api/auth/sign-up/email", bytes.NewReader(payload))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", e.srv.URL)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		e.t.Fatalf("signup %s: %v", email, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		e.t.Fatalf("signup %s status=%d body=%s", email, resp.StatusCode, string(b))
-	}
-	var out struct {
-		User struct {
-			ID string `json:"id"`
-		} `json:"user"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&out)
-	var cookies []string
-	for _, c := range resp.Cookies() {
-		cookies = append(cookies, c.Name+"="+c.Value)
-	}
-	return testUser{ID: out.User.ID, Email: email, Cookie: strings.Join(cookies, "; ")}
+	id, cookie := testfixture.SignUp(e.t, e.srv.URL, name, email, "super-secret-password-1234")
+	return testUser{ID: id, Email: email, Cookie: cookie}
 }
 
 func (e *testEnv) doJSON(user *testUser, method, path string, body any) (int, map[string]any) {

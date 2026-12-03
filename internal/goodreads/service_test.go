@@ -16,13 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lancewilhelm/delb"
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/bookshelf"
-	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/goodreads"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 type env struct {
@@ -38,17 +37,9 @@ type user struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	ctx := context.Background()
 	tmp := t.TempDir()
 	libDir := filepath.Join(tmp, "library")
-	opened, err := db.Open(ctx, "file:"+filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = opened.DB.Close() })
-	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	opened := testfixture.OpenMigratedDB(t, tmp)
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
 	secret := "goodreads-test-secret-0123456789abcdef0123"
 	authSvc := auth.NewService(auth.ServiceOptions{DB: opened.DB, Secret: secret, Logger: discard})
@@ -68,30 +59,8 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) signUp(email string) user {
 	e.t.Helper()
-	b, _ := json.Marshal(map[string]any{"name": "Reader", "email": email, "password": "secret-password-12345"})
-	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/api/auth/sign-up/email", bytes.NewReader(b))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", e.srv.URL)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		raw, _ := io.ReadAll(resp.Body)
-		e.t.Fatalf("signup: %d %s", resp.StatusCode, raw)
-	}
-	var out struct {
-		User struct {
-			ID string `json:"id"`
-		} `json:"user"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&out)
-	var cookies []string
-	for _, c := range resp.Cookies() {
-		cookies = append(cookies, c.Name+"="+c.Value)
-	}
-	return user{ID: out.User.ID, Cookie: strings.Join(cookies, "; ")}
+	id, cookie := testfixture.SignUp(e.t, e.srv.URL, "Reader", email, "secret-password-12345")
+	return user{ID: id, Cookie: cookie}
 }
 
 func (e *env) do(u user, method, path, contentType string, body io.Reader) (int, []byte) {

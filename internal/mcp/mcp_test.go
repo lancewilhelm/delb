@@ -14,13 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lancewilhelm/delb"
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/bookshelf"
-	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	delbmcp "github.com/lancewilhelm/delb/internal/mcp"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -32,17 +31,9 @@ type mcpEnv struct {
 
 func newMCPEnv(t *testing.T) *mcpEnv {
 	t.Helper()
-	ctx := context.Background()
 	tmp := t.TempDir()
 	libDir := filepath.Join(tmp, "library")
-	opened, err := db.Open(ctx, "file:"+filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = opened.DB.Close() })
-	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	opened := testfixture.OpenMigratedDB(t, tmp)
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
 	secret := "mcp-test-secret-0123456789abcdef0123456789"
 	authSvc := auth.NewService(auth.ServiceOptions{DB: opened.DB, Secret: secret, Logger: discard})
@@ -74,30 +65,8 @@ type actorUser struct {
 
 func (e *mcpEnv) signUp(name, email string) actorUser {
 	e.t.Helper()
-	b, _ := json.Marshal(map[string]any{"name": name, "email": email, "password": "secret-password-12345"})
-	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/api/auth/sign-up/email", bytes.NewReader(b))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", e.srv.URL)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		raw, _ := io.ReadAll(resp.Body)
-		e.t.Fatalf("signup %s: %d %s", email, resp.StatusCode, string(raw))
-	}
-	var out struct {
-		User struct {
-			ID string `json:"id"`
-		} `json:"user"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&out)
-	var cookies []string
-	for _, c := range resp.Cookies() {
-		cookies = append(cookies, c.Name+"="+c.Value)
-	}
-	return actorUser{ID: out.User.ID, Email: email, Cookie: strings.Join(cookies, "; ")}
+	id, cookie := testfixture.SignUp(e.t, e.srv.URL, name, email, "secret-password-12345")
+	return actorUser{ID: id, Email: email, Cookie: cookie}
 }
 
 func (e *mcpEnv) reqJSON(u *actorUser, method, path string, body any) (int, []byte) {
