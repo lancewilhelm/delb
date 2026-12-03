@@ -96,33 +96,20 @@ func ingestDropboxFile(
 		fallbackTitle = "Untitled"
 	}
 
-	var (
-		title       = fallbackTitle
-		authorName  = "Unknown Author"
-		description string
-		language    string
-		published   string
-		subjects    []string
-	)
-	var embeddedCover *epub.CoverImage
+	contents := epub.UploadContents{Metadata: epub.Metadata{Title: fallbackTitle, Author: "Unknown Author"}}
 	if format == "epub" {
-		contents, err := epub.ReadUpload(buf, fallbackTitle, true)
+		parsed, err := epub.ReadUpload(buf, fallbackTitle, true)
 		if err != nil {
 			return nil, err
 		}
-		meta := contents.Metadata
-		embeddedCover = contents.Cover
-		title = meta.Title
-		authorName = meta.Author
-		description = meta.Description
-		language = meta.Language
-		published = meta.Published
-		subjects = meta.Subjects
+		contents = parsed
 	}
+	metadata := contents.Metadata
+	embeddedCover := contents.Cover
 
 	bookID := uuid.NewString()
-	safeTitle := storage.ToSafePathSegment(title, "Untitled", 80)
-	relativePath := storage.BuildBookStorageRelativePath([]string{authorName}, title, bookID, safeTitle+"."+format)
+	safeTitle := storage.ToSafePathSegment(metadata.Title, "Untitled", 80)
+	relativePath := storage.BuildBookStorageRelativePath([]string{metadata.Author}, metadata.Title, bookID, safeTitle+"."+format)
 	absoluteDest, err := storage.ResolveUnderLibrary(libraryDir, relativePath)
 	if err != nil {
 		return nil, err
@@ -167,17 +154,17 @@ func ingestDropboxFile(
 	nowSec := time.Now().UTC().Unix()
 	var descPtr, pubPtr, langPtr *string
 	var pubAtPtr *int64
-	if description != "" {
-		d := description
+	if metadata.Description != "" {
+		d := metadata.Description
 		descPtr = &d
 	}
-	if published != "" {
-		p := published
+	if metadata.Published != "" {
+		p := metadata.Published
 		pubPtr = &p
-		pubAtPtr = books.NormalizePublishedAtUnix(published)
+		pubAtPtr = books.NormalizePublishedAtUnix(metadata.Published)
 	}
-	if language != "" {
-		l := language
+	if metadata.Language != "" {
+		l := metadata.Language
 		langPtr = &l
 	}
 
@@ -202,12 +189,12 @@ func ingestDropboxFile(
 			language, cover_image_path, created_by_user_id, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, bookID, target.OwnerUserID, nowSec,
-		title, books.MakeTitleSortKey(title), descPtr, pubPtr, pubAtPtr,
+		metadata.Title, books.MakeTitleSortKey(metadata.Title), descPtr, pubPtr, pubAtPtr,
 		langPtr, coverImagePath, target.OwnerUserID, nowSec, nowSec); err != nil {
 		return nil, fmt.Errorf("insert dropbox book: %w", err)
 	}
 
-	authorID, err := findOrCreateAuthorByName(ctx, tx, authorName)
+	authorID, err := findOrCreateAuthorByName(ctx, tx, metadata.Author)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +209,7 @@ func ingestDropboxFile(
 	`, uuid.NewString(), bookID, format, relativePath, nowSec); err != nil {
 		return nil, err
 	}
-	for _, subj := range subjects {
+	for _, subj := range metadata.Subjects {
 		name := strings.TrimSpace(subj)
 		if name == "" {
 			continue
@@ -255,8 +242,8 @@ func ingestDropboxFile(
 	return &IngestResult{
 		BookID:       bookID,
 		RelativePath: relativePath,
-		Title:        title,
-		Author:       authorName,
+		Title:        metadata.Title,
+		Author:       metadata.Author,
 		Format:       format,
 	}, nil
 }
