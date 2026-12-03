@@ -88,6 +88,20 @@ type ApiResponse =
   { success: true; data: ImportSummary } | { success: false; message?: string };
 
 const runBusy = ref(false);
+const scannedCalibreRelations = [
+  ['authors', 'calibreAuthors', 'calibreBookAuthorLinks'],
+  ['tags', 'calibreTags', 'calibreBookTagLinks'],
+  ['publishers', 'calibrePublishers', 'calibreBookPublisherLinks'],
+  ['series', 'calibreSeries', 'calibreBookSeriesLinks'],
+] as const;
+
+const importedCalibreRelations = [
+  ['authors', 'authorsCreated', 'bookAuthorLinksUpserted'],
+  ['tags', 'tagsCreated', 'bookTagLinksUpserted'],
+  ['publishers', 'publishersCreated', 'bookPublisherLinksUpserted'],
+  ['series', 'seriesCreated', 'bookSeriesLinksUpserted'],
+] as const;
+
 const lastResult = ref<ImportSummary | null>(null);
 const errorMessage = ref<string | null>(null);
 
@@ -363,41 +377,14 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
               {{ formatNumber(lastResult.scanned.calibreBooks) }}
             </div>
 
-            <div>
-              authors:
-              {{ formatNumber(lastResult.scanned.calibreAuthors) }}
+            <div
+              v-for="[name, count, links] in scannedCalibreRelations"
+              :key="name"
+            >
+              {{ name }}:
+              {{ formatNumber(lastResult.scanned[count]) }}
               <span class="opacity-70">
-                (links:
-                {{ formatNumber(lastResult.scanned.calibreBookAuthorLinks) }})
-              </span>
-            </div>
-
-            <div>
-              tags:
-              {{ formatNumber(lastResult.scanned.calibreTags) }}
-              <span class="opacity-70">
-                (links:
-                {{ formatNumber(lastResult.scanned.calibreBookTagLinks) }})
-              </span>
-            </div>
-
-            <div>
-              publishers:
-              {{ formatNumber(lastResult.scanned.calibrePublishers) }}
-              <span class="opacity-70">
-                (links:
-                {{
-                  formatNumber(lastResult.scanned.calibreBookPublisherLinks)
-                }})
-              </span>
-            </div>
-
-            <div>
-              series:
-              {{ formatNumber(lastResult.scanned.calibreSeries) }}
-              <span class="opacity-70">
-                (links:
-                {{ formatNumber(lastResult.scanned.calibreBookSeriesLinks) }})
+                (links: {{ formatNumber(lastResult.scanned[links]) }})
               </span>
             </div>
 
@@ -426,40 +413,14 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
               {{ formatNumber(lastResult.results.filesUpserted) }}
             </div>
 
-            <div>
-              authors created:
-              {{ formatNumber(lastResult.results.authorsCreated) }}
+            <div
+              v-for="[name, count, links] in importedCalibreRelations"
+              :key="name"
+            >
+              {{ name }} created:
+              {{ formatNumber(lastResult.results[count]) }}
               <span class="opacity-70">
-                (links:
-                {{ formatNumber(lastResult.results.bookAuthorLinksUpserted) }})
-              </span>
-            </div>
-
-            <div>
-              tags created:
-              {{ formatNumber(lastResult.results.tagsCreated) }}
-              <span class="opacity-70">
-                (links:
-                {{ formatNumber(lastResult.results.bookTagLinksUpserted) }})
-              </span>
-            </div>
-
-            <div>
-              publishers created:
-              {{ formatNumber(lastResult.results.publishersCreated) }}
-              <span class="opacity-70">
-                (links:
-                {{
-                  formatNumber(lastResult.results.bookPublisherLinksUpserted)
-                }})
-              </span>
-            </div>
-            <div>
-              series created:
-              {{ formatNumber(lastResult.results.seriesCreated) }}
-              <span class="opacity-70">
-                (links:
-                {{ formatNumber(lastResult.results.bookSeriesLinksUpserted) }})
+                (links: {{ formatNumber(lastResult.results[links]) }})
               </span>
             </div>
 
