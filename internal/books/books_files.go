@@ -488,11 +488,7 @@ func (s *Service) processOneBookUpload(
 					if err != nil {
 						return err
 					}
-					if _, err := tx.ExecContext(ctx, `
-						INSERT INTO book_genres (book_id, genre_id)
-						VALUES (?, ?)
-						ON CONFLICT(book_id, genre_id) DO NOTHING
-					`, bookID, gid); err != nil {
+					if err := insertBookGenreLinkIfMissing(ctx, tx, bookID, gid); err != nil {
 						return err
 					}
 				}
