@@ -84,17 +84,33 @@ type ImportSummary = {
   };
 };
 
-type ApiResponse =
-  { success: true; data: ImportSummary } | { success: false; message?: string };
+type OperationResponse<T> =
+  { success: true; data: T } | { success: false; message?: string };
+
+function readOperationResponse<T>(
+  response: OperationResponse<T> | null | undefined,
+  fallback: string,
+): { data: T } | { error: string } {
+  if (response?.success === true) return { data: response.data };
+  return { error: response?.message || fallback };
+}
+
+function operationErrorMessage(error: unknown): string {
+  const e = error as {
+    data?: { message?: string };
+    statusMessage?: string;
+    message?: string;
+  };
+  return (
+    e?.data?.message || e?.statusMessage || e?.message || 'Unexpected error'
+  );
+}
 
 const runBusy = ref(false);
 const lastResult = ref<ImportSummary | null>(null);
 const errorMessage = ref<string | null>(null);
 
 const importDryRun = ref(false);
-
-type HealthApiResponse =
-  { success: true; data: HealthReport } | { success: false; message?: string };
 
 const healthBusy = ref(false);
 const healthReport = ref<HealthReport | null>(null);
@@ -119,28 +135,23 @@ async function runHealthChecks(mode: HealthMode) {
   healthErrorMessage.value = null;
 
   try {
-    const res = await $fetch<HealthApiResponse>('/api/settings/admin/health', {
-      method: 'POST',
-      body: { mode },
-    });
+    const res = await $fetch<OperationResponse<HealthReport>>(
+      '/api/settings/admin/health',
+      {
+        method: 'POST',
+        body: { mode },
+      },
+    );
 
-    if (!res || (res as { success?: boolean }).success !== true) {
-      const msg =
-        (res as { message?: string } | undefined)?.message ||
-        'Failed to run health checks';
-      healthErrorMessage.value = msg;
+    const result = readOperationResponse(res, 'Failed to run health checks');
+    if ('error' in result) {
+      healthErrorMessage.value = result.error;
       return;
     }
 
-    healthReport.value = (res as { success: true; data: HealthReport }).data;
+    healthReport.value = result.data;
   } catch (err) {
-    const e = err as {
-      data?: { message?: string };
-      statusMessage?: string;
-      message?: string;
-    };
-    healthErrorMessage.value =
-      e?.data?.message || e?.statusMessage || e?.message || 'Unexpected error';
+    healthErrorMessage.value = operationErrorMessage(err);
   } finally {
     healthBusy.value = false;
   }
@@ -159,28 +170,23 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
       dryRun: !!opts?.dryRun,
     };
 
-    const res = await $fetch<ApiResponse>('/api/settings/admin/calibre', {
-      method: 'POST',
-      body,
-    });
+    const res = await $fetch<OperationResponse<ImportSummary>>(
+      '/api/settings/admin/calibre',
+      {
+        method: 'POST',
+        body,
+      },
+    );
 
-    if (!res || (res as { success?: boolean }).success !== true) {
-      const msg =
-        (res as { message?: string } | undefined)?.message ||
-        'Failed to run Calibre action';
-      errorMessage.value = msg;
+    const result = readOperationResponse(res, 'Failed to run Calibre action');
+    if ('error' in result) {
+      errorMessage.value = result.error;
       return;
     }
 
-    lastResult.value = (res as { success: true; data: ImportSummary }).data;
+    lastResult.value = result.data;
   } catch (err) {
-    const e = err as {
-      data?: { message?: string };
-      statusMessage?: string;
-      message?: string;
-    };
-    errorMessage.value =
-      e?.data?.message || e?.statusMessage || e?.message || 'Unexpected error';
+    errorMessage.value = operationErrorMessage(err);
   } finally {
     runBusy.value = false;
   }
