@@ -79,9 +79,15 @@ type manifestItem struct {
 	properties []string
 }
 
+type resolvedOPF struct {
+	containerDoc *etree.Document
+	rootfile     *etree.Element
+	doc          *etree.Document
+	path         string
+}
+
 type epubDocument struct {
 	files            map[string][]byte
-	containerDoc     *etree.Document
 	opfDoc           *etree.Document
 	opfPath          string
 	rootDir          string
@@ -111,15 +117,15 @@ func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadCo
 	if err != nil {
 		return UploadContents{}, err
 	}
-	opfDoc, opfPath, err := loadOPFFromFiles(files)
+	opf, err := loadOPFFromFiles(files)
 	if err != nil {
 		return UploadContents{}, err
 	}
-	pkg := opfDoc.Root()
+	pkg := opf.doc.Root()
 	metaElem := findChildByLocalName(pkg, "metadata")
 	out := UploadContents{Metadata: parseUploadMetadata(metaElem, fallbackTitle)}
 	if includeCover {
-		out.Cover = findUploadCover(files, opfPath, pkg, metaElem)
+		out.Cover = findUploadCover(files, opf.path, pkg, metaElem)
 	}
 	return out, nil
 }
@@ -416,69 +422,14 @@ func validateCoverInput(data []byte, mediaType string) error {
 	return nil
 }
 
-func loadOPFFromFiles(files map[string][]byte) (*etree.Document, string, error) {
+func loadOPFFromFiles(files map[string][]byte) (resolvedOPF, error) {
 	containerBytes, ok := files["META-INF/container.xml"]
 	if !ok {
-		return nil, "", invalidEpub("META-INF/container.xml is missing", nil)
+		return resolvedOPF{}, invalidEpub("META-INF/container.xml is missing", nil)
 	}
 	containerDoc, err := parseXML(containerBytes, "META-INF/container.xml")
 	if err != nil {
-		return nil, "", err
-	}
-	rootfiles := findAllByLocalName(containerDoc.Root(), "rootfile")
-	var chosen *etree.Element
-	for _, rf := range rootfiles {
-		if rf.SelectAttrValue("media-type", "") == "application/oebps-package+xml" {
-			chosen = rf
-			break
-		}
-	}
-	if chosen == nil {
-		for _, rf := range rootfiles {
-			if rf.SelectAttr("full-path") != nil {
-				chosen = rf
-				break
-			}
-		}
-	}
-	if chosen == nil {
-		return nil, "", invalidEpub("EPUB container does not declare an OPF rootfile", nil)
-	}
-	declaredPath := chosen.SelectAttrValue("full-path", "")
-	if declaredPath == "" {
-		return nil, "", invalidEpub("EPUB container does not declare an OPF rootfile", nil)
-	}
-	opfPath, err := resolveHref("root", declaredPath)
-	if err != nil {
-		return nil, "", err
-	}
-	opfBytes, ok := files[opfPath]
-	if !ok {
-		return nil, "", invalidEpub("Declared OPF rootfile is missing: "+opfPath, nil)
-	}
-	opfDoc, err := parseXML(opfBytes, opfPath)
-	if err != nil {
-		return nil, "", err
-	}
-	return opfDoc, opfPath, nil
-}
-
-func readEpub(input []byte, limits *ArchiveLimits, repairMimetype bool) (*epubDocument, error) {
-	files, err := ReadArchive(input, limits)
-	if err != nil {
-		return nil, err
-	}
-	mimetype, hasMime := files["mimetype"]
-	if (!hasMime || string(mimetype) != epubMimetype) && !(repairMimetype && isRepairableMimetype(mimetype, hasMime)) {
-		return nil, invalidEpub("EPUB mimetype is missing or invalid", nil)
-	}
-	containerBytes, ok := files["META-INF/container.xml"]
-	if !ok {
-		return nil, invalidEpub("META-INF/container.xml is missing", nil)
-	}
-	containerDoc, err := parseXML(containerBytes, "META-INF/container.xml")
-	if err != nil {
-		return nil, err
+		return resolvedOPF{}, err
 	}
 	rootfiles := findAllByLocalName(containerDoc.Root(), "rootfile")
 	var rootfile *etree.Element
@@ -497,21 +448,37 @@ func readEpub(input []byte, limits *ArchiveLimits, repairMimetype bool) (*epubDo
 		}
 	}
 	if rootfile == nil || rootfile.SelectAttrValue("full-path", "") == "" {
-		return nil, invalidEpub("EPUB container does not declare an OPF rootfile", nil)
+		return resolvedOPF{}, invalidEpub("EPUB container does not declare an OPF rootfile", nil)
 	}
 	opfPath, err := resolveHref("root", rootfile.SelectAttrValue("full-path", ""))
 	if err != nil {
-		return nil, err
+		return resolvedOPF{}, err
 	}
 	opfBytes, ok := files[opfPath]
 	if !ok {
-		return nil, invalidEpub("Declared OPF rootfile is missing: "+opfPath, nil)
+		return resolvedOPF{}, invalidEpub("Declared OPF rootfile is missing: "+opfPath, nil)
 	}
 	opfDoc, err := parseXML(opfBytes, opfPath)
 	if err != nil {
+		return resolvedOPF{}, err
+	}
+	return resolvedOPF{containerDoc: containerDoc, rootfile: rootfile, doc: opfDoc, path: opfPath}, nil
+}
+
+func readEpub(input []byte, limits *ArchiveLimits, repairMimetype bool) (*epubDocument, error) {
+	files, err := ReadArchive(input, limits)
+	if err != nil {
 		return nil, err
 	}
-	pkg := opfDoc.Root()
+	mimetype, hasMime := files["mimetype"]
+	if (!hasMime || string(mimetype) != epubMimetype) && !(repairMimetype && isRepairableMimetype(mimetype, hasMime)) {
+		return nil, invalidEpub("EPUB mimetype is missing or invalid", nil)
+	}
+	opf, err := loadOPFFromFiles(files)
+	if err != nil {
+		return nil, err
+	}
+	pkg := opf.doc.Root()
 	if pkg == nil || pkg.Tag != "package" {
 		return nil, invalidEpub("OPF document does not have a package root element", nil)
 	}
@@ -537,10 +504,9 @@ func readEpub(input []byte, limits *ArchiveLimits, repairMimetype bool) (*epubDo
 
 	doc := &epubDocument{
 		files:        files,
-		containerDoc: containerDoc,
-		opfDoc:       opfDoc,
-		opfPath:      opfPath,
-		rootDir:      archiveDirname(opfPath),
+		opfDoc:       opf.doc,
+		opfPath:      opf.path,
+		rootDir:      archiveDirname(opf.path),
 		version:      version,
 		packageElem:  pkg,
 		metadataElem: metaElem,
@@ -549,7 +515,7 @@ func readEpub(input []byte, limits *ArchiveLimits, repairMimetype bool) (*epubDo
 	}
 
 	if repairMimetype && (!hasMime || string(mimetype) != epubMimetype) {
-		if err := validateMimetypeRepair(doc, rootfile); err != nil {
+		if err := validateMimetypeRepair(doc, opf.containerDoc.Root(), opf.rootfile); err != nil {
 			return nil, err
 		}
 		if isPathEncrypted(doc, "mimetype") {
@@ -574,8 +540,7 @@ func isRepairableMimetype(data []byte, present bool) bool {
 	return repairableMimetypeRe.Match(data)
 }
 
-func validateMimetypeRepair(doc *epubDocument, rootfile *etree.Element) error {
-	container := doc.containerDoc.Root()
+func validateMimetypeRepair(doc *epubDocument, container, rootfile *etree.Element) error {
 	rfs := findChildByLocalName(container, "rootfiles")
 	pkgVer := doc.packageElem.SelectAttrValue("version", "")
 	if container == nil ||
@@ -787,18 +752,7 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 		}
 	}
 
-	for _, ref := range findAllByLocalName(doc.packageElem, "reference") {
-		if !strings.EqualFold(ref.SelectAttrValue("type", ""), "cover") {
-			continue
-		}
-		href := ref.SelectAttrValue("href", "")
-		if href == "" {
-			continue
-		}
-		targetPath, err := resolveHref(doc.opfPath, href)
-		if err != nil {
-			continue
-		}
+	for targetPath := range doc.coverGuidePaths {
 		for _, it := range items {
 			if it.path == targetPath {
 				cp := it
@@ -849,6 +803,17 @@ func findTitlePage(doc *epubDocument, items []manifestItem) string {
 			return it.path
 		}
 	}
+	for path := range doc.coverGuidePaths {
+		for _, it := range items {
+			if it.path == path && it.mediaType == "application/xhtml+xml" {
+				return path
+			}
+		}
+	}
+	return ""
+}
+
+func (doc *epubDocument) coverGuidePaths(yield func(string) bool) {
 	for _, ref := range findAllByLocalName(doc.packageElem, "reference") {
 		if !strings.EqualFold(ref.SelectAttrValue("type", ""), "cover") {
 			continue
@@ -857,17 +822,11 @@ func findTitlePage(doc *epubDocument, items []manifestItem) string {
 		if href == "" {
 			continue
 		}
-		p, err := resolveHref(doc.opfPath, href)
-		if err != nil {
-			continue
-		}
-		for _, it := range items {
-			if it.path == p && it.mediaType == "application/xhtml+xml" {
-				return p
-			}
+		path, err := resolveHref(doc.opfPath, href)
+		if err == nil && !yield(path) {
+			return
 		}
 	}
-	return ""
 }
 
 func isPathEncrypted(doc *epubDocument, targetPath string) bool {
