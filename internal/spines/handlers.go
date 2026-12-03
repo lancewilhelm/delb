@@ -445,14 +445,9 @@ func (s *Service) handleAdminChatGPTImage(w http.ResponseWriter, r *http.Request
 		return
 
 	case http.MethodPost:
-		raw, err := httpapi.ReadBodyBounded(r, maxAdminChatGPTBodyBytes)
+		body, err := httpapi.ReadRequiredJSONObject(r, maxAdminChatGPTBodyBytes)
 		if err != nil {
 			httpapi.WriteHTTPError(w, err)
-			return
-		}
-		var body map[string]json.RawMessage
-		if len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &body) != nil || body == nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid request.")
 			return
 		}
 		var action string
