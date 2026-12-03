@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bufio"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -24,17 +23,6 @@ const (
 	maxRequestIDLen  = 64
 	maxPanicStackLen = 8 * 1024
 )
-
-// RequestIDFromContext returns the correlation ID attached by RequestIDMiddleware.
-func RequestIDFromContext(ctx context.Context) string {
-	return logging.RequestIDFromContext(ctx)
-}
-
-// SetRequestUserID associates the authenticated user ID with the current HTTP
-// request so access logging can record it.
-func SetRequestUserID(ctx context.Context, userID string) {
-	logging.SetRequestUserID(ctx, userID)
-}
 
 // RequestIDMiddleware accepts a sanitized inbound X-Request-Id header or
 // generates a compact random ID, stores it in request context, and echoes it on

@@ -28,22 +28,8 @@ import (
 	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/spines"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
-
-func makeSolidPNG(t *testing.T, w, h int, c color.RGBA) []byte {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			img.SetRGBA(x, y, c)
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatalf("png.Encode: %v", err)
-	}
-	return buf.Bytes()
-}
 
 func makeJPEGWithOrientation(t *testing.T, w, h int, orientation uint16) []byte {
 	t.Helper()
@@ -183,7 +169,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 
 	var refreshCount atomic.Int32
 	var imageCallCount atomic.Int32
-	genPNG := makeSolidPNG(t, 180, 100, color.RGBA{R: 103, G: 62, B: 138, A: 255})
+	genPNG := testfixture.SolidPNG(t, 180, 100, color.RGBA{R: 103, G: 62, B: 138, A: 255})
 
 	fakeProvider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -404,7 +390,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 		return r, b
 	}
 
-	spinePNG := makeSolidPNG(t, 60, 180, color.RGBA{R: 36, G: 126, B: 91, A: 255})
+	spinePNG := testfixture.SolidPNG(t, 60, 180, color.RGBA{R: 36, G: 126, B: 91, A: 255})
 	resp, _ = uploadSpine(viewerCookie, "", spines.DefaultSpineEdits(), spinePNG)
 	if resp.StatusCode != 403 {
 		t.Fatalf("viewer spine POST = %d, want 403", resp.StatusCode)
@@ -485,7 +471,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 		var buf bytes.Buffer
 		mw := multipart.NewWriter(&buf)
 		fw, _ := mw.CreateFormFile("file", "cover.png")
-		_, _ = fw.Write(makeSolidPNG(t, 100, 180, color.RGBA{R: 200, G: 50, B: 60, A: 255}))
+		_, _ = fw.Write(testfixture.SolidPNG(t, 100, 180, color.RGBA{R: 200, G: 50, B: 60, A: 255}))
 		_ = mw.Close()
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/books/"+bookID+"/cover", &buf)
 		req.Header.Set("Origin", srv.URL)

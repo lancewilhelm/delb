@@ -199,42 +199,31 @@ func writeFileSync(dst string, data []byte, flag int) error {
 
 // IsStrictlyInside reports whether candidate resolves strictly inside root (not equal to root and not escaping).
 func IsStrictlyInside(root, candidate string) bool {
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return false
-	}
-	absCand, err := filepath.Abs(candidate)
-	if err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(absRoot, absCand)
-	if err != nil {
-		return false
-	}
-	if rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return false
-	}
-	return true
+	return isInside(root, candidate, false)
 }
 
 // IsInsideOrEqual reports whether candidate resolves inside or equal to root.
 func IsInsideOrEqual(root, candidate string) bool {
+	return isInside(root, candidate, true)
+}
+
+func isInside(root, candidate string, allowRoot bool) bool {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return false
 	}
-	absCand, err := filepath.Abs(candidate)
+	absCandidate, err := filepath.Abs(candidate)
 	if err != nil {
 		return false
 	}
-	rel, err := filepath.Rel(absRoot, absCand)
+	rel, err := filepath.Rel(absRoot, absCandidate)
 	if err != nil {
 		return false
 	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+	if !allowRoot && (rel == "" || rel == ".") {
 		return false
 	}
-	return true
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 // ResolveUnderLibrary resolves a stored POSIX path (e.g. "library/Author/Book/file.epub"

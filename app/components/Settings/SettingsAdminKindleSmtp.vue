@@ -61,6 +61,11 @@ function useGmailSettings() {
   form.username ||= form.from;
 }
 
+function applySmtpStatus(status: KindleSmtpStatus) {
+  Object.assign(form, initialForm(status.smtp));
+  emit('updated', status);
+}
+
 async function save() {
   busy.value = true;
   message.value = '';
@@ -75,8 +80,7 @@ async function save() {
           : form.password,
       },
     });
-    Object.assign(form, initialForm(status.smtp));
-    emit('updated', status);
+    applySmtpStatus(status);
     message.value = 'SMTP settings saved. Send to Kindle now uses this relay.';
   } catch (cause) {
     error.value =
@@ -95,8 +99,7 @@ async function remove() {
     const status = await $fetch<KindleSmtpStatus>(smtpUrl, {
       method: 'DELETE',
     });
-    Object.assign(form, initialForm(status.smtp));
-    emit('updated', status);
+    applySmtpStatus(status);
     message.value = 'Saved SMTP relay removed.';
   } catch (cause) {
     error.value =

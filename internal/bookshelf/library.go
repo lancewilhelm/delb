@@ -197,7 +197,26 @@ func libraryBookshelfEditable(ctx context.Context, q library.Queryable, userID s
 	return !restricted, nil
 }
 
-// GET /api/library/bookshelf
+type libraryArrangementRow struct {
+	revision int
+	raw      string
+	exists   bool
+}
+
+func readLibraryArrangement(ctx context.Context, tx *sql.Tx) (libraryArrangementRow, error) {
+	var row libraryArrangementRow
+	err := tx.QueryRowContext(ctx, `
+		SELECT revision, layout FROM bookshelf_layouts WHERE scope_kind = 'library' AND scope_id = ? LIMIT 1
+	`, library.LibraryScopeID).Scan(&row.revision, &row.raw)
+	switch {
+	case err == nil:
+		row.exists = true
+	case errors.Is(err, sql.ErrNoRows):
+		return libraryArrangementRow{}, nil
+	}
+	return row, err
+}
+
 func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 
@@ -220,24 +239,15 @@ func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	var (
-		storedRev int
-		storedRaw string
-		hasStored bool
-	)
-	err = tx.QueryRowContext(r.Context(), `
-		SELECT revision, layout FROM bookshelf_layouts WHERE scope_kind = 'library' AND scope_id = ? LIMIT 1
-	`, library.LibraryScopeID).Scan(&storedRev, &storedRaw)
-	if err == nil {
-		hasStored = true
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	stored, err := readLibraryArrangement(r.Context(), tx)
+	if err != nil {
 		s.writeErr(w, "GET /api/library/bookshelf query failed", err)
 		return
 	}
 
 	var layout *Bookshelf
-	if hasStored {
-		layout = ParseBookshelfJSON([]byte(storedRaw))
+	if stored.exists {
+		layout = ParseBookshelfJSON([]byte(stored.raw))
 	} else {
 		layout = EmptyBookshelf()
 	}
@@ -357,7 +367,7 @@ func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 
 	w.Header().Set("Cache-Control", "private, no-store")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"revision":    storedRev,
+		"revision":    stored.revision,
 		"token":       computeLibraryCatalogToken(catalog),
 		"arrangement": reconciled,
 		"adjustments": adjustments,
@@ -405,27 +415,18 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	var (
-		storedRev int
-		storedRaw string
-		hasStored bool
-	)
-	err = tx.QueryRowContext(r.Context(), `
-		SELECT revision, layout FROM bookshelf_layouts WHERE scope_kind = 'library' AND scope_id = ? LIMIT 1
-	`, library.LibraryScopeID).Scan(&storedRev, &storedRaw)
-	if err == nil {
-		hasStored = true
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	stored, err := readLibraryArrangement(r.Context(), tx)
+	if err != nil {
 		s.writeErr(w, "PUT /api/library/bookshelf stored query failed", err)
 		return
 	}
 
-	if storedRev != save.revision || computeLibraryCatalogToken(catalog) != save.token {
+	if stored.revision != save.revision || computeLibraryCatalogToken(catalog) != save.token {
 		httpapi.WriteError(w, http.StatusConflict, "This bookshelf or its books changed. Reload to review the latest version.")
 		return
 	}
 
-	if hasStored && RawHasVersion2([]byte(storedRaw)) && !RawHasVersion2(save.rawArrangement) {
+	if stored.exists && RawHasVersion2([]byte(stored.raw)) && !RawHasVersion2(save.rawArrangement) {
 		httpapi.WriteError(w, http.StatusConflict, "This bookshelf needs a newer version of Delb. Reload before saving.")
 		return
 	}

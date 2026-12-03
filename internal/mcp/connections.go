@@ -290,14 +290,9 @@ func (s *Service) handleConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	raw, err := httpapi.ReadBodyBounded(r, maxConnectionBodyBytes)
+	body, err := httpapi.ReadRequiredJSONObject(r, maxConnectionBodyBytes)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	var body map[string]json.RawMessage
-	if len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &body) != nil || body == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid request.")
 		return
 	}
 

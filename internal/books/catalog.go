@@ -964,23 +964,18 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 			limContains = 120
 		}
 
-		if err := appendBookQuery(`
+		const titleQuery = `
 			SELECT b.id, b.title, b.published, b.created_at, b.updated_at, b.cover_image_path
 			FROM books b
 			INNER JOIN visible_books vb ON vb.book_id = b.id
 			WHERE vb.user_id = ? AND b.title LIKE ? ESCAPE '\'
 			LIMIT ?
-		`, []any{prefix, limPrefix}, "titlePrefix", false); err != nil {
+		`
+		if err := appendBookQuery(titleQuery, []any{prefix, limPrefix}, "titlePrefix", false); err != nil {
 			s.writeErrWithFallback(w, "GET /api/search title prefix failed", "Failed to search", err)
 			return
 		}
-		if err := appendBookQuery(`
-			SELECT b.id, b.title, b.published, b.created_at, b.updated_at, b.cover_image_path
-			FROM books b
-			INNER JOIN visible_books vb ON vb.book_id = b.id
-			WHERE vb.user_id = ? AND b.title LIKE ? ESCAPE '\'
-			LIMIT ?
-		`, []any{contains, limContains}, "titleContains", false); err != nil {
+		if err := appendBookQuery(titleQuery, []any{contains, limContains}, "titleContains", false); err != nil {
 			s.writeErrWithFallback(w, "GET /api/search title contains failed", "Failed to search", err)
 			return
 		}

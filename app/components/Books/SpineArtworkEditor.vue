@@ -8,6 +8,10 @@ import {
 import SpineSeriesReferenceList from '~/components/Books/SpineSeriesReferenceList.vue';
 import { useArtworkDialogFocus } from '~/composables/useArtworkDialogFocus';
 import { $fetch } from '~/utils/apiFetch';
+import {
+  getSpineGenerationErrorMessage,
+  requestSpineGeneration,
+} from '~/utils/spineGeneration';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import {
@@ -300,21 +304,14 @@ async function generate() {
   generating.value = true;
   error.value = '';
   try {
-    const body = new FormData();
-    body.append('prompt', instructions.value);
-    body.append(
-      'seriesReferences',
-      JSON.stringify(
-        seriesSpines.value
-          .filter((item) => selectedSeriesIds.value.includes(item.bookId))
-          .map(({ bookId, revision }) => ({ bookId, revision })),
+    const blob = await requestSpineGeneration({
+      bookId: props.bookId,
+      prompt: instructions.value,
+      seriesReferences: seriesSpines.value.filter((item) =>
+        selectedSeriesIds.value.includes(item.bookId),
       ),
-    );
-    if (generated.value && file.value) body.append('previous', file.value);
-    const blob = await $fetch<Blob, 'blob'>(
-      `/api/books/${encodeURIComponent(props.bookId)}/spine-generate`,
-      { method: 'POST', body, responseType: 'blob' },
-    );
+      previous: generated.value ? file.value : null,
+    });
     if (token !== selection) return;
     if (
       await stageFile(new File([blob], 'generated-spine', { type: blob.type }))
@@ -322,36 +319,11 @@ async function generate() {
       generated.value = true;
   } catch (cause: unknown) {
     if (token === selection) {
-      let message =
-        typeof cause === 'object' &&
-        cause !== null &&
-        'data' in cause &&
-        typeof cause.data === 'object' &&
-        cause.data !== null &&
-        'statusMessage' in cause.data &&
-        typeof cause.data.statusMessage === 'string'
-          ? cause.data.statusMessage
-          : 'Could not generate a spine. Try again.';
-      if (
-        typeof cause === 'object' &&
-        cause !== null &&
-        'data' in cause &&
-        cause.data instanceof Blob
-      ) {
-        try {
-          const data: unknown = JSON.parse(await cause.data.text());
-          if (
-            data &&
-            typeof data === 'object' &&
-            'statusMessage' in data &&
-            typeof data.statusMessage === 'string'
-          )
-            message = data.statusMessage;
-        } catch {
-          /* Keep the generic error when the response is not JSON. */
-        }
-      }
-      error.value = message;
+      const message = getSpineGenerationErrorMessage(
+        cause,
+        'Could not generate a spine. Try again.',
+      );
+      error.value = typeof message === 'string' ? message : await message;
     }
   } finally {
     if (token === selection) busy.value = false;

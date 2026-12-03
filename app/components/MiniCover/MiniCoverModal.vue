@@ -19,6 +19,10 @@ import {
 import ModalWindow from '~/components/ModalWindow.vue';
 import { useMiniCoverStore } from '~/stores/miniCover';
 import { $fetch } from '~/utils/apiFetch';
+import {
+  getSpineGenerationErrorMessage,
+  requestSpineGeneration,
+} from '~/utils/spineGeneration';
 import { fetchBookDetail } from '~/utils/bookPreviewCache';
 import { buildBookCoverUrl } from '~/utils/covers';
 import {
@@ -1105,25 +1109,14 @@ async function generateOneToThreeSpine() {
         ? `Make the spine exactly 1:3 width-to-height proportions (10×30 mm) with clean edges. ${userNote}`
         : 'Make the spine exactly 1:3 width-to-height proportions (10×30 mm) with clean edges and clear title and author lettering.';
 
-    const body = new FormData();
-    body.append('prompt', combinedPrompt.slice(0, 2000));
-    body.append(
-      'seriesReferences',
-      JSON.stringify(
-        seriesSpines.value
-          .filter((item) => selectedSeriesIds.value.includes(item.bookId))
-          .slice(0, seriesSelectionLimit.value)
-          .map(({ bookId, revision }) => ({ bookId, revision })),
-      ),
-    );
-    if (previousFile) {
-      body.append('previous', previousFile);
-    }
-
-    const blob = await $fetch<Blob, 'blob'>(
-      `/api/books/${encodeURIComponent(b.id)}/spine-generate`,
-      { method: 'POST', body, responseType: 'blob' },
-    );
+    const blob = await requestSpineGeneration({
+      bookId: b.id,
+      prompt: combinedPrompt.slice(0, 2000),
+      seriesReferences: seriesSpines.value
+        .filter((item) => selectedSeriesIds.value.includes(item.bookId))
+        .slice(0, seriesSelectionLimit.value),
+      previous: previousFile,
+    });
     if (token !== loadToken) return;
 
     const ok = await stageSpineFile(
@@ -1141,37 +1134,11 @@ async function generateOneToThreeSpine() {
     }
   } catch (cause: unknown) {
     if (token !== loadToken) return;
-    let message =
-      typeof cause === 'object' &&
-      cause !== null &&
-      'data' in cause &&
-      typeof cause.data === 'object' &&
-      cause.data !== null &&
-      'statusMessage' in cause.data &&
-      typeof cause.data.statusMessage === 'string'
-        ? cause.data.statusMessage
-        : 'Could not generate a 1:3 spine. Try again.';
-    if (
-      typeof cause === 'object' &&
-      cause !== null &&
-      'data' in cause &&
-      cause.data instanceof Blob
-    ) {
-      try {
-        const parsed: unknown = JSON.parse(await cause.data.text());
-        if (
-          parsed &&
-          typeof parsed === 'object' &&
-          'statusMessage' in parsed &&
-          typeof parsed.statusMessage === 'string'
-        ) {
-          message = parsed.statusMessage;
-        }
-      } catch {
-        // Keep generic message
-      }
-    }
-    spineError.value = message;
+    const message = getSpineGenerationErrorMessage(
+      cause,
+      'Could not generate a 1:3 spine. Try again.',
+    );
+    spineError.value = typeof message === 'string' ? message : await message;
   } finally {
     if (token === loadToken) generating.value = false;
   }
@@ -1215,6 +1182,23 @@ function cancelTrimMode() {
   trimMode.value = false;
 }
 
+function centeredCropInsets({
+  start,
+  end,
+  targetPct,
+}: {
+  start: number;
+  end: number;
+  targetPct: number;
+}): [start: number, end: number] {
+  const center = start + (100 - start - end) / 2;
+  const inset = Math.max(0, Math.min(100 - targetPct, center - targetPct / 2));
+  return [
+    Math.round(inset * 10) / 10,
+    Math.round((100 - inset - targetPct) * 10) / 10,
+  ];
+}
+
 function adjustTrimCrop(
   initial: CropInsets,
   edges: CropEdge[],
@@ -1235,13 +1219,11 @@ function adjustTrimCrop(
       const targetH = visW / MINI_COVER_SPINE_RATIO;
       const targetHPct = (targetH / asset.height) * 100;
       if (targetHPct >= 5 && targetHPct <= 100) {
-        const centerY = next.top + (100 - next.top - next.bottom) / 2;
-        const top = Math.max(
-          0,
-          Math.min(100 - targetHPct, centerY - targetHPct / 2),
-        );
-        next.top = Math.round(top * 10) / 10;
-        next.bottom = Math.round((100 - top - targetHPct) * 10) / 10;
+        [next.top, next.bottom] = centeredCropInsets({
+          start: next.top,
+          end: next.bottom,
+          targetPct: targetHPct,
+        });
       } else {
         return;
       }
@@ -1249,13 +1231,11 @@ function adjustTrimCrop(
       const targetW = visH * MINI_COVER_SPINE_RATIO;
       const targetWPct = (targetW / asset.width) * 100;
       if (targetWPct >= 5 && targetWPct <= 100) {
-        const centerX = next.left + (100 - next.left - next.right) / 2;
-        const left = Math.max(
-          0,
-          Math.min(100 - targetWPct, centerX - targetWPct / 2),
-        );
-        next.left = Math.round(left * 10) / 10;
-        next.right = Math.round((100 - left - targetWPct) * 10) / 10;
+        [next.left, next.right] = centeredCropInsets({
+          start: next.left,
+          end: next.right,
+          targetPct: targetWPct,
+        });
       } else {
         return;
       }
@@ -1350,6 +1330,15 @@ function stopFoldRotate(event: PointerEvent) {
   if (foldDrag?.pointerId === event.pointerId) foldDrag = null;
 }
 
+function isMiniSpineRevisionConflict(cause: unknown) {
+  return (
+    typeof cause === 'object' &&
+    cause !== null &&
+    'statusCode' in cause &&
+    cause.statusCode === 409
+  );
+}
+
 // Save dedicated mini-cover spine + settings (separate from the bookshelf spine)
 async function saveMiniSpineAndSettings() {
   const b = book.value;
@@ -1410,12 +1399,7 @@ async function saveMiniSpineAndSettings() {
     saveStatusMessage.value =
       'Saved mini cover spine & settings (bookshelf spine unchanged).';
   } catch (cause: unknown) {
-    const isConflict =
-      typeof cause === 'object' &&
-      cause !== null &&
-      'statusCode' in cause &&
-      cause.statusCode === 409;
-    if (isConflict) {
+    if (isMiniSpineRevisionConflict(cause)) {
       saveConflict.value = true;
       spineError.value =
         'This book’s mini cover spine changed elsewhere. Reload it before saving, or keep downloading your local export.';
@@ -1479,12 +1463,7 @@ async function removeSavedMiniSpine() {
     }
     saveStatusMessage.value = 'Removed saved mini cover spine.';
   } catch (cause: unknown) {
-    const isConflict =
-      typeof cause === 'object' &&
-      cause !== null &&
-      'statusCode' in cause &&
-      cause.statusCode === 409;
-    if (isConflict) {
+    if (isMiniSpineRevisionConflict(cause)) {
       saveConflict.value = true;
       spineError.value =
         'This mini cover spine changed elsewhere. Reload before removing.';

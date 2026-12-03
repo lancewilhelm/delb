@@ -26,10 +26,10 @@ func TestRequestIDPropagationAndSanitization(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {
-		httpapi.SetRequestUserID(r.Context(), "user-123")
+		logging.SetRequestUserID(r.Context(), "user-123")
 		mgr.Logger().With("component", "ping").InfoContext(r.Context(), "handled ping")
 		httpapi.WriteJSON(w, http.StatusOK, map[string]string{
-			"requestId": httpapi.RequestIDFromContext(r.Context()),
+			"requestId": logging.RequestIDFromContext(r.Context()),
 		})
 	})
 

@@ -3,7 +3,7 @@ import { useAuth } from '~/composables/useAuth';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { $fetch } from '~/utils/apiFetch';
 import { extractFetchErrorMessage } from '~/utils/responseError';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive } from 'vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 defineOptions({ name: 'SettingsAdminMetadata' });
 
@@ -22,107 +22,83 @@ const provider = computed({
   },
 });
 
-// Local input so you can type without immediately persisting each keystroke
-const tokenInput = ref<string>('');
-const googleBooksApiKeyInput = ref<string>('');
-watch(
-  () => [
-    globalSettingsStore.capabilities?.hardcoverAvailable,
-    globalSettingsStore.capabilities?.googleBooksApiKeyConfigured,
-  ],
-  () => {
-    // no-op; this exists so the template reacts when capabilities change
-  },
-);
+type CredentialResponse = { success?: boolean; data?: { cleared?: boolean } };
 
-const saveState = reactive({
-  saving: false,
-  error: '',
-  ok: '',
+const hardcover = createCredentialForm({
+  submit: (token) =>
+    $fetch<CredentialResponse>('/api/settings/admin/hardcover-token', {
+      method: 'PUT',
+      body: { token },
+    }),
+  permissionError: 'You must be an admin to update Hardcover settings.',
+  failureMessage: 'Failed to update Hardcover token.',
+  clearedMessage: 'Hardcover token cleared.',
+  updatedMessage: 'Hardcover token updated.',
 });
 
-const googleBooksSaveState = reactive({
-  saving: false,
-  error: '',
-  ok: '',
+const googleBooks = createCredentialForm({
+  submit: (apiKey) =>
+    $fetch<CredentialResponse>('/api/settings/admin/google-books-api-key', {
+      method: 'PUT',
+      body: { apiKey },
+    }),
+  permissionError: 'You must be an admin to update Google Books settings.',
+  failureMessage: 'Failed to update Google Books API key.',
+  clearedMessage: 'Google Books API key cleared.',
+  updatedMessage: 'Google Books API key updated.',
 });
 
-async function saveToken() {
-  saveState.error = '';
-  saveState.ok = '';
+function createCredentialForm({
+  submit,
+  permissionError,
+  failureMessage,
+  clearedMessage,
+  updatedMessage,
+}: {
+  submit: (input: string) => Promise<CredentialResponse>;
+  permissionError: string;
+  failureMessage: string;
+  clearedMessage: string;
+  updatedMessage: string;
+}) {
+  const form = reactive({
+    input: '',
+    saving: false,
+    error: '',
+    ok: '',
+    save,
+    clear,
+  });
 
-  if (!isAdmin.value) {
-    saveState.error = 'You must be an admin to update Hardcover settings.';
-    return;
+  async function save(): Promise<void> {
+    form.error = '';
+    form.ok = '';
+
+    if (!isAdmin.value) {
+      form.error = permissionError;
+      return;
+    }
+
+    form.saving = true;
+    try {
+      const response = await submit(form.input);
+      await globalSettingsStore.pullLatest();
+
+      form.input = '';
+      form.ok = response?.data?.cleared ? clearedMessage : updatedMessage;
+    } catch (error) {
+      form.error = extractFetchErrorMessage(error) || failureMessage;
+    } finally {
+      form.saving = false;
+    }
   }
 
-  saveState.saving = true;
-  try {
-    const res = await $fetch<{
-      success?: boolean;
-      data?: { cleared?: boolean };
-    }>('/api/settings/admin/hardcover-token', {
-      method: 'PUT',
-      body: { token: tokenInput.value },
-    });
-
-    // Refresh capabilities so the UI can enable Hardcover elsewhere
-    await globalSettingsStore.pullLatest();
-
-    tokenInput.value = '';
-    saveState.ok = res?.data?.cleared
-      ? 'Hardcover token cleared.'
-      : 'Hardcover token updated.';
-  } catch (e: unknown) {
-    saveState.error =
-      extractFetchErrorMessage(e) || 'Failed to update Hardcover token.';
-  } finally {
-    saveState.saving = false;
-  }
-}
-
-async function clearToken() {
-  tokenInput.value = '';
-  await saveToken();
-}
-
-async function saveGoogleBooksApiKey() {
-  googleBooksSaveState.error = '';
-  googleBooksSaveState.ok = '';
-
-  if (!isAdmin.value) {
-    googleBooksSaveState.error =
-      'You must be an admin to update Google Books settings.';
-    return;
+  async function clear(): Promise<void> {
+    form.input = '';
+    await save();
   }
 
-  googleBooksSaveState.saving = true;
-  try {
-    const res = await $fetch<{
-      success?: boolean;
-      data?: { cleared?: boolean };
-    }>('/api/settings/admin/google-books-api-key', {
-      method: 'PUT',
-      body: { apiKey: googleBooksApiKeyInput.value },
-    });
-
-    await globalSettingsStore.pullLatest();
-
-    googleBooksApiKeyInput.value = '';
-    googleBooksSaveState.ok = res?.data?.cleared
-      ? 'Google Books API key cleared.'
-      : 'Google Books API key updated.';
-  } catch (e: unknown) {
-    googleBooksSaveState.error =
-      extractFetchErrorMessage(e) || 'Failed to update Google Books API key.';
-  } finally {
-    googleBooksSaveState.saving = false;
-  }
-}
-
-async function clearGoogleBooksApiKey() {
-  googleBooksApiKeyInput.value = '';
-  await saveGoogleBooksApiKey();
+  return form;
 }
 </script>
 
@@ -168,14 +144,14 @@ async function clearGoogleBooksApiKey() {
           </div>
 
           <input
-            v-model="tokenInput"
+            v-model="hardcover.input"
             type="password"
             autocomplete="off"
             spellcheck="false"
             placeholder="Hardcover token (stored server-side)"
             class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
-            :disabled="!isAdmin || saveState.saving"
-            @keyup.enter="saveToken"
+            :disabled="!isAdmin || hardcover.saving"
+            @keyup.enter="hardcover.save"
           />
 
           <div class="flex items-center justify-between gap-3">
@@ -194,17 +170,17 @@ async function clearGoogleBooksApiKey() {
               <button
                 type="button"
                 class="px-3 py-2 rounded-lg bg-(--main-color) text-(--contrast-inverse-color) disabled:opacity-50 disabled:cursor-not-allowed"
-                :disabled="!isAdmin || saveState.saving"
-                @click="saveToken"
+                :disabled="!isAdmin || hardcover.saving"
+                @click="hardcover.save"
               >
-                {{ saveState.saving ? 'saving...' : 'save' }}
+                {{ hardcover.saving ? 'saving...' : 'save' }}
               </button>
 
               <button
                 type="button"
                 class="px-3 py-2 rounded-lg border border-(--contrast-border-color) disabled:opacity-50 disabled:cursor-not-allowed"
-                :disabled="!isAdmin || saveState.saving"
-                @click="clearToken"
+                :disabled="!isAdmin || hardcover.saving"
+                @click="hardcover.clear"
               >
                 clear
               </button>
@@ -212,13 +188,13 @@ async function clearGoogleBooksApiKey() {
           </div>
 
           <div
-            v-if="saveState.error"
+            v-if="hardcover.error"
             class="text-sm text-(--contrast-error-color)"
           >
-            {{ saveState.error }}
+            {{ hardcover.error }}
           </div>
-          <div v-else-if="saveState.ok" class="text-sm opacity-80">
-            {{ saveState.ok }}
+          <div v-else-if="hardcover.ok" class="text-sm opacity-80">
+            {{ hardcover.ok }}
           </div>
 
           <div class="mt-2 text-xs opacity-70">
@@ -245,14 +221,14 @@ async function clearGoogleBooksApiKey() {
           </div>
 
           <input
-            v-model="googleBooksApiKeyInput"
+            v-model="googleBooks.input"
             type="password"
             autocomplete="off"
             spellcheck="false"
             placeholder="Google Books API key (stored server-side)"
             class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
-            :disabled="!isAdmin || googleBooksSaveState.saving"
-            @keyup.enter="saveGoogleBooksApiKey"
+            :disabled="!isAdmin || googleBooks.saving"
+            @keyup.enter="googleBooks.save"
           />
 
           <div class="flex items-center justify-between gap-3">
@@ -273,17 +249,17 @@ async function clearGoogleBooksApiKey() {
               <button
                 type="button"
                 class="px-3 py-2 rounded-lg bg-(--main-color) text-(--contrast-inverse-color) disabled:opacity-50 disabled:cursor-not-allowed"
-                :disabled="!isAdmin || googleBooksSaveState.saving"
-                @click="saveGoogleBooksApiKey"
+                :disabled="!isAdmin || googleBooks.saving"
+                @click="googleBooks.save"
               >
-                {{ googleBooksSaveState.saving ? 'saving...' : 'save' }}
+                {{ googleBooks.saving ? 'saving...' : 'save' }}
               </button>
 
               <button
                 type="button"
                 class="px-3 py-2 rounded-lg border border-(--contrast-border-color) disabled:opacity-50 disabled:cursor-not-allowed"
-                :disabled="!isAdmin || googleBooksSaveState.saving"
-                @click="clearGoogleBooksApiKey"
+                :disabled="!isAdmin || googleBooks.saving"
+                @click="googleBooks.clear"
               >
                 clear
               </button>
@@ -291,13 +267,13 @@ async function clearGoogleBooksApiKey() {
           </div>
 
           <div
-            v-if="googleBooksSaveState.error"
+            v-if="googleBooks.error"
             class="text-sm text-(--contrast-error-color)"
           >
-            {{ googleBooksSaveState.error }}
+            {{ googleBooks.error }}
           </div>
-          <div v-else-if="googleBooksSaveState.ok" class="text-sm opacity-80">
-            {{ googleBooksSaveState.ok }}
+          <div v-else-if="googleBooks.ok" class="text-sm opacity-80">
+            {{ googleBooks.ok }}
           </div>
 
           <div class="mt-2 text-xs opacity-70">
