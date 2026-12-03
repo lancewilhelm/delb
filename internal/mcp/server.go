@@ -16,6 +16,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
+	"github.com/lancewilhelm/delb/internal/logging"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -874,7 +875,7 @@ func (s *Service) handleMCP(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusUnauthorized, "Invalid or expired connection.")
 		return
 	}
-	httpapi.SetRequestUserID(r.Context(), actor.UserID)
+	logging.SetRequestUserID(r.Context(), actor.UserID)
 	s.logger.DebugContext(r.Context(), "mcp request authenticated",
 		"userId", actor.UserID,
 		"connectionId", actor.ConnectionID,
