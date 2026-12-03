@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue';
-import { useRoute } from 'vue-router';
+import type { Component } from 'vue';
 import SettingsAdminDropbox from '~/components/Settings/SettingsAdminDropbox.vue';
 import SettingsAdminKindle from '~/components/Settings/SettingsAdminKindle.vue';
 import SettingsAdminLibrary from '~/components/Settings/SettingsAdminLibrary.vue';
@@ -10,15 +9,7 @@ import SettingsAdminSpines from '~/components/Settings/SettingsAdminSpines.vue';
 import SettingsAdminUsers from '~/components/Settings/SettingsAdminUsers.vue';
 import SettingsTabBarItem from '~/components/Settings/SettingsTabBarItem.vue';
 
-// Compute the current page based on the route parameter
-const route = useRoute();
-const currentPageName = computed(() => {
-  const page = route.params.page;
-  if (Array.isArray(page)) {
-    return page[1] || 'library';
-  }
-  return page ? page.split('/')[1] || 'library' : 'library';
-});
+const { page: currentPageName = 'library' } = defineProps<{ page?: string }>();
 
 interface Tab {
   name: string;

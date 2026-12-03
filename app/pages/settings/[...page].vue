@@ -10,15 +10,13 @@ import SettingsImport from '~/components/Settings/SettingsImport.vue';
 import SettingsTabBarItem from '~/components/Settings/SettingsTabBarItem.vue';
 import { useAuth } from '~/composables/useAuth';
 
-// Compute the current page based on the route parameter
 const route = useRoute();
-const currentPageName = computed(() => {
+const settingsSegments = computed(() => {
   const page = route.params.page;
-  if (Array.isArray(page)) {
-    return page[0] || 'general';
-  }
-  return page ? page.split('/')[0] || 'general' : 'general';
+  return Array.isArray(page) ? page : (page?.split('/') ?? []);
 });
+const currentPageName = computed(() => settingsSegments.value[0] || 'general');
+const adminPageName = computed(() => settingsSegments.value[1] || undefined);
 
 interface Tab {
   name: string;
@@ -94,6 +92,7 @@ const { isAdmin } = useAuth();
             ? tabs[currentPageName]?.component
             : tabs.general?.component
         "
+        v-bind="currentPageName === 'admin' ? { page: adminPageName } : {}"
         class="justify-center w-full h-full max-w-225 p-4 pb-0"
       />
     </div>
