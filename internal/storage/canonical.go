@@ -6,7 +6,17 @@ import (
 	"sort"
 )
 
-func canonicalBookAuthors(ctx context.Context, db *sql.DB, bookID string) ([]string, error) {
+// CanonicalBookDirForCover returns the canonical path for a book with no
+// existing file or cover. Cover upload historically ignores row-close errors.
+func CanonicalBookDirForCover(ctx context.Context, db *sql.DB, bookID, title string) (string, error) {
+	authors, err := canonicalBookAuthors(ctx, db, bookID, true)
+	if err != nil {
+		return "", err
+	}
+	return CanonicalBookDir(authors, title, bookID), nil
+}
+
+func canonicalBookAuthors(ctx context.Context, db *sql.DB, bookID string, ignoreCloseError bool) ([]string, error) {
 	type authorLink struct {
 		name     string
 		position sql.NullInt64
@@ -29,7 +39,7 @@ func canonicalBookAuthors(ctx context.Context, db *sql.DB, bookID string) ([]str
 		}
 		links = append(links, l)
 	}
-	if err := aRows.Close(); err != nil {
+	if err := aRows.Close(); err != nil && !ignoreCloseError {
 		return nil, err
 	}
 	sort.Slice(links, func(i, j int) bool {

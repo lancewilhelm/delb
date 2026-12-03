@@ -16,7 +16,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -820,50 +819,10 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 			}
 			bookDirAbs = filepath.Dir(covAbs)
 		} else {
-			type aRow struct {
-				name string
-				pos  sql.NullInt64
-			}
-			aRows, err := s.db.QueryContext(r.Context(), `
-				SELECT a.name, ba.position
-				FROM book_authors ba
-				INNER JOIN authors a ON a.id = ba.author_id
-				WHERE ba.book_id = ?
-			`, bookID)
+			canonicalDir, err := storage.CanonicalBookDirForCover(r.Context(), s.db, bookID, title)
 			if err != nil {
 				return err
 			}
-			var links []aRow
-			for aRows.Next() {
-				var l aRow
-				if err := aRows.Scan(&l.name, &l.pos); err != nil {
-					_ = aRows.Close()
-					return err
-				}
-				links = append(links, l)
-			}
-			_ = aRows.Close()
-			sort.Slice(links, func(i, j int) bool {
-				ap := int64(10000)
-				if links[i].pos.Valid {
-					ap = links[i].pos.Int64
-				}
-				bp := int64(10000)
-				if links[j].pos.Valid {
-					bp = links[j].pos.Int64
-				}
-				if ap != bp {
-					return ap < bp
-				}
-				return links[i].name < links[j].name
-			})
-			var ordered []string
-			for _, l := range links {
-				if l.name != "" {
-					ordered = append(ordered, l.name)
-				}
-			}
-			canonicalDir := storage.CanonicalBookDir(ordered, title, bookID)
 			dirAbs, err := storage.ResolveUnderLibrary(s.libraryDir, canonicalDir)
 			if err != nil {
 				return err

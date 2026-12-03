@@ -105,7 +105,7 @@ func ResolveBookStorageDir(ctx context.Context, db *sql.DB, libraryRoot, bookID 
 
 	// 4. Canonical folder for reference-only books with no files yet.
 	if relDirPosix == "" {
-		authors, err := canonicalBookAuthors(ctx, db, bookID)
+		authors, err := canonicalBookAuthors(ctx, db, bookID, false)
 		if err != nil {
 			return "", "", err
 		}
