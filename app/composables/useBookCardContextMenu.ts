@@ -1,32 +1,19 @@
 import { useBookReadingStatusMenu } from '~/composables/useBookReadingStatusMenu';
 import { $fetch } from '~/utils/apiFetch';
 import type { CoverMenuItem } from '~/utils/coverMenu';
-import { readDownloadFilename } from '~/utils/downloadFilename';
-
-type BookFile = {
-  id: string;
-  format: string;
-  relativePath: string;
-};
+import {
+  fetchBookDownload,
+  getBookDownloadChoices,
+  saveDownloadBlob,
+} from '~/utils/bookDownload';
+import type { CachedBookFile } from '~/utils/bookPreviewCache';
 
 type BookFilesResponse = {
   success: true;
-  data: { files: BookFile[] };
+  data: { files: CachedBookFile[] };
 };
 
-function getFileFormatLabel(file: BookFile) {
-  const fmt = (file.format || '').trim().toLowerCase();
-  if (fmt) return fmt.toUpperCase();
-
-  const fromPath = (file.relativePath || '')
-    .split('.')
-    .pop()
-    ?.trim()
-    .toLowerCase();
-  return (fromPath || 'FILE').toUpperCase();
-}
-
-function guessDownloadFilename(title: string, file?: BookFile | null) {
+function guessDownloadFilename(title: string, file?: CachedBookFile | null) {
   const safeTitle = (title || 'book')
     .trim()
     .replace(/[\\/:*?"<>|]+/g, '_')
@@ -39,43 +26,21 @@ function guessDownloadFilename(title: string, file?: BookFile | null) {
 export function useBookCardContextMenu(
   options: Parameters<typeof useBookReadingStatusMenu>[0],
 ) {
-  async function downloadBookFile(file?: BookFile | null) {
+  async function downloadBookFile(file?: CachedBookFile | null) {
     const id = options.bookId();
     if (!id) return;
 
-    const url = new URL(
-      `/api/books/${encodeURIComponent(id)}/download`,
-      window.location.origin,
+    const { blob, filename } = await fetchBookDownload({
+      path: `/api/books/${encodeURIComponent(id)}/download`,
+      fileId: file?.id,
+    });
+    saveDownloadBlob(
+      blob,
+      filename || guessDownloadFilename(options.bookTitle?.() ?? '', file),
     );
-    if (file?.id) {
-      url.searchParams.set('fileId', file.id);
-    }
-
-    const res = await fetch(url.toString(), { method: 'GET' });
-    if (!res.ok) throw new Error(`Download failed (${res.status})`);
-
-    const blob = await res.blob();
-
-    const contentDisposition = res.headers.get('content-disposition') || '';
-    const filename =
-      readDownloadFilename(contentDisposition) ||
-      guessDownloadFilename(options.bookTitle?.() ?? '', file ?? null);
-
-    const blobUrl = URL.createObjectURL(blob);
-    try {
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = filename;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } finally {
-      URL.revokeObjectURL(blobUrl);
-    }
   }
 
-  let fileCache: BookFile[] | undefined;
+  let fileCache: CachedBookFile[] | undefined;
   const { getReadingStatusMenuItem } = useBookReadingStatusMenu(options);
 
   return async function getContextMenuItems(): Promise<CoverMenuItem[]> {
@@ -110,28 +75,10 @@ export function useBookCardContextMenu(
         return items;
       }
 
-      const totals = new Map<string, number>();
-      for (const f of files) {
-        const key = getFileFormatLabel(f);
-        totals.set(key, (totals.get(key) ?? 0) + 1);
-      }
-
-      const seen = new Map<string, number>();
-      const choices = files.map((file) => {
-        const label = getFileFormatLabel(file);
-        const next = (seen.get(label) ?? 0) + 1;
-        seen.set(label, next);
-
-        const total = totals.get(label) ?? 1;
-        const displayLabel = total > 1 ? `${label} (${next})` : label;
-
-        return { file, label: displayLabel };
-      });
-
       items.push({
         key: 'download',
         label: 'Download',
-        children: choices.map((opt) => ({
+        children: getBookDownloadChoices(files).map((opt) => ({
           key: `download:${opt.file.id}`,
           label: opt.label,
           onSelect: async () => {
