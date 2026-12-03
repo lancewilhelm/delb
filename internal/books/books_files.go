@@ -105,7 +105,7 @@ func ReadBoundedMultipart(r *http.Request, maxBytes int64) ([]MultipartPart, err
 	return parts, nil
 }
 
-func isSupportedBookFormat(ext string) bool {
+func IsSupportedBookFormat(ext string) bool {
 	for _, f := range supportedBookFormats {
 		if f == ext {
 			return true
@@ -245,7 +245,7 @@ func (s *Service) processOneBookUpload(
 	var out map[string]any
 	err := storage.WithBookStorageLock(ctx, s.libraryDir, bookID, func() error {
 		ext := strings.TrimPrefix(strings.ToLower(path.Ext(part.Filename)), ".")
-		if ext == "" || !isSupportedBookFormat(ext) {
+		if ext == "" || !IsSupportedBookFormat(ext) {
 			return httpapi.NewError(http.StatusBadRequest, "Unsupported upload format. Supported: .epub, .pdf, .mobi, .azw3")
 		}
 
@@ -1089,7 +1089,7 @@ func (s *Service) serveBookFile(w http.ResponseWriter, r *http.Request, bookID, 
 	var normalized []bookFileDTO
 	for _, f := range allFiles {
 		f.Format = strings.ToLower(strings.TrimSpace(f.Format))
-		if isSupportedBookFormat(f.Format) {
+		if IsSupportedBookFormat(f.Format) {
 			normalized = append(normalized, f)
 		}
 	}

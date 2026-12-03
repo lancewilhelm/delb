@@ -320,7 +320,7 @@ func (s *Service) handleSharedBook(w http.ResponseWriter, r *http.Request) {
 	}
 	filesOut := make([]sharedFileJSON, 0, len(files))
 	for _, f := range files {
-		if isSupportedBookFormat(f.Format) {
+		if IsSupportedBookFormat(f.Format) {
 			filesOut = append(filesOut, sharedFileJSON{ID: f.ID, Format: f.Format, SizeBytes: f.SizeBytes, DownloadName: f.DownloadName})
 		}
 	}

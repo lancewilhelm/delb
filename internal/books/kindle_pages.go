@@ -480,7 +480,7 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 	send := kindleSendForm{URL: page.Card.Link + "/send"}
 	for _, file := range files {
 		format := strings.ToLower(strings.TrimSpace(file.Format))
-		if !isSupportedBookFormat(format) {
+		if !IsSupportedBookFormat(format) {
 			continue
 		}
 		item := kindleFile{

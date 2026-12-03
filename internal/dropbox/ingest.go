@@ -24,8 +24,6 @@ const maxDropboxFileBytes int64 = 100 * 1024 * 1024
 
 var errDropboxFileLimit = errors.New("Dropbox file exceeds the 100 MiB limit")
 
-var supportedBookFormats = []string{"epub", "pdf", "mobi", "azw3"}
-
 type IngestResult struct {
 	BookID       string
 	RelativePath string
@@ -36,10 +34,8 @@ type IngestResult struct {
 
 func ensureSupportedBookFormat(filename string) (string, error) {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
-	for _, f := range supportedBookFormats {
-		if ext == f {
-			return ext, nil
-		}
+	if books.IsSupportedBookFormat(ext) {
+		return ext, nil
 	}
 	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3")
 }
