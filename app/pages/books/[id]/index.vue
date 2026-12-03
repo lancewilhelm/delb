@@ -9,7 +9,7 @@ import { useHead } from '~/composables/useHead';
 import { useShareCardStore } from '~/stores/shareCard';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
-import { buildBookCoverUrl } from '~/utils/covers';
+import { buildBookCoverUrl, buildSavedBookCoverUrl } from '~/utils/covers';
 import {
   type CachedBookFile,
   fetchBookDetail,
@@ -613,16 +613,9 @@ function onSpineLoaded(event: Event) {
   )
     spineRatio.value = event.target.naturalWidth / event.target.naturalHeight;
 }
-const coverThumbUrl = computed(() => {
-  const b = book.value;
-  if (!b?.id || !b?.coverImagePath) return null;
-
-  return buildBookCoverUrl({
-    bookId: b.id,
-    variant: 'thumb',
-    updatedAt: b.updatedAt,
-  });
-});
+const coverThumbUrl = computed(() =>
+  buildSavedBookCoverUrl(book.value, 'thumb'),
+);
 
 /**
  * Full-resolution cover URL.
