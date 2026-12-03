@@ -130,23 +130,14 @@ func (s *Store) FindSessionByToken(ctx context.Context, token string) (*SessionW
 		sessIP           sql.NullString
 		sessUA           sql.NullString
 		sessImpersonated sql.NullString
-
-		usr              User
-		usrEmailVerified int64
-		usrImage         sql.NullString
-		usrCreatedAt     int64
-		usrUpdatedAt     int64
-		usrBanned        sql.NullInt64
-		usrBanReason     sql.NullString
-		usrBanExpires    sql.NullInt64
+		usr              userRow
 	)
 
-	err := row.Scan(
+	sessionTargets := []any{
 		&sess.ID, &sess.Token, &sess.UserID, &sessExpiresAt, &sessCreatedAt, &sessUpdatedAt,
 		&sessIP, &sessUA, &sessImpersonated,
-		&usr.ID, &usr.Name, &usr.Email, &usrEmailVerified, &usrImage, &usrCreatedAt, &usrUpdatedAt,
-		&usr.Role, &usrBanned, &usrBanReason, &usrBanExpires,
-	)
+	}
+	err := row.Scan(append(sessionTargets, usr.scanTargets()...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -170,30 +161,16 @@ func (s *Store) FindSessionByToken(ctx context.Context, token string) (*SessionW
 		sess.ImpersonatedBy = &v
 	}
 
-	usr.EmailVerified = usrEmailVerified != 0
-	if usrImage.Valid {
-		v := usrImage.String
-		usr.Image = &v
-	}
-	usr.CreatedAt = formatTimestamp(usrCreatedAt)
-	usr.UpdatedAt = formatTimestamp(usrUpdatedAt)
-	usr.Banned = usrBanned.Valid && usrBanned.Int64 != 0
-	if usrBanReason.Valid {
-		v := usrBanReason.String
-		usr.BanReason = &v
-	}
 	var banExpTime *time.Time
-	if usrBanExpires.Valid {
-		formatted := formatTimestamp(usrBanExpires.Int64)
-		usr.BanExpires = &formatted
-		t := parseUnixTimestamp(usrBanExpires.Int64)
+	if usr.banExpires.Valid {
+		t := parseUnixTimestamp(usr.banExpires.Int64)
 		banExpTime = &t
 	}
 
 	return &SessionWithUser{
 		Session:        sess,
 		SessionExpires: parseUnixTimestamp(sessExpiresAt),
-		User:           usr,
+		User:           usr.decode(),
 		UserBanExpires: banExpTime,
 	}, nil
 }
@@ -1110,39 +1087,50 @@ func scanUserRow(row *sql.Row) (*User, error) {
 }
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
-	var (
-		u             User
-		emailVerified int64
-		image         sql.NullString
-		createdAt     int64
-		updatedAt     int64
-		banned        sql.NullInt64
-		banReason     sql.NullString
-		banExpires    sql.NullInt64
-	)
-	if err := row.Scan(
-		&u.ID, &u.Name, &u.Email, &emailVerified, &image,
-		&createdAt, &updatedAt, &u.Role, &banned, &banReason, &banExpires,
-	); err != nil {
+	var usr userRow
+	if err := row.Scan(usr.scanTargets()...); err != nil {
 		return User{}, err
 	}
-	u.EmailVerified = emailVerified != 0
-	if image.Valid {
-		v := image.String
+	return usr.decode(), nil
+}
+
+type userRow struct {
+	user          User
+	emailVerified int64
+	image         sql.NullString
+	createdAt     int64
+	updatedAt     int64
+	banned        sql.NullInt64
+	banReason     sql.NullString
+	banExpires    sql.NullInt64
+}
+
+func (r *userRow) scanTargets() []any {
+	return []any{
+		&r.user.ID, &r.user.Name, &r.user.Email, &r.emailVerified, &r.image,
+		&r.createdAt, &r.updatedAt, &r.user.Role, &r.banned, &r.banReason, &r.banExpires,
+	}
+}
+
+func (r *userRow) decode() User {
+	u := r.user
+	u.EmailVerified = r.emailVerified != 0
+	if r.image.Valid {
+		v := r.image.String
 		u.Image = &v
 	}
-	u.CreatedAt = formatTimestamp(createdAt)
-	u.UpdatedAt = formatTimestamp(updatedAt)
-	u.Banned = banned.Valid && banned.Int64 != 0
-	if banReason.Valid {
-		v := banReason.String
+	u.CreatedAt = formatTimestamp(r.createdAt)
+	u.UpdatedAt = formatTimestamp(r.updatedAt)
+	u.Banned = r.banned.Valid && r.banned.Int64 != 0
+	if r.banReason.Valid {
+		v := r.banReason.String
 		u.BanReason = &v
 	}
-	if banExpires.Valid {
-		v := formatTimestamp(banExpires.Int64)
+	if r.banExpires.Valid {
+		v := formatTimestamp(r.banExpires.Int64)
 		u.BanExpires = &v
 	}
-	return u, nil
+	return u
 }
 
 func roleIncludesOwner(role string) bool {
