@@ -12,6 +12,7 @@ import SettingsUISlider from '~/components/Settings/UI/SettingsUISlider.vue';
 import SettingsUISubGroup from '~/components/Settings/UI/SettingsUISubGroup.vue';
 import SettingsUITheme from '~/components/Settings/UI/SettingsUITheme.vue';
 import SettingsUIToggle from '~/components/Settings/UI/SettingsUIToggle.vue';
+import SegmentedOptions from '~/components/ui/SegmentedOptions.vue';
 import themesList from '~/assets/json/themes.json';
 import { normalizeCustomTheme } from '~/utils/customTheme';
 import {
@@ -65,6 +66,12 @@ const bookshelfTexture = userSettingsStore.settingRef<BookshelfTexture>(
 // ------------------------------
 // Dashboard
 // ------------------------------
+const libraryArtOptions = [
+  { value: 'wall', label: 'Wall' },
+  { value: 'pile', label: 'Pile' },
+  { value: 'shelf', label: 'Shelf' },
+] satisfies { value: LibraryArtStyle; label: string }[];
+
 const dashboardLibraryArt = userSettingsStore.settingRef<LibraryArtStyle>(
   'dashboard.libraryArt',
 );
@@ -384,29 +391,12 @@ function handleSortChange(target: string) {
               spines.</small
             ></span
           >
-          <div class="segmented-options" role="group" aria-label="Library art">
-            <button
-              type="button"
-              :aria-pressed="dashboardLibraryArt === 'wall'"
-              @click="dashboardLibraryArt = 'wall'"
-            >
-              Wall
-            </button>
-            <button
-              type="button"
-              :aria-pressed="dashboardLibraryArt === 'pile'"
-              @click="dashboardLibraryArt = 'pile'"
-            >
-              Pile
-            </button>
-            <button
-              type="button"
-              :aria-pressed="dashboardLibraryArt === 'shelf'"
-              @click="dashboardLibraryArt = 'shelf'"
-            >
-              Shelf
-            </button>
-          </div>
+          <SegmentedOptions
+            label="Library art"
+            :selected="dashboardLibraryArt"
+            :options="libraryArtOptions"
+            @select="dashboardLibraryArt = $event"
+          />
         </div>
         <SettingsUISlider
           v-model="readingBackdropOpacity"
@@ -579,17 +569,12 @@ function handleSortChange(target: string) {
             >Choose the highlight along the left edge of book covers.</small
           >
         </span>
-        <div class="segmented-options" role="group" aria-label="Cover gloss">
-          <button
-            v-for="option in COVER_GLOSS_OPTIONS"
-            :key="option.value"
-            type="button"
-            :aria-pressed="coverGloss === option.value"
-            @click="coverGloss = option.value"
-          >
-            {{ option.label }}
-          </button>
-        </div>
+        <SegmentedOptions
+          label="Cover gloss"
+          :selected="coverGloss"
+          :options="COVER_GLOSS_OPTIONS"
+          @select="coverGloss = $event"
+        />
       </div>
       <SettingsUIToggle
         v-model="detailSpineGloss"
