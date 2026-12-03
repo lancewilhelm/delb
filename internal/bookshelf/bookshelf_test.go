@@ -2,7 +2,6 @@ package bookshelf_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -17,12 +16,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lancewilhelm/delb"
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/bookshelf"
 	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 type testEnv struct {
@@ -33,16 +32,8 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	ctx := context.Background()
 	tmp := t.TempDir()
-	opened, err := db.Open(ctx, "file:"+filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = opened.DB.Close() })
-	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	opened := testfixture.OpenMigratedDB(t, tmp)
 
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
 	secret := "test-bookshelf-secret-0123456789abcdef0123456789"
@@ -85,34 +76,8 @@ type testUser struct {
 
 func (e *testEnv) signUp(name, email string) testUser {
 	e.t.Helper()
-	body, _ := json.Marshal(map[string]string{
-		"name":     name,
-		"email":    email,
-		"password": "very-strong-password-123456",
-	})
-	req, _ := http.NewRequest(http.MethodPost, e.server.URL+"/api/auth/sign-up/email", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", e.server.URL)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		e.t.Fatalf("signUp %s: %v", email, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		e.t.Fatalf("signUp %s status %d: %s", email, resp.StatusCode, string(b))
-	}
-	var parsed struct {
-		User struct {
-			ID string `json:"id"`
-		} `json:"user"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&parsed)
-	var cookies []string
-	for _, c := range resp.Cookies() {
-		cookies = append(cookies, c.Name+"="+c.Value)
-	}
-	return testUser{id: parsed.User.ID, email: email, cookie: strings.Join(cookies, "; ")}
+	id, cookie := testfixture.SignUp(e.t, e.server.URL, name, email, "very-strong-password-123456")
+	return testUser{id: id, email: email, cookie: cookie}
 }
 
 func (e *testEnv) reqJSON(u *testUser, method, path string, payload any) (*http.Response, []byte) {
