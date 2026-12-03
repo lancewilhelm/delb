@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
-import { openBrowserSession, waitFor } from './browser-session.mjs';
-import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  browserCookiesFromHeader,
+  openBrowserSession,
+  setBrowserCookies,
+  waitFor,
+} from './browser-session.mjs';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fetchAuth } from './fetch-auth.mjs';
+import { signUpBrowserAccount } from './fetch-auth.mjs';
 import { createClient } from './sqlite-client.mjs';
 import { pdfFixture } from './pdf-fixture.mjs';
 
@@ -107,27 +112,11 @@ try {
     deviceScaleFactor: 1,
     mobile: false,
   });
-  const response = await fetchAuth(base + '/api/auth/sign-up/email', {
-    method: 'POST',
-    headers: { Origin: base, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: 'PDF Browser Review',
-      email: `pdf-browser-${randomBytes(5).toString('hex')}@example.invalid`,
-      password: randomBytes(20).toString('hex'),
-    }),
+  const cookie = await signUpBrowserAccount(base, {
+    name: 'PDF Browser Review',
+    emailPrefix: 'pdf-browser',
   });
-  assert.equal(response.status, 200, await response.clone().text());
-  const cookie = response.headers
-    .getSetCookie()
-    .map((value) => value.split(';')[0])
-    .join('; ');
-  await call('Network.setCookies', {
-    cookies: cookie.split('; ').map((pair) => ({
-      name: pair.slice(0, pair.indexOf('=')),
-      value: pair.slice(pair.indexOf('=') + 1),
-      url: base,
-    })),
-  });
+  await setBrowserCookies(call, base, browserCookiesFromHeader(cookie));
   async function upload(bytes, filename, type) {
     const form = new FormData();
     form.append('files', new Blob([bytes], { type }), filename);

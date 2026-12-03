@@ -129,3 +129,16 @@ export async function openBrowserSession(
     throw error;
   }
 }
+
+export function browserCookiesFromHeader(cookie) {
+  return cookie.split('; ').map((pair) => {
+    const separator = pair.indexOf('=');
+    return { name: pair.slice(0, separator), value: pair.slice(separator + 1) };
+  });
+}
+
+export function setBrowserCookies(call, base, cookies) {
+  return call('Network.setCookies', {
+    cookies: cookies.map(({ name, value }) => ({ name, value, url: base })),
+  });
+}
