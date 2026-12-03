@@ -162,6 +162,48 @@ type enrichedBookListItemJSON struct {
 	Status        *string           `json:"status"`
 }
 
+func loadNamedRefsByID(ctx context.Context, db *sql.DB, table string, ids map[string]struct{}) (map[string]namedRef, error) {
+	refs := make(map[string]namedRef, len(ids))
+	if len(ids) == 0 {
+		return refs, nil
+	}
+	args := make([]any, 0, len(ids))
+	for id := range ids {
+		args = append(args, id)
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id, name FROM `+table+` WHERE id IN (`+sqlutil.Placeholders(len(args))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var ref namedRef
+		if err := rows.Scan(&ref.ID, &ref.Name); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		refs[ref.ID] = ref
+	}
+	return refs, rows.Close()
+}
+
+func loadBookNamedRefs(ctx context.Context, db *sql.DB, query string, args []any) (map[string][]namedRef, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	refs := make(map[string][]namedRef)
+	for rows.Next() {
+		var bookID string
+		var ref namedRef
+		if err := rows.Scan(&bookID, &ref.ID, &ref.Name); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		refs[bookID] = append(refs[bookID], ref)
+	}
+	return refs, rows.Close()
+}
+
 func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([]bookListItemJSON, error) {
 	if len(page) == 0 {
 		return make([]bookListItemJSON, 0), nil
@@ -213,73 +255,17 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		return nil, err
 	}
 
-	authorNameByID := make(map[string]string, len(authorSet))
-	if len(authorSet) > 0 {
-		aIDs := make([]any, 0, len(authorSet))
-		for id := range authorSet {
-			aIDs = append(aIDs, id)
-		}
-		rows, err := db.QueryContext(ctx, `SELECT id, name FROM authors WHERE id IN (`+sqlutil.Placeholders(len(aIDs))+`)`, aIDs...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id, name string
-			if err := rows.Scan(&id, &name); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			authorNameByID[id] = name
-		}
-		if err := rows.Close(); err != nil {
-			return nil, err
-		}
+	authorByID, err := loadNamedRefsByID(ctx, db, "authors", authorSet)
+	if err != nil {
+		return nil, err
 	}
-
-	publisherByID := make(map[string]namedRef, len(pubSet))
-	if len(pubSet) > 0 {
-		pIDs := make([]any, 0, len(pubSet))
-		for id := range pubSet {
-			pIDs = append(pIDs, id)
-		}
-		rows, err := db.QueryContext(ctx, `SELECT id, name FROM publishers WHERE id IN (`+sqlutil.Placeholders(len(pIDs))+`)`, pIDs...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var r namedRef
-			if err := rows.Scan(&r.ID, &r.Name); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			publisherByID[r.ID] = r
-		}
-		if err := rows.Close(); err != nil {
-			return nil, err
-		}
+	publisherByID, err := loadNamedRefsByID(ctx, db, "publishers", pubSet)
+	if err != nil {
+		return nil, err
 	}
-
-	seriesByID := make(map[string]namedRef, len(serSet))
-	if len(serSet) > 0 {
-		sIDs := make([]any, 0, len(serSet))
-		for id := range serSet {
-			sIDs = append(sIDs, id)
-		}
-		rows, err := db.QueryContext(ctx, `SELECT id, name FROM series WHERE id IN (`+sqlutil.Placeholders(len(sIDs))+`)`, sIDs...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var r namedRef
-			if err := rows.Scan(&r.ID, &r.Name); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			seriesByID[r.ID] = r
-		}
-		if err := rows.Close(); err != nil {
-			return nil, err
-		}
+	seriesByID, err := loadNamedRefsByID(ctx, db, "series", serSet)
+	if err != nil {
+		return nil, err
 	}
 
 	out := make([]bookListItemJSON, len(page))
@@ -299,12 +285,12 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		authorNames := make([]string, 0, len(links))
 		authorsOut := make([]namedRef, 0, len(links))
 		for _, l := range links {
-			name, ok := authorNameByID[l.authorID]
-			if !ok || name == "" {
+			author, ok := authorByID[l.authorID]
+			if !ok || author.Name == "" {
 				continue
 			}
-			authorNames = append(authorNames, name)
-			authorsOut = append(authorsOut, namedRef{ID: l.authorID, Name: name})
+			authorNames = append(authorNames, author.Name)
+			authorsOut = append(authorsOut, author)
 		}
 		var primaryAuthor string
 		if len(authorNames) > 0 {
@@ -348,53 +334,24 @@ func enrichBookViewPage(ctx context.Context, db *sql.DB, items []bookListItemJSO
 	}
 	ph := sqlutil.Placeholders(len(ids))
 
-	// Tags
-	tagsByBook := make(map[string][]namedRef)
-	tRows, err := db.QueryContext(ctx, `
+	tagsByBook, err := loadBookNamedRefs(ctx, db, `
 		SELECT bt.book_id, t.id, t.name
 		FROM book_tags bt
 		INNER JOIN tags t ON t.id = bt.tag_id
 		WHERE bt.book_id IN (`+ph+`)
 		ORDER BY t.name ASC, t.id ASC
-	`, args...)
+	`, args)
 	if err != nil {
 		return nil, err
 	}
-	for tRows.Next() {
-		var bid string
-		var ref namedRef
-		if err := tRows.Scan(&bid, &ref.ID, &ref.Name); err != nil {
-			_ = tRows.Close()
-			return nil, err
-		}
-		tagsByBook[bid] = append(tagsByBook[bid], ref)
-	}
-	if err := tRows.Close(); err != nil {
-		return nil, err
-	}
-
-	// Genres
-	genresByBook := make(map[string][]namedRef)
-	gRows, err := db.QueryContext(ctx, `
+	genresByBook, err := loadBookNamedRefs(ctx, db, `
 		SELECT bg.book_id, g.id, g.name
 		FROM book_genres bg
 		INNER JOIN genres g ON g.id = bg.genre_id
 		WHERE bg.book_id IN (`+ph+`)
 		ORDER BY g.name ASC, g.id ASC
-	`, args...)
+	`, args)
 	if err != nil {
-		return nil, err
-	}
-	for gRows.Next() {
-		var bid string
-		var ref namedRef
-		if err := gRows.Scan(&bid, &ref.ID, &ref.Name); err != nil {
-			_ = gRows.Close()
-			return nil, err
-		}
-		genresByBook[bid] = append(genresByBook[bid], ref)
-	}
-	if err := gRows.Close(); err != nil {
 		return nil, err
 	}
 
