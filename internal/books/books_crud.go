@@ -982,6 +982,15 @@ func decodeBodyObject(r *http.Request) (map[string]json.RawMessage, error) {
 	return m, nil
 }
 
+func insertBookGenreLinkIfMissing(ctx context.Context, tx *sql.Tx, bookID, genreID string) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO book_genres (book_id, genre_id)
+		VALUES (?, ?)
+		ON CONFLICT(book_id, genre_id) DO NOTHING
+	`, bookID, genreID)
+	return err
+}
+
 // POST /api/books
 func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
@@ -1161,11 +1170,7 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 			s.writeErr(w, "POST /api/books genre failed", err)
 			return
 		}
-		if _, err := tx.ExecContext(r.Context(), `
-			INSERT INTO book_genres (book_id, genre_id)
-			VALUES (?, ?)
-			ON CONFLICT(book_id, genre_id) DO NOTHING
-		`, bookID, gid); err != nil {
+		if err := insertBookGenreLinkIfMissing(r.Context(), tx, bookID, gid); err != nil {
 			s.writeErr(w, "POST /api/books link genre failed", err)
 			return
 		}
