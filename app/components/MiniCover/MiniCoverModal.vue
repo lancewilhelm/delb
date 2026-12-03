@@ -1231,6 +1231,23 @@ function clampCropPct(value: number, opposite: number) {
   );
 }
 
+function centeredCropInsets({
+  start,
+  end,
+  targetPct,
+}: {
+  start: number;
+  end: number;
+  targetPct: number;
+}): [start: number, end: number] {
+  const center = start + (100 - start - end) / 2;
+  const inset = Math.max(0, Math.min(100 - targetPct, center - targetPct / 2));
+  return [
+    Math.round(inset * 10) / 10,
+    Math.round((100 - inset - targetPct) * 10) / 10,
+  ];
+}
+
 function adjustTrimCrop(
   initial: CropInsets,
   edges: CropEdge[],
@@ -1259,13 +1276,11 @@ function adjustTrimCrop(
       const targetH = visW / MINI_COVER_SPINE_RATIO;
       const targetHPct = (targetH / asset.height) * 100;
       if (targetHPct >= 5 && targetHPct <= 100) {
-        const centerY = next.top + (100 - next.top - next.bottom) / 2;
-        const top = Math.max(
-          0,
-          Math.min(100 - targetHPct, centerY - targetHPct / 2),
-        );
-        next.top = Math.round(top * 10) / 10;
-        next.bottom = Math.round((100 - top - targetHPct) * 10) / 10;
+        [next.top, next.bottom] = centeredCropInsets({
+          start: next.top,
+          end: next.bottom,
+          targetPct: targetHPct,
+        });
       } else {
         return;
       }
@@ -1273,13 +1288,11 @@ function adjustTrimCrop(
       const targetW = visH * MINI_COVER_SPINE_RATIO;
       const targetWPct = (targetW / asset.width) * 100;
       if (targetWPct >= 5 && targetWPct <= 100) {
-        const centerX = next.left + (100 - next.left - next.right) / 2;
-        const left = Math.max(
-          0,
-          Math.min(100 - targetWPct, centerX - targetWPct / 2),
-        );
-        next.left = Math.round(left * 10) / 10;
-        next.right = Math.round((100 - left - targetWPct) * 10) / 10;
+        [next.left, next.right] = centeredCropInsets({
+          start: next.left,
+          end: next.right,
+          targetPct: targetWPct,
+        });
       } else {
         return;
       }
