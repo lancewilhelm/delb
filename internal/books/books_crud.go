@@ -1266,17 +1266,11 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 		s.writeErrWithFallback(w, "GET /api/books/{id} tags failed", "Failed to fetch book", err)
 		return
 	}
-	tagsOut := make([]namedRef, 0)
-	for tRows.Next() {
-		var ref namedRef
-		if err := tRows.Scan(&ref.ID, &ref.Name); err != nil {
-			_ = tRows.Close()
-			s.writeErrWithFallback(w, "GET /api/books/{id} tag scan failed", "Failed to fetch book", err)
-			return
-		}
-		tagsOut = append(tagsOut, ref)
+	tagsOut, err := scanBookNamedRefs(tRows)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/books/{id} tag scan failed", "Failed to fetch book", err)
+		return
 	}
-	_ = tRows.Close()
 
 	gRows, err := s.db.QueryContext(r.Context(), `
 		SELECT bg.genre_id, g.name
@@ -1289,17 +1283,11 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 		s.writeErrWithFallback(w, "GET /api/books/{id} genres failed", "Failed to fetch book", err)
 		return
 	}
-	genresOut := make([]namedRef, 0)
-	for gRows.Next() {
-		var ref namedRef
-		if err := gRows.Scan(&ref.ID, &ref.Name); err != nil {
-			_ = gRows.Close()
-			s.writeErrWithFallback(w, "GET /api/books/{id} genre scan failed", "Failed to fetch book", err)
-			return
-		}
-		genresOut = append(genresOut, ref)
+	genresOut, err := scanBookNamedRefs(gRows)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/books/{id} genre scan failed", "Failed to fetch book", err)
+		return
 	}
-	_ = gRows.Close()
 
 	iRows, err := s.db.QueryContext(r.Context(), `
 		SELECT type, value FROM book_identifiers WHERE book_id = ? ORDER BY type ASC, value ASC
@@ -1421,6 +1409,19 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 			"genres":  genresOut,
 		},
 	})
+}
+
+func scanBookNamedRefs(rows *sql.Rows) ([]namedRef, error) {
+	defer func() { _ = rows.Close() }()
+	refs := make([]namedRef, 0)
+	for rows.Next() {
+		var ref namedRef
+		if err := rows.Scan(&ref.ID, &ref.Name); err != nil {
+			return nil, err
+		}
+		refs = append(refs, ref)
+	}
+	return refs, nil
 }
 
 // listBookFilesWithSizes lists bookID's files with their download names and
