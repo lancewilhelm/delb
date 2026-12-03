@@ -961,6 +961,15 @@ func parseOptStringArrayField(m map[string]json.RawMessage, key string, dedupeLo
 	return optStringArray{set: true, values: cleaned}, nil
 }
 
+func UpsertBookIdentifier(ctx context.Context, tx *sql.Tx, bookID string, identifier IdentifierInput) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO book_identifiers (book_id, type, value)
+		VALUES (?, ?, ?)
+		ON CONFLICT(book_id, type) DO UPDATE SET value = excluded.value
+	`, bookID, identifier.Type, identifier.Value)
+	return err
+}
+
 func parseIdentifiersString(rawOpt optString) (set bool, out []IdentifierInput) {
 	if !rawOpt.set {
 		return false, nil
@@ -1206,11 +1215,7 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, ident := range idents {
-		if _, err := tx.ExecContext(r.Context(), `
-			INSERT INTO book_identifiers (book_id, type, value)
-			VALUES (?, ?, ?)
-			ON CONFLICT(book_id, type) DO UPDATE SET value = excluded.value
-		`, bookID, ident.Type, ident.Value); err != nil {
+		if err := UpsertBookIdentifier(r.Context(), tx, bookID, ident); err != nil {
 			s.writeErr(w, "POST /api/books link ident failed", err)
 			return
 		}
@@ -1998,11 +2003,7 @@ func (s *Service) UpdateBookMetadata(
 				return err
 			}
 			for _, ident := range newIdents {
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO book_identifiers (book_id, type, value)
-					VALUES (?, ?, ?)
-					ON CONFLICT(book_id, type) DO UPDATE SET value = excluded.value
-				`, bookID, ident.Type, ident.Value); err != nil {
+				if err := UpsertBookIdentifier(ctx, tx, bookID, ident); err != nil {
 					return err
 				}
 			}
