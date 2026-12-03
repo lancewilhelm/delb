@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { loadImage, sampleImagePixels } from '~/utils/browserImage';
-import SpineCropSelection, {
+import SpineCropSelection from '~/components/Books/SpineCropSelection.vue';
+import {
+  createSpineCropDrag,
+  resizeSpineCrop,
   type CropEdge,
-} from '~/components/Books/SpineCropSelection.vue';
+} from '~/utils/spineCrop';
 import SpineSeriesReferenceList from '~/components/Books/SpineSeriesReferenceList.vue';
 import { useArtworkDialogFocus } from '~/composables/useArtworkDialogFocus';
 import {
@@ -144,15 +147,7 @@ const spineOffset = ref(0);
 const trimMode = ref(false);
 const trimLockRatio = ref(true);
 const trimDraft = ref<CropInsets>({ ...FULL_CROP_INSETS });
-let trimDrag: {
-  pointerId: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  initial: CropInsets;
-  edges: CropEdge[];
-} | null = null;
+const trimDrag = createSpineCropDrag(adjustTrimCrop);
 
 // Spine generation (editors + ChatGPT connected)
 const canEdit = computed(() => Boolean(book.value?.canEdit));
@@ -1181,17 +1176,6 @@ function cancelTrimMode() {
   trimMode.value = false;
 }
 
-function clampCropPct(value: number, opposite: number) {
-  return Math.max(
-    0,
-    Math.min(
-      90,
-      Math.floor((95 - opposite) * 10 + 0.000001) / 10,
-      Math.round(value * 10) / 10,
-    ),
-  );
-}
-
 function centeredCropInsets({
   start,
   end,
@@ -1217,15 +1201,7 @@ function adjustTrimCrop(
 ) {
   const asset = activeStagedAsset.value;
   if (!asset) return;
-  const next = { ...initial };
-  if (edges.includes('left'))
-    next.left = clampCropPct(initial.left + dx, initial.right);
-  if (edges.includes('right'))
-    next.right = clampCropPct(initial.right - dx, initial.left);
-  if (edges.includes('top'))
-    next.top = clampCropPct(initial.top + dy, initial.bottom);
-  if (edges.includes('bottom'))
-    next.bottom = clampCropPct(initial.bottom - dy, initial.top);
+  const next = resizeSpineCrop(initial, edges, dx, dy);
 
   if (trimLockRatio.value) {
     const horizChanged = edges.includes('left') || edges.includes('right');
@@ -1264,33 +1240,7 @@ function adjustTrimCrop(
 
 function startTrimDrag(event: PointerEvent, edges: CropEdge[]) {
   if (event.button !== 0 || !trimCanvasRef.value) return;
-  const rect = trimCanvasRef.value.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  trimDrag = {
-    pointerId: event.pointerId,
-    x: event.clientX,
-    y: event.clientY,
-    width: rect.width,
-    height: rect.height,
-    initial: { ...trimDraft.value },
-    edges,
-  };
-  trimCanvasRef.value.setPointerCapture(event.pointerId);
-  event.preventDefault();
-}
-
-function moveTrimDrag(event: PointerEvent) {
-  if (!trimDrag || trimDrag.pointerId !== event.pointerId) return;
-  adjustTrimCrop(
-    trimDrag.initial,
-    trimDrag.edges,
-    ((event.clientX - trimDrag.x) * 100) / trimDrag.width,
-    ((event.clientY - trimDrag.y) * 100) / trimDrag.height,
-  );
-}
-
-function stopTrimDrag(event: PointerEvent) {
-  if (trimDrag?.pointerId === event.pointerId) trimDrag = null;
+  trimDrag.start(event, trimCanvasRef.value, trimDraft.value, edges);
 }
 
 function keyTrimCrop(event: KeyboardEvent, edges: CropEdge[]) {
@@ -1653,9 +1603,9 @@ onBeforeUnmount(() => {
                     aspectRatio: `${activeStagedAsset.width} / ${activeStagedAsset.height}`,
                     width: `${Math.min(260, 420 * (activeStagedAsset.width / activeStagedAsset.height))}px`,
                   }"
-                  @pointermove="moveTrimDrag"
-                  @pointerup="stopTrimDrag"
-                  @pointercancel="stopTrimDrag"
+                  @pointermove="trimDrag.move"
+                  @pointerup="trimDrag.stop"
+                  @pointercancel="trimDrag.stop"
                 >
                   <img
                     :src="activeStagedAsset.url"

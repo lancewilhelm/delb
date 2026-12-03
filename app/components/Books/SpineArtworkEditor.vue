@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import SpineCropSelection, {
+import SpineCropSelection from '~/components/Books/SpineCropSelection.vue';
+import {
+  createSpineCropDrag,
+  resizeSpineCrop,
   type CropEdge,
-} from '~/components/Books/SpineCropSelection.vue';
+} from '~/utils/spineCrop';
 import SpineSeriesReferenceList from '~/components/Books/SpineSeriesReferenceList.vue';
 import { useArtworkDialogFocus } from '~/composables/useArtworkDialogFocus';
 import { $fetch } from '~/utils/apiFetch';
@@ -63,15 +66,7 @@ const seriesSelectionLimit = computed(
 );
 const referencesLoading = ref(true);
 const referencesError = ref(false);
-let drag: {
-  pointerId: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  initial: SpineEdits;
-  edges: CropEdge[];
-} | null = null;
+const cropDrag = createSpineCropDrag(adjustCrop);
 let selection = 0;
 const connectionUrl = computed(
   () =>
@@ -156,53 +151,12 @@ function adjustCrop(
   dx: number,
   dy: number,
 ) {
-  const next = { ...initial };
-  const clamp = (value: number, opposite: number) =>
-    Math.max(
-      0,
-      Math.min(
-        90,
-        Math.floor((95 - opposite) * 10 + 0.000001) / 10,
-        Math.round(value * 10) / 10,
-      ),
-    );
-  if (edges.includes('left'))
-    next.left = clamp(initial.left + dx, initial.right);
-  if (edges.includes('right'))
-    next.right = clamp(initial.right - dx, initial.left);
-  if (edges.includes('top')) next.top = clamp(initial.top + dy, initial.bottom);
-  if (edges.includes('bottom'))
-    next.bottom = clamp(initial.bottom - dy, initial.top);
-  edits.value = next;
+  edits.value = resizeSpineCrop(initial, edges, dx, dy);
 }
 function startCrop(event: PointerEvent, edges: CropEdge[]) {
   if (event.button !== 0 || props.disabled || busy.value || !cropCanvas.value)
     return;
-  const rect = cropCanvas.value.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  drag = {
-    pointerId: event.pointerId,
-    x: event.clientX,
-    y: event.clientY,
-    width: rect.width,
-    height: rect.height,
-    initial: { ...edits.value },
-    edges,
-  };
-  cropCanvas.value.setPointerCapture(event.pointerId);
-  event.preventDefault();
-}
-function moveCrop(event: PointerEvent) {
-  if (!drag || drag.pointerId !== event.pointerId) return;
-  adjustCrop(
-    drag.initial,
-    drag.edges,
-    ((event.clientX - drag.x) * 100) / drag.width,
-    ((event.clientY - drag.y) * 100) / drag.height,
-  );
-}
-function stopCrop(event: PointerEvent) {
-  if (drag?.pointerId === event.pointerId) drag = null;
+  cropDrag.start(event, cropCanvas.value, edits.value, edges);
 }
 function keyCrop(event: KeyboardEvent, edges: CropEdge[]) {
   const amount = event.shiftKey ? 1 : 0.1;
@@ -503,9 +457,9 @@ defineExpose({
                     aspectRatio: String(sourceAspect),
                     width: `${displayWidth}px`,
                   }"
-                  @pointermove="moveCrop"
-                  @pointerup="stopCrop"
-                  @pointercancel="stopCrop"
+                  @pointermove="cropDrag.move"
+                  @pointerup="cropDrag.stop"
+                  @pointercancel="cropDrag.stop"
                 >
                   <img
                     :src="source"
