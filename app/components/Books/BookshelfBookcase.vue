@@ -535,78 +535,41 @@ function onSpineCancelPrefetch(bookId: string) {
   outline: 2px solid var(--contrast-main-color);
   outline-offset: 2px;
 }
-.height-handle {
+.height-handle,
+.width-handle {
   position: absolute;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+}
+.height-handle {
   top: 0;
   left: 50%;
   width: 44px;
   transform: translateX(-50%);
   z-index: 6;
   height: 22px;
-  border: 0;
-  padding: 0;
-  background: transparent;
   text-align: center;
   cursor: ns-resize;
-  touch-action: none;
-  user-select: none;
-  pointer-events: auto;
-}
-.height-handle > span {
-  display: inline-grid;
-  place-items: center;
-  width: 36px;
-  height: 16px;
-  border-radius: 999px;
-  background: #fffaf0ef;
-  color: #594338;
-  box-shadow: 0 1px 4px #0004;
-  transition:
-    transform 150ms ease,
-    background-color 150ms ease;
-}
-.height-handle:hover > span,
-.height-handle:focus-visible > span,
-.height-handle.active > span {
-  transform: scale(1.12);
-  background: #fffaf0;
-}
-.height-handle output {
-  position: absolute;
-  top: 23px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: #314f42;
-  color: white;
-  border-radius: 5px;
-  padding: 4px 8px;
-  white-space: nowrap;
-  font-size: 11px;
 }
 .width-handle {
-  position: absolute;
   right: -5px;
   top: 50%;
   transform: translateY(-50%);
   height: 44px;
   width: 24px;
-  border: 0;
-  padding: 0;
-  background: transparent;
   z-index: 7;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: ew-resize;
-  touch-action: none;
-  user-select: none;
-  pointer-events: auto;
 }
+.height-handle > span,
 .width-handle > span {
-  display: grid;
   place-items: center;
-  width: 16px;
-  height: 36px;
   border-radius: 999px;
   background: #fffaf0ef;
   color: #594338;
@@ -615,6 +578,19 @@ function onSpineCancelPrefetch(bookId: string) {
     transform 150ms ease,
     background-color 150ms ease;
 }
+.height-handle > span {
+  display: inline-grid;
+  width: 36px;
+  height: 16px;
+}
+.width-handle > span {
+  display: grid;
+  width: 16px;
+  height: 36px;
+}
+.height-handle:hover > span,
+.height-handle:focus-visible > span,
+.height-handle.active > span,
 .width-handle:hover > span,
 .width-handle:focus-visible > span {
   transform: scale(1.12);
@@ -629,17 +605,25 @@ function onSpineCancelPrefetch(bookId: string) {
 .width-handle.limit > span {
   color: #795f4d;
 }
+.height-handle output,
 .width-handle output {
   position: absolute;
-  right: 23px;
-  top: 50%;
-  transform: translateY(-50%);
   background: #314f42;
   color: white;
   border-radius: 5px;
   padding: 4px 8px;
   white-space: nowrap;
   font-size: 11px;
+}
+.height-handle output {
+  top: 23px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.width-handle output {
+  right: 23px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .spine-button:focus-visible {
