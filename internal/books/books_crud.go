@@ -1620,6 +1620,24 @@ func ComputeMetadataVersion(ctx context.Context, q library.Queryable, bookID str
 	return hex.EncodeToString(sum[:]), nil
 }
 
+func resolveBookRelation(ctx context.Context, tx *sql.Tx, kind entityKind, byName, byID optString) (optString, error) {
+	if !byName.set {
+		return byID, nil
+	}
+	if byName.value == nil {
+		return byName, nil
+	}
+	id, err := findOrCreateEntityByName(ctx, tx, kind, *byName.value)
+	if err != nil {
+		return optString{}, err
+	}
+	return optString{set: true, value: &id}, nil
+}
+
+func (opt optString) replaces(previous sql.NullString) bool {
+	return opt.set && previous.Valid && previous.String != "" && (opt.value == nil || *opt.value != previous.String)
+}
+
 // UpdateBookMetadata updates a book's canonical metadata with optional optimistic
 // concurrency (`expectedVersion`) and in-transaction authorization (`authorize`).
 func (s *Service) UpdateBookMetadata(
@@ -1804,44 +1822,22 @@ func (s *Service) UpdateBookMetadata(
 			setArgs = append(setArgs, coverOpt.value)
 		}
 
-		var newPublisherID *string
-		publisherMutated := false
-		if pubNameOpt.set {
-			publisherMutated = true
-			if pubNameOpt.value != nil {
-				pid, err := findOrCreateEntityByName(ctx, tx, entityPublishers, *pubNameOpt.value)
-				if err != nil {
-					return err
-				}
-				newPublisherID = &pid
-			}
+		publisher, err := resolveBookRelation(ctx, tx, entityPublishers, pubNameOpt, pubIDOpt)
+		if err != nil {
+			return err
+		}
+		if publisher.set {
 			setClauses = append(setClauses, "publisher_id = ?")
-			setArgs = append(setArgs, newPublisherID)
-		} else if pubIDOpt.set {
-			publisherMutated = true
-			newPublisherID = pubIDOpt.value
-			setClauses = append(setClauses, "publisher_id = ?")
-			setArgs = append(setArgs, newPublisherID)
+			setArgs = append(setArgs, publisher.value)
 		}
 
-		var newSeriesID *string
-		seriesMutated := false
-		if serNameOpt.set {
-			seriesMutated = true
-			if serNameOpt.value != nil {
-				sid, err := findOrCreateEntityByName(ctx, tx, entitySeries, *serNameOpt.value)
-				if err != nil {
-					return err
-				}
-				newSeriesID = &sid
-			}
+		series, err := resolveBookRelation(ctx, tx, entitySeries, serNameOpt, serIDOpt)
+		if err != nil {
+			return err
+		}
+		if series.set {
 			setClauses = append(setClauses, "series_id = ?")
-			setArgs = append(setArgs, newSeriesID)
-		} else if serIDOpt.set {
-			seriesMutated = true
-			newSeriesID = serIDOpt.value
-			setClauses = append(setClauses, "series_id = ?")
-			setArgs = append(setArgs, newSeriesID)
+			setArgs = append(setArgs, series.value)
 		}
 
 		if serIdxOpt.set {
@@ -1943,12 +1939,12 @@ func (s *Service) UpdateBookMetadata(
 			}
 		}
 
-		if publisherMutated && prevPublisherID.Valid && prevPublisherID.String != "" && (newPublisherID == nil || *newPublisherID != prevPublisherID.String) {
+		if publisher.replaces(prevPublisherID) {
 			if err := deletePublisherIfUnreferenced(ctx, tx, prevPublisherID.String); err != nil {
 				return err
 			}
 		}
-		if seriesMutated && prevSeriesID.Valid && prevSeriesID.String != "" && (newSeriesID == nil || *newSeriesID != prevSeriesID.String) {
+		if series.replaces(prevSeriesID) {
 			if err := deleteSeriesIfUnreferenced(ctx, tx, prevSeriesID.String); err != nil {
 				return err
 			}
