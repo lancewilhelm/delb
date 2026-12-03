@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { assertSyntheticReview } from './isolation.mjs';
 import {
+  browserCookiesFromHeader,
   openBrowserSession,
+  setBrowserCookies,
   waitFor as waitForBrowser,
 } from './browser-session.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fetchAuth } from './fetch-auth.mjs';
+import { signUpBrowserAccount } from './fetch-auth.mjs';
 
 // Run against the disposable demo started by review/start-demo.mjs.
 const base = (
@@ -103,27 +105,11 @@ try {
     deviceScaleFactor: 1,
     mobile: false,
   });
-  const signup = await fetchAuth(base + '/api/auth/sign-up/email', {
-    method: 'POST',
-    headers: { Origin: base, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email: `book-status-${randomBytes(5).toString('hex')}@example.invalid`,
-      name: 'Status Review',
-      password: randomBytes(20).toString('hex'),
-    }),
+  const cookie = await signUpBrowserAccount(base, {
+    name: 'Status Review',
+    emailPrefix: 'book-status',
   });
-  assert.equal(signup.status, 200, await signup.clone().text());
-  const cookie = signup.headers
-    .getSetCookie()
-    .map((v) => v.split(';')[0])
-    .join('; ');
-  await call('Network.setCookies', {
-    cookies: cookie.split('; ').map((pair) => ({
-      name: pair.slice(0, pair.indexOf('=')),
-      value: pair.slice(pair.indexOf('=') + 1),
-      url: base,
-    })),
-  });
+  await setBrowserCookies(call, base, browserCookiesFromHeader(cookie));
   const title = `Status reference ${randomBytes(3).toString('hex')}`;
   const created = await api('/api/books', cookie, {
     title,

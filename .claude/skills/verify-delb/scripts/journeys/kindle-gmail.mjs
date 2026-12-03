@@ -23,6 +23,11 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import {
+  browserCookiesFromHeader,
+  setBrowserCookies,
+} from '../../../../../review/browser-session.mjs';
+import { sessionCookieHeader } from '../../../../../review/fetch-auth.mjs';
 import { base, journey, worktree } from '../cdp.mjs';
 import { startSMTPRelay } from './kindle-smtp-relay.mjs';
 
@@ -205,9 +210,7 @@ try {
       (await call('Network.getCookies', { urls: [base] })).cookies;
     const useSession = async (cookies) => {
       await call('Network.clearBrowserCookies');
-      await call('Network.setCookies', {
-        cookies: cookies.map(({ name, value }) => ({ name, value, url: base })),
-      });
+      await setBrowserCookies(call, base, cookies);
     };
     const scrollTo = (selector, block = 'start') =>
       ui.evaluate(
@@ -230,14 +233,8 @@ try {
       }),
     });
     assert.equal(signup.status, 200, await signup.clone().text());
-    const ownerCookie = signup.headers
-      .getSetCookie()
-      .map((v) => v.split(';')[0])
-      .join('; ');
-    const ownerCookies = ownerCookie.split('; ').map((pair) => ({
-      name: pair.slice(0, pair.indexOf('=')),
-      value: pair.slice(pair.indexOf('=') + 1),
-    }));
+    const ownerCookie = sessionCookieHeader(signup.headers);
+    const ownerCookies = browserCookiesFromHeader(ownerCookie);
     await useSession(ownerCookies);
     const owner = (await ui.api('/api/auth/get-session')).json.user;
     assert.equal(owner.role, 'owner');

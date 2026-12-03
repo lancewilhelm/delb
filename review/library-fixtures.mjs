@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { fetchAuth } from './fetch-auth.mjs';
+import { fetchAuth, sessionCookieHeader } from './fetch-auth.mjs';
 
 export const base = (
   process.env.DELB_REVIEW_URL ||
@@ -61,10 +61,7 @@ export async function account(name, emailPrefix = name) {
   );
   return {
     ...(await response.json()).user,
-    cookie: response.headers
-      .getSetCookie()
-      .map((value) => value.split(';')[0])
-      .join('; '),
+    cookie: sessionCookieHeader(response.headers),
   };
 }
 
