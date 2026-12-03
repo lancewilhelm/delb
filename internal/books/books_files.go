@@ -255,32 +255,22 @@ func (s *Service) processOneBookUpload(
 			fallbackTitle = "Untitled"
 		}
 
-		title := fallbackTitle
-		authorName := "Unknown Author"
-		var description, language, published string
-		var identifiers []IdentifierInput
-		var subjects []string
-		var embeddedCover *epub.CoverImage
-
+		contents := epub.UploadContents{Metadata: epub.Metadata{Title: fallbackTitle, Author: "Unknown Author"}}
 		if ext == "epub" {
-			contents, err := epub.ReadUpload(part.Data, fallbackTitle, replaceBookID == "")
+			parsed, err := epub.ReadUpload(part.Data, fallbackTitle, replaceBookID == "")
 			if err != nil {
 				return err
 			}
-			meta := contents.Metadata
-			embeddedCover = contents.Cover
-			title = meta.Title
-			authorName = meta.Author
-			description = meta.Description
-			language = meta.Language
-			published = meta.Published
-			subjects = meta.Subjects
-			if meta.ISBN != "" {
-				identifiers = append(identifiers, IdentifierInput{Type: "isbn", Value: meta.ISBN})
-			}
-			if meta.UUID != "" {
-				identifiers = append(identifiers, IdentifierInput{Type: "uuid", Value: meta.UUID})
-			}
+			contents = parsed
+		}
+		metadata := contents.Metadata
+		embeddedCover := contents.Cover
+		var identifiers []IdentifierInput
+		if metadata.ISBN != "" {
+			identifiers = append(identifiers, IdentifierInput{Type: "isbn", Value: metadata.ISBN})
+		}
+		if metadata.UUID != "" {
+			identifiers = append(identifiers, IdentifierInput{Type: "uuid", Value: metadata.UUID})
 		}
 
 		var existingCoverImagePath *string
@@ -303,7 +293,7 @@ func (s *Service) processOneBookUpload(
 		}
 
 		if !allowDuplicate {
-			candidates, err := FindPossibleDuplicates(ctx, s.db, userID, title, authorName, identifiers, 8)
+			candidates, err := FindPossibleDuplicates(ctx, s.db, userID, metadata.Title, metadata.Author, identifiers, 8)
 			if err != nil {
 				return err
 			}
@@ -315,8 +305,8 @@ func (s *Service) processOneBookUpload(
 				return httpapi.NewErrorWithData(http.StatusConflict, "Possible duplicate", map[string]any{
 					"code": "possible_duplicate",
 					"incoming": map[string]any{
-						"title":       title,
-						"author":      authorName,
+						"title":       metadata.Title,
+						"author":      metadata.Author,
 						"identifiers": identsOut,
 						"filename":    part.Filename,
 					},
@@ -325,10 +315,10 @@ func (s *Service) processOneBookUpload(
 			}
 		}
 
-		safeTitle := storage.ToSafePathSegment(title, "Untitled", 80)
+		safeTitle := storage.ToSafePathSegment(metadata.Title, "Untitled", 80)
 		relativePath := storage.BuildBookStorageRelativePath(
-			[]string{authorName},
-			title,
+			[]string{metadata.Author},
+			metadata.Title,
 			bookID,
 			safeTitle+"-"+uuid.NewString()+"."+ext,
 		)
@@ -384,7 +374,7 @@ func (s *Service) processOneBookUpload(
 			if terr != nil {
 				thumbBytes = embeddedCover.Data
 			}
-			thumbRel := storage.BuildBookStorageRelativePath([]string{authorName}, title, bookID, "thumb.webp")
+			thumbRel := storage.BuildBookStorageRelativePath([]string{metadata.Author}, metadata.Title, bookID, "thumb.webp")
 			thumbAbs := filepath.Join(bookDirAbs, "thumb.webp")
 			if werr := os.WriteFile(thumbAbs, thumbBytes, 0o644); werr == nil {
 				coverImagePath = &thumbRel
@@ -394,18 +384,18 @@ func (s *Service) processOneBookUpload(
 		now := time.Now().UTC().Unix()
 		var descPtr, langPtr, pubPtr *string
 		var pubAtPtr *int64
-		if description != "" {
-			d := description
+		if metadata.Description != "" {
+			d := metadata.Description
 			descPtr = &d
 		}
-		if language != "" {
-			l := language
+		if metadata.Language != "" {
+			l := metadata.Language
 			langPtr = &l
 		}
-		if published != "" {
-			p := published
+		if metadata.Published != "" {
+			p := metadata.Published
 			pubPtr = &p
-			pubAtPtr = NormalizePublishedAtUnix(published)
+			pubAtPtr = NormalizePublishedAtUnix(metadata.Published)
 		}
 
 		persist := func(operationID string) error {
@@ -437,7 +427,7 @@ func (s *Service) processOneBookUpload(
 					UPDATE books
 					SET title = ?, sort_title = ?, description = ?, published = ?, published_at = ?, language = ?, updated_at = ?
 					WHERE id = ?
-				`, title, MakeTitleSortKey(title), descPtr, pubPtr, pubAtPtr, langPtr, now, bookID); err != nil {
+				`, metadata.Title, MakeTitleSortKey(metadata.Title), descPtr, pubPtr, pubAtPtr, langPtr, now, bookID); err != nil {
 					return err
 				}
 				if _, err := tx.ExecContext(ctx, `DELETE FROM book_authors WHERE book_id = ?`, bookID); err != nil {
@@ -457,13 +447,13 @@ func (s *Service) processOneBookUpload(
 						language, cover_image_path, created_by_user_id, created_at, updated_at
 					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				`, bookID, userID, now,
-					title, MakeTitleSortKey(title), descPtr, pubPtr, pubAtPtr,
+					metadata.Title, MakeTitleSortKey(metadata.Title), descPtr, pubPtr, pubAtPtr,
 					langPtr, coverImagePath, userID, now, now); err != nil {
 					return err
 				}
 			}
 
-			aid, err := findOrCreateAuthorByName(ctx, tx, authorName)
+			aid, err := findOrCreateAuthorByName(ctx, tx, metadata.Author)
 			if err != nil {
 				return err
 			}
@@ -491,13 +481,13 @@ func (s *Service) processOneBookUpload(
 					}
 				}
 			}
-			if len(subjects) > 0 {
+			if len(metadata.Subjects) > 0 {
 				if replaceBookID != "" {
 					if _, err := tx.ExecContext(ctx, `DELETE FROM book_genres WHERE book_id = ?`, bookID); err != nil {
 						return err
 					}
 				}
-				for _, subj := range subjects {
+				for _, subj := range metadata.Subjects {
 					gid, err := findOrCreateEntityByName(ctx, tx, entityGenres, subj)
 					if err != nil {
 						return err
@@ -560,8 +550,8 @@ func (s *Service) processOneBookUpload(
 
 		out = map[string]any{
 			"id":             bookID,
-			"title":          title,
-			"author":         authorName,
+			"title":          metadata.Title,
+			"author":         metadata.Author,
 			"format":         ext,
 			"relativePath":   relativePath,
 			"coverImagePath": coverImagePath,
