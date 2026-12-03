@@ -1903,55 +1903,41 @@ func (s *Service) UpdateBookMetadata(
 			}
 		}
 
-		if tagsOpt.set {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM book_tags WHERE book_id = ?`, bookID); err != nil {
+		replaceLinks := func(kind entityKind, column string, names, previousIDs []string, deleteOrphan func(context.Context, library.Queryable, string) error) error {
+			table := "book_" + entityConfigs[kind].table
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE book_id = ?`, bookID); err != nil {
 				return err
 			}
-			currentTagIDs := make(map[string]struct{}, len(tagsOpt.values))
-			for _, name := range tagsOpt.values {
-				tid, err := findOrCreateEntityByName(ctx, tx, entityTags, name)
+			currentIDs := make(map[string]struct{}, len(names))
+			for _, name := range names {
+				id, err := findOrCreateEntityByName(ctx, tx, kind, name)
 				if err != nil {
 					return err
 				}
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO book_tags (book_id, tag_id) VALUES (?, ?)
-				`, bookID, tid); err != nil {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO `+table+` (book_id, `+column+`) VALUES (?, ?)`, bookID, id); err != nil {
 					return err
 				}
-				currentTagIDs[tid] = struct{}{}
+				currentIDs[id] = struct{}{}
 			}
-			for _, oldID := range dedupeStrings(prevTagIDs) {
-				if _, kept := currentTagIDs[oldID]; !kept {
-					if err := deleteTagIfUnreferenced(ctx, tx, oldID); err != nil {
-						return err
-					}
+			for _, id := range dedupeStrings(previousIDs) {
+				if _, kept := currentIDs[id]; kept {
+					continue
+				}
+				if err := deleteOrphan(ctx, tx, id); err != nil {
+					return err
 				}
 			}
+			return nil
 		}
 
-		if genresOpt.set {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM book_genres WHERE book_id = ?`, bookID); err != nil {
+		if tagsOpt.set {
+			if err := replaceLinks(entityTags, "tag_id", tagsOpt.values, prevTagIDs, deleteTagIfUnreferenced); err != nil {
 				return err
 			}
-			currentGenreIDs := make(map[string]struct{}, len(genresOpt.values))
-			for _, name := range genresOpt.values {
-				gid, err := findOrCreateEntityByName(ctx, tx, entityGenres, name)
-				if err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO book_genres (book_id, genre_id) VALUES (?, ?)
-				`, bookID, gid); err != nil {
-					return err
-				}
-				currentGenreIDs[gid] = struct{}{}
-			}
-			for _, oldID := range dedupeStrings(prevGenreIDs) {
-				if _, kept := currentGenreIDs[oldID]; !kept {
-					if err := deleteGenreIfUnreferenced(ctx, tx, oldID); err != nil {
-						return err
-					}
-				}
+		}
+		if genresOpt.set {
+			if err := replaceLinks(entityGenres, "genre_id", genresOpt.values, prevGenreIDs, deleteGenreIfUnreferenced); err != nil {
+				return err
 			}
 		}
 
