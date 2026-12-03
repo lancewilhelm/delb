@@ -650,6 +650,15 @@ function touchDistance(touches: TouchList) {
     ? Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)
     : 0;
 }
+function startTouchPan(touch: Touch) {
+  touchPan = {
+    x: touch.clientX,
+    y: touch.clientY,
+    cameraX: camera.x,
+    cameraY: camera.y,
+    moved: false,
+  };
+}
 function onTouchStart(event: TouchEvent) {
   if (event.touches.length === 2) {
     touchPan = null;
@@ -678,14 +687,7 @@ function onTouchStart(event: TouchEvent) {
   )
     return;
   const touch = event.touches.item(0);
-  if (touch)
-    touchPan = {
-      x: touch.clientX,
-      y: touch.clientY,
-      cameraX: camera.x,
-      cameraY: camera.y,
-      moved: false,
-    };
+  if (touch) startTouchPan(touch);
 }
 function onTouchMove(event: TouchEvent) {
   if (pinch && event.touches.length === 2) {
@@ -724,14 +726,7 @@ function onTouchEnd(event: TouchEvent) {
   if (event.touches.length < 2 && pinch) {
     pinch = null;
     const touch = event.touches.item(0);
-    if (touch)
-      touchPan = {
-        x: touch.clientX,
-        y: touch.clientY,
-        cameraX: camera.x,
-        cameraY: camera.y,
-        moved: false,
-      };
+    if (touch) startTouchPan(touch);
   }
   if (event.touches.length === 0) {
     if (touchPan?.moved)

@@ -26,6 +26,7 @@ async function navigation() {
     'scrollBookcaseDrag',
     'stopBookcaseScroll',
     'touchDistance',
+    'startTouchPan',
     'onTouchStart',
     'onTouchMove',
     'onTouchEnd',
