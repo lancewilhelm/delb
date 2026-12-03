@@ -15,6 +15,7 @@ import {
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import { computed, reactive, ref, watch } from 'vue';
 import BookCover from '~/components/BookCover.vue';
+import MetadataFieldChoice from '~/components/MetadataFieldChoice.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 type SearchResult = {
   source: MetadataProviderKey;
@@ -621,20 +622,13 @@ function getThumbnail(item: GoogleBookItem): string {
                   </div>
 
                   <!-- Cover Checkbox -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="result.googleItem && getThumbnail(result.googleItem)"
-                    class="flex items-center gap-2 text-xs cursor-pointer"
+                    v-model="getFields(resultKey(result)).cover"
+                    class="items-center text-xs"
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).cover"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <span class="opacity-70">Import cover</span>
-                  </label>
+                  </MetadataFieldChoice>
 
                   <div class="text-[10px] opacity-60">
                     Source: {{ result.source }}
@@ -644,25 +638,19 @@ function getThumbnail(item: GoogleBookItem): string {
                 <!-- Details with Inline Checkboxes -->
                 <div class="flex-1 min-w-0 space-y-2">
                   <!-- Title -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="result.googleItem?.volumeInfo.title"
-                    class="flex items-center gap-2 cursor-pointer"
+                    v-model="getFields(resultKey(result)).title"
+                    class="items-center"
+                    offset-indicator
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).title"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 mt-0.5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <div class="flex-1 min-w-0">
                       <div class="text-lg font-semibold truncate">
                         <span class="text-xs opacity-70">Title:</span>
                         {{ result.googleItem.volumeInfo.title }}
                       </div>
                     </div>
-                  </label>
+                  </MetadataFieldChoice>
 
                   <div
                     v-else-if="result.title"
@@ -672,66 +660,46 @@ function getThumbnail(item: GoogleBookItem): string {
                   </div>
 
                   <!-- Authors -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="
                       result.googleItem?.volumeInfo.authors &&
                       result.googleItem.volumeInfo.authors.length
                     "
-                    class="flex items-center gap-2 cursor-pointer"
+                    v-model="getFields(resultKey(result)).authors"
+                    class="items-center"
+                    offset-indicator
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).authors"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 mt-0.5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <div class="flex-1 min-w-0">
                       <div class="text-sm truncate">
                         <span class="text-xs opacity-60">Authors:</span>
                         {{ result.googleItem.volumeInfo.authors.join(', ') }}
                       </div>
                     </div>
-                  </label>
+                  </MetadataFieldChoice>
 
                   <!-- Publisher -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="result.googleItem?.volumeInfo.publisher"
-                    class="flex items-center gap-2 cursor-pointer text-xs"
+                    v-model="getFields(resultKey(result)).publisher"
+                    class="items-center text-xs"
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).publisher"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <div>
                       <span class="opacity-60">Publisher:</span>
                       {{ result.googleItem.volumeInfo.publisher }}
                     </div>
-                  </label>
+                  </MetadataFieldChoice>
 
                   <!-- Published Date -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="result.googleItem?.volumeInfo.publishedDate"
-                    class="flex items-center gap-2 cursor-pointer text-xs"
+                    v-model="getFields(resultKey(result)).published"
+                    class="items-center text-xs"
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).published"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <div>
                       <span class="opacity-60">Published:</span>
                       {{ result.googleItem.volumeInfo.publishedDate }}
                     </div>
-                  </label>
+                  </MetadataFieldChoice>
 
                   <div
                     v-else-if="result.authors && result.authors.length"
@@ -741,85 +709,58 @@ function getThumbnail(item: GoogleBookItem): string {
                   </div>
 
                   <!-- Language -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="result.googleItem?.volumeInfo.language"
-                    class="flex items-center gap-2 cursor-pointer text-xs"
+                    v-model="getFields(resultKey(result)).language"
+                    class="items-center text-xs"
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).language"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <div>
                       <span class="opacity-60">Language:</span>
                       {{ result.googleItem.volumeInfo.language }}
                     </div>
-                  </label>
+                  </MetadataFieldChoice>
 
                   <!-- Series & Series Index -->
                   <div class="flex gap-2">
                     <!-- Series -->
-                    <label
+                    <MetadataFieldChoice
                       v-if="result.googleItem?.volumeInfo.series"
-                      class="flex items-center gap-2 cursor-pointer text-xs"
+                      v-model="getFields(resultKey(result)).series"
+                      class="items-center text-xs"
                     >
-                      <input
-                        v-model="getFields(resultKey(result)).series"
-                        type="checkbox"
-                        class="peer sr-only"
-                      />
-                      <span
-                        class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                      ></span>
                       <div>
                         <span class="opacity-60">Series:</span>
                         {{ result.googleItem.volumeInfo.series }}
                       </div>
-                    </label>
+                    </MetadataFieldChoice>
 
                     <!-- Series Index-->
-                    <label
+                    <MetadataFieldChoice
                       v-if="
                         typeof result.googleItem?.volumeInfo.seriesIndex ===
                         'number'
                       "
-                      class="flex items-center gap-2 cursor-pointer text-xs"
+                      v-model="getFields(resultKey(result)).seriesIndex"
+                      class="items-center text-xs"
                     >
-                      <input
-                        v-model="getFields(resultKey(result)).seriesIndex"
-                        type="checkbox"
-                        class="peer sr-only"
-                      />
-                      <span
-                        class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                      ></span>
                       <div>
                         <span class="opacity-60">Index:</span> #{{
                           result.googleItem.volumeInfo.seriesIndex
                         }}
                       </div>
-                    </label>
+                    </MetadataFieldChoice>
                   </div>
 
                   <!-- Identifiers (industryIdentifiers[]) -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="
                       result.googleItem?.volumeInfo.industryIdentifiers &&
                       result.googleItem?.volumeInfo.industryIdentifiers.length
                     "
-                    class="flex items-center gap-2 cursor-pointer text-xs"
+                    v-model="getFields(resultKey(result)).identifiers"
+                    class="items-center text-xs"
+                    offset-indicator
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).identifiers"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 mt-0.5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <span class="flex flex-wrap items-center gap-2">
                       <span class="opacity-60"> Identfiers: </span>
                       <span class="flex flex-wrap gap-2">
@@ -834,50 +775,38 @@ function getThumbnail(item: GoogleBookItem): string {
                         </span>
                       </span>
                     </span>
-                  </label>
+                  </MetadataFieldChoice>
                   <span v-else class="opacity-60 text-xs">
                     Identifiers: N/A
                   </span>
 
                   <!-- Pages (pageCount) -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="
                       typeof result.googleItem?.volumeInfo.pageCount ===
                       'number'
                     "
-                    class="flex items-center gap-2 cursor-pointer text-xs"
+                    v-model="getFields(resultKey(result)).pages"
+                    class="items-center text-xs"
+                    offset-indicator
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).pages"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 mt-0.5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <div>
                       <span class="opacity-60"> Pages:</span>
                       {{ result.googleItem.volumeInfo.pageCount }}
                     </div>
-                  </label>
+                  </MetadataFieldChoice>
                   <span v-else class="opacity-60 text-xs"> Pages: N/A </span>
 
                   <!-- Genres -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="
                       result.googleItem?.volumeInfo.categories &&
                       result.googleItem.volumeInfo.categories.length
                     "
-                    class="flex items-center gap-2 cursor-pointer text-xs"
+                    v-model="getFields(resultKey(result)).genres"
+                    class="items-center text-xs"
+                    offset-indicator
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).genres"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 mt-0.5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <div class="flex-1 min-w-0">
                       <div class="text-xs flex items-center gap-2">
                         <span class="opacity-60"> Genres: </span>
@@ -892,28 +821,22 @@ function getThumbnail(item: GoogleBookItem): string {
                         </span>
                       </div>
                     </div>
-                  </label>
+                  </MetadataFieldChoice>
 
                   <!-- Description -->
-                  <label
+                  <MetadataFieldChoice
                     v-if="result.googleItem?.volumeInfo.description"
-                    class="flex items-start gap-2 cursor-pointer text-xs"
+                    v-model="getFields(resultKey(result)).description"
+                    class="items-start text-xs"
+                    offset-indicator
                   >
-                    <input
-                      v-model="getFields(resultKey(result)).description"
-                      type="checkbox"
-                      class="peer sr-only"
-                    />
-                    <span
-                      class="h-4 w-4 mt-0.5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                    ></span>
                     <div class="flex-1 min-w-0">
                       <div class="flex gap-2">
                         <span class="opacity-60">Description:</span>
                         {{ result.googleItem.volumeInfo.description }}
                       </div>
                     </div>
-                  </label>
+                  </MetadataFieldChoice>
 
                   <div
                     v-else-if="result.description"
