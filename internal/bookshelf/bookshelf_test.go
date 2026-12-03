@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"image"
 	"image/color"
-	"image/png"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -23,6 +21,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/bookshelf"
 	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 type testEnv struct {
@@ -137,21 +136,6 @@ func (e *testEnv) reqJSON(u *testUser, method, path string, payload any) (*http.
 	raw, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	return resp, raw
-}
-
-func makePNG(t *testing.T, w, h int, c color.RGBA) []byte {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			img.SetRGBA(x, y, c)
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatalf("png.Encode: %v", err)
-	}
-	return buf.Bytes()
 }
 
 func TestGeometryParseReconcileAndCompose(t *testing.T) {
@@ -514,7 +498,7 @@ func TestLibraryBookshelfPicturesAndPersonalShelves(t *testing.T) {
 		return r, b
 	}
 
-	pngBytes := makePNG(t, 40, 20, color.RGBA{R: 180, G: 100, B: 50, A: 255})
+	pngBytes := testfixture.SolidPNG(t, 40, 20, color.RGBA{R: 180, G: 100, B: 50, A: 255})
 	picPath := "/api/bookshelf-pictures/library/main"
 	resp, _ = uploadPic(&viewer, picPath, pngBytes)
 	if resp.StatusCode != 403 {

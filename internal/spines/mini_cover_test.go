@@ -24,6 +24,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/spines"
 	"github.com/lancewilhelm/delb/internal/storage"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 func setupSpineTestEnv(t *testing.T) (*db.OpenResult, string, http.Handler, *http.Cookie, *http.Cookie, string) {
@@ -114,7 +115,7 @@ func setupSpineTestEnv(t *testing.T) (*db.OpenResult, string, http.Handler, *htt
 	if err := os.MkdirAll(filepath.Dir(coverAbs), 0o755); err != nil {
 		t.Fatalf("mkdir cover dir: %v", err)
 	}
-	if err := os.WriteFile(coverAbs, makeSolidPNG(t, 40, 60, color.RGBA{R: 50, G: 70, B: 90, A: 255}), 0o644); err != nil {
+	if err := os.WriteFile(coverAbs, testfixture.SolidPNG(t, 40, 60, color.RGBA{R: 50, G: 70, B: 90, A: 255}), 0o644); err != nil {
 		t.Fatalf("write cover: %v", err)
 	}
 	if _, err := opened.DB.ExecContext(ctx, `UPDATE books SET cover_image_path = ? WHERE id = ?`, coverPath, bookID); err != nil {
@@ -128,7 +129,7 @@ func TestSpineStoredOnDiskNextToCoverAndMovesWithBook(t *testing.T) {
 	ctx := context.Background()
 	opened, libDir, handler, ownerCookie, readerCookie, bookID := setupSpineTestEnv(t)
 
-	spinePNG := makeSolidPNG(t, 120, 360, color.RGBA{R: 120, G: 60, B: 40, A: 255})
+	spinePNG := testfixture.SolidPNG(t, 120, 360, color.RGBA{R: 120, G: 60, B: 40, A: 255})
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fw, _ := mw.CreateFormFile("file", "spine.png")
@@ -239,7 +240,7 @@ func TestMigrateDBSpinesToFiles(t *testing.T) {
 	ctx := context.Background()
 	opened, libDir, handler, ownerCookie, _, bookID := setupSpineTestEnv(t)
 
-	rawPNG := makeSolidPNG(t, 80, 240, color.RGBA{R: 30, G: 110, B: 80, A: 255})
+	rawPNG := testfixture.SolidPNG(t, 80, 240, color.RGBA{R: 30, G: 110, B: 80, A: 255})
 	renderedWebP, ct, err := spines.RenderSpine(rawPNG, spines.DefaultSpineEdits())
 	if err != nil {
 		t.Fatalf("RenderSpine: %v", err)
@@ -290,7 +291,7 @@ func TestMiniCoverSeparateSpineAndSettings(t *testing.T) {
 	opened, libDir, handler, ownerCookie, readerCookie, bookID := setupSpineTestEnv(t)
 
 	// 1. Upload a regular bookshelf spine first.
-	bookSpinePNG := makeSolidPNG(t, 120, 300, color.RGBA{R: 10, G: 20, B: 30, A: 255})
+	bookSpinePNG := testfixture.SolidPNG(t, 120, 300, color.RGBA{R: 10, G: 20, B: 30, A: 255})
 	{
 		var buf bytes.Buffer
 		mw := multipart.NewWriter(&buf)
@@ -324,7 +325,7 @@ func TestMiniCoverSeparateSpineAndSettings(t *testing.T) {
 	}
 
 	// 3. Editor saves a dedicated 1:3 mini-cover spine + settings in one request.
-	miniSpinePNG := makeSolidPNG(t, 150, 450, color.RGBA{R: 200, G: 140, B: 40, A: 255})
+	miniSpinePNG := testfixture.SolidPNG(t, 150, 450, color.RGBA{R: 200, G: 140, B: 40, A: 255})
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fw, _ := mw.CreateFormFile("file", "mini.png")
