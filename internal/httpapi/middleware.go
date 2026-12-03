@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/lancewilhelm/delb/internal/auth"
+	"github.com/lancewilhelm/delb/internal/logging"
 )
 
 type sessionContextKey struct{}
@@ -38,7 +39,7 @@ func RequireSession(authSvc *auth.Service, logger *slog.Logger, next http.Handle
 			WriteError(w, http.StatusUnauthorized, "Unauthorized")
 			return
 		}
-		SetRequestUserID(r.Context(), swu.User.ID)
+		logging.SetRequestUserID(r.Context(), swu.User.ID)
 		next.ServeHTTP(w, r.WithContext(WithSession(r.Context(), swu)))
 	})
 }

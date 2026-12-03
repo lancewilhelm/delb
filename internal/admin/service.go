@@ -84,7 +84,7 @@ func (s *Service) requireAdminOrOwner(w http.ResponseWriter, r *http.Request) (*
 		httpapi.WriteError(w, http.StatusUnauthorized, "Unauthorized")
 		return nil, false
 	}
-	httpapi.SetRequestUserID(r.Context(), swu.User.ID)
+	logging.SetRequestUserID(r.Context(), swu.User.ID)
 	if swu.User.Role != "admin" && swu.User.Role != "owner" {
 		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
 		return nil, false
