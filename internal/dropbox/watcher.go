@@ -148,6 +148,21 @@ func (w *Watcher) pruneSeen(cfg Config) {
 	}
 }
 
+func (w *Watcher) finishClaim(ctx context.Context, operationID, processingAbs, relativePath string) error {
+	destAbs, err := storage.ResolveUnderLibrary(w.libraryDir, relativePath)
+	if err != nil {
+		return err
+	}
+	if err := finishCommittedDropboxClaim(processingAbs, destAbs, func() error {
+		_, err := w.db.ExecContext(ctx, `DELETE FROM storage_operations WHERE id = ?`, operationID)
+		return err
+	}); err != nil {
+		return err
+	}
+	_ = removeDropboxClaimTarget(ctx, w.db, operationID)
+	return nil
+}
+
 // ScanOnce executes one locked Dropbox directory scan and claim-recovery pass.
 func (w *Watcher) ScanOnce(ctx context.Context) error {
 	w.mu.Lock()
@@ -265,17 +280,9 @@ func (w *Watcher) ScanOnce(ctx context.Context) error {
 				if fErr != nil || relPath == "" {
 					return fmt.Errorf("Dropbox committed file is missing: %s", processingAbs)
 				}
-				destAbs, err := storage.ResolveUnderLibrary(w.libraryDir, relPath)
-				if err != nil {
+				if err := w.finishClaim(ctx, operationID, processingAbs, relPath); err != nil {
 					return err
 				}
-				if err := finishCommittedDropboxClaim(processingAbs, destAbs, func() error {
-					_, derr := w.db.ExecContext(ctx, `DELETE FROM storage_operations WHERE id = ?`, operationID)
-					return derr
-				}); err != nil {
-					return err
-				}
-				_ = removeDropboxClaimTarget(ctx, w.db, operationID)
 				delete(w.seen, r.fileAbs)
 				delete(w.seen, processingAbs)
 				continue
@@ -294,17 +301,9 @@ func (w *Watcher) ScanOnce(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
-				destAbs, err := storage.ResolveUnderLibrary(w.libraryDir, res.RelativePath)
-				if err != nil {
+				if err := w.finishClaim(ctx, operationID, processingAbs, res.RelativePath); err != nil {
 					return err
 				}
-				if err := finishCommittedDropboxClaim(processingAbs, destAbs, func() error {
-					_, derr := w.db.ExecContext(ctx, `DELETE FROM storage_operations WHERE id = ?`, operationID)
-					return derr
-				}); err != nil {
-					return err
-				}
-				_ = removeDropboxClaimTarget(ctx, w.db, operationID)
 				w.logger.Info("dropbox ingested book",
 					"bookId", res.BookID,
 					"filename", originalFilename,
