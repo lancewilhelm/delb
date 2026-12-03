@@ -499,6 +499,34 @@ function proceedWithDuplicate() {
 }
 
 // -------------------- Metadata flow --------------------
+function finishMetadataAdd() {
+  emit('added');
+  emit('book-uploaded');
+
+  if (keepOpen.value) {
+    query.value = '';
+    focusMetadataInputSoon();
+  } else {
+    close();
+  }
+}
+
+function showMetadataDuplicateReview(
+  filename: string,
+  details: PossibleDuplicatePayload,
+) {
+  duplicateReview.value = {
+    kind: 'metadata',
+    file: undefined,
+    filename,
+    details,
+  };
+  selectedDuplicateBookId.value = defaultSelectedDuplicate(details);
+  duplicateReviewOpen.value = true;
+  errorMessage.value = 'Possible duplicate detected. Review required.';
+  successMessage.value = null;
+}
+
 async function resolveMetadataDuplicate(
   action: 'add_new' | 'use_existing' | 'replace_existing',
 ) {
@@ -552,15 +580,7 @@ async function resolveMetadataDuplicate(
     pendingMetadataImport.value = null;
     selectedDuplicateBookId.value = '';
 
-    emit('added');
-    emit('book-uploaded');
-
-    if (keepOpen.value) {
-      query.value = '';
-      focusMetadataInputSoon();
-    } else {
-      close();
-    }
+    finishMetadataAdd();
   } catch (err) {
     const e = err as FetchErrorLike;
     errorMessage.value =
@@ -610,15 +630,7 @@ async function createFromMetadataItem(opts: {
       ? `Added “${title}”.`
       : `Added book from ${opts.sourceLabel}.`;
 
-    emit('added');
-    emit('book-uploaded');
-
-    if (keepOpen.value) {
-      query.value = '';
-      focusMetadataInputSoon();
-    } else {
-      close();
-    }
+    finishMetadataAdd();
   } catch (err) {
     const dup = extractPossibleDuplicatePayload(err);
     if (dup) {
@@ -630,16 +642,7 @@ async function createFromMetadataItem(opts: {
         query: query.value.trim(),
         hasPhysicalCopy,
       };
-      duplicateReview.value = {
-        kind: 'metadata',
-        file: undefined,
-        filename: opts.sourceLabel,
-        details: dup,
-      };
-      selectedDuplicateBookId.value = defaultSelectedDuplicate(dup);
-      duplicateReviewOpen.value = true;
-      errorMessage.value = 'Possible duplicate detected. Review required.';
-      successMessage.value = null;
+      showMetadataDuplicateReview(opts.sourceLabel, dup);
       return;
     }
 
@@ -694,15 +697,7 @@ async function createFromMetadata() {
       ? `Added “${title}”.`
       : 'Book added successfully.';
 
-    emit('added');
-    emit('book-uploaded');
-
-    if (keepOpen.value) {
-      query.value = '';
-      focusMetadataInputSoon();
-    } else {
-      close();
-    }
+    finishMetadataAdd();
   } catch (err) {
     const e = err as FetchErrorLike & {
       data?: unknown;
@@ -724,16 +719,7 @@ async function createFromMetadata() {
         pendingMetadataImport.value = null;
       }
 
-      duplicateReview.value = {
-        kind: 'metadata',
-        file: undefined,
-        filename: q,
-        details: dup,
-      };
-      selectedDuplicateBookId.value = defaultSelectedDuplicate(dup);
-      duplicateReviewOpen.value = true;
-      errorMessage.value = 'Possible duplicate detected. Review required.';
-      successMessage.value = null;
+      showMetadataDuplicateReview(q, dup);
       return;
     }
 
