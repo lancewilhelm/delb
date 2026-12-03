@@ -4,11 +4,11 @@ import test from 'node:test';
 import { compileScript, parse } from '@vue/compiler-sfc';
 import { transformSync } from 'esbuild';
 import * as vue from 'vue';
+import * as mouseDismissiblePanel from '../../composables/useMouseDismissiblePanel';
 import {
   createVueTestHost,
   type VueTestNode,
 } from '../../../review/vue-test-harness';
-import * as mouseDismissiblePanel from '../../composables/useMouseDismissiblePanel';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
 import * as dateInput from '../../utils/dateInput';
 
