@@ -322,6 +322,23 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 	return out, nil
 }
 
+func loadBookStringValues(ctx context.Context, db *sql.DB, query string, args []any) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]string)
+	for rows.Next() {
+		var bookID, value string
+		if err := rows.Scan(&bookID, &value); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		values[bookID] = value
+	}
+	return values, rows.Close()
+}
+
 func enrichBookViewPage(ctx context.Context, db *sql.DB, items []bookListItemJSON, userID string) ([]enrichedBookListItemJSON, error) {
 	if len(items) == 0 {
 		return make([]enrichedBookListItemJSON, 0), nil
@@ -424,43 +441,16 @@ func enrichBookViewPage(ctx context.Context, db *sql.DB, items []bookListItemJSO
 		return nil, err
 	}
 
-	// Statuses for userId
-	statusByBook := make(map[string]string)
-	stRows, err := db.QueryContext(ctx, `
+	statusByBook, err := loadBookStringValues(ctx, db, `
 		SELECT book_id, status FROM user_book_status WHERE book_id IN (`+ph+`) AND user_id = ?
-	`, userArgs...)
+	`, userArgs)
 	if err != nil {
 		return nil, err
 	}
-	for stRows.Next() {
-		var bid, st string
-		if err := stRows.Scan(&bid, &st); err != nil {
-			_ = stRows.Close()
-			return nil, err
-		}
-		statusByBook[bid] = st
-	}
-	if err := stRows.Close(); err != nil {
-		return nil, err
-	}
-
-	// Spines
-	spineByBook := make(map[string]string)
-	spRows, err := db.QueryContext(ctx, `
+	spineByBook, err := loadBookStringValues(ctx, db, `
 		SELECT book_id, revision FROM book_spines WHERE book_id IN (`+ph+`)
-	`, args...)
+	`, args)
 	if err != nil {
-		return nil, err
-	}
-	for spRows.Next() {
-		var bid, rev string
-		if err := spRows.Scan(&bid, &rev); err != nil {
-			_ = spRows.Close()
-			return nil, err
-		}
-		spineByBook[bid] = rev
-	}
-	if err := spRows.Close(); err != nil {
 		return nil, err
 	}
 
