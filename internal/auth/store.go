@@ -335,15 +335,7 @@ func (s *Store) SignUpWithEmail(ctx context.Context, p SignUpParams) (User, Sess
 	}
 	now := time.Now().UTC().Unix()
 
-	var imgArg any
-	if p.Image != nil {
-		imgArg = *p.Image
-	}
-
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO users (id, name, email, email_verified, image, created_at, updated_at, role, banned, ban_reason, ban_expires)
-		VALUES (?, ?, ?, 0, ?, ?, ?, 'reader', 0, NULL, NULL)
-	`, userID, p.Name, email, imgArg, now, now); err != nil {
+	if err := insertUserTx(ctx, tx, userID, p.Name, email, "reader", p.Image, now); err != nil {
 		if isUniqueConstraintError(err) {
 			return User{}, Session{}, false, &APIError{
 				Status:  http.StatusUnprocessableEntity,
@@ -354,11 +346,8 @@ func (s *Store) SignUpWithEmail(ctx context.Context, p SignUpParams) (User, Sess
 		return User{}, Session{}, false, fmt.Errorf("insert user: %w", err)
 	}
 
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO accounts (id, account_id, provider_id, user_id, password, created_at, updated_at)
-		VALUES (?, ?, 'credential', ?, ?, ?, ?)
-	`, accountID, userID, userID, p.PasswordHash, now, now); err != nil {
-		return User{}, Session{}, false, fmt.Errorf("insert credential account: %w", err)
+	if err := insertCredentialAccountTx(ctx, tx, accountID, userID, p.PasswordHash, now); err != nil {
+		return User{}, Session{}, false, err
 	}
 
 	promoted, err := claimBootstrapOwnerTx(ctx, tx, userID, now)
@@ -428,15 +417,7 @@ func (s *Store) AdminCreateUser(ctx context.Context, p AdminCreateUserParams) (U
 	}
 	now := time.Now().UTC().Unix()
 
-	var imgArg any
-	if p.Image != nil {
-		imgArg = *p.Image
-	}
-
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO users (id, name, email, email_verified, image, created_at, updated_at, role, banned, ban_reason, ban_expires)
-		VALUES (?, ?, ?, 0, ?, ?, ?, ?, 0, NULL, NULL)
-	`, userID, p.Name, email, imgArg, now, now, role); err != nil {
+	if err := insertUserTx(ctx, tx, userID, p.Name, email, role, p.Image, now); err != nil {
 		if isUniqueConstraintError(err) {
 			return User{}, &APIError{
 				Status:  http.StatusBadRequest,
@@ -452,11 +433,8 @@ func (s *Store) AdminCreateUser(ctx context.Context, p AdminCreateUserParams) (U
 		if err != nil {
 			return User{}, err
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO accounts (id, account_id, provider_id, user_id, password, created_at, updated_at)
-			VALUES (?, ?, 'credential', ?, ?, ?, ?)
-		`, accountID, userID, userID, p.PasswordHash, now, now); err != nil {
-			return User{}, fmt.Errorf("insert credential account: %w", err)
+		if err := insertCredentialAccountTx(ctx, tx, accountID, userID, p.PasswordHash, now); err != nil {
+			return User{}, err
 		}
 	}
 
@@ -473,6 +451,28 @@ func (s *Store) AdminCreateUser(ctx context.Context, p AdminCreateUserParams) (U
 		return User{}, fmt.Errorf("commit admin create user: %w", err)
 	}
 	return *usr, nil
+}
+
+func insertUserTx(ctx context.Context, tx *sql.Tx, userID, name, email, role string, image *string, now int64) error {
+	var imgArg any
+	if image != nil {
+		imgArg = *image
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO users (id, name, email, email_verified, image, created_at, updated_at, role, banned, ban_reason, ban_expires)
+		VALUES (?, ?, ?, 0, ?, ?, ?, ?, 0, NULL, NULL)
+	`, userID, name, email, imgArg, now, now, role)
+	return err
+}
+
+func insertCredentialAccountTx(ctx context.Context, tx *sql.Tx, accountID, userID, passwordHash string, now int64) error {
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO accounts (id, account_id, provider_id, user_id, password, created_at, updated_at)
+		VALUES (?, ?, 'credential', ?, ?, ?, ?)
+	`, accountID, userID, userID, passwordHash, now, now); err != nil {
+		return fmt.Errorf("insert credential account: %w", err)
+	}
+	return nil
 }
 
 // claimBootstrapOwnerTx mirrors server/utils/security/bootstrap.ts:
