@@ -737,8 +737,7 @@ func (s *Service) handleAdminRemoveUser(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	if strings.TrimSpace(body.UserID) == "" {
-		writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "userId is required"})
+	if !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 
@@ -814,8 +813,7 @@ func (s *Service) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	if strings.TrimSpace(body.UserID) == "" {
-		writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "userId is required"})
+	if !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 
@@ -848,8 +846,7 @@ func (s *Service) handleAdminUnbanUser(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	if strings.TrimSpace(body.UserID) == "" {
-		writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "userId is required"})
+	if !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 
@@ -883,8 +880,7 @@ func (s *Service) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	if strings.TrimSpace(body.UserID) == "" {
-		writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "userId is required"})
+	if !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 	if len(body.Data) == 0 {
@@ -1017,8 +1013,7 @@ func (s *Service) handleAdminSetUserPassword(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	if strings.TrimSpace(body.UserID) == "" {
-		writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "userId is required"})
+	if !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 	if pwErr := validatePasswordLength(body.NewPassword); pwErr != nil {
@@ -1090,6 +1085,14 @@ func (s *Service) requireAdminSession(w http.ResponseWriter, r *http.Request) (*
 		return nil, false
 	}
 	return swu, true
+}
+
+func requireAdminTargetID(w http.ResponseWriter, id string) bool {
+	if strings.TrimSpace(id) == "" {
+		writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "userId is required"})
+		return false
+	}
+	return true
 }
 
 func (s *Service) writeStoreError(w http.ResponseWriter, logMsg string, err error) {
