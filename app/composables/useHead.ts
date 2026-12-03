@@ -55,6 +55,20 @@ function applyHtmlStyle(style: string | Record<string, string>) {
   }
 }
 
+function headElement<Tag extends 'style' | 'link'>(tag: Tag, id?: string) {
+  const existing = id
+    ? document.head.querySelector<HTMLElementTagNameMap[Tag]>(
+        `${tag}#${CSS.escape(id)}`,
+      )
+    : null;
+  if (existing) return existing;
+
+  const element = document.createElement(tag);
+  if (id) element.id = id;
+  document.head.appendChild(element);
+  return element;
+}
+
 function applyHeadObject(input: HeadInput) {
   if (typeof document === 'undefined') return;
 
@@ -81,32 +95,14 @@ function applyHeadObject(input: HeadInput) {
   if (input.style) {
     for (const entry of input.style) {
       const css = entry.textContent ?? entry.innerHTML ?? '';
-      let el = entry.id
-        ? document.head.querySelector<HTMLStyleElement>(
-            `style#${CSS.escape(entry.id)}`,
-          )
-        : null;
-      if (!el) {
-        el = document.createElement('style');
-        if (entry.id) el.id = entry.id;
-        document.head.appendChild(el);
-      }
+      const el = headElement('style', entry.id);
       el.textContent = css;
     }
   }
 
   if (input.link) {
     for (const entry of input.link) {
-      let el = entry.id
-        ? document.head.querySelector<HTMLLinkElement>(
-            `link#${CSS.escape(entry.id)}`,
-          )
-        : null;
-      if (!el) {
-        el = document.createElement('link');
-        if (entry.id) el.id = entry.id;
-        document.head.appendChild(el);
-      }
+      const el = headElement('link', entry.id);
       el.rel = entry.rel;
       if (entry.type) el.type = entry.type;
       el.href = entry.href;
@@ -132,7 +128,9 @@ export function useHead(input: HeadInput | (() => HeadInput)) {
   if (
     input.title !== undefined &&
     (typeof input.title === 'function' ||
-      (typeof input.title === 'object' && input.title !== null && 'value' in input.title))
+      (typeof input.title === 'object' &&
+        input.title !== null &&
+        'value' in input.title))
   ) {
     const stop = watchEffect(() => {
       applyHeadObject(input);
