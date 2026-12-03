@@ -21,6 +21,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { browserCommands } from '../../../../review/browser-session.mjs';
 
 export const base = (process.env.DELB_VERIFY_URL || '').replace(/\/$/, '');
 export const worktree = process.env.DELB_VERIFY_DIR || '';
@@ -96,51 +97,36 @@ export async function open(
   );
   await new Promise((r) => ws.addEventListener('open', r, { once: true }));
 
-  let seq = 0;
-  const pending = new Map();
   const consoleLines = [];
   const results = [];
   const listeners = [];
-  ws.addEventListener('message', (event) => {
-    const m = JSON.parse(event.data);
-    if (m.method === 'Runtime.exceptionThrown')
-      consoleLines.push(
-        `EXCEPTION ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`,
-      );
-    if (
-      m.method === 'Runtime.consoleAPICalled' &&
-      ['error', 'warning'].includes(m.params.type)
-    )
-      consoleLines.push(
-        `${m.params.type.toUpperCase()} ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`,
-      );
-    if (
-      m.method === 'Network.responseReceived' &&
-      m.params.response.status >= 400
-    )
-      consoleLines.push(
-        `HTTP ${m.params.response.status} ${m.params.response.url}`,
-      );
-    for (const l of listeners) l(m);
-    if (!m.id) return;
-    const p = pending.get(m.id);
-    pending.delete(m.id);
-    if (p)
-      m.error
-        ? p.reject(Error(`${p.method}: ${m.error.message}`))
-        : p.resolve(m.result);
-  });
+  const call = browserCommands(
+    ws,
+    (m) => {
+      if (m.method === 'Runtime.exceptionThrown')
+        consoleLines.push(
+          `EXCEPTION ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`,
+        );
+      if (
+        m.method === 'Runtime.consoleAPICalled' &&
+        ['error', 'warning'].includes(m.params.type)
+      )
+        consoleLines.push(
+          `${m.params.type.toUpperCase()} ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`,
+        );
+      if (
+        m.method === 'Network.responseReceived' &&
+        m.params.response.status >= 400
+      )
+        consoleLines.push(
+          `HTTP ${m.params.response.status} ${m.params.response.url}`,
+        );
+      for (const l of listeners) l(m);
+    },
+    20_000,
+    (method, error) => Error(method + ': ' + error.message),
+  );
 
-  function call(method, params = {}) {
-    return new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject, method });
-      ws.send(JSON.stringify({ id, method, params }));
-      setTimeout(() => {
-        if (pending.delete(id)) reject(Error(method + ' timed out'));
-      }, 20000).unref();
-    });
-  }
   async function evaluate(expression) {
     const r = await call('Runtime.evaluate', {
       expression,

@@ -13,6 +13,37 @@ export async function waitFor(check, label, attempts = 200, intervalMs = 100) {
   throw Error('Timed out: ' + label);
 }
 
+export function browserCommands(
+  socket,
+  onMessage,
+  commandTimeoutMs,
+  commandError = (_method, error) => error,
+) {
+  let sequence = 0;
+  const pending = new Map();
+  socket.addEventListener('message', (event) => {
+    const message = JSON.parse(event.data);
+    onMessage(message);
+    const request = pending.get(message.id);
+    if (!request) return;
+    pending.delete(message.id);
+    if (message.error)
+      request.reject(commandError(request.method, message.error));
+    else request.resolve(message.result);
+  });
+
+  return function call(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++sequence;
+      pending.set(id, { resolve, reject, method });
+      socket.send(JSON.stringify({ id, method, params }));
+      setTimeout(() => {
+        if (pending.delete(id)) reject(Error(method + ' timed out'));
+      }, commandTimeoutMs).unref();
+    });
+  };
+}
+
 export async function openBrowserSession(
   profilePrefix,
   onMessage,
@@ -88,29 +119,7 @@ export async function openBrowserSession(
       socket.addEventListener('close', failed, { once: true });
     });
 
-    let sequence = 0;
-    const pending = new Map();
-    socket.addEventListener('message', (event) => {
-      const message = JSON.parse(event.data);
-      onMessage(message);
-      const request = pending.get(message.id);
-      if (!request) return;
-      pending.delete(message.id);
-      message.error
-        ? request.reject(message.error)
-        : request.resolve(message.result);
-    });
-
-    function call(method, params = {}) {
-      return new Promise((resolve, reject) => {
-        const id = ++sequence;
-        pending.set(id, { resolve, reject });
-        socket.send(JSON.stringify({ id, method, params }));
-        setTimeout(() => {
-          if (pending.delete(id)) reject(Error(method + ' timed out'));
-        }, commandTimeoutMs).unref();
-      });
-    }
+    const call = browserCommands(socket, onMessage, commandTimeoutMs);
 
     async function evaluate(expression) {
       const result = await call('Runtime.evaluate', {
