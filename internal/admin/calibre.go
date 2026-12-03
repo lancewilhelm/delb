@@ -624,11 +624,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				if !body.DryRun {
-					if _, err := tx.ExecContext(ctx, `
-						INSERT INTO book_identifiers (book_id, type, value)
-						VALUES (?, ?, ?)
-						ON CONFLICT(book_id, type) DO UPDATE SET value = excluded.value
-					`, delbBookID, typ, val); err != nil {
+					if err := books.UpsertBookIdentifier(ctx, tx, delbBookID, books.IdentifierInput{Type: typ, Value: val}); err != nil {
 						return err
 					}
 				}

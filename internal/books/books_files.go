@@ -472,11 +472,7 @@ func (s *Service) processOneBookUpload(
 				t := strings.ToLower(strings.TrimSpace(ident.Type))
 				v := strings.TrimSpace(ident.Value)
 				if t != "" && v != "" {
-					if _, err := tx.ExecContext(ctx, `
-						INSERT INTO book_identifiers (book_id, type, value)
-						VALUES (?, ?, ?)
-						ON CONFLICT(book_id, type) DO UPDATE SET value = excluded.value
-					`, bookID, t, v); err != nil {
+					if err := UpsertBookIdentifier(ctx, tx, bookID, IdentifierInput{Type: t, Value: v}); err != nil {
 						return err
 					}
 				}
