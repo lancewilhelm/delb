@@ -24,6 +24,31 @@ type mcpLibraryAccess struct {
 	ConnectionCanEdit    bool   `json:"connectionCanEditMetadata"`
 }
 
+const bookAuthorNamesQuery = `
+	SELECT a.name
+	FROM book_authors ba
+	INNER JOIN authors a ON a.id = ba.author_id
+	WHERE ba.book_id = ?
+	ORDER BY ba.position ASC
+`
+
+func queryBookRelationNames(ctx context.Context, tx *sql.Tx, query, bookID string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, query, bookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := make([]string, 0)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, nil
+}
+
 // libraryAccess reports the signed-in account's server role and whether tag
 // visibility rules hide part of the library from it.
 func (s *Service) libraryAccess(ctx context.Context, actor *Actor) (mcpLibraryAccess, error) {
@@ -185,13 +210,7 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 	}
 
 	for i := range page {
-		aRows, err := s.db.QueryContext(ctx, `
-			SELECT a.name
-			FROM book_authors ba
-			INNER JOIN authors a ON a.id = ba.author_id
-			WHERE ba.book_id = ?
-			ORDER BY ba.position ASC
-		`, page[i].ID)
+		aRows, err := s.db.QueryContext(ctx, bookAuthorNamesQuery, page[i].ID)
 		if err != nil {
 			return nil, err
 		}
@@ -313,26 +332,10 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 		return nil, err
 	}
 
-	aRows, err := tx.QueryContext(ctx, `
-		SELECT a.name
-		FROM book_authors ba
-		INNER JOIN authors a ON a.id = ba.author_id
-		WHERE ba.book_id = ?
-		ORDER BY ba.position ASC
-	`, bookID)
+	authorNames, err := queryBookRelationNames(ctx, tx, bookAuthorNamesQuery, bookID)
 	if err != nil {
 		return nil, err
 	}
-	authorNames := make([]string, 0)
-	for aRows.Next() {
-		var name string
-		if err := aRows.Scan(&name); err != nil {
-			_ = aRows.Close()
-			return nil, err
-		}
-		authorNames = append(authorNames, name)
-	}
-	_ = aRows.Close()
 
 	iRows, err := tx.QueryContext(ctx, `
 		SELECT type, value FROM book_identifiers WHERE book_id = ? LIMIT 101
@@ -351,7 +354,7 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 	}
 	_ = iRows.Close()
 
-	tRows, err := tx.QueryContext(ctx, `
+	tagNames, err := queryBookRelationNames(ctx, tx, `
 		SELECT t.name
 		FROM book_tags bt
 		INNER JOIN tags t ON t.id = bt.tag_id
@@ -361,18 +364,8 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 	if err != nil {
 		return nil, err
 	}
-	tagNames := make([]string, 0)
-	for tRows.Next() {
-		var name string
-		if err := tRows.Scan(&name); err != nil {
-			_ = tRows.Close()
-			return nil, err
-		}
-		tagNames = append(tagNames, name)
-	}
-	_ = tRows.Close()
 
-	gRows, err := tx.QueryContext(ctx, `
+	genreNames, err := queryBookRelationNames(ctx, tx, `
 		SELECT g.name
 		FROM book_genres bg
 		INNER JOIN genres g ON g.id = bg.genre_id
@@ -383,16 +376,6 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 	if err != nil {
 		return nil, err
 	}
-	genreNames := make([]string, 0)
-	for gRows.Next() {
-		var name string
-		if err := gRows.Scan(&name); err != nil {
-			_ = gRows.Close()
-			return nil, err
-		}
-		genreNames = append(genreNames, name)
-	}
-	_ = gRows.Close()
 
 	metaVer, err := books.ComputeMetadataVersion(ctx, tx, bookID)
 	if err != nil {
