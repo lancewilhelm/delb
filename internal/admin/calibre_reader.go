@@ -449,19 +449,26 @@ func (r *calibreReader) getBookEntityLinks(ctx context.Context, table, entity st
 	if bookCol == "" || entityCol == "" {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT `+escapeSQLIdent(bookCol)+`, `+escapeSQLIdent(entityCol)+` FROM `+escapeSQLIdent(table))
+	query := `SELECT ` + escapeSQLIdent(bookCol) + `, ` + escapeSQLIdent(entityCol) + ` FROM ` + escapeSQLIdent(table)
+	return readCalibreBookLinks(ctx, r.db, query, func(bookID, entityID int64) calibreBookEntityLink {
+		return calibreBookEntityLink{CalibreBookID: bookID, CalibreEntityID: entityID}
+	})
+}
+
+func readCalibreBookLinks[T any](ctx context.Context, db *sql.DB, query string, link func(bookID, entityID int64) T) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []calibreBookEntityLink
+	var out []T
 	for rows.Next() {
 		var bookID, entityID sql.NullInt64
 		if err := rows.Scan(&bookID, &entityID); err != nil {
 			return nil, err
 		}
 		if bookID.Int64 > 0 && entityID.Int64 > 0 {
-			out = append(out, calibreBookEntityLink{CalibreBookID: bookID.Int64, CalibreEntityID: entityID.Int64})
+			out = append(out, link(bookID.Int64, entityID.Int64))
 		}
 	}
 	return out, rows.Err()
@@ -485,22 +492,9 @@ func (r *calibreReader) getBookPublisherLinks(ctx context.Context) ([]calibreBoo
 		return nil, nil
 	}
 
-	rows, err := r.db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []calibreBookPublisherLink
-	for rows.Next() {
-		var bid, pid sql.NullInt64
-		if err := rows.Scan(&bid, &pid); err != nil {
-			return nil, err
-		}
-		if bid.Int64 > 0 && pid.Int64 > 0 {
-			out = append(out, calibreBookPublisherLink{CalibreBookID: bid.Int64, CalibrePublisherID: pid.Int64})
-		}
-	}
-	return out, rows.Err()
+	return readCalibreBookLinks(ctx, r.db, query, func(bookID, publisherID int64) calibreBookPublisherLink {
+		return calibreBookPublisherLink{CalibreBookID: bookID, CalibrePublisherID: publisherID}
+	})
 }
 
 func (r *calibreReader) getBookSeriesLinks(ctx context.Context) ([]calibreBookSeriesLink, error) {
@@ -532,26 +526,14 @@ func (r *calibreReader) getBookSeriesLinks(ctx context.Context) ([]calibreBookSe
 				_ = iRows.Close()
 			}
 		}
-		rows, err := r.db.QueryContext(ctx, `SELECT `+escapeSQLIdent(bookCol)+`, `+escapeSQLIdent(seriesCol)+` FROM `+escapeSQLIdent(linkTable))
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rows.Close() }()
-		var out []calibreBookSeriesLink
-		for rows.Next() {
-			var bid, sid sql.NullInt64
-			if err := rows.Scan(&bid, &sid); err != nil {
-				return nil, err
+		query := `SELECT ` + escapeSQLIdent(bookCol) + `, ` + escapeSQLIdent(seriesCol) + ` FROM ` + escapeSQLIdent(linkTable)
+		return readCalibreBookLinks(ctx, r.db, query, func(bookID, seriesID int64) calibreBookSeriesLink {
+			return calibreBookSeriesLink{
+				CalibreBookID:   bookID,
+				CalibreSeriesID: seriesID,
+				SeriesIndex:     idxByBook[bookID],
 			}
-			if bid.Int64 > 0 && sid.Int64 > 0 {
-				out = append(out, calibreBookSeriesLink{
-					CalibreBookID:   bid.Int64,
-					CalibreSeriesID: sid.Int64,
-					SeriesIndex:     idxByBook[bid.Int64],
-				})
-			}
-		}
-		return out, rows.Err()
+		})
 	}
 
 	if ok, _ := r.hasColumn(ctx, "books", "series"); !ok {
