@@ -2648,39 +2648,12 @@ onBeforeUnmount(() => {
 }
 
 .preview-stage {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  min-height: 0;
   gap: 10px;
   margin-top: 14px;
   padding: 18px 14px 12px;
-  overflow: hidden;
-  border: 1px solid
-    color-mix(in srgb, var(--contrast-border-color) 35%, transparent);
-  border-radius: 10px;
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--sub-alt-color) 80%, var(--bg-color)),
-    var(--bg-color)
-  );
 }
 .generation-overlay {
-  position: absolute;
-  inset: 0;
   z-index: 10;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: white;
-  background: rgb(0 0 0 / 65%);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .flat-viewport {

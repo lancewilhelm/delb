@@ -891,43 +891,16 @@ defineExpose({
   text-decoration: underline;
 }
 .preview-stage {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  min-height: 0;
   gap: 9px;
   margin-top: 16px;
   padding: 20px 14px 14px;
-  overflow: hidden;
-  border: 1px solid
-    color-mix(in srgb, var(--contrast-border-color) 35%, transparent);
-  border-radius: 10px;
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--sub-alt-color) 80%, var(--bg-color)),
-    var(--bg-color)
-  );
 }
 .preview-stage.empty {
   border-style: dashed;
   text-align: center;
 }
 .generation-overlay {
-  position: absolute;
-  inset: 0;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: white;
-  background: rgb(0 0 0 / 65%);
-  font-size: 12px;
-  font-weight: 600;
 }
 .preview-stage.empty strong {
   font-size: 13px;
