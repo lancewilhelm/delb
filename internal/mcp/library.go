@@ -665,18 +665,13 @@ func (s *Service) setTbrNote(ctx context.Context, actor *Actor, bookID, note str
 }
 
 func (s *Service) editMetadata(ctx context.Context, actor *Actor, bookID, expectedVersion string, body map[string]json.RawMessage) (map[string]any, error) {
-	_, hasDesc := body["description"]
-	_, hasTags := body["tags"]
-	_, hasGenres := body["genres"]
-	_, hasIdents := body["identifiers"]
-
 	storageWarning, err := s.books.UpdateBookMetadata(
 		ctx, actor.UserID, bookID, body, expectedVersion,
 		func(tx *sql.Tx) error {
 			if err := authorizeWrite(ctx, tx, actor, "metadata"); err != nil {
 				return err
 			}
-			if hasDesc {
+			if _, hasDesc := body["description"]; hasDesc {
 				var curDesc sql.NullString
 				if err := tx.QueryRowContext(ctx, `SELECT description FROM books WHERE id = ? LIMIT 1`, bookID).Scan(&curDesc); err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return err
@@ -685,31 +680,23 @@ func (s *Service) editMetadata(ctx context.Context, actor *Actor, bookID, expect
 					return httpapi.NewError(http.StatusBadRequest, "Description exceeds the MCP read limit. Edit it in Delb instead.")
 				}
 			}
-			if hasTags {
-				var cnt int
-				if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM book_tags WHERE book_id = ?`, bookID).Scan(&cnt); err != nil {
+			for _, field := range []struct {
+				key        string
+				countQuery string
+			}{
+				{"tags", `SELECT COUNT(*) FROM book_tags WHERE book_id = ?`},
+				{"genres", `SELECT COUNT(*) FROM book_genres WHERE book_id = ?`},
+				{"identifiers", `SELECT COUNT(*) FROM book_identifiers WHERE book_id = ?`},
+			} {
+				if _, changed := body[field.key]; !changed {
+					continue
+				}
+				var count int
+				if err := tx.QueryRowContext(ctx, field.countQuery, bookID).Scan(&count); err != nil {
 					return err
 				}
-				if cnt > 100 {
-					return httpapi.NewError(http.StatusBadRequest, "This book has more tags than MCP can show. Edit tags in Delb instead.")
-				}
-			}
-			if hasGenres {
-				var cnt int
-				if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM book_genres WHERE book_id = ?`, bookID).Scan(&cnt); err != nil {
-					return err
-				}
-				if cnt > 100 {
-					return httpapi.NewError(http.StatusBadRequest, "This book has more genres than MCP can show. Edit genres in Delb instead.")
-				}
-			}
-			if hasIdents {
-				var cnt int
-				if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM book_identifiers WHERE book_id = ?`, bookID).Scan(&cnt); err != nil {
-					return err
-				}
-				if cnt > 100 {
-					return httpapi.NewError(http.StatusBadRequest, "This book has more identifiers than MCP can show. Edit identifiers in Delb instead.")
+				if count > 100 {
+					return httpapi.NewError(http.StatusBadRequest, "This book has more "+field.key+" than MCP can show. Edit "+field.key+" in Delb instead.")
 				}
 			}
 			return nil
