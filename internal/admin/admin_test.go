@@ -325,14 +325,18 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 		`CREATE TABLE comments (book INTEGER, text TEXT)`,
 		`CREATE TABLE identifiers (book INTEGER, type TEXT, val TEXT)`,
 		`INSERT INTO books VALUES (101, 'The Calibre Novel', 'Calibre Novel, The', '2020-05-01', 'Author One/Calibre Book (1)', 2.0)`,
+		`INSERT INTO books VALUES (102, 'Another Calibre Novel', 'Another Calibre Novel', '2021-05-01', 'Second fixture', 3.0)`,
 		`INSERT INTO authors VALUES (3, 'Jane Doe', 'Doe, Jane')`,
 		`INSERT INTO tags VALUES (5, 'Sci-Fi')`,
 		`INSERT INTO publishers VALUES (7, 'Orbit')`,
 		`INSERT INTO series VALUES (12, 'Star Saga')`,
 		`INSERT INTO books_authors_link VALUES (101, 3), (0, 3), (101, NULL)`,
 		`INSERT INTO books_tags_link VALUES (101, 5), (NULL, 5), (101, -1)`,
+		`INSERT INTO books_tags_link VALUES (102, 5)`,
 		`INSERT INTO books_publishers_link VALUES (101, 7)`,
+		`INSERT INTO books_publishers_link VALUES (102, 7)`,
 		`INSERT INTO books_series_link VALUES (101, 12)`,
+		`INSERT INTO books_series_link VALUES (102, 12)`,
 		`INSERT INTO comments VALUES (101, '<p>Great book</p>')`,
 		`INSERT INTO identifiers VALUES (101, 'isbn', '9780000000101')`,
 	} {
@@ -341,7 +345,18 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 		}
 	}
 
-	// Dry run leaves Delb DB empty
+	if _, err := env.db.Exec("INSERT INTO tags (id, name, created_at, updated_at) VALUES ('fixture-tag', 'Sci-Fi', 1, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	assertCreationCounts := func(resp map[string]any) {
+		t.Helper()
+		results := resp["data"].(map[string]any)["results"].(map[string]any)
+		for field, want := range map[string]float64{"tagsCreated": 0, "publishersCreated": 1, "seriesCreated": 1, "bookTagLinksUpserted": 2} {
+			if results[field] != want {
+				t.Fatalf("%s = %v, want %v", field, results[field], want)
+			}
+		}
+	}
 	status, dryResp := env.doJSON(&owner, http.MethodPost, "/api/settings/admin/calibre", map[string]any{
 		"action": "import",
 		"dryRun": true,
@@ -349,10 +364,11 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("calibre dryRun = %d %v", status, dryResp)
 	}
+	assertCreationCounts(dryResp)
 	drySummary, _ := dryResp["data"].(map[string]any)
 	scanned, _ := drySummary["scanned"].(map[string]any)
-	if scanned["calibreBookAuthorLinks"] != float64(1) || scanned["calibreBookTagLinks"] != float64(1) {
-		t.Fatalf("expected one valid author link and one valid tag link, got %v", scanned)
+	if scanned["calibreBookAuthorLinks"] != float64(1) || scanned["calibreBookTagLinks"] != float64(2) {
+		t.Fatalf("expected one valid author link and two valid tag links, got %v", scanned)
 	}
 	var count int
 	_ = env.db.QueryRow(`SELECT COUNT(*) FROM books WHERE calibre_book_id = 101`).Scan(&count)
@@ -366,6 +382,19 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 	})
 	if status != http.StatusOK {
 		t.Fatalf("calibre import = %d %v", status, impResp)
+	}
+	assertCreationCounts(impResp)
+	var linked int
+	if err := env.db.QueryRow(`
+		SELECT COUNT(*)
+		FROM books b
+		JOIN publishers p ON p.id = b.publisher_id
+		JOIN series s ON s.id = b.series_id
+		JOIN book_tags bt ON bt.book_id = b.id
+		WHERE b.calibre_book_id IN (101, 102) AND p.name = 'Orbit' AND s.name = 'Star Saga'
+		  AND bt.tag_id = 'fixture-tag'
+	`).Scan(&linked); err != nil || linked != 2 {
+		t.Fatalf("books linked to the same three catalog records = %d (%v)", linked, err)
 	}
 	var bookID, title, coverPath string
 	if err := env.db.QueryRow(`SELECT id, title, cover_image_path FROM books WHERE calibre_book_id = 101`).Scan(&bookID, &title, &coverPath); err != nil {

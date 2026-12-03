@@ -339,18 +339,18 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 		return id, nil
 	}
 
-	upsertTag := func(q library.Queryable, name string) (string, error) {
+	upsertNamedEntity := func(q library.Queryable, table, name string, idByName map[string]string, created *int) (string, error) {
 		trimmed := strings.TrimSpace(name)
 		if trimmed == "" {
 			return "00000000-0000-0000-0000-000000000000", nil
 		}
-		if cached, ok := tagIDByName[trimmed]; ok {
+		if cached, ok := idByName[trimmed]; ok {
 			return cached, nil
 		}
 		var foundID string
-		err := q.QueryRowContext(ctx, `SELECT id FROM tags WHERE name = ? LIMIT 1`, trimmed).Scan(&foundID)
+		err := q.QueryRowContext(ctx, `SELECT id FROM `+table+` WHERE name = ? LIMIT 1`, trimmed).Scan(&foundID)
 		if err == nil && foundID != "" {
-			tagIDByName[trimmed] = foundID
+			idByName[trimmed] = foundID
 			return foundID, nil
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -360,75 +360,13 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 		nowSec := time.Now().UTC().Unix()
 		if !body.DryRun {
 			if _, err := q.ExecContext(ctx, `
-				INSERT INTO tags (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)
+				INSERT INTO `+table+` (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)
 			`, id, trimmed, nowSec, nowSec); err != nil {
 				return "", err
 			}
 		}
-		tagIDByName[trimmed] = id
-		summary.Results.TagsCreated++
-		return id, nil
-	}
-
-	upsertPublisher := func(q library.Queryable, name string) (string, error) {
-		trimmed := strings.TrimSpace(name)
-		if trimmed == "" {
-			return "00000000-0000-0000-0000-000000000000", nil
-		}
-		if cached, ok := publisherIDByName[trimmed]; ok {
-			return cached, nil
-		}
-		var foundID string
-		err := q.QueryRowContext(ctx, `SELECT id FROM publishers WHERE name = ? LIMIT 1`, trimmed).Scan(&foundID)
-		if err == nil && foundID != "" {
-			publisherIDByName[trimmed] = foundID
-			return foundID, nil
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
-		}
-		id := uuid.NewString()
-		nowSec := time.Now().UTC().Unix()
-		if !body.DryRun {
-			if _, err := q.ExecContext(ctx, `
-				INSERT INTO publishers (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)
-			`, id, trimmed, nowSec, nowSec); err != nil {
-				return "", err
-			}
-		}
-		publisherIDByName[trimmed] = id
-		summary.Results.PublishersCreated++
-		return id, nil
-	}
-
-	upsertSeries := func(q library.Queryable, name string) (string, error) {
-		trimmed := strings.TrimSpace(name)
-		if trimmed == "" {
-			return "00000000-0000-0000-0000-000000000000", nil
-		}
-		if cached, ok := seriesIDByName[trimmed]; ok {
-			return cached, nil
-		}
-		var foundID string
-		err := q.QueryRowContext(ctx, `SELECT id FROM series WHERE name = ? LIMIT 1`, trimmed).Scan(&foundID)
-		if err == nil && foundID != "" {
-			seriesIDByName[trimmed] = foundID
-			return foundID, nil
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
-		}
-		id := uuid.NewString()
-		nowSec := time.Now().UTC().Unix()
-		if !body.DryRun {
-			if _, err := q.ExecContext(ctx, `
-				INSERT INTO series (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)
-			`, id, trimmed, nowSec, nowSec); err != nil {
-				return "", err
-			}
-		}
-		seriesIDByName[trimmed] = id
-		summary.Results.SeriesCreated++
+		idByName[trimmed] = id
+		(*created)++
 		return id, nil
 	}
 
@@ -488,7 +426,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 			var publisherID *string
 			if pid, hasPub := calibrePublisherByBookID[calibreBook.CalibreBookID]; hasPub {
 				if p, ok := calibrePublisherByID[pid]; ok && p.Name != "" {
-					id, err := upsertPublisher(tx, p.Name)
+					id, err := upsertNamedEntity(tx, "publishers", p.Name, publisherIDByName, &summary.Results.PublishersCreated)
 					if err != nil {
 						return err
 					}
@@ -499,7 +437,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 			var seriesID *string
 			if sid, hasSer := calibreSeriesByBookID[calibreBook.CalibreBookID]; hasSer {
 				if sr, ok := calibreSeriesByID[sid]; ok && sr.Name != "" {
-					id, err := upsertSeries(tx, sr.Name)
+					id, err := upsertNamedEntity(tx, "series", sr.Name, seriesIDByName, &summary.Results.SeriesCreated)
 					if err != nil {
 						return err
 					}
@@ -655,7 +593,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 				if !ok || ct.Name == "" {
 					continue
 				}
-				tID, err := upsertTag(tx, ct.Name)
+				tID, err := upsertNamedEntity(tx, "tags", ct.Name, tagIDByName, &summary.Results.TagsCreated)
 				if err != nil {
 					return err
 				}
