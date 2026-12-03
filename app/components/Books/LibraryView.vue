@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMouseDismissiblePanel } from '~/composables/useMouseDismissiblePanel';
 import {
   noReadingStatus,
   readingStatusOptions,
@@ -328,37 +329,11 @@ async function applyBulkStatus() {
   }
 }
 
-function onDocumentPointerDownActions(e: MouseEvent) {
-  if (!actionsOpen.value) return;
-  const target = e.target as Node | null;
-
-  if (
-    (actionsPanelRef.value &&
-      target &&
-      actionsPanelRef.value.contains(target)) ||
-    (actionsAnchorRef.value &&
-      target &&
-      actionsAnchorRef.value.contains(target))
-  ) {
-    return;
-  }
-
-  closeActionsDropdown();
-}
-
-function onDocumentKeyDownActions(e: KeyboardEvent) {
-  if (!actionsOpen.value) return;
-  if (e.key === 'Escape') closeActionsDropdown();
-}
-
-onMounted(() => {
-  document.addEventListener('mousedown', onDocumentPointerDownActions);
-  document.addEventListener('keydown', onDocumentKeyDownActions);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onDocumentPointerDownActions);
-  document.removeEventListener('keydown', onDocumentKeyDownActions);
+useMouseDismissiblePanel({
+  open: actionsOpen,
+  panel: actionsPanelRef,
+  anchor: actionsAnchorRef,
+  close: closeActionsDropdown,
 });
 
 const errorMessage = ref<string | null>(null);
@@ -499,33 +474,11 @@ watch(
   { immediate: true },
 );
 
-function onFiltersDocumentPointerDown(e: MouseEvent) {
-  if (!filtersOpen.value) return;
-  const target = e.target as Node | null;
-
-  if (
-    (filterPanelRef.value && target && filterPanelRef.value.contains(target)) ||
-    (filterAnchorRef.value && target && filterAnchorRef.value.contains(target))
-  ) {
-    return;
-  }
-
-  closeFiltersDropdown();
-}
-
-function onFiltersDocumentKeyDown(e: KeyboardEvent) {
-  if (!filtersOpen.value) return;
-  if (e.key === 'Escape') closeFiltersDropdown();
-}
-
-onMounted(() => {
-  document.addEventListener('mousedown', onFiltersDocumentPointerDown);
-  document.addEventListener('keydown', onFiltersDocumentKeyDown);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onFiltersDocumentPointerDown);
-  document.removeEventListener('keydown', onFiltersDocumentKeyDown);
+useMouseDismissiblePanel({
+  open: filtersOpen,
+  panel: filterPanelRef,
+  anchor: filterAnchorRef,
+  close: closeFiltersDropdown,
 });
 
 const isFiltersApplied = computed(() => {

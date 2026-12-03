@@ -8,6 +8,7 @@ import {
   createVueTestHost,
   type VueTestNode,
 } from '../../../review/vue-test-harness';
+import * as mouseDismissiblePanel from '../../composables/useMouseDismissiblePanel';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
 import * as dateInput from '../../utils/dateInput';
 
@@ -81,6 +82,7 @@ function mountBookDetail(opts: {
       useRoute: () => ({ params: { id: 'book-1' }, query: {} }),
       useRouter: () => ({ back: () => {} }),
     },
+    '~/composables/useMouseDismissiblePanel': mouseDismissiblePanel,
     '~/composables/useHead': { useHead: () => {} },
     '~/stores/shareCard': {
       useShareCardStore: () => ({ open: () => {}, notifyFinished: () => {} }),

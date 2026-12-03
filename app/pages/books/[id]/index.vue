@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMouseDismissiblePanel } from '~/composables/useMouseDismissiblePanel';
 import { formatLocalYmd } from '~/utils/dateInput';
 import {
   noReadingStatus,
@@ -21,7 +22,6 @@ import {
   computed,
   defineAsyncComponent,
   nextTick,
-  onBeforeUnmount,
   onMounted,
   ref,
   watch,
@@ -693,37 +693,11 @@ function toggleDownloadDropdown() {
   downloadDropdownOpen.value = !downloadDropdownOpen.value;
 }
 
-function onDocumentPointerDown(e: MouseEvent) {
-  if (!downloadDropdownOpen.value) return;
-  const target = e.target as Node | null;
-
-  if (
-    (downloadPanelRef.value &&
-      target &&
-      downloadPanelRef.value.contains(target)) ||
-    (downloadAnchorRef.value &&
-      target &&
-      downloadAnchorRef.value.contains(target))
-  ) {
-    return;
-  }
-
-  closeDownloadDropdown();
-}
-
-function onDocumentKeyDown(e: KeyboardEvent) {
-  if (!downloadDropdownOpen.value) return;
-  if (e.key === 'Escape') closeDownloadDropdown();
-}
-
-onMounted(() => {
-  document.addEventListener('mousedown', onDocumentPointerDown);
-  document.addEventListener('keydown', onDocumentKeyDown);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onDocumentPointerDown);
-  document.removeEventListener('keydown', onDocumentKeyDown);
+useMouseDismissiblePanel({
+  open: downloadDropdownOpen,
+  panel: downloadPanelRef,
+  anchor: downloadAnchorRef,
+  close: closeDownloadDropdown,
 });
 
 type BookFile = NonNullable<Book['files']>[number];
