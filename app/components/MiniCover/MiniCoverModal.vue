@@ -1367,6 +1367,15 @@ function stopFoldRotate(event: PointerEvent) {
   if (foldDrag?.pointerId === event.pointerId) foldDrag = null;
 }
 
+function isMiniSpineRevisionConflict(cause: unknown) {
+  return (
+    typeof cause === 'object' &&
+    cause !== null &&
+    'statusCode' in cause &&
+    cause.statusCode === 409
+  );
+}
+
 // Save dedicated mini-cover spine + settings (separate from the bookshelf spine)
 async function saveMiniSpineAndSettings() {
   const b = book.value;
@@ -1427,12 +1436,7 @@ async function saveMiniSpineAndSettings() {
     saveStatusMessage.value =
       'Saved mini cover spine & settings (bookshelf spine unchanged).';
   } catch (cause: unknown) {
-    const isConflict =
-      typeof cause === 'object' &&
-      cause !== null &&
-      'statusCode' in cause &&
-      cause.statusCode === 409;
-    if (isConflict) {
+    if (isMiniSpineRevisionConflict(cause)) {
       saveConflict.value = true;
       spineError.value =
         'This book’s mini cover spine changed elsewhere. Reload it before saving, or keep downloading your local export.';
@@ -1496,12 +1500,7 @@ async function removeSavedMiniSpine() {
     }
     saveStatusMessage.value = 'Removed saved mini cover spine.';
   } catch (cause: unknown) {
-    const isConflict =
-      typeof cause === 'object' &&
-      cause !== null &&
-      'statusCode' in cause &&
-      cause.statusCode === 409;
-    if (isConflict) {
+    if (isMiniSpineRevisionConflict(cause)) {
       saveConflict.value = true;
       spineError.value =
         'This mini cover spine changed elsewhere. Reload before removing.';
