@@ -8,6 +8,7 @@ import {
   createVueTestHost,
   type VueTestNode,
 } from '../../../review/vue-test-harness';
+import * as bookDownload from '../../utils/bookDownload';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
 import * as dateInput from '../../utils/dateInput';
 
@@ -110,7 +111,7 @@ function mountBookDetail(opts: {
       invalidateBookDetail: () => {},
     },
     '~/utils/dashboardCache': { clearDashboardCache: () => {} },
-    '~/utils/downloadFilename': { readDownloadFilename: () => null },
+    '~/utils/bookDownload': bookDownload,
     '~/utils/descriptionHtml': { sanitizeDescriptionHtml: (s: string) => s },
     '~/components/Books/BookProgressLog.vue': stubModule('book-progress-log'),
     '~/components/Books/BookFileUpload.vue': stubModule('book-file-upload'),

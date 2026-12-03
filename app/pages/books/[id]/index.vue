@@ -41,7 +41,11 @@ import BooksTbrRationaleEditor from '~/components/Books/TbrRationaleEditor.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import UiDateInput from '~/components/ui/UiDateInput.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
-import { readDownloadFilename } from '~/utils/downloadFilename';
+import {
+  fetchBookDownload,
+  getBookDownloadChoices,
+  saveDownloadBlob,
+} from '~/utils/bookDownload';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
 
 const BookEditor = defineAsyncComponent(
@@ -728,41 +732,9 @@ onBeforeUnmount(() => {
 
 type BookFile = NonNullable<Book['files']>[number];
 
-function getFileFormatLabel(file: BookFile) {
-  const fmt = (file.format || '').trim().toLowerCase();
-  if (fmt) return fmt.toUpperCase();
-
-  // Fallback to extension from path when format is missing.
-  const fromPath = (file.relativePath || '')
-    .split('.')
-    .pop()
-    ?.trim()
-    .toLowerCase();
-  return (fromPath || 'FILE').toUpperCase();
-}
-
-const downloadChoices = computed(() => {
-  const files = (book.value?.files ?? []) as BookFile[];
-  if (!files.length) return [];
-
-  const totals = new Map<string, number>();
-  for (const f of files) {
-    const key = getFileFormatLabel(f);
-    totals.set(key, (totals.get(key) ?? 0) + 1);
-  }
-
-  const seen = new Map<string, number>();
-  return files.map((file) => {
-    const label = getFileFormatLabel(file);
-    const next = (seen.get(label) ?? 0) + 1;
-    seen.set(label, next);
-
-    const total = totals.get(label) ?? 1;
-    const displayLabel = total > 1 ? `${label} (${next})` : label;
-
-    return { file, label: displayLabel };
-  });
-});
+const downloadChoices = computed(() =>
+  getBookDownloadChoices(book.value?.files ?? []),
+);
 
 function guessDownloadFilename(b: Book, file?: BookFile | null) {
   const title = (b.title || 'book').trim();
@@ -783,36 +755,14 @@ async function downloadBookFile(file?: BookFile | null) {
   closeDownloadDropdown();
 
   try {
-    const url = new URL(downloadUrl.value, window.location.origin);
-    if (file?.id) {
-      url.searchParams.set('fileId', file.id);
-    }
-
-    const res = await fetch(url.toString(), { method: 'GET' });
-    if (!res.ok) {
-      throw new Error(`Download failed (${res.status})`);
-    }
-
-    const blob = await res.blob();
-
-    // Try to honor server-provided filename when available
-    const contentDisposition = res.headers.get('content-disposition') || '';
-    const filename =
-      readDownloadFilename(contentDisposition) ||
-      guessDownloadFilename(book.value, file ?? null);
-
-    const blobUrl = URL.createObjectURL(blob);
-    try {
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = filename;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } finally {
-      URL.revokeObjectURL(blobUrl);
-    }
+    const { blob, filename } = await fetchBookDownload({
+      path: downloadUrl.value,
+      fileId: file?.id,
+    });
+    saveDownloadBlob(
+      blob,
+      filename || guessDownloadFilename(book.value, file ?? null),
+    );
   } catch (err) {
     const e = err as FetchErrorLike;
     errorMessage.value =
