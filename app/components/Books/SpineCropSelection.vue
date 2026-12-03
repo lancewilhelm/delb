@@ -1,12 +1,6 @@
-<script lang="ts">
-import type { SpineEdits } from '~~/shared/spine-artwork';
-
-type CropInsets = Omit<SpineEdits, 'stretch'>;
-export type CropEdge = keyof CropInsets;
-</script>
-
 <script setup lang="ts">
 import { computed } from 'vue';
+import type { CropEdge, CropInsets } from '~/utils/spineCrop';
 
 const props = defineProps<{
   insets: CropInsets;
