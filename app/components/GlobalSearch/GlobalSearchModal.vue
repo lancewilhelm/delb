@@ -80,14 +80,18 @@ function toggleModal() {
   }
 }
 
-const results = ref<GroupedResults[]>([
-  { kind: 'book', label: 'Books', items: [] },
-  { kind: 'author', label: 'Authors', items: [] },
-  { kind: 'series', label: 'Series', items: [] },
-  { kind: 'publisher', label: 'Publishers', items: [] },
-  { kind: 'genre', label: 'Genres', items: [] },
-  { kind: 'tag', label: 'Tags', items: [] },
-]);
+function emptySearchGroups(): GroupedResults[] {
+  return [
+    { kind: 'book', label: 'Books', items: [] },
+    { kind: 'author', label: 'Authors', items: [] },
+    { kind: 'series', label: 'Series', items: [] },
+    { kind: 'publisher', label: 'Publishers', items: [] },
+    { kind: 'genre', label: 'Genres', items: [] },
+    { kind: 'tag', label: 'Tags', items: [] },
+  ];
+}
+
+const results = ref(emptySearchGroups());
 
 const flatResults = computed(() => {
   const out: Array<{ group: GroupedResults; item: GlobalSearchResultItem }> =
@@ -110,20 +114,20 @@ function setRowRef(el: HTMLElement | null, i: number) {
   rowRefs.value[i] = el;
 }
 
-function closeModal() {
-  uiStore.setGlobalSearchVisible(false);
+function resetSearch({ includeGenres }: { includeGenres: boolean }) {
   query.value = '';
   errorMessage.value = null;
   loading.value = false;
   highlightedIndex.value = 0;
-  results.value = [
-    { kind: 'book', label: 'Books', items: [] },
-    { kind: 'author', label: 'Authors', items: [] },
-    { kind: 'series', label: 'Series', items: [] },
-    { kind: 'publisher', label: 'Publishers', items: [] },
-    { kind: 'genre', label: 'Genres', items: [] },
-    { kind: 'tag', label: 'Tags', items: [] },
-  ];
+  const groups = emptySearchGroups();
+  results.value = includeGenres
+    ? groups
+    : groups.filter((group) => group.kind !== 'genre');
+}
+
+function closeModal() {
+  uiStore.setGlobalSearchVisible(false);
+  resetSearch({ includeGenres: true });
 }
 
 function scrollToHighlighted() {
@@ -194,14 +198,7 @@ async function runSearch(q: string, generation: number) {
   errorMessage.value = null;
 
   if (!trimmed) {
-    results.value = [
-      { kind: 'book', label: 'Books', items: [] },
-      { kind: 'author', label: 'Authors', items: [] },
-      { kind: 'series', label: 'Series', items: [] },
-      { kind: 'publisher', label: 'Publishers', items: [] },
-      { kind: 'genre', label: 'Genres', items: [] },
-      { kind: 'tag', label: 'Tags', items: [] },
-    ];
+    results.value = emptySearchGroups();
     highlightedIndex.value = 0;
     return;
   }
@@ -317,17 +314,7 @@ watch(
     if (open) {
       nextTick(() => inputRef.value?.focus());
     } else {
-      query.value = '';
-      errorMessage.value = null;
-      loading.value = false;
-      highlightedIndex.value = 0;
-      results.value = [
-        { kind: 'book', label: 'Books', items: [] },
-        { kind: 'author', label: 'Authors', items: [] },
-        { kind: 'series', label: 'Series', items: [] },
-        { kind: 'publisher', label: 'Publishers', items: [] },
-        { kind: 'tag', label: 'Tags', items: [] },
-      ];
+      resetSearch({ includeGenres: false });
     }
   },
   { flush: 'sync' },
