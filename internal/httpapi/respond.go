@@ -106,6 +106,18 @@ func ReadBodyBounded(r *http.Request, maxBytes int64) ([]byte, error) {
 	return raw, nil
 }
 
+func ReadRequiredJSONObject(r *http.Request, maxBytes int64) (map[string]json.RawMessage, error) {
+	raw, err := ReadBodyBounded(r, maxBytes)
+	if err != nil {
+		return nil, err
+	}
+	var body map[string]json.RawMessage
+	if json.Unmarshal(raw, &body) != nil || body == nil {
+		return nil, NewError(http.StatusBadRequest, "Invalid request.")
+	}
+	return body, nil
+}
+
 // DecodeJSON reads a bounded JSON body into dst. If the body is empty or
 // whitespace-only and allowEmpty is true, it leaves dst untouched and returns nil.
 func DecodeJSON(r *http.Request, dst any, maxBytes int64, allowEmpty bool) error {
