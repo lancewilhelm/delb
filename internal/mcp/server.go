@@ -762,63 +762,36 @@ func validateAndConvertMetadataChanges(changes map[string]json.RawMessage) (map[
 		}
 	}
 
-	if raw, ok := changes["authors"]; ok {
+	for _, field := range []struct {
+		key      string
+		item     string
+		minItems int
+	}{
+		{"authors", "author", 1},
+		{"tags", "tag", 0},
+		{"genres", "genre", 0},
+	} {
+		raw, ok := changes[field.key]
+		if !ok {
+			continue
+		}
+		if field.minItems == 0 && strings.TrimSpace(string(raw)) == "null" {
+			out[field.key] = json.RawMessage("null")
+			continue
+		}
 		var list []string
-		if json.Unmarshal(raw, &list) != nil || len(list) < 1 || len(list) > 100 {
-			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid authors.")
+		if json.Unmarshal(raw, &list) != nil || len(list) < field.minItems || len(list) > 100 {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+field.key+".")
 		}
-		trimmed := make([]string, len(list))
-		for i, a := range list {
-			t := strings.TrimSpace(a)
-			if t == "" || utf16Len(t) > 300 {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid author.")
+		for i, item := range list {
+			trimmed := strings.TrimSpace(item)
+			if trimmed == "" || utf16Len(trimmed) > 300 {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+field.item+".")
 			}
-			trimmed[i] = t
+			list[i] = trimmed
 		}
-		b, _ := json.Marshal(trimmed)
-		out["authors"] = b
-	}
-
-	if raw, ok := changes["tags"]; ok {
-		if strings.TrimSpace(string(raw)) == "null" {
-			out["tags"] = json.RawMessage("null")
-		} else {
-			var list []string
-			if json.Unmarshal(raw, &list) != nil || len(list) > 100 {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid tags.")
-			}
-			trimmed := make([]string, len(list))
-			for i, t := range list {
-				s := strings.TrimSpace(t)
-				if s == "" || utf16Len(s) > 300 {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid tag.")
-				}
-				trimmed[i] = s
-			}
-			b, _ := json.Marshal(trimmed)
-			out["tags"] = b
-		}
-	}
-
-	if raw, ok := changes["genres"]; ok {
-		if strings.TrimSpace(string(raw)) == "null" {
-			out["genres"] = json.RawMessage("null")
-		} else {
-			var list []string
-			if json.Unmarshal(raw, &list) != nil || len(list) > 100 {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid genres.")
-			}
-			trimmed := make([]string, len(list))
-			for i, g := range list {
-				s := strings.TrimSpace(g)
-				if s == "" || utf16Len(s) > 300 {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid genre.")
-				}
-				trimmed[i] = s
-			}
-			b, _ := json.Marshal(trimmed)
-			out["genres"] = b
-		}
+		b, _ := json.Marshal(list)
+		out[field.key] = b
 	}
 
 	if raw, ok := changes["identifiers"]; ok {
