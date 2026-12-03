@@ -2054,6 +2054,8 @@ const { copy } = useClipboard();
   </div>
 </template>
 
+<style scoped src="../../../assets/css/edition-facts.css"></style>
+
 <style scoped>
 .book-detail {
   width: min(100%, 70rem);
@@ -2300,20 +2302,10 @@ progress::-moz-progress-bar {
   margin-top: 4px;
 }
 .edition-facts {
-  display: grid;
-  gap: 14px;
-}
-.edition-facts dt {
-  font-size: 0.8rem;
-  font-weight: 550;
-  color: var(--bd-caption);
+  --edition-facts-caption: var(--bd-caption);
 }
 .edition-facts .bd-link {
   color: var(--contrast-text-color);
-}
-.edition-facts dd {
-  margin-top: 1px;
-  overflow-wrap: anywhere;
 }
 .rating-star {
   width: 40px;

@@ -1,0 +1,13 @@
+.edition-facts {
+  display: grid;
+  gap: 14px;
+}
+.edition-facts dt {
+  font-size: 0.8rem;
+  font-weight: 550;
+  color: var(--edition-facts-caption);
+}
+.edition-facts dd {
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+}

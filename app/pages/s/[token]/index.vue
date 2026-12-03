@@ -243,6 +243,8 @@ function downloadUrl(file: SharedFile) {
   </div>
 </template>
 
+<style scoped src="../../../assets/css/edition-facts.css"></style>
+
 <style scoped>
 .shared-book {
   --sb-line: var(--contrast-sub-alt-border-color);
@@ -350,17 +352,7 @@ h1 {
   margin-bottom: 14px;
 }
 .edition-facts {
-  display: grid;
-  gap: 14px;
-}
-.edition-facts dt {
-  font-size: 0.8rem;
-  font-weight: 550;
-  color: var(--sb-sub);
-}
-.edition-facts dd {
-  margin-top: 1px;
-  overflow-wrap: anywhere;
+  --edition-facts-caption: var(--sb-sub);
 }
 .shared-gone {
   display: grid;
