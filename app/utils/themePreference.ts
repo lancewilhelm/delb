@@ -1,3 +1,5 @@
+export const themeNamePattern = /^[a-zA-Z0-9_-]+$/;
+
 export interface ThemePreference {
   mode: 'fixed' | 'system';
   fixed: string;
@@ -19,12 +21,12 @@ export function normalizeThemePreference(
   legacy?: unknown,
 ): ThemePreference {
   const defaults = defaultThemePreference();
-  if (typeof legacy === 'string' && /^[a-zA-Z0-9_-]+$/.test(legacy))
+  if (typeof legacy === 'string' && themeNamePattern.test(legacy))
     return { ...defaults, mode: 'fixed', fixed: legacy };
   if (!value || typeof value !== 'object') return defaults;
   const source = value as Record<string, unknown>;
   const theme = (name: unknown, fallback: string) =>
-    typeof name === 'string' && /^[a-zA-Z0-9_-]+$/.test(name) ? name : fallback;
+    typeof name === 'string' && themeNamePattern.test(name) ? name : fallback;
   return {
     mode: source.mode === 'fixed' ? 'fixed' : 'system',
     fixed: theme(source.fixed, defaults.fixed),

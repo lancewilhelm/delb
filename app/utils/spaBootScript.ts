@@ -1,4 +1,6 @@
+import { defaultCustomTheme } from './customTheme.ts';
 import { fontFamilyOptions } from './fontFamilies';
+import { defaultThemePreference, themeNamePattern } from './themePreference.ts';
 import themes from '../assets/json/themes.json';
 
 const presetCanvasColors = Object.fromEntries(
@@ -20,19 +22,12 @@ export function buildSpaBootScript(): string {
     document.documentElement.setAttribute('data-kindle', '');
   }
   try {
-    var safeTheme = /^[a-zA-Z0-9_-]+$/;
+    var safeTheme = ${themeNamePattern};
     var hex6 = /^#[\\da-f]{6}$/i;
     var hex3 = /^#[\\da-f]{3}$/i;
     var mobileRe = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobi/i;
-    var defaults = { mode: 'system', fixed: 'guage_light', light: 'guage_light', dark: 'guage_dark' };
-    var defaultCustom = {
-      bgColor: '#dddddd',
-      textColor: '#1b1b1b',
-      mainColor: '#1b1b1b',
-      subColor: '#555555',
-      subAltColor: '#cccccc',
-      errorColor: '#883333'
-    };
+    var defaults = ${JSON.stringify(defaultThemePreference())};
+    var defaultCustom = ${JSON.stringify(defaultCustomTheme)};
     var allowedFonts = ${JSON.stringify(fontFamilyOptions)};
     var presetCanvasColors = ${JSON.stringify(presetCanvasColors)};
     var parsed = null;
