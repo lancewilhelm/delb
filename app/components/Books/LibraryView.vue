@@ -17,7 +17,7 @@ import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
 import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
 import BooksViewToggle from '~/components/Books/BooksViewToggle.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
-import UiDateInput from '~/components/ui/UiDateInput.vue';
+import LibraryDateRange from '~/components/Books/LibraryDateRange.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 import BookshelfView from '~/components/Books/BookshelfView.vue';
 const props = defineProps<{ shelfId?: string }>();
@@ -991,25 +991,11 @@ onMounted(() => {
                     ></div>
                     <div class="text-sm font-medium opacity-90">Added date</div>
 
-                    <div class="grid grid-cols-2 gap-2">
-                      <div class="space-y-1">
-                        <div class="text-xs opacity-70">Start</div>
-                        <UiDateInput
-                          v-model="addedStart"
-                          aria-label="Added on or after"
-                          input-class="min-w-0 flex-1 px-2 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                        />
-                      </div>
-
-                      <div class="space-y-1">
-                        <div class="text-xs opacity-70">End</div>
-                        <UiDateInput
-                          v-model="addedEnd"
-                          aria-label="Added on or before"
-                          input-class="min-w-0 flex-1 px-2 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                        />
-                      </div>
-                    </div>
+                    <LibraryDateRange
+                      v-model:start="addedStart"
+                      v-model:end="addedEnd"
+                      label="Added"
+                    />
 
                     <div
                       class="border-t border-(--contrast-border-color)"
@@ -1023,25 +1009,11 @@ onMounted(() => {
                         Your finished books with a finish date in this range
                       </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
-                      <div class="space-y-1">
-                        <div class="text-xs opacity-70">Start</div>
-                        <UiDateInput
-                          v-model="finishedStart"
-                          aria-label="Finished on or after"
-                          input-class="min-w-0 flex-1 px-2 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                        />
-                      </div>
-
-                      <div class="space-y-1">
-                        <div class="text-xs opacity-70">End</div>
-                        <UiDateInput
-                          v-model="finishedEnd"
-                          aria-label="Finished on or before"
-                          input-class="min-w-0 flex-1 px-2 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                        />
-                      </div>
-                    </div>
+                    <LibraryDateRange
+                      v-model:start="finishedStart"
+                      v-model:end="finishedEnd"
+                      label="Finished"
+                    />
 
                     <div
                       class="border-t border-(--contrast-border-color)"
