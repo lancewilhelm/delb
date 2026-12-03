@@ -4,28 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
-	"image"
 	"image/color"
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
-)
 
-func makeSamplePNG(t *testing.T, w, h int, c color.RGBA) []byte {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			img.Set(x, y, c)
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatalf("png.Encode: %v", err)
-	}
-	return buf.Bytes()
-}
+	"github.com/lancewilhelm/delb/internal/testfixture"
+)
 
 func makeMinimalEPUB(t *testing.T, version string, includeCover bool, includeSignature bool) []byte {
 	t.Helper()
@@ -60,7 +45,7 @@ func makeMinimalEPUB(t *testing.T, version string, includeCover bool, includeSig
 			coverItem = `<item id="cover-img" href="images/cover.png" media-type="image/png"/>`
 		}
 		iw, _ := zw.Create("OEBPS/images/cover.png")
-		_, _ = iw.Write(makeSamplePNG(t, 16, 24, color.RGBA{R: 12, G: 34, B: 56, A: 255}))
+		_, _ = iw.Write(testfixture.SolidPNG(t, 16, 24, color.RGBA{R: 12, G: 34, B: 56, A: 255}))
 	}
 
 	opf, _ := zw.Create("OEBPS/content.opf")
@@ -133,7 +118,7 @@ func TestParseMetadataAndCoverRoundTrip(t *testing.T) {
 				t.Fatalf("unexpected subjects: %+v", meta.Subjects)
 			}
 
-			wantCover := makeSamplePNG(t, 16, 24, color.RGBA{R: 12, G: 34, B: 56, A: 255})
+			wantCover := testfixture.SolidPNG(t, 16, 24, color.RGBA{R: 12, G: 34, B: 56, A: 255})
 			if contents.Cover == nil || contents.Cover.MediaType != "image/png" || !bytes.Equal(contents.Cover.Data, wantCover) {
 				t.Fatal("cover did not match the PNG in the EPUB")
 			}
@@ -143,7 +128,7 @@ func TestParseMetadataAndCoverRoundTrip(t *testing.T) {
 			}
 
 			// Rewrite cover with a new PNG and verify InspectCover sees the new cover.
-			newPNG := makeSamplePNG(t, 20, 30, color.RGBA{R: 200, G: 100, B: 50, A: 255})
+			newPNG := testfixture.SolidPNG(t, 20, 30, color.RGBA{R: 200, G: 100, B: 50, A: 255})
 			res, err := SetCover(raw, newPNG, "image/png", CoverMutationOptions{Limits: &UploadArchiveLimits})
 			if err != nil {
 				t.Fatalf("SetCover: %v", err)
@@ -177,7 +162,7 @@ func TestReadUploadWithMissingCoverFile(t *testing.T) {
 
 func TestSetCoverRejectsSignedEPUB(t *testing.T) {
 	raw := makeMinimalEPUB(t, "3.0", true, true)
-	newPNG := makeSamplePNG(t, 12, 12, color.RGBA{R: 1, G: 2, B: 3, A: 255})
+	newPNG := testfixture.SolidPNG(t, 12, 12, color.RGBA{R: 1, G: 2, B: 3, A: 255})
 	_, err := SetCover(raw, newPNG, "image/png", CoverMutationOptions{})
 	var epubErr *Error
 	if !errors.As(err, &epubErr) || epubErr.Code != ErrSignedEpub {
