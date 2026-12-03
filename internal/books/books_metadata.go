@@ -883,15 +883,7 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 		}
 		var existingTitle string
 		_ = s.db.QueryRowContext(r.Context(), `SELECT title FROM books WHERE id = ? LIMIT 1`, selectedExistingBookID).Scan(&existingTitle)
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data": map[string]any{
-				"book":                map[string]any{"id": selectedExistingBookID, "title": existingTitle},
-				"duplicateResolution": "use_existing",
-				"provider":            provider,
-				"query":               query,
-			},
-		})
+		writeMetadataImportResult(w, selectedExistingBookID, existingTitle, provider, query, "use_existing")
 		return
 	}
 
@@ -1000,15 +992,7 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 			s.writeErr(w, "metadata-import replace_existing failed", err)
 			return
 		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data": map[string]any{
-				"book":                map[string]any{"id": selectedExistingBookID, "title": title},
-				"duplicateResolution": "replace_existing",
-				"provider":            provider,
-				"query":               query,
-			},
-		})
+		writeMetadataImportResult(w, selectedExistingBookID, title, provider, query, "replace_existing")
 		return
 	}
 
@@ -1034,17 +1018,19 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data": map[string]any{
-			"book": map[string]any{
-				"id":    bookID,
-				"title": title,
-			},
-			"provider": provider,
-			"query":    query,
-		},
-	})
+	writeMetadataImportResult(w, bookID, title, provider, query, "")
+}
+
+func writeMetadataImportResult(w http.ResponseWriter, bookID, title, provider, query, resolution string) {
+	data := map[string]any{
+		"book":     map[string]any{"id": bookID, "title": title},
+		"provider": provider,
+		"query":    query,
+	}
+	if resolution != "" {
+		data["duplicateResolution"] = resolution
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": data})
 }
 
 func (s *Service) ensureCanonicalDirBestEffort(authorNames []string, title, bookID string) {
