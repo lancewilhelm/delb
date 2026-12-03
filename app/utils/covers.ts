@@ -21,3 +21,19 @@ export function buildBookCoverUrl(opts: {
 
   return `${base}&v=${encodeURIComponent(String(ts))}`;
 }
+
+export function buildSavedBookCoverUrl(
+  book: {
+    id: string;
+    coverImagePath?: string | null;
+    updatedAt?: string | number | Date | null;
+  } | null,
+  variant: CoverVariant,
+): string | null {
+  if (!book?.id || !book.coverImagePath) return null;
+  return buildBookCoverUrl({
+    bookId: book.id,
+    variant,
+    updatedAt: book.updatedAt,
+  });
+}

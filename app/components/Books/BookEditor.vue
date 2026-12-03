@@ -3,7 +3,7 @@ import { onClickOutside } from '@vueuse/core';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
-import { buildBookCoverUrl } from '~/utils/covers';
+import { buildSavedBookCoverUrl } from '~/utils/covers';
 import { invalidateBookDetail } from '~/utils/bookPreviewCache';
 import { clearDashboardCache } from '~/utils/dashboardCache';
 import { navigateBackOrReplace } from '~/utils/navigation';
@@ -238,26 +238,11 @@ const coverThumbUrl = computed(() => {
   // but do not persist until Save is pressed.
   if (coverResetPending.value) return null;
 
-  const b = book.value;
-  if (!b?.id || !b?.coverImagePath) return null;
-
-  return buildBookCoverUrl({
-    bookId: b.id,
-    variant: 'thumb',
-    updatedAt: b.updatedAt,
-  });
+  return buildSavedBookCoverUrl(book.value, 'thumb');
 });
-
-const coverSourceUrl = computed(() => {
-  const b = book.value;
-  if (!b?.id || !b?.coverImagePath) return null;
-
-  return buildBookCoverUrl({
-    bookId: b.id,
-    variant: 'source',
-    updatedAt: b.updatedAt,
-  });
-});
+const coverSourceUrl = computed(() =>
+  buildSavedBookCoverUrl(book.value, 'source'),
+);
 
 // Cover upload UI
 const coverToolsOpen = ref(false);

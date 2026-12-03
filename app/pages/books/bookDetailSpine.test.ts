@@ -9,6 +9,7 @@ import {
   type VueTestNode,
 } from '../../../review/vue-test-harness';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
+import * as covers from '../../utils/covers';
 import * as dateInput from '../../utils/dateInput';
 
 function stubComponent(tag: string) {
@@ -95,15 +96,7 @@ function mountBookDetail(opts: {
     '~/utils/dateInput': dateInput,
     '~/utils/apiFetch': { $fetch: async () => ({}) },
     '~/utils/navigation': { navigateTo: () => {} },
-    '~/utils/covers': {
-      buildBookCoverUrl: ({
-        bookId,
-        variant,
-      }: {
-        bookId: string;
-        variant: string;
-      }) => `/api/books/${bookId}/cover?variant=${variant}`,
-    },
+    '~/utils/covers': covers,
     '~/utils/bookPreviewCache': {
       fetchBookDetail: async () => bookFixture,
       getBookPreview: () => bookFixture,
