@@ -379,7 +379,7 @@ func MoveBookStorageToCanonical(
 		return MoveBookStorageResult{}, err
 	}
 
-	orderedAuthors, err := canonicalBookAuthors(ctx, db, bookID)
+	orderedAuthors, err := canonicalBookAuthors(ctx, db, bookID, false)
 	if err != nil {
 		return MoveBookStorageResult{}, err
 	}
