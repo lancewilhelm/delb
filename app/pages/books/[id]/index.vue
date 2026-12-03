@@ -259,6 +259,16 @@ function applyStatusResponse(data?: ReadingStatusData) {
   syncStatusDateInputs();
 }
 
+function readingMutationErrorMessage(error: unknown, fallback: string) {
+  const e = error as FetchErrorLike;
+  return e?.data?.message || e?.statusMessage || e?.message || fallback;
+}
+
+function refreshDashboardAndProgressHistory() {
+  clearDashboardCache();
+  progressHistoryRevision.value++;
+}
+
 async function saveStatus(next: UserBookStatus | null) {
   if (!bookId.value) return;
   const previous = statusBeforeEdit;
@@ -276,8 +286,7 @@ async function saveStatus(next: UserBookStatus | null) {
 
     applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
-    clearDashboardCache();
-    progressHistoryRevision.value++;
+    refreshDashboardAndProgressHistory();
     if (data?.status === 'finished' && previous !== 'finished') {
       shareCard.notifyFinished({
         id: bookId.value,
@@ -285,12 +294,10 @@ async function saveStatus(next: UserBookStatus | null) {
       });
     }
   } catch (err) {
-    const e = err as FetchErrorLike;
-    statusErrorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to save status';
+    statusErrorMessage.value = readingMutationErrorMessage(
+      err,
+      'Failed to save status',
+    );
   } finally {
     statusSaving.value = false;
   }
@@ -311,15 +318,12 @@ async function saveStatusDates(payload: ReadingStatusDates) {
 
     applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
-    clearDashboardCache();
-    progressHistoryRevision.value++;
+    refreshDashboardAndProgressHistory();
   } catch (err) {
-    const e = err as FetchErrorLike;
-    statusMetaErrorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to save status dates';
+    statusMetaErrorMessage.value = readingMutationErrorMessage(
+      err,
+      'Failed to save status dates',
+    );
     syncStatusDateInputs();
   } finally {
     statusMetaSaving.value = false;
@@ -356,12 +360,10 @@ async function saveTbrRank(next: string) {
     applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
   } catch (err) {
-    const e = err as FetchErrorLike;
-    statusMetaErrorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to save TBR rank';
+    statusMetaErrorMessage.value = readingMutationErrorMessage(
+      err,
+      'Failed to save TBR rank',
+    );
     syncStatusDateInputs();
   } finally {
     statusMetaSaving.value = false;
@@ -403,15 +405,12 @@ async function saveProgressSync(next: boolean) {
     }
     invalidateBookDetail(bookId.value);
     syncProgressSyncValue();
-    clearDashboardCache();
-    progressHistoryRevision.value++;
+    refreshDashboardAndProgressHistory();
   } catch (err) {
-    const e = err as FetchErrorLike;
-    progressSyncErrorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to save progress sync';
+    progressSyncErrorMessage.value = readingMutationErrorMessage(
+      err,
+      'Failed to save progress sync',
+    );
     syncProgressSyncValue();
   } finally {
     progressSyncSaving.value = false;
