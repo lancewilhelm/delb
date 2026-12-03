@@ -216,19 +216,28 @@ func (s *Service) handlePutUserSettings(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func allowAdminSettingsRequest(w http.ResponseWriter, swu *auth.SessionWithUser, authErr error) bool {
+	if authErr != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
+		return false
+	}
+	if swu == nil {
+		httpapi.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return false
+	}
+	if swu.User.Role != "admin" && swu.User.Role != "owner" {
+		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
+		return false
+	}
+	return true
+}
+
 func (s *Service) handlePutGlobalSettings(w http.ResponseWriter, r *http.Request) {
 	swu, err := s.auth.Authenticate(w, r)
 	if err != nil {
 		s.logger.Error("PUT /api/settings/global: session lookup failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
 	}
-	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Unauthorized")
-		return
-	}
-	if swu.User.Role != "admin" && swu.User.Role != "owner" {
-		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
+	if !allowAdminSettingsRequest(w, swu, err) {
 		return
 	}
 
@@ -294,15 +303,8 @@ func (s *Service) handlePutHardcoverToken(w http.ResponseWriter, r *http.Request
 	swu, err := s.auth.Authenticate(w, r)
 	if err != nil {
 		s.logger.Error("PUT /api/settings/admin/hardcover-token: session lookup failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
 	}
-	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Unauthorized")
-		return
-	}
-	if swu.User.Role != "admin" && swu.User.Role != "owner" {
-		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
+	if !allowAdminSettingsRequest(w, swu, err) {
 		return
 	}
 
@@ -353,15 +355,8 @@ func (s *Service) handlePutGoogleBooksAPIKey(w http.ResponseWriter, r *http.Requ
 	swu, err := s.auth.Authenticate(w, r)
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "PUT /api/settings/admin/google-books-api-key: session lookup failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
 	}
-	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Unauthorized")
-		return
-	}
-	if swu.User.Role != "admin" && swu.User.Role != "owner" {
-		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
+	if !allowAdminSettingsRequest(w, swu, err) {
 		return
 	}
 
