@@ -949,6 +949,18 @@ function validateRequiredFields(payload: ReturnType<typeof buildPayload>) {
   return true;
 }
 
+function preparePayload() {
+  if (
+    (identifierTypeInput.value.trim() || identifierValueInput.value.trim()) &&
+    !addIdentifier()
+  )
+    return null;
+
+  commitPendingChips();
+  const payload = buildPayload();
+  return validateRequiredFields(payload) ? payload : null;
+}
+
 async function createBook(options?: {
   navigateAfter?: boolean;
 }): Promise<boolean> {
@@ -958,15 +970,8 @@ async function createBook(options?: {
   successMessage.value = null;
 
   try {
-    if (
-      (identifierTypeInput.value.trim() || identifierValueInput.value.trim()) &&
-      !addIdentifier()
-    )
-      return false;
-    commitPendingChips();
-    const payload = buildPayload();
-
-    if (!validateRequiredFields(payload)) return false;
+    const payload = preparePayload();
+    if (!payload) return false;
 
     const res = await fetch('/api/books', {
       method: 'POST',
@@ -1028,15 +1033,8 @@ async function updateBook(options?: {
   successMessage.value = null;
 
   try {
-    if (
-      (identifierTypeInput.value.trim() || identifierValueInput.value.trim()) &&
-      !addIdentifier()
-    )
-      return false;
-    commitPendingChips();
-    const payload = buildPayload();
-
-    if (!validateRequiredFields(payload)) return false;
+    const payload = preparePayload();
+    if (!payload) return false;
 
     const changes = Object.fromEntries(
       Object.entries(payload).filter(

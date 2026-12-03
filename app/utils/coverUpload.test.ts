@@ -44,12 +44,8 @@ async function loadEditor(
     successMessage: { value: null },
     setError: (s: string) => seen.push(s),
     setSuccess: () => {},
-    commitPendingChips: () => {},
-    identifierTypeInput: { value: '' },
-    identifierValueInput: { value: '' },
     originalPayload: { title: 'Original' },
-    buildPayload: () => ({ title: 'Updated' }),
-    validateRequiredFields: () => true,
+    preparePayload: () => ({ title: 'Updated' }),
     fetch: async (url: string, opts: { method: string }) => {
       requests.push(`${opts.method} ${url}`);
       return requests.length === 1
