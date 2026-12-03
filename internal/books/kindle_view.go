@@ -221,13 +221,21 @@ func (s *Service) handleKindleSignIn(w http.ResponseWriter, r *http.Request) {
 	s.renderKindle(w, r, http.StatusOK, "sign_in", view)
 }
 
-func (s *Service) handleKindleSignOut(w http.ResponseWriter, r *http.Request) {
+func (s *Service) kindleFormSession(w http.ResponseWriter, r *http.Request) *auth.SessionWithUser {
 	session := s.kindleSession(w, r)
 	if session == nil {
-		return
+		return nil
 	}
 	if err := s.auth.ValidateCSRF(r); err != nil {
 		s.renderKindleError(w, r, session, err.Status, err.Message)
+		return nil
+	}
+	return session
+}
+
+func (s *Service) handleKindleSignOut(w http.ResponseWriter, r *http.Request) {
+	session := s.kindleFormSession(w, r)
+	if session == nil {
 		return
 	}
 	s.auth.SignOut(w, r)
@@ -235,12 +243,8 @@ func (s *Service) handleKindleSignOut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleKindleForm(w http.ResponseWriter, r *http.Request, form kindleForm) {
-	session := s.kindleSession(w, r)
+	session := s.kindleFormSession(w, r)
 	if session == nil {
-		return
-	}
-	if err := s.auth.ValidateCSRF(r); err != nil {
-		s.renderKindleError(w, r, session, err.Status, err.Message)
 		return
 	}
 	// A review holds up to 50,000 characters, so a form may be large.
