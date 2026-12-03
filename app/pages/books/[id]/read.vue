@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReaderScaleInput from '~/components/Books/ReaderScaleInput.vue';
 import { useHead } from '~/composables/useHead';
 import { useIsMobileDevice } from '~/composables/useIsMobileDevice';
 import { useUserSettingsStore } from '~/stores/userSettings';
@@ -972,37 +973,18 @@ watch(
             @click.stop
           >
             <div class="space-y-3">
-              <div class="space-y-1">
-                <div class="text-sm">Font size</div>
-                <div class="flex items-center gap-2">
-                  <input
-                    v-model.number="readerFontSize"
-                    aria-label="Font size"
-                    type="range"
-                    min="70"
-                    max="150"
-                    step="1"
-                    class="slider w-full!"
-                  />
-                  <span class="w-10 text-right">{{ readerFontSize }}%</span>
-                </div>
-              </div>
-
-              <div class="space-y-1">
-                <div class="text-sm">Line height</div>
-                <div class="flex items-center gap-2">
-                  <input
-                    v-model.number="readerLineHeight"
-                    aria-label="Line height"
-                    type="range"
-                    min="100"
-                    max="200"
-                    step="1"
-                    class="slider w-full!"
-                  />
-                  <span class="w-10 text-right">{{ readerLineHeight }}%</span>
-                </div>
-              </div>
+              <ReaderScaleInput
+                v-model="readerFontSize"
+                label="Font size"
+                :min="70"
+                :max="150"
+              />
+              <ReaderScaleInput
+                v-model="readerLineHeight"
+                label="Line height"
+                :min="100"
+                :max="200"
+              />
 
               <div class="space-y-2">
                 <div class="text-sm">Theme</div>
