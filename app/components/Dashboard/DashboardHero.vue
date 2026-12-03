@@ -7,6 +7,7 @@ import DashboardCover from '~/components/Dashboard/DashboardCover.vue';
 import DashboardPile from '~/components/Dashboard/DashboardPile.vue';
 import DashboardReadingBook from '~/components/Dashboard/DashboardReadingBook.vue';
 import DashboardShelfArt from '~/components/Dashboard/DashboardShelfArt.vue';
+import SegmentedOptions from '~/components/ui/SegmentedOptions.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useWallDrift } from '~/composables/useWallDrift';
 import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
@@ -296,17 +297,12 @@ function count(value: number | null) {
     aria-labelledby="hero-heading"
   >
     <div class="hero-text">
-      <div class="segmented-options" role="group" aria-label="Dashboard view">
-        <button
-          v-for="option in views"
-          :key="option.value"
-          type="button"
-          :aria-pressed="view === option.value"
-          @click="emit('set-view', option.value)"
-        >
-          {{ option.label }}
-        </button>
-      </div>
+      <SegmentedOptions
+        label="Dashboard view"
+        :selected="view"
+        :options="views"
+        @select="emit('set-view', $event)"
+      />
 
       <template v-if="!isReading">
         <h2 v-if="total === 0" id="hero-heading" class="hero-empty-title">

@@ -91,6 +91,8 @@ function evaluate(source, globals = {}, linkCapture = null) {
         return { useUserSettingsStore: globals.useUserSettingsStore };
       if (name === '~/components/Dashboard/DashboardHero.vue')
         return { __esModule: true, default: HeroStub };
+      if (name === '~/components/ui/SegmentedOptions.vue')
+        return { __esModule: true, default: SegmentedOptions };
       if (name === '~/components/Dashboard/DashboardListTile.vue')
         return { __esModule: true, default: globals.TileStub ?? StubNull };
       if (name.startsWith('~/components/'))
@@ -135,6 +137,7 @@ function compile(filename, globals, links) {
   return evaluate(compiled.content, globals, links).default;
 }
 
+const SegmentedOptions = compile('../app/components/ui/SegmentedOptions.vue');
 const { useBooksIndexFiltersStore } = loadStore('booksIndexFilters');
 const { useUiStore } = loadStore('ui');
 
