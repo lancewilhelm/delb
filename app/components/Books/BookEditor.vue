@@ -24,6 +24,13 @@ import ModalWindow from '~/components/ModalWindow.vue';
 import UiChip from '~/components/ui/UiChip.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 import BookDescriptionEditor from '~/components/Books/BookDescriptionEditor.vue';
+import BookEditorNameField from '~/components/Books/BookEditorNameField.vue';
+import {
+  createNameSuggestionField,
+  createSuggestionSearch,
+  normalizeName,
+  type NameChip,
+} from '~/composables/useBookEditorSuggestions';
 import SpineArtworkEditor from '~/components/Books/SpineArtworkEditor.vue';
 import {
   formatDateOnly,
@@ -161,21 +168,6 @@ type BookGetResponse = {
     book?: Book;
     authors?: { id: string; name: string; position?: number | null }[];
   };
-};
-
-type NameSuggestion = { id: string; name: string };
-
-type NameSearchResponse = {
-  success?: boolean;
-  message?: string;
-  data?: {
-    results?: NameSuggestion[];
-  };
-};
-
-type NameChip = {
-  id?: string; // present when linked to an existing DB row
-  name: string;
 };
 
 const router = useRouter();
@@ -540,23 +532,8 @@ const {
   schedule: scheduleGenreSuggestions,
 } = createSuggestionSearch('/api/genres/search', 8, () => genreChips.value);
 
-const publisherInput = ref('');
-const publisherFocused = ref(false);
-const {
-  suggestions: publisherSuggestions,
-  open: publisherSuggestOpen,
-  searching: publisherSearching,
-  schedule: schedulePublisherSuggestions,
-} = createSuggestionSearch('/api/publishers/search', 5);
-
-const seriesInput = ref('');
-const seriesFocused = ref(false);
-const {
-  suggestions: seriesSuggestions,
-  open: seriesSuggestOpen,
-  searching: seriesSearching,
-  schedule: scheduleSeriesSuggestions,
-} = createSuggestionSearch('/api/series/search', 5);
+const publisherSearch = createNameSuggestionField('/api/publishers/search');
+const seriesSearch = createNameSuggestionField('/api/series/search');
 
 const titleMissing = computed(() => !form.title.trim());
 const authorsMissing = computed(
@@ -578,10 +555,6 @@ const displayTitle = computed(() => {
   if (t) return t;
   return book.value?.title || 'Untitled';
 });
-
-function normalizeName(name: string): string {
-  return (name ?? '').toString().replace(/\s+/g, ' ').trim();
-}
 
 function splitTokens(input: string): string[] {
   // Split on commas; ignore empties
@@ -669,59 +642,6 @@ function chipCommitOnEnter(
   return { chips: next, input: '', committed: true };
 }
 
-function createSuggestionSearch(
-  endpoint: string,
-  limit: number,
-  selectedChips?: () => NameChip[],
-) {
-  const suggestions = ref<NameSuggestion[]>([]);
-  const open = ref(false);
-  const searching = ref(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  async function search(query: string) {
-    searching.value = true;
-    try {
-      const response = await fetch(
-        `${endpoint}?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(String(limit))}`,
-        { method: 'GET', headers: { Accept: 'application/json' } },
-      );
-      const json = response.ok
-        ? ((await response.json()) as NameSearchResponse)
-        : null;
-      const results = (json?.data?.results ?? []).slice(0, limit);
-      const chips = selectedChips?.();
-      suggestions.value = chips
-        ? results.filter((result) => {
-            const name = normalizeName(result.name).toLowerCase();
-            return !chips.some(
-              (chip) =>
-                (chip.id && chip.id === result.id) ||
-                chip.name.toLowerCase() === name,
-            );
-          })
-        : results;
-      open.value = true;
-    } finally {
-      searching.value = false;
-    }
-  }
-
-  function schedule(input: string) {
-    clearTimeout(timer);
-    const query = normalizeName(input);
-    if (!query) {
-      suggestions.value = [];
-      open.value = false;
-      return;
-    }
-    timer = setTimeout(() => void search(query), 250);
-  }
-
-  onBeforeUnmount(() => clearTimeout(timer));
-  return { suggestions, open, searching, schedule };
-}
-
 watch(authorInput, (value) => {
   const committed = chipCommitFromComma(authorChips.value, value);
   if (committed.committed) {
@@ -750,14 +670,6 @@ watch(genreInput, (value) => {
     genreSuggestOpen.value = false;
   }
   scheduleGenreSuggestions(genreInput.value);
-});
-
-watch(publisherInput, (value) => {
-  if (publisherFocused.value) schedulePublisherSuggestions(value);
-});
-
-watch(seriesInput, (value) => {
-  if (seriesFocused.value) scheduleSeriesSuggestions(value);
 });
 
 function setError(msg: string) {
@@ -826,12 +738,8 @@ function bookToForm(b: Book) {
   identifierValueInput.value = '';
 
   // Single-value typeaheads
-  publisherInput.value = form.publisher;
-  seriesInput.value = form.series;
-  publisherSuggestions.value = [];
-  publisherSuggestOpen.value = false;
-  seriesSuggestions.value = [];
-  seriesSuggestOpen.value = false;
+  publisherSearch.restore(form.publisher);
+  seriesSearch.restore(form.series);
   originalPayload = buildPayload();
 }
 
@@ -1499,9 +1407,7 @@ async function handleMetadataSelect(
     if (fields.publisher && item.volumeInfo.publisher) {
       const nm = normalizeNameFromExternal(item.volumeInfo.publisher);
       form.publisher = nm;
-      publisherInput.value = nm;
-      publisherSuggestions.value = [];
-      publisherSuggestOpen.value = false;
+      publisherSearch.restore(nm);
     }
 
     // Series / Series Index
@@ -1509,9 +1415,7 @@ async function handleMetadataSelect(
     if (fields.series && item.volumeInfo.series) {
       const nm = normalizeNameFromExternal(item.volumeInfo.series);
       form.series = nm;
-      seriesInput.value = nm;
-      seriesSuggestions.value = [];
-      seriesSuggestOpen.value = false;
+      seriesSearch.restore(nm);
     }
     if (
       fields.seriesIndex &&
@@ -1621,12 +1525,12 @@ function editorShortcut(event: KeyboardEvent) {
     event.key === 'Escape' &&
     !saving.value &&
     ![
-      authorSuggestOpen,
-      genreSuggestOpen,
-      tagSuggestOpen,
-      seriesSuggestOpen,
-      publisherSuggestOpen,
-    ].some((open) => open.value)
+      authorSuggestOpen.value,
+      genreSuggestOpen.value,
+      tagSuggestOpen.value,
+      seriesSearch.open,
+      publisherSearch.open,
+    ].some(Boolean)
   ) {
     backToBook();
   }
@@ -2301,88 +2205,13 @@ watch(
                 class="grid gap-4"
                 :class="inline ? 'edit-series-row' : 'sm:grid-cols-2'"
               >
-                <!-- Series -->
-                <div class="grid gap-2">
-                  <div class="flex items-center gap-1">
-                    <label
-                      class="text-sm opacity-70"
-                      :class="
-                        form.series.trim() !== (book.series?.name ?? '').trim()
-                          ? 'text-(--contrast-error-color)'
-                          : ''
-                      "
-                      >Series</label
-                    >
-                    <Icon
-                      v-if="
-                        form.series.trim() !== (book.series?.name ?? '').trim()
-                      "
-                      v-tooltip="'Reset series'"
-                      name="ri:reset-left-line"
-                      class="text-(--contrast-error-color) cursor-pointer text-sm"
-                      @click="
-                        form.series = (book.series?.name ?? '').trim();
-                        seriesInput = form.series;
-                      "
-                    />
-                  </div>
-
-                  <div class="relative">
-                    <input
-                      v-model="form.series"
-                      class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                      aria-label="Series"
-                      type="text"
-                      placeholder="Series name"
-                      @input="seriesInput = form.series"
-                      @keydown.esc="
-                        (() => {
-                          seriesSuggestions = [];
-                          seriesSuggestOpen = false;
-                        })()
-                      "
-                      @focus="
-                        (() => {
-                          seriesFocused = true;
-                          seriesSuggestOpen = !!seriesSuggestions.length;
-                        })()
-                      "
-                      @blur="
-                        (() => {
-                          seriesFocused = false;
-                          seriesSuggestOpen = false;
-                        })()
-                      "
-                    />
-
-                    <div
-                      v-if="
-                        seriesSuggestOpen &&
-                        (seriesSearching || seriesSuggestions.length)
-                      "
-                      class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                    >
-                      <div
-                        v-if="seriesSearching"
-                        class="px-3 py-2 text-sm opacity-70"
-                      >
-                        Searching…
-                      </div>
-
-                      <div
-                        v-for="s in seriesSuggestions"
-                        :key="s.id"
-                        class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                        @pointerdown.prevent="
-                          form.series = s.name;
-                          seriesSuggestOpen = false;
-                        "
-                      >
-                        {{ s.name }}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <BookEditorNameField
+                  v-model="form.series"
+                  label="Series"
+                  :baseline="book.series?.name ?? ''"
+                  :search="seriesSearch"
+                  aria-label="Series"
+                />
 
                 <!-- Series Index -->
                 <div class="grid gap-2">
@@ -2661,89 +2490,12 @@ watch(
             >
               <!-- Publishing details -->
               <div class="grid gap-4" :class="{ 'sm:grid-cols-2': !inline }">
-                <!-- Publisher -->
-                <div class="grid gap-2">
-                  <div class="flex items-center gap-1">
-                    <label
-                      class="text-sm opacity-70"
-                      :class="
-                        form.publisher.trim() !==
-                        (book.publisher?.name ?? '').trim()
-                          ? 'text-(--contrast-error-color)'
-                          : ''
-                      "
-                      >Publisher</label
-                    >
-                    <Icon
-                      v-if="
-                        form.publisher.trim() !==
-                        (book.publisher?.name ?? '').trim()
-                      "
-                      v-tooltip="'Reset publisher'"
-                      name="ri:reset-left-line"
-                      class="text-(--contrast-error-color) cursor-pointer text-sm"
-                      @click="
-                        form.publisher = (book.publisher?.name ?? '').trim();
-                        publisherInput = form.publisher;
-                      "
-                    />
-                  </div>
-
-                  <div class="relative">
-                    <input
-                      v-model="form.publisher"
-                      class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                      type="text"
-                      placeholder="Publisher name"
-                      @input="publisherInput = form.publisher"
-                      @keydown.esc="
-                        (() => {
-                          publisherSuggestions = [];
-                          publisherSuggestOpen = false;
-                        })()
-                      "
-                      @focus="
-                        (() => {
-                          publisherFocused = true;
-                          publisherSuggestOpen = !!publisherSuggestions.length;
-                        })()
-                      "
-                      @blur="
-                        (() => {
-                          publisherFocused = false;
-                          publisherSuggestOpen = false;
-                        })()
-                      "
-                    />
-
-                    <div
-                      v-if="
-                        publisherSuggestOpen &&
-                        (publisherSearching || publisherSuggestions.length)
-                      "
-                      class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                    >
-                      <div
-                        v-if="publisherSearching"
-                        class="px-3 py-2 text-sm opacity-70"
-                      >
-                        Searching…
-                      </div>
-
-                      <div
-                        v-for="s in publisherSuggestions"
-                        :key="s.id"
-                        class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                        @pointerdown.prevent="
-                          form.publisher = s.name;
-                          publisherSuggestOpen = false;
-                        "
-                      >
-                        {{ s.name }}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <BookEditorNameField
+                  v-model="form.publisher"
+                  label="Publisher"
+                  :baseline="book.publisher?.name ?? ''"
+                  :search="publisherSearch"
+                />
 
                 <!-- Published -->
                 <div class="grid gap-2">
