@@ -49,10 +49,10 @@ import {
   createMetadataImportFields,
   mapHardcoverResult,
   type GoogleBookItem,
-  type GoogleBooksSearchResponse,
   type HardcoverSearchResponse,
   type MetadataImportSelection,
 } from '~/utils/bookMetadata';
+import { fetchGoogleBooksItems } from '~/utils/bookMetadataClient';
 import {
   extractFetchErrorMessage,
   readResponseError,
@@ -1341,15 +1341,7 @@ async function handleAutoFetchMetadata() {
       );
     } else {
       // Default: Google Books
-      const response = await $fetch<GoogleBooksSearchResponse>(
-        '/api/books/metadata/search',
-        {
-          method: 'GET',
-          params: { q },
-        },
-      );
-
-      const items = response.items ?? [];
+      const items = await fetchGoogleBooksItems(q);
       if (!items.length) {
         throw new Error('No results found.');
       }

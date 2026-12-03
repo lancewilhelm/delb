@@ -6,12 +6,12 @@ import {
   createMetadataImportFields,
   mapHardcoverResult,
   type GoogleBookItem,
-  type GoogleBooksSearchResponse,
   type HardcoverSearchResponse,
   type MetadataImportFields,
   type MetadataImportSelection,
   type MetadataProviderKey,
 } from '~/utils/bookMetadata';
+import { fetchGoogleBooksItems } from '~/utils/bookMetadataClient';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import { computed, reactive, ref, watch } from 'vue';
 import BookCover from '~/components/BookCover.vue';
@@ -254,15 +254,7 @@ async function performSearch() {
 }
 
 async function searchGoogleBooks(q: string): Promise<SearchResult[]> {
-  const response = await $fetch<GoogleBooksSearchResponse>(
-    '/api/books/metadata/search',
-    {
-      method: 'GET',
-      params: { q },
-    },
-  );
-
-  const items = response.items ?? [];
+  const items = await fetchGoogleBooksItems(q);
   return items.map((item) => ({
     source: 'googleBooks',
     id: item.id,
