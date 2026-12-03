@@ -92,6 +92,16 @@ export function useCommandPalette() {
 
   const uiStore = useUiStore();
   const userSettingsStore = useUserSettingsStore();
+
+  function roundedSetting(path: string) {
+    const setting = userSettingsStore.settingRef<number>(path);
+    return computed({
+      get: () => setting.value,
+      set: (value) => {
+        setting.value = Math.round(value);
+      },
+    });
+  }
   const coverGloss =
     userSettingsStore.settingRef<CoverGloss>('coverStyle.gloss');
 
@@ -316,18 +326,7 @@ export function useCommandPalette() {
           label: 'min cover size',
           icon: 'lucide:ruler-dimension-line',
           slider: {
-            model: computed({
-              get: () =>
-                userSettingsStore.activeSettings.bookGrid.coverWidthPresetPx,
-              set: (v: number) => {
-                userSettingsStore.updateSettings({
-                  bookGrid: {
-                    ...userSettingsStore.activeSettings.bookGrid,
-                    coverWidthPresetPx: Math.round(v),
-                  },
-                });
-              },
-            }),
+            model: roundedSetting('bookGrid.coverWidthPresetPx'),
             min: 100,
             max: 250,
             suffix: 'px',
@@ -337,17 +336,7 @@ export function useCommandPalette() {
           label: 'gap between covers',
           icon: 'lucide:align-horizontal-space-around',
           slider: {
-            model: computed({
-              get: () => userSettingsStore.activeSettings.bookGrid.gap,
-              set: (v: number) => {
-                userSettingsStore.updateSettings({
-                  bookGrid: {
-                    ...userSettingsStore.activeSettings.bookGrid,
-                    gap: Math.round(v),
-                  },
-                });
-              },
-            }),
+            model: roundedSetting('bookGrid.gap'),
             min: 2,
             max: 100,
             suffix: 'px',
@@ -375,17 +364,7 @@ export function useCommandPalette() {
           label: 'row height',
           icon: 'lucide:rows',
           slider: {
-            model: computed({
-              get: () => userSettingsStore.activeSettings.bookList.rowHeightPx,
-              set: (v: number) => {
-                userSettingsStore.updateSettings({
-                  bookList: {
-                    ...userSettingsStore.activeSettings.bookList,
-                    rowHeightPx: Math.round(v),
-                  },
-                });
-              },
-            }),
+            model: roundedSetting('bookList.rowHeightPx'),
             min: 56,
             max: 160,
             suffix: 'px',
