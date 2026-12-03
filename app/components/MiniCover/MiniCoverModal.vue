@@ -16,6 +16,10 @@ import {
 import ModalWindow from '~/components/ModalWindow.vue';
 import { useMiniCoverStore } from '~/stores/miniCover';
 import { $fetch } from '~/utils/apiFetch';
+import {
+  getSpineGenerationErrorMessage,
+  requestSpineGeneration,
+} from '~/utils/spineGeneration';
 import { fetchBookDetail } from '~/utils/bookPreviewCache';
 import { buildBookCoverUrl } from '~/utils/covers';
 import {
@@ -1110,25 +1114,14 @@ async function generateOneToThreeSpine() {
         ? `Make the spine exactly 1:3 width-to-height proportions (10×30 mm) with clean edges. ${userNote}`
         : 'Make the spine exactly 1:3 width-to-height proportions (10×30 mm) with clean edges and clear title and author lettering.';
 
-    const body = new FormData();
-    body.append('prompt', combinedPrompt.slice(0, 2000));
-    body.append(
-      'seriesReferences',
-      JSON.stringify(
-        seriesSpines.value
-          .filter((item) => selectedSeriesIds.value.includes(item.bookId))
-          .slice(0, seriesSelectionLimit.value)
-          .map(({ bookId, revision }) => ({ bookId, revision })),
-      ),
-    );
-    if (previousFile) {
-      body.append('previous', previousFile);
-    }
-
-    const blob = await $fetch<Blob, 'blob'>(
-      `/api/books/${encodeURIComponent(b.id)}/spine-generate`,
-      { method: 'POST', body, responseType: 'blob' },
-    );
+    const blob = await requestSpineGeneration({
+      bookId: b.id,
+      prompt: combinedPrompt.slice(0, 2000),
+      seriesReferences: seriesSpines.value
+        .filter((item) => selectedSeriesIds.value.includes(item.bookId))
+        .slice(0, seriesSelectionLimit.value),
+      previous: previousFile,
+    });
     if (token !== loadToken) return;
 
     const ok = await stageSpineFile(
@@ -1146,37 +1139,11 @@ async function generateOneToThreeSpine() {
     }
   } catch (cause: unknown) {
     if (token !== loadToken) return;
-    let message =
-      typeof cause === 'object' &&
-      cause !== null &&
-      'data' in cause &&
-      typeof cause.data === 'object' &&
-      cause.data !== null &&
-      'statusMessage' in cause.data &&
-      typeof cause.data.statusMessage === 'string'
-        ? cause.data.statusMessage
-        : 'Could not generate a 1:3 spine. Try again.';
-    if (
-      typeof cause === 'object' &&
-      cause !== null &&
-      'data' in cause &&
-      cause.data instanceof Blob
-    ) {
-      try {
-        const parsed: unknown = JSON.parse(await cause.data.text());
-        if (
-          parsed &&
-          typeof parsed === 'object' &&
-          'statusMessage' in parsed &&
-          typeof parsed.statusMessage === 'string'
-        ) {
-          message = parsed.statusMessage;
-        }
-      } catch {
-        // Keep generic message
-      }
-    }
-    spineError.value = message;
+    const message = getSpineGenerationErrorMessage(
+      cause,
+      'Could not generate a 1:3 spine. Try again.',
+    );
+    spineError.value = typeof message === 'string' ? message : await message;
   } finally {
     if (token === loadToken) generating.value = false;
   }
