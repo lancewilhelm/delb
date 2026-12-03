@@ -134,25 +134,12 @@ func (s *Service) handleGetStatus(w http.ResponseWriter, r *http.Request) {
 		WHERE user_id = ? AND book_id = ?
 		LIMIT 1
 	`, userID, bookID).Scan(&statusRaw, &startedAt, &finishedAt, &dnfAt, &tbrRank)
-	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data": map[string]any{
-				"status":     nil,
-				"startedAt":  nil,
-				"finishedAt": nil,
-				"dnfAt":      nil,
-				"tbrRank":    nil,
-			},
-		})
-		return
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		s.writeErrWithFallback(w, "GET /api/books/{id}/status query failed", "Failed to fetch status", err)
 		return
 	}
 
-	if !isValidBookStatus(statusRaw) {
+	if errors.Is(err, sql.ErrNoRows) || !isValidBookStatus(statusRaw) {
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data": map[string]any{
@@ -1606,6 +1593,30 @@ func (s *Service) handleGetProgressLogs(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func parseOptionalProgressNumber(raw json.RawMessage) (*float64, bool) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" || trimmed == `""` {
+		return nil, true
+	}
+
+	var value float64
+	if json.Unmarshal(raw, &value) != nil {
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			return nil, false
+		}
+		var err error
+		value, err = strconv.ParseFloat(strings.TrimSpace(text), 64)
+		if err != nil {
+			return nil, false
+		}
+	}
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return nil, false
+	}
+	return &value, true
+}
+
 // POST /api/books/{id}/progress-logs or PUT /api/books/{id}/progress-logs/{logId}
 func (s *Service) handleSaveProgressLog(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
@@ -1621,55 +1632,21 @@ func (s *Service) handleSaveProgressLog(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var progressPercent *float64
-	if rawPct, ok := body["progressPercent"]; ok {
-		tr := strings.TrimSpace(string(rawPct))
-		if tr != "" && tr != "null" && tr != `""` {
-			var parsed float64
-			var parsedOK bool
-			if json.Unmarshal(rawPct, &parsed) == nil {
-				parsedOK = true
-			} else {
-				var sVal string
-				if json.Unmarshal(rawPct, &sVal) == nil {
-					if f, err := strconv.ParseFloat(strings.TrimSpace(sVal), 64); err == nil {
-						parsed = f
-						parsedOK = true
-					}
-				}
-			}
-			if !parsedOK || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
-				httpapi.WriteError(w, http.StatusBadRequest, "Invalid progressPercent value.")
-				return
-			}
-			progressPercent = &parsed
-		}
+	progressPercent, ok := parseOptionalProgressNumber(body["progressPercent"])
+	if !ok {
+		httpapi.WriteError(w, http.StatusBadRequest, "Invalid progressPercent value.")
+		return
 	}
 
+	rawPage, ok := parseOptionalProgressNumber(body["pageNumber"])
+	if !ok || (rawPage != nil && math.Trunc(*rawPage) != *rawPage) {
+		httpapi.WriteError(w, http.StatusBadRequest, "Invalid pageNumber value.")
+		return
+	}
 	var pageNumber *int64
-	if rawPage, ok := body["pageNumber"]; ok {
-		tr := strings.TrimSpace(string(rawPage))
-		if tr != "" && tr != "null" && tr != `""` {
-			var parsed float64
-			var parsedOK bool
-			if json.Unmarshal(rawPage, &parsed) == nil {
-				parsedOK = true
-			} else {
-				var sVal string
-				if json.Unmarshal(rawPage, &sVal) == nil {
-					if f, err := strconv.ParseFloat(strings.TrimSpace(sVal), 64); err == nil {
-						parsed = f
-						parsedOK = true
-					}
-				}
-			}
-			if !parsedOK || math.IsNaN(parsed) || math.IsInf(parsed, 0) || math.Trunc(parsed) != parsed {
-				httpapi.WriteError(w, http.StatusBadRequest, "Invalid pageNumber value.")
-				return
-			}
-			v := int64(parsed)
-			pageNumber = &v
-		}
+	if rawPage != nil {
+		page := int64(*rawPage)
+		pageNumber = &page
 	}
 
 	var when *ManualProgressTime
