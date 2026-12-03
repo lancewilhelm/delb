@@ -738,6 +738,12 @@ export const useUserSettingsStore = defineStore(
       if (!synced.value) throw new Error('Could not save the Kindle email');
     }
 
+    function commitSettings(next: UserSettings) {
+      settings.value = normalizeSettings(next);
+      updatedAt.value = nextSettingsRevision(updatedAt.value);
+      synced.value = false;
+    }
+
     function setMobileEnabled(
       enabled: boolean,
       opts?: { immediate?: boolean },
@@ -749,7 +755,7 @@ export const useUserSettingsStore = defineStore(
           ? (cloneValue(baseSettings) as BaseUserSettings)
           : settings.value.mobile.settings;
 
-      settings.value = normalizeSettings({
+      commitSettings({
         ...settings.value,
         mobile: {
           ...settings.value.mobile,
@@ -757,8 +763,6 @@ export const useUserSettingsStore = defineStore(
           settings: nextMobileSettings,
         },
       });
-      updatedAt.value = nextSettingsRevision(updatedAt.value);
-      synced.value = false;
 
       if (opts?.immediate) {
         void flushPush();
@@ -779,15 +783,13 @@ export const useUserSettingsStore = defineStore(
         updated as unknown as Record<string, unknown>,
       ) as unknown as BaseUserSettings;
 
-      settings.value = normalizeSettings({
+      commitSettings({
         ...settings.value,
         mobile: {
           ...settings.value.mobile,
           settings: nextMobileSettings,
         },
       });
-      updatedAt.value = nextSettingsRevision(updatedAt.value);
-      synced.value = false;
 
       if (opts?.immediate) {
         await flushPush();
@@ -825,7 +827,7 @@ export const useUserSettingsStore = defineStore(
           ) as unknown as BaseUserSettings)
         : settings.value.mobile.settings;
 
-      settings.value = normalizeSettings({
+      commitSettings({
         ...settings.value,
         ...nextBaseSettings,
         mobile: {
@@ -833,8 +835,6 @@ export const useUserSettingsStore = defineStore(
           settings: nextMobileSettings,
         },
       });
-      updatedAt.value = nextSettingsRevision(updatedAt.value);
-      synced.value = false;
 
       if (opts?.immediate) {
         await flushPush();
