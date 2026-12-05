@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiCombobox from '~/components/ui/UiCombobox.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useDismissibleLayer } from '~/composables/useDismissibleLayer';
 import {
@@ -296,25 +297,18 @@ async function submit() {
             </div>
           </div>
           <label :for="searchId" class="text-sm">Destination {{ kind }}</label>
-          <input
+          <UiCombobox
             :id="searchId"
             v-model="query"
-            class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+            :options="results"
+            :open="!state.target && results.length > 0"
             :placeholder="`Search ${kind}s`"
             :disabled="pending"
+            listbox-class="mt-1 max-h-40 overflow-auto rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
             @input="state.target = null"
+            @select="state.target = $event"
+            @close="results = []"
           />
-          <div v-if="!state.target" class="max-h-40 overflow-auto">
-            <button
-              v-for="result in results"
-              :key="result.id"
-              type="button"
-              class="flex w-full justify-start text-left px-3 py-2 hover:bg-(--sub-color)/15"
-              @click="state.target = result"
-            >
-              {{ result.name }}
-            </button>
-          </div>
         </div>
         <p
           v-if="error"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiCombobox from '~/components/ui/UiCombobox.vue';
 import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUserSettingsStore } from '~/stores/userSettings';
@@ -2081,65 +2082,44 @@ watch(
                   /></span>
                 </div>
 
-                <!-- Author input + suggestions -->
-                <div class="relative">
-                  <input
-                    v-model="authorInput"
-                    class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                    aria-label="Add an author"
-                    type="text"
-                    placeholder="Type an author name… (comma to create chips)"
-                    @keydown.enter.prevent="
-                      (() => {
-                        const committed = chipCommitOnEnter(
-                          authorChips,
-                          authorInput,
-                        );
-                        if (committed.committed) {
-                          authorChips = committed.chips;
-                          authorInput = committed.input;
-                          authorSuggestOpen = false;
-                        }
-                      })()
-                    "
-                    @keydown.esc="
-                      (() => {
-                        authorSuggestions = [];
+                <UiCombobox
+                  v-model="authorInput"
+                  :options="authorSuggestions"
+                  :open="authorSuggestOpen"
+                  :loading="authorSearching"
+                  aria-label="Add an author"
+                  placeholder="Type an author name… (comma to create chips)"
+                  prevent-enter-submit
+                  @select="
+                    (s) => {
+                      authorChips = chipAddFromSuggestion(authorChips, s);
+                      authorInput = '';
+                      authorSuggestOpen = false;
+                    }
+                  "
+                  @submit="
+                    (() => {
+                      const committed = chipCommitOnEnter(
+                        authorChips,
+                        authorInput,
+                      );
+                      if (committed.committed) {
+                        authorChips = committed.chips;
+                        authorInput = committed.input;
                         authorSuggestOpen = false;
-                      })()
-                    "
-                    @focus="authorSuggestOpen = !!authorSuggestions.length"
-                  />
-
-                  <div
-                    v-if="
-                      authorSuggestOpen &&
-                      (authorSearching || authorSuggestions.length)
-                    "
-                    class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                  >
-                    <div
-                      v-if="authorSearching"
-                      class="px-3 py-2 text-sm opacity-70"
-                    >
-                      Searching…
-                    </div>
-
-                    <div
-                      v-for="s in authorSuggestions"
-                      :key="s.id"
-                      type="button"
-                      class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                      @click="
-                        authorChips = chipAddFromSuggestion(authorChips, s);
-                        authorInput = '';
-                        authorSuggestOpen = false;
-                      "
-                    >
-                      {{ s.name }}
-                    </div>
-                  </div>
-                </div>
+                      }
+                    })()
+                  "
+                  @open="authorSuggestOpen = !!authorSuggestions.length"
+                  @close="
+                    (() => {
+                      authorSuggestions = [];
+                      authorSuggestOpen = false;
+                    })()
+                  "
+                  @focus="authorSuggestOpen = !!authorSuggestions.length"
+                  @blur="authorSuggestOpen = false"
+                />
               </div>
             </Teleport>
             <Teleport
@@ -2272,41 +2252,21 @@ watch(
                   />
                 </div>
 
-                <div class="relative">
-                  <input
-                    v-model="field.input"
-                    class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                    type="text"
-                    :placeholder="field.placeholder"
-                    @keydown.enter.prevent="field.commit()"
-                    @keydown.esc="field.clearSuggestions()"
-                    @focus="field.open = !!field.suggestions.length"
-                  />
-
-                  <div
-                    v-if="
-                      field.open &&
-                      (field.searching || field.suggestions.length)
-                    "
-                    class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                  >
-                    <div
-                      v-if="field.searching"
-                      class="px-3 py-2 text-sm opacity-70"
-                    >
-                      Searching…
-                    </div>
-
-                    <div
-                      v-for="suggestion in field.suggestions"
-                      :key="suggestion.id"
-                      class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                      @click="field.select(suggestion)"
-                    >
-                      {{ suggestion.name }}
-                    </div>
-                  </div>
-                </div>
+                <UiCombobox
+                  v-model="field.input"
+                  :options="field.suggestions"
+                  :open="field.open"
+                  :loading="field.searching"
+                  :aria-label="field.label"
+                  :placeholder="field.placeholder"
+                  prevent-enter-submit
+                  @select="field.select($event)"
+                  @submit="field.commit()"
+                  @open="field.open = !!field.suggestions.length"
+                  @close="field.clearSuggestions()"
+                  @focus="field.open = !!field.suggestions.length"
+                  @blur="field.open = false"
+                />
               </div>
             </Teleport>
             <Teleport
