@@ -27,7 +27,6 @@ type QuoteDTO struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
-// quoteInput is a quote's text and location, already trimmed and within limits.
 type quoteInput struct {
 	text     string
 	location string

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/lancewilhelm/delb/internal/books"
 )
 
 type quoteDTO struct {
@@ -21,6 +23,13 @@ func (e *readingEnv) quotes(bookID string) []quoteDTO {
 	}
 	e.do(http.MethodGet, "/api/books/"+bookID+"/quotes", nil, &out)
 	return out.Data
+}
+
+func (e *readingEnv) backdateQuoteSoItSortsFirst(quoteID string) {
+	e.t.Helper()
+	if _, err := e.db.Exec(`UPDATE book_quotes SET created_at = 1000, updated_at = 1000 WHERE id = ?`, quoteID); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func (e *readingEnv) saveQuote(method, path string, body map[string]any) quoteDTO {
@@ -48,11 +57,7 @@ func TestQuotesCreateListUpdateDelete(t *testing.T) {
 	}
 	first := e.saveQuote(http.MethodPost, path, map[string]any{"text": "  It was a bright cold day.\nThe clocks struck.  ", "location": " p. 41 "})
 	second := e.saveQuote(http.MethodPost, path, map[string]any{"text": "A quote with no location"})
-	// Quotes saved in the same second tie on time, so backdate the first one.
-	// That also lets the edit below show that it keeps the creation time.
-	if _, err := e.db.Exec(`UPDATE book_quotes SET created_at = 1000, updated_at = 1000 WHERE id = ?`, first.ID); err != nil {
-		t.Fatal(err)
-	}
+	e.backdateQuoteSoItSortsFirst(first.ID)
 	got := e.quotes(id)
 	if len(got) != 2 || got[0].ID != first.ID || got[1].ID != second.ID {
 		t.Fatalf("quotes = %+v, want the two saved quotes oldest first", got)
@@ -134,13 +139,12 @@ func TestQuotesRejectInvalidInput(t *testing.T) {
 	e := newReadingEnv(t)
 	id := e.book("Synthetic Limits")
 	path := "/api/books/" + id + "/quotes"
-	// The emoji is two UTF-16 code units, so 5,000 of them is exactly the limit.
-	atLimit := strings.Repeat("\U0001F600", 5000)
+	longestQuoteOfEmoji := strings.Repeat("\U0001F600", books.MaxQuoteLength/2)
 
 	for name, body := range map[string]map[string]any{
 		"missing text":       {"location": "p. 1"},
 		"blank text":         {"text": "  \n\t "},
-		"text over limit":    {"text": atLimit + "a"},
+		"text over limit":    {"text": longestQuoteOfEmoji + "a"},
 		"location too long":  {"text": "Fine", "location": strings.Repeat("x", 101)},
 		"text is not string": {"text": 42},
 	} {
@@ -152,11 +156,11 @@ func TestQuotesRejectInvalidInput(t *testing.T) {
 		t.Fatalf("rejected input saved %+v", got)
 	}
 
-	saved := e.saveQuote(http.MethodPost, path, map[string]any{"text": atLimit, "location": strings.Repeat("x", 100)})
+	saved := e.saveQuote(http.MethodPost, path, map[string]any{"text": longestQuoteOfEmoji, "location": strings.Repeat("x", 100)})
 	if code := e.quoteStatus(http.MethodPut, path+"/"+saved.ID, map[string]any{"text": " "}); code != http.StatusBadRequest {
 		t.Fatalf("blank PUT = %d, want 400", code)
 	}
-	if got := e.quotes(id); len(got) != 1 || got[0].Text != atLimit {
+	if got := e.quotes(id); len(got) != 1 || got[0].Text != longestQuoteOfEmoji {
 		t.Fatalf("quotes = %+v, want the at-limit quote unchanged", got)
 	}
 }

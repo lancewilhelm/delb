@@ -2212,8 +2212,8 @@ progress::-moz-progress-bar {
   padding-top: 26px;
   border-top: 1px solid var(--bd-line);
 }
-/* My reading: progress, logging, and reader sync form one group; notes and
-   quotes follow under the same hairline that separates sections in the Book view. */
+/* My reading: progress, logging, and reader sync form one group; notes follow
+   under the same hairline that separates sections in the Book view. */
 .reading-progress {
   display: grid;
   gap: 1rem;
