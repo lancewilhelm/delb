@@ -135,3 +135,19 @@ The badge appears in the top-right of grid, list, and dashboard shelf covers. It
 The administrator can edit the shared generation prompt in **Settings → Admin → Spine generation**. The saved template is stored in `system_state` and applies to subsequent generation requests. It is a single prompt sent to the image endpoint, not a separate system-role message. The template must include `{{title}}`, `{{authors}}`, `{{reference}}`, and `{{instructions}}`. The server substitutes the book metadata, reference-image instructions, and the editor's additional instructions when building each request.
 
 The [prompt endpoint](../../../internal/settings/handlers.go) requires an administrator and checks the last saved value to reject conflicting edits. The default template and substitution rules live in [the Go spine service](../../../internal/spines/prompt.go). Restoring the default in the editor takes effect when the administrator saves it.
+
+## Database backups
+
+Admins and the Owner configure [database backups](../../hosting/backups.md) under **Settings → Admin → Backups**. The [backup package](../../../internal/backup/service.go) owns the schedule, snapshots, verification, and retention. Its settings live in the single-row `backup_settings` table rather than in `global_settings`, so that the server can validate them and a client that replaces the global settings document can't change them.
+
+| Endpoint                               | Behavior                                                                                                                                                                         |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/settings/admin/backups`      | Returns the settings, the resolved folder, whether that folder is inside the database folder, the next run, the latest result, the latest success, and the backups in the folder |
+| `PUT /api/settings/admin/backups`      | Validates and saves the settings, then reschedules. Returns `400` with a message for an invalid value or folder                                                                  |
+| `POST /api/settings/admin/backups/run` | Starts a backup in the background and returns `202` with the status. Returns `409` while another backup runs                                                                     |
+
+Each endpoint requires an Admin or Owner session. `PUT` and `POST` also require a trusted `Origin` or `Referer`. All three return `503` for an in-memory database, except that `GET` reports `available: false` instead.
+
+The settings fields are `enabled`, `frequency` (`daily`, `weekly`, or `interval`), `timeOfDay` (`HH:MM`), `weekday` (`0` for Sunday through `6`), `intervalHours` (1–168), `timeZone` (an IANA name), `directory` (an absolute path, or empty for `backups/` next to the database), and `keep` (1–365).
+
+The scheduler computes the next run from the later of the last scheduled attempt and the time when the settings were saved. It wakes at least once an hour to recompute, and it takes one catch-up backup after a restart that missed a scheduled time. Delb writes a `backup_runs` row only after an attempt finishes, so a snapshot never contains a record of its own run. The status reports a backup in progress from server memory.

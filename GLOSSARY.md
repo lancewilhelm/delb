@@ -116,3 +116,6 @@ A piece of book metadata that can be selected for display in a book view, such a
 
 **View preferences**:
 A user's choice of visible book fields and their order for a particular book view. Grid and list preferences are independent.
+
+**Database backup**:
+A verified copy of Delb's SQLite database that Delb takes on a schedule or on demand. It holds the catalog, accounts, settings, and reading data, but not book files or covers. Back up the managed library separately.

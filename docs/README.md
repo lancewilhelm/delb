@@ -52,6 +52,7 @@ Browse the [feature reference index](developing/reference/README.md) or [UI comp
 | Calibre migration                              | [Calibre import](hosting/calibre-import.md), [Calibre's schema](developing/reference/calibre-schema.md)                              |
 | Library integrity checks                       | [Health checks](hosting/health-checks.md)                                                                                            |
 | Managed files and interrupted operations       | [Storage recovery](hosting/storage-recovery.md)                                                                                      |
+| Scheduled and on-demand database backups       | [Database backups](hosting/backups.md), [backup settings](developing/reference/settings.md#database-backups)                         |
 | Container deployment                           | [Docker](hosting/docker.md)                                                                                                          |
 | EPUB package                                   | [Independent EPUB cover package](../internal/epub/epub.go)                                                                           |
 | Component details                              | [UI component reference](developing/ui/README.md)                                                                                    |

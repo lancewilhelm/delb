@@ -81,20 +81,20 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate fresh: %v", err)
 	}
-	if res.Applied != 5 {
-		t.Fatalf("Applied = %d, want 5", res.Applied)
+	if res.Applied != 6 {
+		t.Fatalf("Applied = %d, want 6", res.Applied)
 	}
 	if res.BackupPath != "" {
 		t.Fatalf("expected no backup on fresh DB, got %q", res.BackupPath)
 	}
 
-	// Verify __drizzle_migrations has 5 rows with Drizzle-compatible hash and timestamp.
+	// Verify __drizzle_migrations has 6 rows with Drizzle-compatible hash and timestamp.
 	var count int
 	if err := opened.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM "__drizzle_migrations"`).Scan(&count); err != nil {
 		t.Fatalf("count __drizzle_migrations: %v", err)
 	}
-	if count != 5 {
-		t.Fatalf("__drizzle_migrations count = %d, want 5", count)
+	if count != 6 {
+		t.Fatalf("__drizzle_migrations count = %d, want 6", count)
 	}
 
 	// Verify hash of the baseline matches sha256(0000_initial.sql).
@@ -277,8 +277,8 @@ func TestMigrateSkipsBaselineForDatabasesAtFinalPreBaselineMigration(t *testing.
 	if err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if res.Applied != 4 || res.BackupPath == "" {
-		t.Fatalf("got %+v, want 4 post-baseline migrations applied with backup", res)
+	if res.Applied != 5 || res.BackupPath == "" {
+		t.Fatalf("got %+v, want 5 post-baseline migrations applied with backup", res)
 	}
 }
 
@@ -355,7 +355,7 @@ func TestMigrateReplacesPerReaderGmailWithOneServerSender(t *testing.T) {
 		}
 	}
 
-	res, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS)
+	res, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, migrationsThrough(t, "0004_kindle_gmail_sender"))
 	if err != nil || res.Applied != 1 {
 		t.Fatalf("Migrate = %+v, %v; want 0004 applied", res, err)
 	}

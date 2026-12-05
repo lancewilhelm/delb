@@ -18,6 +18,7 @@ import (
 	"github.com/lancewilhelm/delb"
 	"github.com/lancewilhelm/delb/internal/admin"
 	"github.com/lancewilhelm/delb/internal/auth"
+	"github.com/lancewilhelm/delb/internal/backup"
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/bookshelf"
 	"github.com/lancewilhelm/delb/internal/config"
@@ -242,6 +243,16 @@ func main() {
 	})
 	dropboxWatcher.Start(ctx, recoveryGate)
 
+	backupSvc := backup.NewService(backup.Options{
+		DB:         opened.DB,
+		DBPath:     opened.FilePath,
+		IsMemory:   opened.IsMemory,
+		LibraryDir: cfg.LibraryDir,
+		DropboxDir: func(ctx context.Context) string { return dropbox.ConfiguredDir(ctx, opened.DB) },
+		Logger:     rootLogger.With("component", "backup"),
+	})
+	backupSvc.Start(ctx, recoveryGate)
+
 	var upstream http.Handler
 	var webFS fs.FS
 	if cfg.UpstreamURL != "" {
@@ -273,6 +284,7 @@ func main() {
 			adminSvc,
 			mcpSvc,
 			goodreadsSvc,
+			backup.NewHTTPHandlers(backupSvc, authSvc),
 		},
 		Middleware: []func(http.Handler) http.Handler{
 			recoveryGate.Middleware,
@@ -308,6 +320,7 @@ func main() {
 	case serveErr := <-errCh:
 		stop()
 		dropboxWatcher.Wait()
+		backupSvc.Wait()
 		if serveErr != nil {
 			logger.Error("http server error", "error", serveErr)
 			os.Exit(1)
@@ -322,6 +335,7 @@ func main() {
 			os.Exit(1)
 		}
 		dropboxWatcher.Wait()
+		backupSvc.Wait()
 		logger.Info("Delb server shutdown complete", "durationMs", time.Since(shutdownStart).Milliseconds())
 	}
 }
