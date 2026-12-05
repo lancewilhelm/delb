@@ -89,6 +89,8 @@ function evaluate(source, globals = {}, linkCapture = null) {
         return { useUiStore: globals.useUiStore ?? (() => ({})) };
       if (name === '~/stores/userSettings')
         return { useUserSettingsStore: globals.useUserSettingsStore };
+      if (name === '~/stores/addedBooks')
+        return { useAddedBooksStore: globals.useAddedBooksStore };
       if (name === '~/components/Dashboard/DashboardHero.vue')
         return { __esModule: true, default: HeroStub };
       if (name === '~/components/ui/SegmentedOptions.vue')
@@ -432,10 +434,13 @@ function harness(t) {
     },
   };
   const settings = settingsStore();
+  // The Add book dialog bumps `revision` after each book it adds.
+  const addedBooks = vue.reactive({ revision: 0 });
   const view = mountedPage({
     useHead() {},
     useAuth: () => ({ user: vue.ref({ id: 'u1', name: 'Reader' }) }),
     useUserSettingsStore: () => settings,
+    useAddedBooksStore: () => addedBooks,
     TileStub,
     $fetch: (url, options) =>
       new Promise((resolve, reject) =>
@@ -443,7 +448,7 @@ function harness(t) {
       ),
   });
   t.after(() => view.app.unmount());
-  return { view, requests, tiles, settings };
+  return { view, requests, tiles, settings, addedBooks };
 }
 
 const overview = (title) => ({
@@ -633,6 +638,79 @@ test('a drifting wall loads older covers in pages', async (t) => {
   pages()[1].resolve({ data: { books: [book('r90')], nextOffset: null } });
   await flush();
   assert.equal(card().props.recent.length, 91);
+});
+
+test('a book from the Add book dialog leads Recently added and the wall', async (t) => {
+  const { view, requests, addedBooks } = harness(t);
+  const overviews = () =>
+    requests.filter((r) => r.url === '/api/dashboard/overview');
+  const pages = () => requests.filter((r) => r.url === '/api/dashboard/recent');
+  const card = () => heroes.at(-1);
+  const withRecent = (ids) => ({
+    success: true,
+    data: {
+      ...overview('Book').data,
+      counts: { ...counts, total: 100 },
+      recent: ids.map((id) => book(id)),
+    },
+  });
+  const first45 = Array.from({ length: 45 }, (_, i) => `r${i}`);
+
+  overviews()[0].resolve(withRecent(first45));
+  await flush();
+  card().needMore();
+  await flush();
+  pages()[0].resolve({
+    data: {
+      books: Array.from({ length: 45 }, (_, i) => book(`r${45 + i}`)),
+      nextOffset: 90,
+    },
+  });
+  await flush();
+  assert.equal(card().props.recent.length, 90);
+  assert.ok(!view.text().includes('Uploaded book'));
+
+  // An older page is still loading when the upload finishes.
+  card().needMore();
+  await flush();
+  assert.equal(pages().length, 2);
+  addedBooks.revision++;
+  await flush();
+  assert.equal(overviews().length, 2, 'an added book reloads the overview');
+  overviews()[1].resolve(
+    withRecent(['Uploaded book', ...first45.slice(0, 44)]),
+  );
+  await flush();
+  assert.ok(view.text().includes('Uploaded book'), 'Recently added shows it');
+  assert.equal(card().props.recent[0].id, 'Uploaded book');
+  assert.equal(
+    card().props.recent.length,
+    45,
+    'older pages start over because every offset moved by one',
+  );
+  pages()[1].resolve({ data: { books: [book('r90')], nextOffset: null } });
+  await flush();
+  assert.equal(card().props.recent.length, 45, 'the stale page is dropped');
+  card().needMore();
+  await flush();
+  assert.equal(pages()[2].query.offset, 45);
+  pages()[2].resolve({
+    data: {
+      books: Array.from({ length: 45 }, (_, i) => book(`r${44 + i}`)),
+      nextOffset: 90,
+    },
+  });
+  await flush();
+  assert.equal(card().props.recent.length, 90);
+
+  // A reload with the same newest book keeps the pages it has.
+  addedBooks.revision++;
+  await flush();
+  overviews()[2].resolve(
+    withRecent(['Uploaded book', ...first45.slice(0, 44)]),
+  );
+  await flush();
+  assert.equal(card().props.recent.length, 90);
 });
 
 test('piles show random samples and keep them through a refresh', async (t) => {

@@ -10,9 +10,15 @@ Open **Add book** in the header. The dialog has **Upload files**, **By metadata*
 2. Drop files into the upload area, or browse for EPUB, PDF, MOBI, or AZW3 files.
 3. Select **Upload**.
 
-Delb extracts the available metadata and stores the files in its managed library. A successful result appears in the dialog and the book becomes available in the library. Extraction varies by format; review the details after import.
+Delb extracts the available metadata and stores the files in its managed library. Extraction varies by format; review the details after import.
 
-Uploads run sequentially in the dialog. Check each file's result when uploading several files. A successful HTTP response for a batch can still contain an individual file failure.
+Uploads run sequentially in the dialog. The dialog closes after the last file. If a file fails, the dialog stays open with the error and keeps that file and the files after it.
+
+## After you add a book
+
+A notice at the bottom of the screen confirms each book that you add from any page, such as "Added _Title_". Select **Open book** in the notice to open the new book. When you upload several files, the notice counts them instead, such as "Added 3 books". The notice also reports a replaced entry or an existing entry that you chose to keep after a duplicate review. It closes after a few seconds and stays open while the pointer or focus is on it.
+
+The dashboard's **Recently added** row and Library art show the new book right away, and so does the Books page. Other pages keep what they show until you open them again.
 
 ## Add a book from metadata
 

@@ -21,6 +21,8 @@ The wide layout reserves the same space for text and art in both views. In brows
 
 **Appearance → Dashboard → Reading backdrop** sets the opacity of the softened Library art behind books in progress. The active device profile saves the percentage as `dashboard.readingBackdropOpacity`, which defaults to 18. A value of 0 makes the backdrop transparent. Narrow layouts omit the backdrop.
 
+When the Add book dialog adds, replaces, or keeps a book, the dashboard reloads the overview, so **Recently added** and the Library art show the new book without a page reload. If the newest book changed, the dashboard drops the older cover pages that it loaded for the wall or shelf and asks for them again from the new offsets. The [added books store](../../../app/stores/addedBooks.ts) carries the signal. See [Add books](../../using/add-books.md#after-you-add-a-book) for the notice that the reader sees.
+
 The **Dashboard** control on book details writes the reader's private `dashboardHiddenBooks` preference. The preference applies to both device profiles. Overview lists, recent pages, and dashboard shelf art filter these IDs before limiting or sampling entries. Totals, facts, and year-in-reading summaries count all books the reader can see under their tag visibility rules. Books, search, the To be read queue, and personal Shelf pages retain the book.
 
 The author and series counts come from the books that the reader can see. A count of zero is left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.

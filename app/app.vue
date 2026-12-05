@@ -6,6 +6,7 @@ import GlobalSearchModal from '~/components/GlobalSearch/GlobalSearchModal.vue';
 import MiniCoverModal from '~/components/MiniCover/MiniCoverModal.vue';
 import ShareCardModal from '~/components/ShareCard/ShareCardModal.vue';
 import ShareCardToast from '~/components/ShareCard/ShareCardToast.vue';
+import BooksAddedToast from '~/components/Books/BooksAddedToast.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useDynamicFavicon } from '~/composables/useDynamicFavicon';
 import { useHead } from '~/composables/useHead';
@@ -51,7 +52,15 @@ watch(
     <GlobalSearchModal v-if="loggedIn" />
     <ShareCardModal />
     <MiniCoverModal />
-    <ShareCardToast />
+    <Teleport to="body">
+      <div
+        class="fixed inset-x-0 bottom-4 z-140 flex flex-col items-center gap-2 px-4 pointer-events-none"
+        aria-live="polite"
+      >
+        <BooksAddedToast />
+        <ShareCardToast />
+      </div>
+    </Teleport>
   </div>
 </template>
 
