@@ -614,7 +614,7 @@ onMounted(() => {
 
                     <div>
                       <button
-                        class="w-full px-3 py-2 text-left flex justify-between! gap-3 rounded-none! hover:bg-(--sub-color)/15"
+                        class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
                         role="menuitem"
                         type="button"
                         @click="openAddToShelf"
@@ -623,7 +623,7 @@ onMounted(() => {
                       </button>
                       <button
                         v-if="canEditCatalog"
-                        class="w-full px-3 py-2 text-left flex justify-between! gap-3 rounded-none! hover:bg-(--sub-color)/15"
+                        class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
                         role="menuitem"
                         type="button"
                         @click="openCopiesModal"
@@ -632,7 +632,7 @@ onMounted(() => {
                       </button>
 
                       <button
-                        class="w-full px-3 py-2 text-left flex justify-between! gap-3 rounded-none! hover:bg-(--sub-color)/15"
+                        class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
                         role="menuitem"
                         type="button"
                         @click="openStatusModal"
@@ -865,7 +865,7 @@ onMounted(() => {
                   class="p-1 flex items-center gap-2 h-full!"
                   :class="
                     isFiltersApplied
-                      ? 'bg-(--main-color) hover:bg-(--main-color)/70!'
+                      ? 'bg-(--main-color) hover:bg-(--main-color)/70'
                       : ''
                   "
                   :aria-expanded="filtersOpen"
@@ -874,9 +874,11 @@ onMounted(() => {
                 >
                   <Icon
                     name="lucide:funnel"
-                    class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
+                    class="opacity-80 shrink-0 text-xl sm:text-lg"
                     :class="
-                      isFiltersApplied ? 'text-(--contrast-inverse-color)!' : ''
+                      isFiltersApplied
+                        ? 'text-(--contrast-inverse-color)'
+                        : 'text-(--contrast-main-color)'
                     "
                   />
                   <span
@@ -931,7 +933,7 @@ onMounted(() => {
                         v-model="titleFilter"
                         type="search"
                         placeholder="Filter by title"
-                        class="min-w-0 flex-1 bg-transparent! text-sm"
+                        class="min-w-0 flex-1 bg-transparent text-sm"
                       />
                     </div>
                     <div

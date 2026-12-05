@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 /** The value */
 const model = defineModel<number>();
 
@@ -77,30 +77,6 @@ function commitDraft() {
   model.value = clamped;
   draftValue.value = String(clamped);
 }
-
-const popupVisible = ref(false);
-const popupRef = ref<HTMLElement | null>(null);
-
-// Close on escape or outside click
-function handleClickOutside(event: MouseEvent) {
-  if (popupRef.value && !popupRef.value.contains(event.target as Node)) {
-    popupVisible.value = false;
-  }
-}
-function handleEscapeKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    popupVisible.value = false;
-  }
-}
-
-onMounted(() => {
-  document.addEventListener('mousedown', handleClickOutside);
-  document.addEventListener('keydown', handleEscapeKey);
-});
-onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', handleClickOutside);
-  document.removeEventListener('keydown', handleEscapeKey);
-});
 </script>
 
 <template>
@@ -130,7 +106,7 @@ onBeforeUnmount(() => {
       <div class="flex gap-1 items-center grow w-full">
         <input
           v-model.number="model"
-          class="slider w-full! sm:w-40!"
+          class="slider w-full sm:w-40"
           type="range"
           :min="props.min"
           :max="props.max"
@@ -149,7 +125,7 @@ onBeforeUnmount(() => {
             inputmode="numeric"
             :min="props.min"
             :max="props.max"
-            :class="[isOutOfRange && 'outline-2! outline-(--error-color)! ']"
+            :class="[isOutOfRange && 'outline-2 outline-(--error-color)']"
             @input="draftValue = ($event.target as HTMLInputElement).value"
             @blur="commitDraft"
             @keydown.enter.prevent="commitDraft"

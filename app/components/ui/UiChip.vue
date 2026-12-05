@@ -17,7 +17,7 @@ const emit = defineEmits(['remove']);
     </span>
     <button
       type="button"
-      class="opacity-70 hover:opacity-100 hover:bg-(--bg-color)!"
+      class="opacity-70 hover:opacity-100 hover:bg-(--bg-color)"
       aria-label="Remove tag"
       @click.stop="emit('remove')"
     >

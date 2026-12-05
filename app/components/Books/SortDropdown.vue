@@ -85,7 +85,7 @@ useMouseDismissiblePanel({
         <button
           v-for="o in booksSortOptions"
           :key="o.id"
-          class="w-full px-3 py-2 text-left flex justify-between! gap-3 rounded-none!"
+          class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none"
           :class="
             uiStore.booksSortKey === o.id
               ? 'bg-(--sub-color)/20'

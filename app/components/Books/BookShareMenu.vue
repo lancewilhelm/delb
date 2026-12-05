@@ -238,7 +238,7 @@ onBeforeUnmount(() => {
         <!-- 1. Copy link -->
         <div>
           <button
-            class="w-full px-3 py-2.5 text-left justify-start! gap-3 transition rounded-none! flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+            class="w-full px-3 py-2.5 text-left justify-start gap-3 transition rounded-none flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
             role="menuitem"
             type="button"
             @click="copyBookLink"
@@ -279,7 +279,7 @@ onBeforeUnmount(() => {
 
         <!-- 2. Temporary link -->
         <button
-          class="w-full px-3 py-2.5 text-left justify-start! gap-3 transition rounded-none! flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+          class="w-full px-3 py-2.5 text-left justify-start gap-3 transition rounded-none flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
           role="menuitem"
           type="button"
           @click="openTemporaryLinks"
@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
 
         <!-- 3. Reading status card -->
         <button
-          class="w-full px-3 py-2.5 text-left justify-start! gap-3 transition rounded-none! flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+          class="w-full px-3 py-2.5 text-left justify-start gap-3 transition rounded-none flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
           role="menuitem"
           type="button"
           @click="openStatusCard"
@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
 
         <!-- 4. Mini book cover -->
         <button
-          class="w-full px-3 py-2.5 text-left justify-start! gap-3 transition rounded-none! flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+          class="w-full px-3 py-2.5 text-left justify-start gap-3 transition rounded-none flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
           role="menuitem"
           type="button"
           @click="openMiniCover"

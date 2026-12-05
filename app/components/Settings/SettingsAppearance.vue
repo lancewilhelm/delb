@@ -726,7 +726,7 @@ function handleSortChange(target: string) {
         <button
           v-if="contrast !== DEFAULT_APPEARANCE_CONTRAST"
           type="button"
-          class="self-start rounded-lg px-3 py-1 bg-(--sub-alt-color)!"
+          class="self-start rounded-lg px-3 py-1 bg-(--sub-alt-color)"
           @click="contrast = DEFAULT_APPEARANCE_CONTRAST"
         >
           Reset contrast to {{ DEFAULT_APPEARANCE_CONTRAST }}%
@@ -743,7 +743,7 @@ function handleSortChange(target: string) {
             userSettingsStore.activeSettings.themePreference.mode === 'fixed'
           "
           type="button"
-          class="rounded-lg px-3 py-1 bg-(--sub-alt-color)!"
+          class="rounded-lg px-3 py-1 bg-(--sub-alt-color)"
           @click="appearance.useSystem()"
         >
           Follow system appearance
@@ -757,7 +757,7 @@ function handleSortChange(target: string) {
         <button
           :class="[
             'flex w-full items-center justify-center p-2 rounded-lg cursor-pointer hover:opacity-80',
-            sortedByName ? 'bg-(--main-color)!' : 'bg-(--sub-alt-color)!',
+            sortedByName ? 'bg-(--main-color)' : 'bg-(--sub-alt-color)',
           ]"
           @click="handleSortChange('name')"
         >
@@ -767,8 +767,8 @@ function handleSortChange(target: string) {
             :class="[
               'scale-150',
               sortedByName
-                ? 'text-(--contrast-inverse-color)!'
-                : 'text-(--contrast-text-color)!',
+                ? 'text-(--contrast-inverse-color)'
+                : 'text-(--contrast-text-color)',
             ]"
           />
           <Icon
@@ -777,15 +777,15 @@ function handleSortChange(target: string) {
             :class="[
               'scale-150',
               sortedByName
-                ? 'text-(--contrast-inverse-color)!'
-                : 'text-(--contrast-text-color)!',
+                ? 'text-(--contrast-inverse-color)'
+                : 'text-(--contrast-text-color)',
             ]"
           />
         </button>
         <button
           :class="[
             'flex w-full items-center justify-center p-2 rounded-lg cursor-pointer hover:opacity-80',
-            !sortedByName ? 'bg-(--main-color)!' : 'bg-(--sub-alt-color)!',
+            !sortedByName ? 'bg-(--main-color)' : 'bg-(--sub-alt-color)',
           ]"
           @click="handleSortChange('brightness')"
         >

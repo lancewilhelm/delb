@@ -1,25 +1,27 @@
 @import 'tailwindcss';
 
-.segmented-options {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--contrast-border-color);
-  border-radius: 9px;
-}
-.segmented-options button {
-  padding: 7px 10px;
-  border-radius: 6px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.segmented-options button[aria-pressed='true'] {
-  color: var(--bg-color);
-  background: var(--contrast-main-color);
-}
-.segmented-options button:focus-visible {
-  outline: 2px solid var(--contrast-main-color);
-  outline-offset: 2px;
+@layer components {
+  .segmented-options {
+    display: flex;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--contrast-border-color);
+    border-radius: 9px;
+  }
+  .segmented-options button {
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .segmented-options button[aria-pressed='true'] {
+    color: var(--bg-color);
+    background: var(--contrast-main-color);
+  }
+  .segmented-options button:focus-visible {
+    outline: 2px solid var(--contrast-main-color);
+    outline-offset: 2px;
+  }
 }
 
 :root {
@@ -147,96 +149,148 @@
   }
 }
 
-body {
-  background: var(--bg-color);
-  color: var(--contrast-text-color);
-  font-family: 'Geist', sans-serif;
-  overflow: hidden;
-  scrollbar-color: var(--main-color) transparent;
-  scrollbar-width: auto;
-}
+@layer base {
+  body {
+    background: var(--bg-color);
+    color: var(--contrast-text-color);
+    font-family: 'Geist', sans-serif;
+    overflow: hidden;
+    scrollbar-color: var(--main-color) transparent;
+    scrollbar-width: auto;
+  }
 
-h1 {
-  font-size: 2.5rem;
-}
+  h1 {
+    font-size: 2.5rem;
+  }
 
-h2 {
-  font-size: 2rem;
-}
+  h2 {
+    font-size: 2rem;
+  }
 
-h3 {
-  font-size: 1.75rem;
-}
+  h3 {
+    font-size: 1.75rem;
+  }
 
-h4 {
-  font-size: 1.5rem;
-}
+  h4 {
+    font-size: 1.5rem;
+  }
 
-h5 {
-  font-size: 1.25rem;
-}
+  h5 {
+    font-size: 1.25rem;
+  }
 
-h6 {
-  font-size: 1rem;
-}
+  h6 {
+    font-size: 1rem;
+  }
 
-ul,
-ol {
-  padding-left: 2rem;
-}
+  ul,
+  ol {
+    padding-left: 2rem;
+  }
 
-ul {
-  list-style-type: disc;
-}
+  ul {
+    list-style-type: disc;
+  }
 
-ul ul {
-  list-style-type: circle;
-}
+  ul ul {
+    list-style-type: circle;
+  }
 
-ul ul ul {
-  list-style-type: square;
-}
+  ul ul ul {
+    list-style-type: square;
+  }
 
-ol {
-  list-style-type: decimal;
-}
+  ol {
+    list-style-type: decimal;
+  }
 
-ol ol {
-  list-style-type: lower-alpha;
-}
+  ol ol {
+    list-style-type: lower-alpha;
+  }
 
-ol ol ol {
-  list-style-type: lower-roman;
-}
+  ol ol ol {
+    list-style-type: lower-roman;
+  }
 
-li {
-  margin-bottom: 0.5rem;
-}
+  li {
+    margin-bottom: 0.5rem;
+  }
 
-math {
-  padding: 5px 0;
-}
+  math {
+    padding: 5px 0;
+  }
 
-code {
-  white-space: pre;
-}
+  code {
+    white-space: pre;
+  }
 
-hr {
-  border: none;
-  border-top: 1px solid var(--contrast-sub-alt-border-color);
-  margin: 1rem 0;
-}
+  hr {
+    border: none;
+    border-top: 1px solid var(--contrast-sub-alt-border-color);
+    margin: 1rem 0;
+  }
 
-input {
-  background-color: var(--sub-alt-color);
-  border-radius: var(--border-radius);
-  padding: 0.5em;
-}
+  input {
+    background-color: var(--sub-alt-color);
+    border-radius: var(--border-radius);
+    padding: 0.5em;
+  }
 
-/* --- Slider (SettingsUISlider) ------------------------------------------ */
+  textarea {
+    background-color: var(--sub-alt-color);
+    border-radius: var(--border-radius);
+    padding: 0.5em;
+  }
+
+  input:focus,
+  textarea:focus {
+    outline: none;
+  }
+
+  button {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    cursor: pointer;
+    transition: var(--transition);
+    border-radius: 6px;
+  }
+
+  button:hover {
+    background: color-mix(in srgb, var(--sub-color) 30%, transparent);
+  }
+
+  button:active {
+    background-color: var(--sub-color);
+  }
+
+  table {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--contrast-sub-alt-border-color);
+    background: var(--bg-color);
+  }
+
+  th,
+  td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--contrast-sub-alt-border-color);
+    text-align: left;
+  }
+
+  th {
+    background: var(--sub-alt-color);
+  }
+
+  tr:last-child td {
+    border-bottom: none;
+  }
+}
 
 :root {
-  /* tweak these to taste */
   --slider-track-height: 6px;
   --slider-thumb-size: 16px;
 
@@ -246,176 +300,108 @@ input {
   --slider-thumb-ring: color-mix(in srgb, var(--main-color) 65%, transparent);
 }
 
-/* IMPORTANT:
-   input { padding: ... } applies to range too unless overridden.
-   We override padding+background so the slider can render correctly. */
-.slider[type='range'] {
-  -webkit-appearance: none;
-  appearance: none;
+@layer components {
+  .slider[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
 
-  width: 180px; /* you can also make this w-full via Tailwind if you prefer */
-  height: var(--slider-track-height);
+    width: 180px;
+    height: var(--slider-track-height);
 
-  padding: 0;
-  background: transparent;
-  border-radius: 999px;
+    padding: 0;
+    background: transparent;
+    border-radius: 999px;
 
-  /* helps with vertical alignment in flex rows */
-  display: block;
-}
+    display: block;
+  }
 
-/* Track: WebKit (Chrome/Safari) */
-.slider[type='range']::-webkit-slider-runnable-track {
-  height: var(--slider-track-height);
-  background: var(--slider-track-bg);
-  border-radius: 999px;
-}
+  .slider[type='range']::-webkit-slider-runnable-track {
+    height: var(--slider-track-height);
+    background: var(--slider-track-bg);
+    border-radius: 999px;
+  }
 
-/* Thumb: WebKit */
-.slider[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
+  .slider[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
 
-  width: var(--slider-thumb-size);
-  height: var(--slider-thumb-size);
-  border-radius: 999px;
+    width: var(--slider-thumb-size);
+    height: var(--slider-thumb-size);
+    border-radius: 999px;
 
-  background: var(--slider-thumb-bg);
-  border: 2px solid var(--slider-fill-bg);
+    background: var(--slider-thumb-bg);
+    border: 2px solid var(--slider-fill-bg);
 
-  /* align thumb to track */
-  margin-top: calc((var(--slider-track-height) - var(--slider-thumb-size)) / 2);
+    margin-top: calc(
+      (var(--slider-track-height) - var(--slider-thumb-size)) / 2
+    );
 
-  box-shadow:
-    0 0 0 3px var(--slider-thumb-ring),
-    0 6px 12px rgba(0, 0, 0, 0.25);
-  transition:
-    transform 120ms ease,
-    box-shadow 120ms ease;
+    box-shadow:
+      0 0 0 3px var(--slider-thumb-ring),
+      0 6px 12px rgba(0, 0, 0, 0.25);
+    transition:
+      transform 120ms ease,
+      box-shadow 120ms ease;
 
-  cursor: grab;
-}
+    cursor: grab;
+  }
 
-.slider[type='range']:hover::-webkit-slider-thumb {
-  transform: scale(1.06);
-}
+  .slider[type='range']:hover::-webkit-slider-thumb {
+    transform: scale(1.06);
+  }
 
-.slider[type='range']:active::-webkit-slider-thumb {
-  transform: scale(0.98);
-  box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--slider-fill-bg) 70%, transparent),
-    0 4px 10px rgba(0, 0, 0, 0.28);
-  cursor: grabbing;
-}
+  .slider[type='range']:active::-webkit-slider-thumb {
+    transform: scale(0.98);
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--slider-fill-bg) 70%, transparent),
+      0 4px 10px rgba(0, 0, 0, 0.28);
+    cursor: grabbing;
+  }
 
-/* Track: Firefox */
-.slider[type='range']::-moz-range-track {
-  height: var(--slider-track-height);
-  background: var(--slider-track-bg);
-  border-radius: 999px;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
-}
+  .slider[type='range']::-moz-range-track {
+    height: var(--slider-track-height);
+    background: var(--slider-track-bg);
+    border-radius: 999px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
 
-/* Filled portion: Firefox (nice touch) */
-.slider[type='range']::-moz-range-progress {
-  height: var(--slider-track-height);
-  background: var(--slider-fill-bg);
-  border-radius: 999px;
-}
+  .slider[type='range']::-moz-range-progress {
+    height: var(--slider-track-height);
+    background: var(--slider-fill-bg);
+    border-radius: 999px;
+  }
 
-/* Thumb: Firefox */
-.slider[type='range']::-moz-range-thumb {
-  width: var(--slider-thumb-size);
-  height: var(--slider-thumb-size);
-  border-radius: 999px;
+  .slider[type='range']::-moz-range-thumb {
+    width: var(--slider-thumb-size);
+    height: var(--slider-thumb-size);
+    border-radius: 999px;
 
-  background: var(--slider-thumb-bg);
-  border: 2px solid var(--slider-fill-bg);
+    background: var(--slider-thumb-bg);
+    border: 2px solid var(--slider-fill-bg);
 
-  box-shadow:
-    0 0 0 3px var(--slider-thumb-ring),
-    0 6px 12px rgba(0, 0, 0, 0.25);
-  transition:
-    transform 120ms ease,
-    box-shadow 120ms ease;
+    box-shadow:
+      0 0 0 3px var(--slider-thumb-ring),
+      0 6px 12px rgba(0, 0, 0, 0.25);
+    transition:
+      transform 120ms ease,
+      box-shadow 120ms ease;
 
-  cursor: grab;
-}
+    cursor: grab;
+  }
 
-.slider[type='range']:hover::-moz-range-thumb {
-  transform: scale(1.06);
-}
+  .slider[type='range']:hover::-moz-range-thumb {
+    transform: scale(1.06);
+  }
 
-.slider[type='range']:active::-moz-range-thumb {
-  transform: scale(0.98);
-  cursor: grabbing;
-}
+  .slider[type='range']:active::-moz-range-thumb {
+    transform: scale(0.98);
+    cursor: grabbing;
+  }
 
-/* Keyboard accessibility */
-.slider[type='range']:focus-visible {
-  outline: 2px solid var(--main-color);
-  outline-offset: 4px;
-}
-
-textarea {
-  background-color: var(--sub-alt-color);
-  border-radius: var(--border-radius);
-  padding: 0.5em;
-}
-
-input:focus,
-textarea:focus {
-  outline: none;
-}
-
-button {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  transition: var(--transition);
-  border-radius: 6px;
-}
-
-button:hover {
-  background: color-mix(in srgb, var(--sub-color) 30%, transparent);
-}
-
-button:active {
-  background-color: var(--sub-color);
-}
-
-/*button:active:focus {
-    outline: none;
-}
-
-button:focus {
-    outline: 1px solid var(--main-color);
-}*/
-
-table {
-  border-collapse: separate; /* Needed for border-radius */
-  border-spacing: 0;
-  width: 100%;
-  border-radius: 10px;
-  overflow: hidden; /* Ensures content fits rounded corners */
-  border: 1px solid var(--contrast-sub-alt-border-color);
-  background: var(--bg-color);
-}
-
-th,
-td {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--contrast-sub-alt-border-color);
-  text-align: left;
-}
-
-th {
-  background: var(--sub-alt-color);
-}
-
-tr:last-child td {
-  border-bottom: none;
+  .slider[type='range']:focus-visible {
+    outline: 2px solid var(--main-color);
+    outline-offset: 4px;
+  }
 }
 
 .settings-select-item-select:focus {
@@ -475,13 +461,6 @@ tr:last-child td {
 .epub-container {
   overflow-anchor: none !important;
 }
-
-/*.full-screen-toggle-btn {
-  box-shadow:
-    0 0 5px var(--sub-alt-color),
-    0 0 10px var(--sub-alt-color),
-    0 0 15px var(--sub-alt-color);
-}*/
 
 .spine-gloss::after {
   content: '';

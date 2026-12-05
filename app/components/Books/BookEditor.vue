@@ -1701,7 +1701,7 @@ watch(
               </button>
 
               <button
-                class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90! text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90 text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 type="button"
                 :disabled="saveDisabled || (inline && !hasUnsavedChanges)"
                 @click="save()"
@@ -1824,7 +1824,7 @@ watch(
             <div class="flex flex-wrap gap-1 pt-2 justify-center">
               <button
                 v-if="!isCreateMode && activeBookId"
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60"
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60"
                 type="button"
                 :disabled="saving"
                 @click="spineModalOpen = true"
@@ -1837,7 +1837,7 @@ watch(
               <div class="flex flex-wrap gap-1 pt-2 justify-center">
                 <button
                   v-tooltip="'Upload cover from computer'"
-                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                   type="button"
                   :disabled="saving || coverUrlLoading"
                   @click="pickCoverFile"
@@ -1849,7 +1849,7 @@ watch(
                 <button
                   v-if="selectedCoverFile || coverResetPending"
                   v-tooltip="'Reset cover to original'"
-                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2!"
+                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2"
                   type="button"
                   :disabled="saving"
                   @click="resetCoverPreview"
@@ -1860,7 +1860,7 @@ watch(
 
                 <button
                   v-tooltip="'Clear current cover'"
-                  class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed!"
+                  class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                   type="button"
                   :disabled="
                     saving ||
@@ -1889,7 +1889,7 @@ watch(
                     @keydown.enter.prevent="previewCoverFromUrl"
                   />
                   <button
-                    class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                    class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                     type="button"
                     :disabled="
                       saving ||
@@ -2645,7 +2645,7 @@ watch(
           <button
             v-if="leavePrompt.canSaveAndLeave"
             type="button"
-            class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90! text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90 text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             :disabled="leaveConfirmSaving || saveDisabled"
             @click="saveAndLeave"
           >

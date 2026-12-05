@@ -265,7 +265,7 @@ async function submit() {
         <button
           type="button"
           role="menuitem"
-          class="w-full justify-start! px-3 py-2 text-left hover:bg-(--sub-color)/15"
+          class="w-full justify-start px-3 py-2 text-left hover:bg-(--sub-color)/15"
           @click="openDialog('merge')"
         >
           {{ mergeTitle }}
@@ -273,7 +273,7 @@ async function submit() {
         <button
           type="button"
           role="menuitem"
-          class="w-full justify-start! px-3 py-2 text-left hover:bg-(--sub-color)/15"
+          class="w-full justify-start px-3 py-2 text-left hover:bg-(--sub-color)/15"
           @click="openDialog('delete')"
         >
           {{ deleteTitle }}
@@ -342,7 +342,7 @@ async function submit() {
               v-for="result in results"
               :key="result.id"
               type="button"
-              class="flex w-full justify-start! text-left px-3 py-2 hover:bg-(--sub-color)/15"
+              class="flex w-full justify-start text-left px-3 py-2 hover:bg-(--sub-color)/15"
               @click="state.target = result"
             >
               {{ result.name }}

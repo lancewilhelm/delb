@@ -410,7 +410,7 @@ onBeforeUnmount(() => {
             : undefined
         "
         placeholder="search library (title, author, ISBN)"
-        class="w-full bg-transparent! px-2! rounded-t-lg! rounded-b-none! focus:outline-none"
+        class="w-full bg-transparent px-2 rounded-t-lg rounded-b-none focus:outline-none"
       />
     </div>
 

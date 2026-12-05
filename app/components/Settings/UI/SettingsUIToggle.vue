@@ -30,8 +30,10 @@ function toggle() {
       :aria-label="title"
       :aria-checked="Boolean(model)"
       :class="[
-        'flex col-start-2 row-span-2 w-15 border-2! border-(--contrast-sub-alt-border-color)! bg-(--bg-color)! rounded-full! p-0! group-hover:outline-1 outline-offset-2',
-        model ? 'justify-end! bg-(--main-color)!' : 'justify-start!',
+        'flex col-start-2 row-span-2 w-15 border-2 border-(--contrast-sub-alt-border-color) rounded-full p-0 group-hover:outline-1 outline-offset-2',
+        model
+          ? 'justify-end bg-(--main-color)'
+          : 'justify-start bg-(--bg-color)',
       ]"
       @click.stop="toggle"
     >

@@ -3,7 +3,15 @@ import { useCommandPalette } from '~/composables/useCommandPalette';
 import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useUiStore } from '~/stores/ui';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { computed, isRef, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  isRef,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { useRoute } from 'vue-router';
 import BooksViewFieldsSettings from '~/components/Books/BooksViewFieldsSettings.vue';
 import CommandPaletteThemeItem from '~/components/CommandPalette/CommandPaletteThemeItem.vue';
@@ -164,7 +172,7 @@ watch(
               : undefined
           "
           placeholder="search"
-          class="w-full bg-transparent! px-2! rounded-t-lg! rounded-b-none! focus:outline-none command-palette-input"
+          class="w-full bg-transparent px-2 rounded-t-lg rounded-b-none focus:outline-none command-palette-input"
           @keydown="handleInputKeydown"
         />
       </div>
@@ -271,7 +279,7 @@ watch(
           <div class="flex items-center gap-4 w-full">
             <input
               v-model.number="selectedOption.slider.model"
-              class="slider w-full!"
+              class="slider w-full"
               type="range"
               :aria-label="selectedOption.label"
               :min="selectedOption.slider.min"

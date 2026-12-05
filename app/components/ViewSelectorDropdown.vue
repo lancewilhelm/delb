@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
         :class="
           layout === 'compact'
             ? ['view-tab', { 'view-tab-current': open || catalogIsActive }]
-            : 'p-1 gap-2 hover:bg-transparent! rounded-none! active:bg-transparent! focus:bg-transparent!'
+            : 'p-1 gap-2 hover:bg-transparent rounded-none active:bg-transparent focus:bg-transparent'
         "
         :aria-expanded="open"
         :aria-controls="open ? panelId : undefined"
@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
           v-for="item in menuItems"
           :key="item.to"
           :to="item.to"
-          class="w-full px-3 py-2 text-left justify-start! gap-3 transition rounded-none! flex items-center"
+          class="w-full px-3 py-2 text-left justify-start gap-3 transition rounded-none flex items-center"
           :aria-current="isActive(item) ? 'page' : undefined"
           :class="
             isActive(item)
