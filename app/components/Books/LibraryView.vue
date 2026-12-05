@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useMouseDismissiblePanel } from '~/composables/useMouseDismissiblePanel';
+import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
+import UiPopover from '~/components/ui/UiPopover.vue';
 import {
   noReadingStatus,
   readingStatusOptions,
@@ -200,15 +201,9 @@ async function addSelectionToShelf() {
 }
 
 const actionsOpen = ref(false);
-const actionsAnchorRef = ref<HTMLElement | null>(null);
-const actionsPanelRef = ref<HTMLElement | null>(null);
 
 function closeActionsDropdown() {
   actionsOpen.value = false;
-}
-
-function toggleActionsDropdown() {
-  actionsOpen.value = !actionsOpen.value;
 }
 
 type CopyChange = 'keep' | 'mark' | 'clear';
@@ -331,13 +326,6 @@ async function applyBulkStatus() {
   }
 }
 
-useMouseDismissiblePanel({
-  open: actionsOpen,
-  panel: actionsPanelRef,
-  anchor: actionsAnchorRef,
-  close: closeActionsDropdown,
-});
-
 const errorMessage = ref<string | null>(null);
 
 // Books grid error handler (keeps page-level message in sync)
@@ -349,8 +337,6 @@ function handleBooksGridError(message: string) {
 // Books filters (Added date range)
 // ------------------------------
 const filtersOpen = ref(false);
-const filterAnchorRef = ref<HTMLElement | null>(null);
-const filterPanelRef = ref<HTMLElement | null>(null);
 
 const filtersHydrated = ref(false);
 const titleFilter = ref('');
@@ -402,14 +388,6 @@ const finishedEnd = computed<string>({
     booksFiltersStore.finishedEnd = v;
   },
 });
-
-function closeFiltersDropdown() {
-  filtersOpen.value = false;
-}
-
-function toggleFiltersDropdown() {
-  filtersOpen.value = !filtersOpen.value;
-}
 
 // ------------------------------
 // Books filters (Status)
@@ -475,13 +453,6 @@ watch(
   },
   { immediate: true },
 );
-
-useMouseDismissiblePanel({
-  open: filtersOpen,
-  panel: filterPanelRef,
-  anchor: filterAnchorRef,
-  close: closeFiltersDropdown,
-});
 
 const isFiltersApplied = computed(() => {
   if (!shouldApplyPersistedFilters.value) return false;
@@ -580,68 +551,66 @@ onMounted(() => {
 
               <!-- Select / Actions (Books view only) -->
               <div class="flex items-center gap-2">
-                <!-- Actions Menu -->
-                <div v-if="showActions" class="relative">
-                  <button
-                    ref="actionsAnchorRef"
-                    class="p-1 flex items-center gap-2 h-full!"
-                    type="button"
-                    aria-haspopup="menu"
-                    :aria-expanded="actionsOpen"
-                    @click="toggleActionsDropdown"
-                  >
-                    <Icon
-                      name="lucide:ellipsis"
-                      class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
-                    />
-                    <span class="hidden lg:block text-sm opacity-80"
-                      >Actions</span
+                <UiDropdownMenu
+                  v-if="showActions"
+                  v-model:open="actionsOpen"
+                  label="Actions"
+                  panel-class="absolute right-0 mt-1 w-64 border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50 overflow-hidden"
+                >
+                  <template #trigger="{ open, toggle, panelId }">
+                    <button
+                      class="p-1 flex items-center gap-2 h-full!"
+                      type="button"
+                      aria-haspopup="menu"
+                      :aria-expanded="open"
+                      :aria-controls="open ? panelId : undefined"
+                      @click="toggle"
                     >
-                  </button>
+                      <Icon
+                        name="lucide:ellipsis"
+                        class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
+                      />
+                      <span class="hidden lg:block text-sm opacity-80"
+                        >Actions</span
+                      >
+                    </button>
+                  </template>
 
-                  <!-- Actions Menu -->
                   <div
-                    v-if="actionsOpen"
-                    ref="actionsPanelRef"
-                    class="absolute right-0 mt-1 w-64 border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50 overflow-hidden"
-                    role="menu"
+                    class="px-2 py-1 border-b border-(--contrast-border-color)"
                   >
-                    <div
-                      class="px-2 py-1 border-b border-(--contrast-border-color)"
-                    >
-                      <div class="text-xs opacity-70">Actions</div>
-                    </div>
-
-                    <div>
-                      <button
-                        class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
-                        role="menuitem"
-                        type="button"
-                        @click="openAddToShelf"
-                      >
-                        <span class="truncate text-sm">Add to Shelf</span>
-                      </button>
-                      <button
-                        v-if="canEditCatalog"
-                        class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
-                        role="menuitem"
-                        type="button"
-                        @click="openCopiesModal"
-                      >
-                        <span class="truncate text-sm">Set copies</span>
-                      </button>
-
-                      <button
-                        class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
-                        role="menuitem"
-                        type="button"
-                        @click="openStatusModal"
-                      >
-                        <span class="truncate text-sm">Set status</span>
-                      </button>
-                    </div>
+                    <div class="text-xs opacity-70">Actions</div>
                   </div>
-                </div>
+
+                  <div>
+                    <button
+                      class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
+                      role="menuitem"
+                      type="button"
+                      @click="openAddToShelf"
+                    >
+                      <span class="truncate text-sm">Add to Shelf</span>
+                    </button>
+                    <button
+                      v-if="canEditCatalog"
+                      class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
+                      role="menuitem"
+                      type="button"
+                      @click="openCopiesModal"
+                    >
+                      <span class="truncate text-sm">Set copies</span>
+                    </button>
+
+                    <button
+                      class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none hover:bg-(--sub-color)/15"
+                      role="menuitem"
+                      type="button"
+                      @click="openStatusModal"
+                    >
+                      <span class="truncate text-sm">Set status</span>
+                    </button>
+                  </div>
+                </UiDropdownMenu>
 
                 <!-- Seclected Count -->
                 <div
@@ -854,213 +823,198 @@ onMounted(() => {
                 </div>
               </ModalWindow>
 
-              <!-- Filters dropdown -->
-              <div class="relative">
-                <button
-                  ref="filterAnchorRef"
-                  class="p-1 flex items-center gap-2 h-full!"
-                  :class="
-                    isFiltersApplied
-                      ? 'bg-(--main-color) hover:bg-(--main-color)/70'
-                      : ''
-                  "
-                  :aria-expanded="filtersOpen"
-                  aria-haspopup="menu"
-                  @click="toggleFiltersDropdown"
-                >
-                  <Icon
-                    name="lucide:funnel"
-                    class="opacity-80 shrink-0 text-xl sm:text-lg"
+              <UiPopover
+                v-model:open="filtersOpen"
+                label="Filters"
+                focus-selector="#books-title-filter"
+                panel-class="absolute right-0 mt-1 w-80 max-h-[calc(100dvh-6rem)] overflow-y-auto border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50"
+              >
+                <template #trigger="{ open, toggle, panelId }">
+                  <button
+                    type="button"
+                    class="p-1 flex items-center gap-2 h-full!"
                     :class="
                       isFiltersApplied
-                        ? 'text-(--contrast-inverse-color)'
-                        : 'text-(--contrast-main-color)'
+                        ? 'bg-(--main-color) hover:bg-(--main-color)/70'
+                        : ''
                     "
-                  />
-                  <span
-                    class="hidden lg:block text-sm opacity-80"
-                    :class="
-                      isFiltersApplied ? 'text-(--contrast-inverse-color)' : ''
-                    "
-                    >Filters</span
+                    :aria-expanded="open"
+                    :aria-controls="open ? panelId : undefined"
+                    aria-haspopup="dialog"
+                    @click="toggle"
                   >
-                  <!-- <Icon
-                    name="lucide:chevron-down"
-                    class="hidden! lg:block! text-(--contrast-main-color) opacity-80 shrink-0"
-                  /> -->
-                </button>
+                    <Icon
+                      name="lucide:funnel"
+                      class="opacity-80 shrink-0 text-xl sm:text-lg"
+                      :class="
+                        isFiltersApplied
+                          ? 'text-(--contrast-inverse-color)'
+                          : 'text-(--contrast-main-color)'
+                      "
+                    />
+                    <span
+                      class="hidden lg:block text-sm opacity-80"
+                      :class="
+                        isFiltersApplied
+                          ? 'text-(--contrast-inverse-color)'
+                          : ''
+                      "
+                      >Filters</span
+                    >
+                  </button>
+                </template>
 
                 <div
-                  v-if="filtersOpen"
-                  ref="filterPanelRef"
-                  class="absolute right-0 mt-1 w-80 max-h-[calc(100dvh-6rem)] overflow-y-auto border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50"
-                  role="menu"
+                  class="p-2 border-b border-(--contrast-border-color) flex items-center justify-between gap-3"
                 >
-                  <div
-                    class="p-2 border-b border-(--contrast-border-color) flex items-center justify-between gap-3"
+                  <div class="text-xs opacity-70">Filters</div>
+
+                  <button
+                    class="text-xs opacity-70 hover:opacity-100"
+                    type="button"
+                    @click="clearFilters"
                   >
-                    <div class="text-xs opacity-70">Filters</div>
-
-                    <button
-                      class="text-xs opacity-70 hover:opacity-100"
-                      type="button"
-                      @click="clearFilters"
-                    >
-                      Clear
-                    </button>
-                  </div>
-
-                  <div class="p-2 space-y-2">
-                    <label
-                      for="books-title-filter"
-                      class="block text-sm font-medium opacity-90"
-                      >Title</label
-                    >
-                    <div
-                      class="flex items-center gap-2 rounded-md border border-(--contrast-border-color) bg-(--sub-alt-color) px-2 focus-within:ring-2 focus-within:ring-(--main-color)"
-                    >
-                      <Icon
-                        name="lucide:search"
-                        class="shrink-0 opacity-60"
-                        aria-hidden="true"
-                      />
-                      <input
-                        id="books-title-filter"
-                        v-model="titleFilter"
-                        type="search"
-                        placeholder="Filter by title"
-                        class="min-w-0 flex-1 bg-transparent text-sm"
-                      />
-                    </div>
-                    <div
-                      v-if="selectionStore.selectMode && titleFilter.trim()"
-                      class="text-xs opacity-70"
-                    >
-                      Select books individually while filtering by title.
-                    </div>
-                    <div
-                      class="border-t border-(--contrast-border-color)"
-                    ></div>
-                    <div class="text-sm font-medium opacity-90">Added date</div>
-
-                    <LibraryDateRange
-                      v-model:start="addedStart"
-                      v-model:end="addedEnd"
-                      label="Added"
-                    />
-
-                    <div
-                      class="border-t border-(--contrast-border-color)"
-                    ></div>
-
-                    <div>
-                      <div class="text-sm font-medium opacity-90">
-                        Finished date
-                      </div>
-                      <div class="text-xs opacity-70">
-                        Your finished books with a finish date in this range
-                      </div>
-                    </div>
-                    <LibraryDateRange
-                      v-model:start="finishedStart"
-                      v-model:end="finishedEnd"
-                      label="Finished"
-                    />
-
-                    <div
-                      class="border-t border-(--contrast-border-color)"
-                    ></div>
-
-                    <div class="text-sm font-medium opacity-90">Status</div>
-
-                    <div class="space-y-2">
-                      <label
-                        class="flex items-center gap-2 cursor-pointer"
-                        @click.prevent="toggleNoStatus"
-                      >
-                        <input
-                          type="checkbox"
-                          class="peer sr-only"
-                          :checked="includeNoStatus"
-                          @change="toggleNoStatus"
-                        />
-                        <span
-                          class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                        ></span>
-                        <div class="min-w-0">
-                          <div class="text-sm">No status</div>
-                        </div>
-                      </label>
-
-                      <label
-                        v-for="opt in readingStatusOptions"
-                        :key="opt.value"
-                        class="flex items-center gap-2 cursor-pointer"
-                        @click.prevent="toggleStatusSelected(opt.value)"
-                      >
-                        <input
-                          type="checkbox"
-                          class="peer sr-only"
-                          :checked="isStatusSelected(opt.value)"
-                          @change="toggleStatusSelected(opt.value)"
-                        />
-                        <span
-                          class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                        ></span>
-                        <div class="min-w-0">
-                          <div class="text-sm">{{ opt.label }}</div>
-                        </div>
-                      </label>
-                    </div>
-
-                    <div
-                      class="border-t border-(--contrast-border-color)"
-                    ></div>
-
-                    <label
-                      class="flex justify-between items-center gap-2 text-sm"
-                      >Files
-                      <select
-                        v-model="filesFilter"
-                        class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                      >
-                        <option value="any">Any</option>
-                        <option value="has">Has files</option>
-                        <option value="none">No files</option>
-                      </select>
-                    </label>
-
-                    <div
-                      class="border-t border-(--contrast-border-color)"
-                    ></div>
-                    <div class="text-sm font-medium opacity-90">Copies</div>
-                    <label
-                      class="flex justify-between items-center gap-2 text-sm"
-                      >Physical
-                      <select
-                        v-model="booksFiltersStore.physicalFilter"
-                        class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                      >
-                        <option value="any">Any</option>
-                        <option value="marked">Marked</option>
-                        <option value="unmarked">Not marked</option>
-                      </select>
-                    </label>
-                    <label
-                      class="flex justify-between items-center gap-2 text-sm"
-                      >Audiobook
-                      <select
-                        v-model="booksFiltersStore.audiobookFilter"
-                        class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                      >
-                        <option value="any">Any</option>
-                        <option value="marked">Marked</option>
-                        <option value="unmarked">Not marked</option>
-                      </select>
-                    </label>
-                  </div>
+                    Clear
+                  </button>
                 </div>
-              </div>
+
+                <div class="p-2 space-y-2">
+                  <label
+                    for="books-title-filter"
+                    class="block text-sm font-medium opacity-90"
+                    >Title</label
+                  >
+                  <div
+                    class="flex items-center gap-2 rounded-md border border-(--contrast-border-color) bg-(--sub-alt-color) px-2 focus-within:ring-2 focus-within:ring-(--main-color)"
+                  >
+                    <Icon
+                      name="lucide:search"
+                      class="shrink-0 opacity-60"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="books-title-filter"
+                      v-model="titleFilter"
+                      type="search"
+                      placeholder="Filter by title"
+                      class="min-w-0 flex-1 bg-transparent text-sm"
+                    />
+                  </div>
+                  <div
+                    v-if="selectionStore.selectMode && titleFilter.trim()"
+                    class="text-xs opacity-70"
+                  >
+                    Select books individually while filtering by title.
+                  </div>
+                  <div class="border-t border-(--contrast-border-color)"></div>
+                  <div class="text-sm font-medium opacity-90">Added date</div>
+
+                  <LibraryDateRange
+                    v-model:start="addedStart"
+                    v-model:end="addedEnd"
+                    label="Added"
+                  />
+
+                  <div class="border-t border-(--contrast-border-color)"></div>
+
+                  <div>
+                    <div class="text-sm font-medium opacity-90">
+                      Finished date
+                    </div>
+                    <div class="text-xs opacity-70">
+                      Your finished books with a finish date in this range
+                    </div>
+                  </div>
+                  <LibraryDateRange
+                    v-model:start="finishedStart"
+                    v-model:end="finishedEnd"
+                    label="Finished"
+                  />
+
+                  <div class="border-t border-(--contrast-border-color)"></div>
+
+                  <div class="text-sm font-medium opacity-90">Status</div>
+
+                  <div class="space-y-2">
+                    <label
+                      class="flex items-center gap-2 cursor-pointer"
+                      @click.prevent="toggleNoStatus"
+                    >
+                      <input
+                        type="checkbox"
+                        class="peer sr-only"
+                        :checked="includeNoStatus"
+                        @change="toggleNoStatus"
+                      />
+                      <span
+                        class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
+                      ></span>
+                      <div class="min-w-0">
+                        <div class="text-sm">No status</div>
+                      </div>
+                    </label>
+
+                    <label
+                      v-for="opt in readingStatusOptions"
+                      :key="opt.value"
+                      class="flex items-center gap-2 cursor-pointer"
+                      @click.prevent="toggleStatusSelected(opt.value)"
+                    >
+                      <input
+                        type="checkbox"
+                        class="peer sr-only"
+                        :checked="isStatusSelected(opt.value)"
+                        @change="toggleStatusSelected(opt.value)"
+                      />
+                      <span
+                        class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
+                      ></span>
+                      <div class="min-w-0">
+                        <div class="text-sm">{{ opt.label }}</div>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div class="border-t border-(--contrast-border-color)"></div>
+
+                  <label class="flex justify-between items-center gap-2 text-sm"
+                    >Files
+                    <select
+                      v-model="filesFilter"
+                      class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    >
+                      <option value="any">Any</option>
+                      <option value="has">Has files</option>
+                      <option value="none">No files</option>
+                    </select>
+                  </label>
+
+                  <div class="border-t border-(--contrast-border-color)"></div>
+                  <div class="text-sm font-medium opacity-90">Copies</div>
+                  <label class="flex justify-between items-center gap-2 text-sm"
+                    >Physical
+                    <select
+                      v-model="booksFiltersStore.physicalFilter"
+                      class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    >
+                      <option value="any">Any</option>
+                      <option value="marked">Marked</option>
+                      <option value="unmarked">Not marked</option>
+                    </select>
+                  </label>
+                  <label class="flex justify-between items-center gap-2 text-sm"
+                    >Audiobook
+                    <select
+                      v-model="booksFiltersStore.audiobookFilter"
+                      class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+                    >
+                      <option value="any">Any</option>
+                      <option value="marked">Marked</option>
+                      <option value="unmarked">Not marked</option>
+                    </select>
+                  </label>
+                </div>
+              </UiPopover>
 
               <BooksSortDropdown v-if="!bookshelfActive" />
             </div>

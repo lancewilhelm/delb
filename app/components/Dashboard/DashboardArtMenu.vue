@@ -1,96 +1,47 @@
 <script setup lang="ts" generic="T extends string">
-import { onClickOutside } from '@vueuse/core';
-import { nextTick, ref, useId } from 'vue';
+import { ref } from 'vue';
+import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 
-/** The ⋯ button and menu that picks a dashboard card's art style. */
 const props = defineProps<{
-  /** Accessible name, e.g. "Card art for To be read". */
   label: string;
   options: readonly { value: T; label: string }[];
   value: T;
-  /** Show "Use default" (enabled when `canReset`). */
   resettable?: boolean;
   canReset?: boolean;
 }>();
 
 const emit = defineEmits<{ (e: 'choose', value: T | null): void }>();
-
-const root = ref<HTMLElement | null>(null);
-const menu = ref<HTMLElement | null>(null);
-const trigger = ref<HTMLButtonElement | null>(null);
 const open = ref(false);
-const menuId = `dash-art-menu-${useId()}`;
 
-onClickOutside(root, () => {
-  open.value = false;
-});
-
-async function toggle() {
-  open.value = !open.value;
-  if (!open.value) return;
-  await nextTick();
-  menu.value
-    ?.querySelector<HTMLButtonElement>('[aria-checked="true"], button')
-    ?.focus();
-}
-
-function close() {
-  open.value = false;
-  trigger.value?.focus();
-}
-
-function choose(value: T | null) {
+function choose(value: T | null, close: (restoreFocus?: boolean) => void) {
   emit('choose', value);
-  close();
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    close();
-    return;
-  }
-  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-  event.preventDefault();
-  const items = Array.from(
-    menu.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ??
-      [],
-  );
-  const index = items.indexOf(document.activeElement as HTMLButtonElement);
-  const next =
-    event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? items.length - 1
-        : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) %
-          items.length;
-  items[next]?.focus();
+  close(true);
 }
 </script>
 
 <template>
-  <div ref="root" class="art-menu" :class="{ 'is-open': open }">
-    <button
-      ref="trigger"
-      type="button"
-      class="art-menu-trigger"
-      aria-haspopup="menu"
-      :aria-expanded="open"
-      :aria-controls="menuId"
-      :aria-label="props.label"
-      @click="toggle"
-    >
-      <Icon name="lucide:ellipsis" />
-    </button>
-    <div
-      v-if="open"
-      :id="menuId"
-      ref="menu"
-      class="art-menu-list"
-      role="menu"
-      :aria-label="props.label"
-      @keydown="onKeydown"
-    >
+  <UiDropdownMenu
+    v-model:open="open"
+    :label="props.label"
+    focus-checked-first
+    :wrapper-class="open ? 'art-menu is-open' : 'art-menu'"
+    panel-class="art-menu-list"
+  >
+    <template #trigger="{ toggle, panelId }">
+      <button
+        type="button"
+        class="art-menu-trigger"
+        aria-haspopup="menu"
+        :aria-expanded="open"
+        :aria-controls="open ? panelId : undefined"
+        :aria-label="props.label"
+        @click="toggle"
+      >
+        <Icon name="lucide:ellipsis" />
+      </button>
+    </template>
+
+    <template #default="{ close }">
       <div class="art-menu-head" aria-hidden="true">Card art</div>
       <button
         v-for="option in options"
@@ -98,7 +49,7 @@ function onKeydown(event: KeyboardEvent) {
         type="button"
         role="menuitemradio"
         :aria-checked="option.value === value"
-        @click="choose(option.value)"
+        @click="choose(option.value, close)"
       >
         {{ option.label }}
         <Icon v-if="option.value === value" name="lucide:check" />
@@ -109,13 +60,13 @@ function onKeydown(event: KeyboardEvent) {
           type="button"
           role="menuitem"
           :disabled="!canReset"
-          @click="choose(null)"
+          @click="choose(null, close)"
         >
           Use default
         </button>
       </template>
-    </div>
-  </div>
+    </template>
+  </UiDropdownMenu>
 </template>
 
 <style scoped>
@@ -143,7 +94,7 @@ function onKeydown(event: KeyboardEvent) {
   outline: 2px solid var(--main-color);
   outline-offset: 2px;
 }
-.art-menu-list {
+:deep(.art-menu-list) {
   position: absolute;
   top: 34px;
   right: -4px;
@@ -163,7 +114,7 @@ function onKeydown(event: KeyboardEvent) {
   text-transform: uppercase;
   color: var(--contrast-sub-color);
 }
-.art-menu-list button {
+:deep(.art-menu-list) button {
   display: flex;
   width: 100%;
   align-items: center;
@@ -174,15 +125,15 @@ function onKeydown(event: KeyboardEvent) {
   text-align: left;
   color: inherit;
 }
-.art-menu-list button:hover:not(:disabled),
-.art-menu-list button:focus-visible {
+:deep(.art-menu-list) button:hover:not(:disabled),
+:deep(.art-menu-list) button:focus-visible {
   background: color-mix(in srgb, var(--sub-color) 22%, transparent);
   outline: none;
 }
-.art-menu-list button[aria-checked='true'] {
+:deep(.art-menu-list) button[aria-checked='true'] {
   font-weight: 600;
 }
-.art-menu-list button:disabled {
+:deep(.art-menu-list) button:disabled {
   opacity: 0.5;
   cursor: default;
 }

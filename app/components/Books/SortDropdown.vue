@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { useMouseDismissiblePanel } from '~/composables/useMouseDismissiblePanel';
+import { computed } from 'vue';
+import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import { useUiStore, type BooksSortKey } from '~/stores/ui';
-import { computed, ref } from 'vue';
+
 const uiStore = useUiStore();
 type BooksSortOption = {
   id: BooksSortKey;
@@ -16,10 +17,6 @@ const booksSortOptions: BooksSortOption[] = [
   { id: 'dateFinished', label: 'Date finished' },
 ];
 
-const sortOpen = ref(false);
-const sortAnchorRef = ref<HTMLElement | null>(null);
-const sortPanelRef = ref<HTMLElement | null>(null);
-
 const activeBooksSortLabel = computed(() => {
   return (
     booksSortOptions.find((o) => o.id === uiStore.booksSortKey)?.label ??
@@ -27,56 +24,45 @@ const activeBooksSortLabel = computed(() => {
   );
 });
 
-function closeSortDropdown() {
-  sortOpen.value = false;
-}
-
-function toggleSortDropdown() {
-  sortOpen.value = !sortOpen.value;
-}
-
-function selectBooksSort(sortId: BooksSortOption['id']) {
+function selectBooksSort(
+  sortId: BooksSortOption['id'],
+  close: (restoreFocus?: boolean) => void,
+) {
   if (uiStore.booksSortKey === sortId) {
     uiStore.toggleBooksSortDirection();
   } else {
     uiStore.setBooksSortKey(sortId);
   }
-  closeSortDropdown();
+  close(false);
 }
-
-useMouseDismissiblePanel({
-  open: sortOpen,
-  panel: sortPanelRef,
-  anchor: sortAnchorRef,
-  close: closeSortDropdown,
-});
 </script>
 
 <template>
-  <div class="relative">
-    <button
-      ref="sortAnchorRef"
-      class="p-1 flex items-center gap-2"
-      aria-label="Sort books"
-      :aria-expanded="sortOpen"
-      aria-haspopup="menu"
-      @click="toggleSortDropdown"
-    >
-      <Icon
-        name="lucide:arrow-up-down"
-        class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
-      />
-      <span class="hidden lg:block text-sm opacity-80">{{
-        activeBooksSortLabel
-      }}</span>
-    </button>
+  <UiDropdownMenu
+    label="Sort books"
+    panel-class="absolute right-0 mt-1 w-48 border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50 overflow-hidden"
+  >
+    <template #trigger="{ open, toggle, panelId }">
+      <button
+        type="button"
+        class="p-1 flex items-center gap-2"
+        aria-label="Sort books"
+        :aria-expanded="open"
+        :aria-controls="open ? panelId : undefined"
+        aria-haspopup="menu"
+        @click="toggle"
+      >
+        <Icon
+          name="lucide:arrow-up-down"
+          class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
+        />
+        <span class="hidden lg:block text-sm opacity-80">{{
+          activeBooksSortLabel
+        }}</span>
+      </button>
+    </template>
 
-    <div
-      v-if="sortOpen"
-      ref="sortPanelRef"
-      class="absolute right-0 mt-1 w-48 border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50 overflow-hidden"
-      role="menu"
-    >
+    <template #default="{ close }">
       <div class="px-2 py-1 border-b border-(--contrast-border-color)">
         <div class="text-xs opacity-70">Sort</div>
       </div>
@@ -85,6 +71,7 @@ useMouseDismissiblePanel({
         <button
           v-for="o in booksSortOptions"
           :key="o.id"
+          type="button"
           class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none"
           :class="
             uiStore.booksSortKey === o.id
@@ -92,7 +79,7 @@ useMouseDismissiblePanel({
               : 'hover:bg-(--sub-color)/15'
           "
           role="menuitem"
-          @click="selectBooksSort(o.id)"
+          @click="selectBooksSort(o.id, close)"
         >
           <span class="truncate text-sm">{{ o.label }}</span>
           <Icon
@@ -106,6 +93,6 @@ useMouseDismissiblePanel({
           />
         </button>
       </div>
-    </div>
-  </div>
+    </template>
+  </UiDropdownMenu>
 </template>

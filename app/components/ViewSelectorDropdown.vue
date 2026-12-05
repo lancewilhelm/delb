@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useResizeObserver } from '@vueuse/core';
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
+import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 
 type NavItem = {
   label: string;
@@ -27,10 +28,7 @@ const route = useRoute();
 
 const layout = ref<'full' | 'compact' | 'collapsed'>('collapsed');
 const open = ref(false);
-const panelId = useId();
 const navRef = ref<HTMLElement | null>(null);
-const anchorRef = ref<HTMLButtonElement | null>(null);
-const panelRef = ref<HTMLElement | null>(null);
 const primaryMeasure = ref<HTMLElement | null>(null);
 const catalogMeasure = ref<HTMLElement | null>(null);
 const moreMeasure = ref<HTMLElement | null>(null);
@@ -73,36 +71,11 @@ useResizeObserver(
   [navRef, primaryMeasure, catalogMeasure, moreMeasure],
   updateLayout,
 );
-watch([layout, () => route.path], closeDropdown);
-
-function closeDropdown() {
+watch([layout, () => route.path], () => {
   open.value = false;
-}
-
-function onDocumentPointerDown(event: PointerEvent) {
-  if (!open.value || !(event.target instanceof Node)) return;
-  if (
-    panelRef.value?.contains(event.target) ||
-    anchorRef.value?.contains(event.target)
-  )
-    return;
-  closeDropdown();
-}
-
-function onKeyDown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !open.value) return;
-  event.stopPropagation();
-  closeDropdown();
-  anchorRef.value?.focus();
-}
-
-onMounted(() => {
-  updateLayout();
-  document.addEventListener('pointerdown', onDocumentPointerDown);
 });
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown);
-});
+
+onMounted(updateLayout);
 </script>
 
 <template>
@@ -110,7 +83,6 @@ onBeforeUnmount(() => {
     ref="navRef"
     aria-label="Views"
     class="relative flex min-w-0 flex-1 items-center"
-    @keydown="onKeyDown"
   >
     <RouterLink
       v-for="item in visibleItems"
@@ -124,47 +96,48 @@ onBeforeUnmount(() => {
       <span>{{ item.label }}</span>
     </RouterLink>
 
-    <div v-if="layout !== 'full'" class="relative min-w-0">
-      <button
-        ref="anchorRef"
-        type="button"
-        class="max-w-full"
-        :class="
-          layout === 'compact'
-            ? ['view-tab', { 'view-tab-current': open || catalogIsActive }]
-            : 'p-1 gap-2 hover:bg-transparent rounded-none active:bg-transparent focus:bg-transparent'
-        "
-        :aria-expanded="open"
-        :aria-controls="open ? panelId : undefined"
-        @click="open = !open"
-      >
-        <template v-if="layout === 'compact'">
-          <Icon :name="moreIcon" class="shrink-0 opacity-80" />
-          <span>More</span>
-        </template>
-        <template v-else>
-          <Icon
-            :name="activeItem?.icon ?? 'lucide:library'"
-            class="text-(--contrast-main-color) opacity-90 shrink-0 text-2xl"
-          />
-          <span class="truncate text-xl text-(--contrast-main-color)">
-            {{ activeItem?.label ?? 'Browse' }}
-          </span>
-          <Icon
-            name="lucide:chevron-down"
-            class="text-(--contrast-main-color) opacity-70 shrink-0 transition"
-            :class="open ? 'rotate-180' : ''"
-          />
-        </template>
-      </button>
+    <UiDropdownMenu
+      v-if="layout !== 'full'"
+      v-model:open="open"
+      menu-role="none"
+      wrapper-class="relative min-w-0"
+      :panel-class="`absolute mt-1 max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-44 overflow-y-auto rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg z-150 ${layout === 'compact' ? 'right-0' : 'left-0'}`"
+    >
+      <template #trigger="{ toggle, panelId }">
+        <button
+          type="button"
+          class="max-w-full"
+          :class="
+            layout === 'compact'
+              ? ['view-tab', { 'view-tab-current': open || catalogIsActive }]
+              : 'p-1 gap-2 hover:bg-transparent rounded-none active:bg-transparent focus:bg-transparent'
+          "
+          :aria-expanded="open"
+          :aria-controls="open ? panelId : undefined"
+          @click="toggle"
+        >
+          <template v-if="layout === 'compact'">
+            <Icon :name="moreIcon" class="shrink-0 opacity-80" />
+            <span>More</span>
+          </template>
+          <template v-else>
+            <Icon
+              :name="activeItem?.icon ?? 'lucide:library'"
+              class="text-(--contrast-main-color) opacity-90 shrink-0 text-2xl"
+            />
+            <span class="truncate text-xl text-(--contrast-main-color)">
+              {{ activeItem?.label ?? 'Browse' }}
+            </span>
+            <Icon
+              name="lucide:chevron-down"
+              class="text-(--contrast-main-color) opacity-70 shrink-0 transition"
+              :class="open ? 'rotate-180' : ''"
+            />
+          </template>
+        </button>
+      </template>
 
-      <div
-        v-if="open"
-        :id="panelId"
-        ref="panelRef"
-        class="absolute mt-1 max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-44 overflow-y-auto rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg z-150"
-        :class="layout === 'compact' ? 'right-0' : 'left-0'"
-      >
+      <template #default="{ close }">
         <RouterLink
           v-for="item in menuItems"
           :key="item.to"
@@ -176,7 +149,7 @@ onBeforeUnmount(() => {
               ? 'bg-(--sub-color)/20 text-(--contrast-main-color)'
               : 'hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-80 hover:opacity-100'
           "
-          @click="closeDropdown"
+          @click="close(false)"
         >
           <Icon :name="item.icon" class="opacity-80 shrink-0" />
           <span class="truncate text-sm">{{ item.label }}</span>
@@ -186,10 +159,9 @@ onBeforeUnmount(() => {
             class="ml-auto opacity-80 shrink-0"
           />
         </RouterLink>
-      </div>
-    </div>
+      </template>
+    </UiDropdownMenu>
 
-    <!-- Measure unwrapped labels, independent of which links are visible. -->
     <div
       class="absolute inset-0 overflow-hidden invisible pointer-events-none"
       aria-hidden="true"

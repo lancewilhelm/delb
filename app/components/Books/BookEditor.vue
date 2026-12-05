@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onClickOutside } from '@vueuse/core';
+import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
@@ -1277,13 +1277,7 @@ function closeMetadataSearch() {
 
 const globalSettingsStore = useGlobalSettingsStore();
 
-// In the inline editor, one Find metadata menu offers a manual search and an
-// automatic fill from the default provider.
 const metadataMenuOpen = ref(false);
-const metadataMenuRef = ref<HTMLElement | null>(null);
-onClickOutside(metadataMenuRef, () => {
-  metadataMenuOpen.value = false;
-});
 const metadataProviderLabel = computed(() => {
   const provider =
     globalSettingsStore.settings.metadataProvider ?? 'googleBooks';
@@ -1611,76 +1605,72 @@ watch(
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-              <div
+              <UiDropdownMenu
                 v-if="inline"
-                ref="metadataMenuRef"
-                class="relative"
-                @keydown.esc="metadataMenuOpen = false"
+                v-model:open="metadataMenuOpen"
+                label="Find metadata"
+                panel-class="metadata-menu absolute right-0 top-full z-50 mt-1 w-64 overflow-hidden rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg"
               >
+                <template #trigger="{ open, toggle, panelId }">
+                  <button
+                    type="button"
+                    class="bd-btn quiet small"
+                    aria-haspopup="menu"
+                    :aria-expanded="open"
+                    :aria-controls="open ? panelId : undefined"
+                    :disabled="autoFetchingMetadata"
+                    @click="toggle"
+                  >
+                    <Icon
+                      :name="
+                        autoFetchingMetadata
+                          ? 'lucide:loader-circle'
+                          : 'lucide:search'
+                      "
+                      :class="
+                        autoFetchingMetadata ? 'motion-safe:animate-spin' : ''
+                      "
+                      aria-hidden="true"
+                    />
+                    {{ autoFetchingMetadata ? 'Filling…' : 'Find metadata' }}
+                    <Icon
+                      name="lucide:chevron-down"
+                      aria-hidden="true"
+                      class="opacity-70"
+                    />
+                  </button>
+                </template>
+
                 <button
                   type="button"
-                  class="bd-btn quiet small"
-                  aria-haspopup="menu"
-                  :aria-expanded="metadataMenuOpen"
-                  :disabled="autoFetchingMetadata"
-                  @click="metadataMenuOpen = !metadataMenuOpen"
+                  role="menuitem"
+                  class="metadata-menu-item"
+                  @click="chooseMetadataSearch"
                 >
-                  <Icon
-                    :name="
-                      autoFetchingMetadata
-                        ? 'lucide:loader-circle'
-                        : 'lucide:search'
-                    "
-                    :class="
-                      autoFetchingMetadata ? 'motion-safe:animate-spin' : ''
-                    "
-                    aria-hidden="true"
-                  />
-                  {{ autoFetchingMetadata ? 'Filling…' : 'Find metadata' }}
-                  <Icon
-                    name="lucide:chevron-down"
-                    aria-hidden="true"
-                    class="opacity-70"
-                  />
+                  <Icon name="lucide:search" aria-hidden="true" />
+                  <span
+                    ><b>Search manually</b
+                    ><small
+                      >Compare matches and choose which fields to import.</small
+                    ></span
+                  >
                 </button>
-                <div
-                  v-if="metadataMenuOpen"
-                  role="menu"
-                  aria-label="Find metadata"
-                  class="metadata-menu absolute right-0 top-full z-50 mt-1 w-64 overflow-hidden rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg"
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="metadata-menu-item"
+                  @click="chooseAutoFetch"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="metadata-menu-item"
-                    @click="chooseMetadataSearch"
+                  <Icon name="lucide:wand-sparkles" aria-hidden="true" />
+                  <span
+                    ><b>Fill automatically</b
+                    ><small
+                      >Use the best match from
+                      {{ metadataProviderLabel }}.</small
+                    ></span
                   >
-                    <Icon name="lucide:search" aria-hidden="true" />
-                    <span
-                      ><b>Search manually</b
-                      ><small
-                        >Compare matches and choose which fields to
-                        import.</small
-                      ></span
-                    >
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="metadata-menu-item"
-                    @click="chooseAutoFetch"
-                  >
-                    <Icon name="lucide:wand-sparkles" aria-hidden="true" />
-                    <span
-                      ><b>Fill automatically</b
-                      ><small
-                        >Use the best match from
-                        {{ metadataProviderLabel }}.</small
-                      ></span
-                    >
-                  </button>
-                </div>
-              </div>
+                </button>
+              </UiDropdownMenu>
               <button
                 v-if="inline"
                 type="button"
