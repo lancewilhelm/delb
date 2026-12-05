@@ -207,7 +207,7 @@ A mini book cover is a printable flat wrap sized for a 20 × 10 × 30 mm miniatu
 
 Print the downloaded PNG at **100% / Actual size** (turn off "Fit to page"). The PNG embeds physical DPI metadata so print software sizes it to 50 × 30 mm automatically. The image never includes a link to your library.
 
-## Write a review and keep notes
+## Write a review, keep notes, and save quotes
 
 Open **My reading** to find **Review** beside your rating and **Notes** below your progress. Only you can see them. Enter an optional page number when adding a note to include the page reference in its text.
 
