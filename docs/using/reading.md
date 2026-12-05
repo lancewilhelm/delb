@@ -1,8 +1,8 @@
 # Read books and track progress
 
-Sign in and open a visible book's detail page. Reading status, ratings, reviews, notes, position, and progress belong to your account, even when the book is shared.
+Sign in and open a visible book's detail page. Reading status, ratings, reviews, notes, quotes, position, and progress belong to your account, even when the book is shared.
 
-Use **Book** below the jacket for the description, edition details, files, and copies. **My reading** shows your progress history, dates, rating, review, notes, and shelves. A book marked **Reading** opens in **My reading**. You can read, download, share, change status, or log progress from either view.
+Use **Book** below the jacket for the description, edition details, files, and copies. **My reading** shows your progress history, dates, rating, review, notes, quotes, and shelves. A book marked **Reading** opens in **My reading**. You can read, download, share, change status, or log progress from either view.
 
 Editors can select **Edit**, after **Share** in the book's actions, to change catalog fields in place. **Save** applies the draft. **Cancel** lets you discard it or keep editing. Personal reading actions save independently. Under **Files and copies**, **Add a format** attaches a file and **Replace** changes the selected file in the same format. Both ask for confirmation.
 
@@ -115,7 +115,7 @@ A book's page in the Kindle view has the same reading tools as the full app. Onl
 - Under **Rating and review**, select **Write a review** or **Edit review**. Select **Contains spoilers** if the review reveals the plot. To remove the review, clear the text and select **Save review**.
 - Under **Notes**, select **Add note**. The page starts at the last page that you logged. Select **Edit** on a note to change its text or to delete it.
 
-Reviews and notes are plain text. After you save, the page opens at the section that you changed.
+Reviews and notes are plain text. After you save, the page opens at the section that you changed. Quotes are available only in the full app.
 
 ### Browse the catalog on the Kindle
 
@@ -207,7 +207,7 @@ A mini book cover is a printable flat wrap sized for a 20 × 10 × 30 mm miniatu
 
 Print the downloaded PNG at **100% / Actual size** (turn off "Fit to page"). The PNG embeds physical DPI metadata so print software sizes it to 50 × 30 mm automatically. The image never includes a link to your library.
 
-## Write a review and keep notes
+## Write a review, keep notes, and save quotes
 
 Open **My reading** to find **Review** beside your rating and **Notes** below your progress. Only you can see them. Enter an optional page number when adding a note to include the page reference in its text.
 
@@ -216,6 +216,15 @@ Open **My reading** to find **Review** beside your rating and **Notes** below yo
 3. Select **Save**. To remove the review, clear the text and save.
 
 A book has one review per reader and can have several notes. Select **Add note** to add one. Each note has **Edit** and **Delete** links. A note is a good place for details such as who borrowed the book. If saving fails, the editor keeps your draft for retry.
+
+Save passages that you want to remember under **Quotes**, below your notes. Only you can see your quotes.
+
+1. Select **Add quote**.
+2. Paste or type the passage under **Quote**. Line breaks are kept.
+3. Optionally enter where the passage appears under **Location**, such as `p. 41` or `Chapter 3`. If you have logged a page, **Location** starts at that page.
+4. Select **Save quote**, or press Ctrl+Enter (Cmd+Enter on a Mac). Press Esc to cancel.
+
+Each quote shows its location and the date that you saved it, with **Edit** and **Delete** links. **Edit** changes both the passage and its location. A quote can be up to 10,000 characters, and a location up to 100 characters. If saving fails, the form keeps your draft for retry.
 
 To bring reviews and notes from Goodreads, see [import from Goodreads](import-goodreads.md).
 

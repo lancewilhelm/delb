@@ -32,6 +32,7 @@ import BookFileUpload from '~/components/Books/BookFileUpload.vue';
 import BookCover from '~/components/BookCover.vue';
 import BooksBookPersonalShelves from '~/components/Books/BookPersonalShelves.vue';
 import BooksBookNotes from '~/components/Books/BookNotes.vue';
+import BooksBookQuotes from '~/components/Books/BookQuotes.vue';
 import BookProgressLog from '~/components/Books/BookProgressLog.vue';
 import BooksBookProgressHistory from '~/components/Books/BookProgressHistory.vue';
 import BooksBookReviewEditor from '~/components/Books/BookReviewEditor.vue';
@@ -1655,6 +1656,13 @@ const { copy } = useClipboard();
                 :current-page="latestProgress?.pageNumber"
               />
             </section>
+            <section class="reading-quotes">
+              <BooksBookQuotes
+                :key="`quotes-${book.id}`"
+                :book-id="book.id"
+                :current-page="latestProgress?.pageNumber"
+              />
+            </section>
           </div>
           <aside class="fields">
             <!-- Rating -->
@@ -2211,7 +2219,8 @@ progress::-moz-progress-bar {
   gap: 1rem;
   min-width: 0;
 }
-.reading-notes {
+.reading-notes,
+.reading-quotes {
   min-width: 0;
   margin-top: 20px;
   padding-top: 26px;

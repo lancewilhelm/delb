@@ -47,9 +47,9 @@ The dedicated TBR page loads the full ranked queue. Its inline editor and book d
 
 The status transition service handles numeric moves and single/bulk status changes transactionally. The pre-1.0 migration `0022_single_library` removed the earlier access-change triggers, which compacted ranks when collection membership changed; tag visibility rules change through ordinary queries instead.
 
-## Reviews and notes
+## Reviews, notes, and quotes
 
-`user_book_reviews` stores one private review per user and book, with a `contains_spoilers` flag. `PUT /api/books/{id}/review` saves the review, and saving blank text deletes it. `book_notes` stores any number of private notes per user and book, through `GET` and `POST /api/books/{id}/notes` and `PUT` and `DELETE /api/books/{id}/notes/{noteId}`. Every endpoint requires current book visibility and uses the authenticated user's identity. Reviews and notes are independent of status, so clearing a status keeps them.
+`user_book_reviews` stores one private review per user and book, with a `contains_spoilers` flag. `PUT /api/books/{id}/review` saves the review, and saving blank text deletes it. `book_notes` stores any number of private notes per user and book, through `GET` and `POST /api/books/{id}/notes` and `PUT` and `DELETE /api/books/{id}/notes/{noteId}`. `book_quotes` stores any number of private quotes per user and book. Each quote has its text (1 to 10,000 UTF-16 code units after trimming) and an optional `location` of up to 100 UTF-16 code units, such as `p. 41` or `Chapter 3`. `GET /api/books/{id}/quotes` lists the reader's quotes oldest first, `POST /api/books/{id}/quotes` saves one, `PUT /api/books/{id}/quotes/{quoteId}` replaces its text and location, and `DELETE /api/books/{id}/quotes/{quoteId}` removes it. Another reader's quote returns 404 `Quote not found`, the same as a missing one. Every endpoint requires current book visibility and uses the authenticated user's identity. Reviews, notes, and quotes are independent of status, so clearing a status keeps them.
 
 ## Goodreads import
 
@@ -105,6 +105,8 @@ The Started, Finished, and DNF fields on the book details page use `UiDateInput`
 - Schema: [`.drizzle/migrations`](../../../.drizzle/migrations)
 - Status, reading position, progress logs, and progress sync APIs: [`internal/books/reading_state.go`](../../../internal/books/reading_state.go)
 - Reviews and notes APIs: [`internal/books/reviews.go`](../../../internal/books/reviews.go)
+- Quotes API: [`internal/books/quotes.go`](../../../internal/books/quotes.go)
+- Quotes UI: [`app/components/Books/BookQuotes.vue`](../../../app/components/Books/BookQuotes.vue)
 - Finish summary API: [`internal/books/finish_summary.go`](../../../internal/books/finish_summary.go)
 - Book detail UI: [`app/pages/books/[id]/index.vue`](../../../app/pages/books/[id]/index.vue)
 - Reader sync: [`app/pages/books/[id]/read.vue`](../../../app/pages/books/[id]/read.vue)
