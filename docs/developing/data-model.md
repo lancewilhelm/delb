@@ -55,6 +55,8 @@ Delb's Go auth package ([`internal/auth`](../../internal/auth/store.go)) uses th
 
 `user_settings` stores a JSON account document and a millisecond revision timestamp. That document includes desktop settings and an optional mobile override profile. `global_settings` stores installation-wide settings. `global_secrets` stores server-side credentials such as the Hardcover token and optional Google Books API key; settings responses expose availability rather than the secret values.
 
+`backup_settings` is a single row with the [database backup](../hosting/backups.md) schedule, folder, and retention count. `backup_runs` records the result of each finished backup attempt. Delb keeps the most recent 100 results.
+
 `system_state` records completed initialization such as the owner-bootstrap claim. Avoid interpreting an empty user list as permission to rewrite that durable bootstrap history.
 
 ## Files and operation decisions

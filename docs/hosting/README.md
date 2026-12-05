@@ -67,6 +67,7 @@ and optional mounts.
 | `/app/data`                   | Persistent SQLite database (`delb.db`) and default rotating log directory                                              |
 | `/app/library`                | Writable managed ebooks, covers, storage locks, and operation journals                                                 |
 | `/app/dropbox`                | Optional writable local ingestion directory                                                                            |
+| `/backups` (any path)         | Optional writable folder for [database backups](backups.md) on storage separate from `/app/data`                       |
 | `/app/calibre`                | Optional read-only Calibre import source                                                                               |
 
 Store `BETTER_AUTH_SECRET` through your deployment's secret configuration and keep it stable across restarts. Configure `BETTER_AUTH_URL` to match the address that users open in the browser.
@@ -119,6 +120,8 @@ For development or a disposable local demonstration, use the [contributor guide]
 
 ## Upgrade and preserve recoverability
 
+Turn on [scheduled database backups](backups.md) under **Settings → Admin → Backups** for routine recovery points between upgrades. Database backups don't include book files, so back up the library as well.
+
 1. Stop Delb and any background writers before taking a backup.
 2. Back up the SQLite database directory and the managed library together. Keep operation journals and lock files intact inside the backup.
 3. Record the current configuration and application version alongside the backup.
@@ -135,6 +138,7 @@ See [storage recovery](storage-recovery.md) for interrupted operations and files
 - Configure **Settings → Admin → Dropbox** for a local ingestion directory, allowed file extensions, and the importing user. This watches a local filesystem folder, not the Dropbox cloud service. Imported books go into the shared library, and the importing user must be an Editor or Admin.
 - Configure Google Books and Hardcover under **Settings → Admin → Metadata**. Secrets stay on the server; clients receive only an availability flag. See [metadata providers](../developing/reference/metadata.md).
 - Run [health checks](health-checks.md) from **Settings → Admin → Library**. Quick checks inspect database conditions; deep checks also run bounded file, cover, thumbnail, and fuzzy duplicate checks.
+- Schedule [database backups](backups.md) under **Settings → Admin → Backups**, or take one on demand.
 - Inspect recent server logs under **Settings → Admin → Logs** or in the rotating log files under `/app/data/logs`.
 
 Do not delete `.delb-*` journals or `.delb-locks` databases to clear an error. Follow the [storage recovery instructions](storage-recovery.md) instead.

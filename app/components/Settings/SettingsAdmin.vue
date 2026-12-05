@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue';
+import SettingsAdminBackups from '~/components/Settings/SettingsAdminBackups.vue';
 import SettingsAdminDropbox from '~/components/Settings/SettingsAdminDropbox.vue';
 import SettingsAdminKindle from '~/components/Settings/SettingsAdminKindle.vue';
 import SettingsAdminLibrary from '~/components/Settings/SettingsAdminLibrary.vue';
@@ -54,6 +55,12 @@ const tabs: Record<string, Tab> = {
     component: SettingsAdminUsers,
     icon: 'lucide:users',
     path: '/settings/admin/users',
+  },
+  backups: {
+    name: 'Backups',
+    component: SettingsAdminBackups,
+    icon: 'lucide:database-backup',
+    path: '/settings/admin/backups',
   },
   logs: {
     name: 'Logs',

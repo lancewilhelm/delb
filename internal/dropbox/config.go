@@ -206,3 +206,9 @@ func resolveConfigFromSettings(baseDir string, root map[string]any) Config {
 		AllowedExtensions:    parseExtensions(s.Extensions),
 	}
 }
+
+// ConfiguredDir returns the absolute Dropbox folder from the saved settings,
+// resolving a relative folder against the working directory as the watcher does.
+func ConfiguredDir(ctx context.Context, db *sql.DB) string {
+	return resolveConfigFromSettings("", readGlobalSettingsMap(ctx, db)).DropboxDirAbs
+}

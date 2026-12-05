@@ -22,6 +22,7 @@ Delb expects:
 - `BETTER_AUTH_URL` set to the URL that you open in your browser, including scheme and port when non-standard.
 - Optional `/app/dropbox` (writable) for local folder ingestion.
 - Optional `/app/calibre` (read-only) for migrating an existing Calibre library.
+- Optional writable folder, such as `/backups`, for [database backups](backups.md) on storage separate from `/app/data`.
 
 For a local install, run the following command. Save the generated secret if
 you plan to recreate the container.
@@ -57,6 +58,7 @@ services:
       # Optional:
       # - ./dropbox:/app/dropbox
       # - /path/to/calibre:/app/calibre:ro
+      # - /path/to/delb-backups:/backups
 
 volumes:
   delb-data:
@@ -74,7 +76,7 @@ See [Host Delb](README.md#deployment-configuration) for all supported environmen
 
 The image runs as the non-root user `delb` (UID `1001`, GID `1001`) by default. It also creates a sticky writable `/tmp` directory (mode `1777`) so SQLite temporary files work under both the default user and custom `--user` mappings.
 
-Bind-mounted directories under `/app/data`, `/app/library`, and `/app/dropbox` must be writable by the container user so Delb can write `delb.db`, create logs, upload books and covers, and delete files.
+Bind-mounted directories under `/app/data`, `/app/library`, `/app/dropbox`, and the backup folder must be writable by the container user so Delb can write `delb.db`, create logs, upload books and covers, and delete files.
 
 If your host uses a different owner, either:
 
