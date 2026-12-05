@@ -559,7 +559,7 @@ onMounted(() => {
                 >
                   <template #trigger="{ open, toggle, panelId }">
                     <button
-                      class="p-1 flex items-center gap-2 h-full!"
+                      class="p-1 flex items-center gap-2 h-full"
                       type="button"
                       aria-haspopup="menu"
                       :aria-expanded="open"
@@ -623,7 +623,7 @@ onMounted(() => {
                 <!-- Select All Button -->
                 <button
                   v-if="selectionStore.selectMode"
-                  class="p-1 flex items-center gap-2 h-full! disabled:opacity-40 disabled:cursor-not-allowed"
+                  class="p-1 flex items-center gap-2 h-full disabled:opacity-40 disabled:cursor-not-allowed"
                   type="button"
                   :disabled="Boolean(titleFilter.trim())"
                   :title="
@@ -654,7 +654,7 @@ onMounted(() => {
 
                 <!-- Toggle Select Button -->
                 <button
-                  class="p-1 flex items-center gap-2 h-full!"
+                  class="p-1 flex items-center gap-2 h-full"
                   type="button"
                   @click="toggleSelectMode"
                 >
@@ -832,7 +832,7 @@ onMounted(() => {
                 <template #trigger="{ open, toggle, panelId }">
                   <button
                     type="button"
-                    class="p-1 flex items-center gap-2 h-full!"
+                    class="p-1 flex items-center gap-2 h-full"
                     :class="
                       isFiltersApplied
                         ? 'bg-(--main-color) hover:bg-(--main-color)/70'

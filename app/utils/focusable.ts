@@ -19,16 +19,14 @@ function isElementVisible(element: HTMLElement): boolean {
     if (element.getClientRects().length === 0) return false;
   }
   if (
+    typeof Element !== 'undefined' &&
+    element instanceof Element &&
     typeof window !== 'undefined' &&
     typeof window.getComputedStyle === 'function'
   ) {
-    try {
-      const style = window.getComputedStyle(element);
-      if (style.visibility === 'hidden' || style.display === 'none') {
-        return false;
-      }
-    } catch {
-      // Synthetic test elements may not be real DOM Nodes accepted by getComputedStyle.
+    const style = window.getComputedStyle(element);
+    if (style.visibility === 'hidden' || style.display === 'none') {
+      return false;
     }
   }
   return true;
