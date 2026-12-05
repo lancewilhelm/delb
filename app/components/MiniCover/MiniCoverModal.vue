@@ -7,7 +7,6 @@ import {
   type CropEdge,
 } from '~/utils/spineCrop';
 import SpineSeriesReferenceList from '~/components/Books/SpineSeriesReferenceList.vue';
-import { useArtworkDialogFocus } from '~/composables/useArtworkDialogFocus';
 import {
   computed,
   nextTick,
@@ -568,7 +567,7 @@ const foldedPanels = computed<{
   };
 });
 
-const { dialog, closeButton, trapFocus } = useArtworkDialogFocus(open);
+const closeButton = ref<HTMLButtonElement | null>(null);
 
 function revokeAsset(asset: StagedSpineAsset | null) {
   if (asset?.url) URL.revokeObjectURL(asset.url);
@@ -1543,15 +1542,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <ModalWindow :open="open" :width-full="true" @close="close">
-    <section
-      ref="dialog"
-      class="mini-cover-studio"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="mini-cover-dialog-title"
-      @keydown="trapFocus"
-    >
+  <ModalWindow
+    :open="open"
+    :width-full="true"
+    aria-labelledby="mini-cover-dialog-title"
+    :initial-focus="() => closeButton"
+    @close="close"
+  >
+    <section class="mini-cover-studio">
       <header class="studio-header">
         <div>
           <h2 id="mini-cover-dialog-title">Mini book cover</h2>

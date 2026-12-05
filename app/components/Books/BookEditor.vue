@@ -2582,24 +2582,21 @@ watch(
       </div>
     </div>
 
-    <!-- Metadata Search Modal -->
     <BookMetadataSearchModal
       :open="metadataSearchOpen"
       :initial-query="metadataSearchQuery"
-      @close="if (!leaveConfirmOpen) closeMetadataSearch();"
+      @close="closeMetadataSearch()"
       @select="handleMetadataSelect"
     />
 
-    <!-- Unsaved Changes Confirmation Modal -->
-    <ModalWindow :open="leaveConfirmOpen" @close="cancelLeaveConfirm">
-      <div
-        v-if="leavePrompt"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="book-editor-leave-title"
-        aria-describedby="book-editor-leave-message"
-        class="flex flex-col gap-4 max-w-md w-full"
-      >
+    <ModalWindow
+      :open="leaveConfirmOpen"
+      role="alertdialog"
+      aria-labelledby="book-editor-leave-title"
+      aria-describedby="book-editor-leave-message"
+      @close="cancelLeaveConfirm"
+    >
+      <div v-if="leavePrompt" class="flex flex-col gap-4 max-w-md w-full">
         <div class="flex items-start gap-3">
           <Icon
             name="lucide:triangle-alert"

@@ -709,14 +709,10 @@ onMounted(() => {
               </p>
               <ModalWindow
                 :open="copiesModalOpen"
+                aria-label="Set copies"
                 @close="!copiesSubmitting && (copiesModalOpen = false)"
               >
-                <div
-                  class="flex flex-col gap-4 w-110 max-w-[90vw]"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Set copies"
-                >
+                <div class="flex flex-col gap-4 w-110 max-w-[90vw]">
                   <div class="text-lg font-semibold">Set copies</div>
                   <p class="text-sm opacity-80">
                     Changes apply to the selected books. Leave a field unchanged
@@ -1077,13 +1073,11 @@ onMounted(() => {
         <p v-if="addToShelfResult" role="status" class="px-3 py-1">
           {{ addToShelfResult }}
         </p>
-        <ModalWindow :open="addToShelfOpen" @close="addToShelfOpen = false"
-          ><div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Add to Shelf"
-            class="flex flex-col gap-3 w-80 max-w-full"
-          >
+        <ModalWindow
+          :open="addToShelfOpen"
+          aria-label="Add to Shelf"
+          @close="addToShelfOpen = false"
+          ><div class="flex flex-col gap-3 w-80 max-w-full">
             <h2 class="font-semibold text-xl">Add to Shelf</h2>
             <p v-if="addToShelfLoading" role="status">Loading your Shelves…</p>
             <p v-else-if="!availableShelves.length && !addToShelfError">

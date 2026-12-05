@@ -6,7 +6,6 @@ import {
   type CropEdge,
 } from '~/utils/spineCrop';
 import SpineSeriesReferenceList from '~/components/Books/SpineSeriesReferenceList.vue';
-import { useArtworkDialogFocus } from '~/composables/useArtworkDialogFocus';
 import { $fetch } from '~/utils/apiFetch';
 import {
   getSpineGenerationErrorMessage,
@@ -31,9 +30,7 @@ const props = defineProps<{
   disabled?: boolean;
 }>();
 const emit = defineEmits<{ close: [] }>();
-const { dialog, closeButton, trapFocus } = useArtworkDialogFocus(
-  () => props.open,
-);
+const closeButton = ref<HTMLButtonElement | null>(null);
 const picker = ref<HTMLInputElement | null>(null);
 const file = ref<File | null>(null);
 const fileUrl = ref<string | null>(null);
@@ -398,15 +395,14 @@ defineExpose({
 </script>
 
 <template>
-  <ModalWindow :open="open" :width-full="true" @close="emit('close')">
-    <section
-      ref="dialog"
-      class="spine-editor"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="spine-dialog-title"
-      @keydown="trapFocus"
-    >
+  <ModalWindow
+    :open="open"
+    :width-full="true"
+    aria-labelledby="spine-dialog-title"
+    :initial-focus="() => closeButton"
+    @close="emit('close')"
+  >
+    <section class="spine-editor">
       <header class="spine-dialog-header">
         <div>
           <h2 id="spine-dialog-title">Edit spine</h2>
