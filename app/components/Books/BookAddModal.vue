@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useDropZone } from '@vueuse/core';
+import { useAddedBooksStore, type AddedBookAction } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
 import { navigateTo } from '~/utils/navigation';
@@ -16,14 +17,8 @@ import type {
 defineOptions({ name: 'BookAddModal' });
 
 const uiStore = useUiStore();
-
-const emit = defineEmits<{
-  /**
-   * Fired after either flow results in new book(s) being added to the library.
-   * Mirrors the prior modals behavior so callers can refresh lists.
-   */
-  (e: 'added' | 'book-uploaded'): void;
-}>();
+// Pages refresh and the toast reports each book through this store.
+const addedBooks = useAddedBooksStore();
 
 type Mode = 'upload' | 'metadata' | 'manual';
 
@@ -213,6 +208,16 @@ useDropZone(dropZoneRef, {
   },
 });
 
+/** Reports an uploaded file; the server returns the book it created. */
+function notifyUploaded(
+  book: { id: string; title: string } | undefined,
+  file: File,
+  action: AddedBookAction = 'added',
+) {
+  if (!book?.id) return;
+  addedBooks.notify({ id: book.id, title: book.title || file.name }, action);
+}
+
 async function uploadBooks() {
   if (!files.value.length || uploading.value) return;
 
@@ -235,6 +240,7 @@ async function uploadBooks() {
         data?: {
           results?: Array<{
             success: boolean;
+            book?: { id: string; title: string };
             filename?: string;
             error?: string;
             code?: string;
@@ -264,8 +270,7 @@ async function uploadBooks() {
       }
 
       files.value = files.value.filter((f) => f !== file);
-      emit('added');
-      emit('book-uploaded');
+      notifyUploaded(r?.book, file);
     }
 
     close();
@@ -420,11 +425,17 @@ async function uploadReviewedFile(action: 'add' | 'replace') {
     const res = await $fetch<{
       success: boolean;
       data?: {
-        results?: Array<{ success: boolean; error?: string; code?: string }>;
+        results?: Array<{
+          success: boolean;
+          book?: { id: string; title: string };
+          error?: string;
+          code?: string;
+        }>;
       };
     }>('/api/books/upload', { method: 'POST', body: form });
 
-    const failed = (res?.data?.results ?? []).find((r) => !r.success);
+    const results = res?.data?.results ?? [];
+    const failed = results.find((r) => !r.success);
     if (failed) {
       errorMessage.value = failed.error || 'Upload failed';
       return;
@@ -436,8 +447,11 @@ async function uploadReviewedFile(action: 'add' | 'replace') {
     duplicateReview.value = null;
     selectedDuplicateBookId.value = '';
 
-    emit('added');
-    emit('book-uploaded');
+    notifyUploaded(
+      results[0]?.book,
+      file,
+      replaceBookId === undefined ? 'added' : 'replaced',
+    );
 
     continueQueue = files.value.length > 0;
 
@@ -499,9 +513,11 @@ function proceedWithDuplicate() {
 }
 
 // -------------------- Metadata flow --------------------
-function finishMetadataAdd() {
-  emit('added');
-  emit('book-uploaded');
+function finishMetadataAdd(
+  book: { id: string; title: string },
+  action: AddedBookAction = 'added',
+) {
+  addedBooks.notify(book, action);
 
   if (keepOpen.value) {
     query.value = '';
@@ -580,7 +596,14 @@ async function resolveMetadataDuplicate(
     pendingMetadataImport.value = null;
     selectedDuplicateBookId.value = '';
 
-    finishMetadataAdd();
+    finishMetadataAdd(
+      { id: bookId, title },
+      action === 'use_existing'
+        ? 'kept'
+        : action === 'replace_existing'
+          ? 'replaced'
+          : 'added',
+    );
   } catch (err) {
     const e = err as FetchErrorLike;
     errorMessage.value =
@@ -630,7 +653,7 @@ async function createFromMetadataItem(opts: {
       ? `Added “${title}”.`
       : `Added book from ${opts.sourceLabel}.`;
 
-    finishMetadataAdd();
+    finishMetadataAdd({ id: bookId, title });
   } catch (err) {
     const dup = extractPossibleDuplicatePayload(err);
     if (dup) {
@@ -697,7 +720,7 @@ async function createFromMetadata() {
       ? `Added “${title}”.`
       : 'Book added successfully.';
 
-    finishMetadataAdd();
+    finishMetadataAdd({ id: bookId, title });
   } catch (err) {
     const e = err as FetchErrorLike & {
       data?: unknown;

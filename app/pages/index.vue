@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
 import { useHead } from '~/composables/useHead';
+import { useAddedBooksStore } from '~/stores/addedBooks';
 import {
   useUserSettingsStore,
   type BaseUserSettings,
@@ -49,6 +50,7 @@ import type {
 useHead({ title: 'Dashboard' });
 
 const userSettingsStore = useUserSettingsStore();
+const addedBooks = useAddedBooksStore();
 const { user } = useAuth();
 
 const overview = ref<DashboardOverview | null>(
@@ -71,6 +73,7 @@ async function loadOverview() {
   const request = ++requestNumber;
   controller?.abort();
   controller = new AbortController();
+  const shownNewest = overview.value?.recent[0]?.id;
   // Paint this user's last overview right away while fresh data loads.
   overview.value = readDashboardCache(user.value?.id);
   loading.value = !overview.value;
@@ -84,6 +87,8 @@ async function loadOverview() {
       },
     );
     if (request !== requestNumber) return;
+    // A new newest book shifts every older page of covers by one.
+    if (response.data.recent[0]?.id !== shownNewest) dropOlderRecent();
     overview.value = response.data;
     primeBookPreviews(response.data.lists.reading);
     writeDashboardCache(user.value?.id, response.data);
@@ -278,6 +283,12 @@ const wallBooks = computed(() => shownBooks(recentPages.value));
 let moreRequest = 0;
 let loadingMore = false;
 
+function dropOlderRecent() {
+  ++moreRequest;
+  loadingMore = false;
+  moreRecent.value = [];
+}
+
 async function loadMoreRecent() {
   if (shelfUsesSpines.value) return loadMoreSpines();
   const total = previewCounts.value?.total ?? 0;
@@ -359,12 +370,10 @@ watch(
   () => {
     ++requestNumber;
     ++shelfRequest;
-    ++moreRequest;
     ++spineRequest;
     controller?.abort();
-    loadingMore = false;
+    dropOlderRecent();
     loadingSpines = false;
-    moreRecent.value = [];
     spineBooks.value = [];
     spinesComplete.value = false;
     piles.value = {};
@@ -372,6 +381,14 @@ watch(
     void loadOverview();
     void loadShelves();
     if (shelfUsesSpines.value) void loadMoreSpines();
+  },
+);
+// A book from the Add book dialog leads Recently added and the hero art.
+watch(
+  () => addedBooks.revision,
+  () => {
+    // The watch above reloads the overview once the hidden books are saved.
+    if (!userSettingsStore.dashboardHiddenBooksSaving) void loadOverview();
   },
 );
 watch(

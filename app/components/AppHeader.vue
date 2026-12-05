@@ -9,10 +9,6 @@ import BookAddModal from '~/components/Books/BookAddModal.vue';
 const uiStore = useUiStore();
 const { canEditCatalog } = useAuth();
 
-const emit = defineEmits<{
-  (e: 'book-uploaded'): void;
-}>();
-
 function openAddBook() {
   uiStore.setAddBookModalVisible(true);
 }
@@ -92,10 +88,7 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
         <Icon name="lucide:settings" />
       </RouterLink>
     </div>
-    <BookAddModal
-      v-if="canEditCatalog"
-      @book-uploaded="emit('book-uploaded')"
-    />
+    <BookAddModal v-if="canEditCatalog" />
 
     <!-- Mobile: Search button at bottom right of screen -->
     <button

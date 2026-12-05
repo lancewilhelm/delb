@@ -8,6 +8,7 @@ import { useHead } from '~/composables/useHead';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
 import { useAuth } from '~/composables/useAuth';
+import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -29,6 +30,7 @@ useHead({
 });
 
 const uiStore = useUiStore();
+const addedBooks = useAddedBooksStore();
 const { canEditCatalog } = useAuth();
 const selectionStore = useBookSelectionStore();
 const booksFiltersStore = useBooksIndexFiltersStore();
@@ -503,9 +505,8 @@ const bookshelfView = ref<{
   canLeave: () => boolean;
   refreshCatalog: () => Promise<void>;
 } | null>(null);
-function onBookUploaded() {
-  refreshBooksGrid();
-}
+// Books from the Add book dialog belong in the list right away.
+watch(() => addedBooks.revision, refreshBooksGrid);
 function setBookshelfActive(active: boolean, nextMode?: 'grid' | 'list') {
   if (
     !active &&
@@ -550,7 +551,7 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col w-full h-full overflow-hidden">
-    <AppHeader class="w-full" @book-uploaded="onBookUploaded" />
+    <AppHeader class="w-full" />
 
     <div class="flex w-full h-full overflow-hidden">
       <!-- Sidebar intentionally removed from index page in favor of filter dropdown next to Sort -->

@@ -22,6 +22,8 @@ The [Add book modal](../../app/components/Books/BookAddModal.vue) is available t
 
 Each creation handler requires the Editor or Admin role, and the final database write rechecks it. Every new book goes into the library.
 
+After each upload or metadata import succeeds, the dialog reports the book to the [added books store](../../app/stores/addedBooks.ts). The store increases a revision number that the dashboard and the Books page watch in order to reload their lists, and it sets the notice that [BooksAddedToast.vue](../../app/components/Books/BooksAddedToast.vue) shows from `app.vue`. Manual entry opens the blank editor instead and does not use the store.
+
 ### Upload coordination
 
 ```mermaid
