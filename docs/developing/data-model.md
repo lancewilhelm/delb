@@ -43,6 +43,7 @@ The pre-1.0 migration `0022_single_library`, now folded into the `0000_initial.s
 | `user_book_rationale`        | One private plain-text TBR rationale per reader/book, retained independently of status |
 | `user_book_reviews`          | One private review per reader/book, with a spoiler flag                                |
 | `book_notes`                 | Private notes per reader/book; a book can have several                                 |
+| `book_quotes`                | Private saved quotes per reader/book, each with an optional location                   |
 | `personal_shelves`           | Lightweight private named book lists owned by a reader (`personal_shelf_books`)        |
 
 Visual bookshelf arrangements for the library (`scope_kind = 'library'`, `scope_id = 'main'`) and personal shelves (`scope_kind = 'personal'`) are stored on demand in one unified `bookshelf_layouts` table (`scope_kind`, `scope_id`, `revision`, `layout`), and decorative images live in `shelf_picture_assets` keyed by the same scope. Physical spine dimensions (`book_shelf_dimensions`) stay shared on the book entry.

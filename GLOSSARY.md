@@ -119,3 +119,6 @@ A user's choice of visible book fields and their order for a particular book vie
 
 **Database backup**:
 A verified copy of Delb's SQLite database that Delb takes on a schedule or on demand. It holds the catalog, accounts, settings, and reading data, but not book files or covers. Back up the managed library separately.
+
+**Quote**:
+A passage that a reader saves from a book, with an optional location such as a page or chapter. A book can have several Quotes per reader, and only that reader can see them.
