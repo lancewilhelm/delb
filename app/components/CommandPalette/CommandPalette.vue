@@ -103,7 +103,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyDown));
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
-      class="flex flex-col backdrop-blur-lg bg-(--bg-color)/80 w-150 h-150 m-4 rounded-lg shadow-lg font-mono command-palette border border-(--contrast-border-color)"
+      class="flex flex-col overflow-hidden backdrop-blur-lg bg-(--bg-color)/80 w-150 h-150 m-4 rounded-lg shadow-lg font-mono command-palette border border-(--contrast-border-color)"
       @keydown="handleDialogKeydown"
       @click.stop
     >
