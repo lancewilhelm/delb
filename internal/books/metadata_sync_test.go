@@ -219,7 +219,7 @@ func TestMetadataSyncDistinguishesFormatsAndNoFiles(t *testing.T) {
 
 	// 2. Unsupported format (MOBI)
 	unsupportedID := owner.book("Legacy Formats")
-	mobiBytes := buildTestMOBI6(t, "Legacy Formats", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
+	mobiBytes := testfixture.BuildMOBI6("Legacy Formats", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
 	pdfBytes := testfixture.ClassicPDF("/Title (Stale PDF Title)", "", "")
 	owner.attachFile(unsupportedID, "book.mobi", mobiBytes)
 

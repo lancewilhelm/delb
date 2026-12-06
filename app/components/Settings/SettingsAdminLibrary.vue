@@ -2,6 +2,10 @@
 import BookMergeModal from '~/components/Books/BookMergeModal.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { $fetch } from '~/utils/apiFetch';
+import {
+  formatBulkConversionSummary,
+  type BulkConversionSummary,
+} from '~/utils/bulkConversionSummary';
 import { ref } from 'vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 // Admin Library Management (Calibre migration)
@@ -195,6 +199,36 @@ function finishMerge(payload: { mergedBookIds: string[] }) {
 const metadataSyncBusy = ref(false);
 const metadataSyncMessage = ref<string | null>(null);
 const metadataSyncError = ref<string | null>(null);
+
+const conversionBusy = ref(false);
+const conversionMessage = ref('');
+const conversionError = ref('');
+
+async function runBulkConversion() {
+  if (conversionBusy.value) return;
+  conversionBusy.value = true;
+  conversionMessage.value = '';
+  conversionError.value = '';
+  try {
+    const res = await $fetch<OperationResponse<BulkConversionSummary>>(
+      '/api/settings/admin/convert-epub',
+      { method: 'POST', body: {} },
+    );
+    const result = readOperationResponse(
+      res,
+      'Failed to queue EPUB conversions',
+    );
+    if ('error' in result) {
+      conversionError.value = result.error;
+      return;
+    }
+    conversionMessage.value = formatBulkConversionSummary(result.data);
+  } catch (err) {
+    conversionError.value = operationErrorMessage(err);
+  } finally {
+    conversionBusy.value = false;
+  }
+}
 
 function metadataOutOfSyncCount(check: HealthCheckResult): number {
   if (check.id !== 'epub.metadata-out-of-sync') return 0;
@@ -476,6 +510,42 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
                   role="alert"
                 >
                   {{ metadataSyncError }}
+                </span>
+              </div>
+
+              <div
+                v-if="
+                  r.id === 'books.convertible-without-epub' &&
+                  (r.status === 'warn' || conversionMessage || conversionError)
+                "
+                class="mt-3 flex flex-wrap items-center gap-3"
+              >
+                <button
+                  v-if="r.status === 'warn'"
+                  type="button"
+                  class="px-3 py-1.5 text-sm bg-(--sub-color)/15 disabled:opacity-50"
+                  :disabled="conversionBusy"
+                  @click="runBulkConversion"
+                >
+                  {{
+                    conversionBusy
+                      ? 'Queueing conversions…'
+                      : 'Convert MOBI/AZW3 to EPUB'
+                  }}
+                </button>
+                <span
+                  v-if="conversionMessage"
+                  class="text-xs opacity-90"
+                  role="status"
+                >
+                  {{ conversionMessage }}
+                </span>
+                <span
+                  v-if="conversionError"
+                  class="text-xs text-(--contrast-error-color)"
+                  role="alert"
+                >
+                  {{ conversionError }}
                 </span>
               </div>
 

@@ -8,7 +8,7 @@ Health checks report findings only. They do not automatically repair or delete r
 
 | Mode    | Checks                                                                                                                                                              |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quick` | Empty titles and duplicate identifiers                                                                                                                              |
+| `quick` | Empty titles, duplicate identifiers, and books with a MOBI or AZW3 file and no EPUB                                                                                 |
 | `deep`  | Quick checks plus bounded fuzzy title and author comparisons, file existence, cover-path existence, missing thumbnail checks, and EPUB and PDF metadata sync checks |
 
 Each result includes an ID, name, status (`ok`, `warn`, or `error`), message, and optional remediation guidance, metadata, and sample rows (`sample`).
@@ -34,6 +34,14 @@ A book entry without an attached file is a valid catalog entry for a physical or
 When you edit an affected book, **Files and copies** shows the metadata status of each EPUB and PDF. Expand **Catalog vs. File** to see which fields differ, then select **Sync metadata to file** or **Sync metadata to files** to write the catalog values. Select **Check metadata** to compare matching files again, or **Retry** if an update failed.
 
 Back up the database and managed library together before performing manual repairs. Follow [storage recovery](storage-recovery.md) whenever retained operation journals are involved.
+
+## Convert MOBI and AZW3 files
+
+1. Open **Settings → Admin → Library** and run quick or deep checks.
+2. Under **MOBI or AZW3 books without an EPUB**, select **Convert MOBI/AZW3 to EPUB**. Delb reports how many books it queued and how many already had a conversion queued or running.
+3. After conversion finishes, run the checks again to see which books still lack an EPUB. On a book's page, open **Files and copies** to check its conversion status or retry a failed conversion.
+
+Delb keeps the original MOBI and AZW3 files and skips books that already have an EPUB. The check uses catalog file formats. Encrypted, damaged, or missing source files can still fail during conversion.
 
 ## Review and merge duplicates
 

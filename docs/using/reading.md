@@ -30,6 +30,8 @@ Editors and Admins can convert an unencrypted MOBI or AZW3 file into an EPUB dir
 
 Conversion runs in the background and continues even if you leave the book page. Returning to the book page shows whether the conversion is queued, running, ready, or failed, with a **Retry** button after a failure. Conversion leaves the original MOBI or AZW3 file unchanged and attaches the new EPUB to the same book entry.
 
+To convert several books, open **Books → Select**, pick the books, and choose **Actions → Convert to EPUB**. Delb shows how many conversions it queued and how many books it skipped. Bulk conversion prefers AZW3 when both formats are present, keeps the source files, and skips books that already have an EPUB. Open **Files and copies** on an individual book to see its conversion status. Admins and the Owner can also [queue eligible books across the library](../hosting/health-checks.md#convert-mobi-and-azw3-files).
+
 DRM-protected MOBI and AZW3 files cannot be converted and show a clear error message. When conversion replaces an existing EPUB, Delb keeps the existing file until the new EPUB is ready and then clears exact saved reading positions for all readers of that book while preserving reading status and progress history. If a conversion fails, the existing EPUB and saved reading positions stay intact.
 
 ### Keep file metadata in sync with the catalog
