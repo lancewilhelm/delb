@@ -107,128 +107,140 @@ onMounted(loadLinks);
 <template>
   <ModalWindow
     :open="true"
+    :padded="false"
     aria-labelledby="temporary-link-title"
     @close="emit('close')"
   >
-    <section class="flex flex-col gap-4 w-[min(28rem,calc(100vw-4rem))]">
-      <div class="flex flex-col gap-1">
-        <h2 id="temporary-link-title" class="text-lg font-semibold">
-          Temporary link
-        </h2>
-        <p class="text-sm opacity-75">
-          Anyone with the link can view, read, and download this book until it
-          expires, even without an account. They cannot change anything.
-        </p>
-      </div>
-
-      <form class="flex flex-wrap items-end gap-2" @submit.prevent="createLink">
-        <label class="flex flex-col gap-1 text-sm grow">
-          Expires after
-          <select
-            v-model.number="expiresInMinutes"
-            aria-label="Link expiry"
-            :disabled="creating"
-            class="px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-          >
-            <option
-              v-for="option in EXPIRY_OPTIONS"
-              :key="option.minutes"
-              :value="option.minutes"
-            >
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <button
-          type="submit"
-          aria-label="Create temporary link"
-          :disabled="creating"
-          class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) font-semibold disabled:opacity-50"
-        >
-          {{ creating ? 'Creating…' : 'Create link' }}
-        </button>
-      </form>
-
-      <div v-if="created" class="flex flex-col gap-1">
-        <div class="flex gap-2">
-          <input
-            ref="createdInputRef"
-            type="text"
-            readonly
-            :value="created.url"
-            aria-label="Temporary link"
-            class="min-w-0 grow px-2 py-1.5 text-xs font-mono rounded border border-(--contrast-border-color) bg-(--sub-alt-color) text-(--contrast-text-color)"
-            @focus="($event.target as HTMLInputElement).select()"
-          />
-          <button
-            type="button"
-            aria-label="Copy temporary link"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-(--contrast-border-color) text-sm hover:bg-(--sub-color)/15"
-            @click="copyCreated"
-          >
-            <Icon
-              :name="copied ? 'lucide:check' : 'lucide:copy'"
-              aria-hidden="true"
-            />
-            {{ copied ? 'Copied' : 'Copy' }}
-          </button>
+    <section class="w-[min(28rem,calc(100vw-2rem))]">
+      <div class="ui-dialog-head">
+        <div class="min-w-0 flex-1">
+          <h2 id="temporary-link-title" class="ui-dialog-title">
+            Temporary link
+          </h2>
+          <p class="ui-dialog-body">
+            Anyone with the link can view, read, and download this book until it
+            expires, even without an account. They cannot change anything.
+          </p>
         </div>
-        <p class="text-xs opacity-75" role="status">
-          {{ copied ? 'Link copied. ' : '' }}Expires
-          {{ expiryLabel(created.expiresAt) }}. This is the only time Delb shows
-          the full link.
-        </p>
-      </div>
-
-      <p
-        v-if="error"
-        role="alert"
-        class="text-sm text-(--contrast-error-color)"
-      >
-        {{ error }}
-      </p>
-
-      <div class="flex flex-col gap-2">
-        <p id="live-links-label" class="text-sm font-semibold">Live links</p>
-        <p v-if="!links.length" class="text-sm opacity-70">
-          No live links for this book.
-        </p>
-        <ul
-          v-else
-          class="live-links flex flex-col divide-y divide-(--contrast-border-color)/40"
-          aria-labelledby="live-links-label"
-        >
-          <li
-            v-for="link in links"
-            :key="link.id"
-            class="flex items-center justify-between gap-3 py-2"
-          >
-            <span class="flex flex-col text-sm min-w-0">
-              <span>Expires {{ expiryLabel(link.expiresAt) }}</span>
-              <span class="text-xs opacity-70">
-                {{
-                  link.createdByYou
-                    ? 'Created by you'
-                    : `Created by ${link.createdByName}`
-                }}
-              </span>
-            </span>
-            <button
-              type="button"
-              aria-label="Revoke link"
-              class="px-2.5 py-1 rounded-md border border-(--contrast-border-color) text-sm hover:bg-(--sub-color)/15"
-              @click="revoke(link)"
-            >
-              Revoke
-            </button>
-          </li>
-        </ul>
-      </div>
-
-      <div class="flex justify-end">
         <button
           type="button"
-          class="px-3 py-2 rounded-md"
+          class="ui-btn ui-btn--quiet ui-btn--sm"
+          aria-label="Close"
+          @click="emit('close')"
+        >
+          <Icon name="lucide:x" />
+        </button>
+      </div>
+
+      <div class="px-5 pb-4 flex flex-col gap-4">
+        <form
+          class="flex flex-wrap items-end gap-2"
+          @submit.prevent="createLink"
+        >
+          <label class="flex flex-col gap-1 text-sm grow">
+            Expires after
+            <select
+              v-model.number="expiresInMinutes"
+              aria-label="Link expiry"
+              :disabled="creating"
+              class="ui-select"
+            >
+              <option
+                v-for="option in EXPIRY_OPTIONS"
+                :key="option.minutes"
+                :value="option.minutes"
+              >
+                {{ option.label }}
+              </option>
+            </select>
+          </label>
+          <button
+            type="submit"
+            aria-label="Create temporary link"
+            :disabled="creating"
+            class="ui-btn ui-btn--primary"
+          >
+            {{ creating ? 'Creating…' : 'Create link' }}
+          </button>
+        </form>
+
+        <div v-if="created" class="flex flex-col gap-1.5">
+          <div class="flex gap-2">
+            <input
+              ref="createdInputRef"
+              type="text"
+              readonly
+              :value="created.url"
+              aria-label="Temporary link"
+              class="ui-input min-w-0 grow text-xs font-mono"
+              @focus="($event.target as HTMLInputElement).select()"
+            />
+            <button
+              type="button"
+              aria-label="Copy temporary link"
+              class="ui-btn ui-btn--secondary"
+              @click="copyCreated"
+            >
+              <Icon
+                :name="copied ? 'lucide:check' : 'lucide:copy'"
+                aria-hidden="true"
+              />
+              {{ copied ? 'Copied' : 'Copy' }}
+            </button>
+          </div>
+          <p class="text-xs text-(--ui-muted)" role="status">
+            {{ copied ? 'Link copied. ' : '' }}Expires
+            {{ expiryLabel(created.expiresAt) }}. This is the only time Delb
+            shows the full link.
+          </p>
+        </div>
+
+        <p v-if="error" role="alert" class="text-sm text-(--ui-error-ink)">
+          {{ error }}
+        </p>
+
+        <div class="flex flex-col gap-2">
+          <p id="live-links-label" class="text-sm font-semibold">Live links</p>
+          <p v-if="!links.length" class="text-sm text-(--ui-muted)">
+            No live links for this book.
+          </p>
+          <ul
+            v-else
+            class="live-links flex flex-col divide-y divide-(--ui-rule)"
+            aria-labelledby="live-links-label"
+          >
+            <li
+              v-for="link in links"
+              :key="link.id"
+              class="flex items-center justify-between gap-3 py-2"
+            >
+              <span class="flex flex-col text-sm min-w-0">
+                <span>Expires {{ expiryLabel(link.expiresAt) }}</span>
+                <span class="text-xs text-(--ui-muted)">
+                  {{
+                    link.createdByYou
+                      ? 'Created by you'
+                      : `Created by ${link.createdByName}`
+                  }}
+                </span>
+              </span>
+              <button
+                type="button"
+                aria-label="Revoke link"
+                class="ui-btn ui-btn--secondary ui-btn--sm"
+                @click="revoke(link)"
+              >
+                Revoke
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="ui-dialog-foot">
+        <button
+          type="button"
+          class="ui-btn ui-btn--primary"
           @click="emit('close')"
         >
           Done

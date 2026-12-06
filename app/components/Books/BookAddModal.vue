@@ -7,6 +7,7 @@ import { navigateTo } from '~/utils/navigation';
 import { computed, ref, watch } from 'vue';
 import BookMetadataSearchModal from '~/components/BookMetadataSearchModal.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
+import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { buildBookCoverUrl } from '~/utils/covers';
 import BookCover from '~/components/BookCover.vue';
 import type {
@@ -1220,39 +1221,22 @@ function startManualEntry() {
           </div>
         </div>
 
-        <label class="flex items-center gap-2 text-sm select-none">
-          <input
-            v-model="keepOpen"
-            type="checkbox"
-            class="peer sr-only"
-            :disabled="creating"
-          />
-          <span
-            class="h-5 w-5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer"
-            :class="
-              keepOpen ? 'peer-checked:bg-(--sub-color) cursor-default!' : ''
-            "
-          ></span>
-          <span>Keep open and refocus after each add</span>
-        </label>
+        <UiCheckbox
+          v-model="keepOpen"
+          :disabled="creating"
+          label="Keep open and refocus after each add"
+        />
 
-        <label class="flex items-center gap-2 text-sm select-none">
-          <input
-            v-model="markPhysicalCopy"
-            type="checkbox"
-            class="peer sr-only"
-            :disabled="creating"
-          />
-          <span
-            class="h-5 w-5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--sub-color) cursor-pointer"
-          ></span>
-          <span>Mark as a physical copy</span>
-        </label>
+        <UiCheckbox
+          v-model="markPhysicalCopy"
+          :disabled="creating"
+          label="Mark as a physical copy"
+        />
 
         <div class="flex gap-2">
           <button
             type="button"
-            class="flex-1 border border-(--contrast-border-color) p-2 rounded-md bg-(--main-color)/20 hover:bg-(--main-color)/30 transition"
+            class="ui-btn ui-btn--primary flex-1"
             :disabled="actionDisabled"
             @click="createFromMetadata"
           >
@@ -1262,7 +1246,7 @@ function startManualEntry() {
 
           <button
             type="button"
-            class="flex-1 border border-(--contrast-border-color) p-2 rounded-md bg-(--sub-color)/15 hover:bg-(--sub-color)/25 transition"
+            class="ui-btn ui-btn--secondary flex-1"
             :disabled="busy"
             @click="metadataSearchOpen = true"
           >

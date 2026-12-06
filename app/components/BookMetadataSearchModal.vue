@@ -415,12 +415,12 @@ function getThumbnail(item: GoogleBookItem): string {
           v-model="searchQuery"
           type="text"
           placeholder="Search by title, author, ISBN..."
-          class="flex-1 px-3 py-2 border border-(--contrast-border-color) rounded-md bg-(--bg-color) text-(--contrast-text-color) focus:outline-none focus:border-(--main-color)"
+          class="ui-input flex-1"
           @keydown="handleKeydown"
         />
         <button
           type="button"
-          class="px-4 py-2 bg-(--main-color) text-(--contrast-inverse-color) rounded-md hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
+          class="ui-btn ui-btn--primary"
           :disabled="searching"
           @click="performSearch"
         >

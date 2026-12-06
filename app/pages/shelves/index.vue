@@ -113,33 +113,60 @@ onMounted(load);
         :art-style="cardArt"
       />
     </main>
-    <ModalWindow :open="creating" @close="creating = false"
-      ><form
-        class="flex flex-col gap-3 w-80 max-w-full"
-        @submit.prevent="create"
-      >
-        <h2 class="text-xl font-semibold">Create Shelf</h2>
-        <label
-          >Name
-          <input
-            v-model="name"
-            maxlength="120"
-            required
-            autofocus
-            class="block w-full p-2 border rounded mt-1"
-        /></label>
-        <p v-if="error" role="alert">{{ error }}</p>
-        <div class="flex justify-end gap-3">
-          <button type="button" @click="creating = false">Cancel</button
-          ><button
-            type="submit"
-            class="px-3 py-2 border rounded"
-            :disabled="busy || !name.trim()"
+    <ModalWindow
+      :open="creating"
+      :padded="false"
+      aria-labelledby="create-shelf-title"
+      @close="creating = false"
+    >
+      <form class="w-[min(24rem,calc(100vw-2rem))]" @submit.prevent="create">
+        <div class="ui-dialog-head">
+          <h2 id="create-shelf-title" class="ui-dialog-title">Create Shelf</h2>
+          <button
+            type="button"
+            class="ui-btn ui-btn--quiet ui-btn--sm"
+            aria-label="Close"
+            :disabled="busy"
+            @click="creating = false"
           >
-            Create
+            <Icon name="lucide:x" />
           </button>
         </div>
-      </form></ModalWindow
-    >
+        <div class="px-5 pb-4 flex flex-col gap-2">
+          <label class="flex flex-col gap-1 text-sm">
+            Name
+            <input
+              v-model="name"
+              maxlength="120"
+              required
+              autofocus
+              placeholder="Shelf name"
+              class="ui-input"
+              :disabled="busy"
+            />
+          </label>
+          <p v-if="error" role="alert" class="text-sm text-(--ui-error-ink)">
+            {{ error }}
+          </p>
+        </div>
+        <div class="ui-dialog-foot">
+          <button
+            type="button"
+            class="ui-btn ui-btn--secondary"
+            :disabled="busy"
+            @click="creating = false"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="ui-btn ui-btn--primary"
+            :disabled="busy || !name.trim()"
+          >
+            {{ busy ? 'Creating…' : 'Create' }}
+          </button>
+        </div>
+      </form>
+    </ModalWindow>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { logger } from '~/utils/logger';
@@ -134,21 +135,7 @@ const targetUserId = computed({
     description="watch a local folder and auto-ingest supported book files"
   >
     <div class="space-y-4 w-full">
-      <label class="flex items-center gap-2 text-sm">
-        <input
-          v-model="enabled"
-          type="checkbox"
-          class="peer sr-only"
-          :disabled="!isAdmin"
-        />
-        <span
-          class="h-5 w-5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer"
-          :class="
-            !isAdmin ? 'peer-checked:bg-(--sub-color) cursor-default!' : ''
-          "
-        ></span>
-        <span class="font-semibold">enabled</span>
-      </label>
+      <UiCheckbox v-model="enabled" :disabled="!isAdmin" label="Enabled" />
 
       <div class="space-y-1">
         <div class="text-sm font-semibold">dropbox folder (relative)</div>

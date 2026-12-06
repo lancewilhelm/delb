@@ -39,7 +39,7 @@ import BooksBookReviewEditor from '~/components/Books/BookReviewEditor.vue';
 import BooksBookShareMenu from '~/components/Books/BookShareMenu.vue';
 import BookSendToKindle from '~/components/Books/BookSendToKindle.vue';
 import BooksTbrRationaleEditor from '~/components/Books/TbrRationaleEditor.vue';
-import ModalWindow from '~/components/ModalWindow.vue';
+import { openDeleteBookModal } from '~/composables/useBookQuickActions';
 import UiDateInput from '~/components/ui/UiDateInput.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 import {
@@ -468,9 +468,6 @@ async function setCopy(kind: 'physical' | 'audiobook', value: boolean) {
   }
 }
 
-const showDeleteConfirm = ref(false);
-const deleting = ref(false);
-
 const descriptionExpanded = ref(false);
 const descriptionContent = ref<HTMLElement | null>(null);
 const longDescription = ref(false);
@@ -745,8 +742,6 @@ function onDownloadClick() {
   toggleDownloadDropdown();
 }
 
-type DeleteBookMode = 'db_only' | 'everything';
-
 const userSettingsStore = useUserSettingsStore();
 const dashboardVisibilitySaving = ref(false);
 const dashboardVisibilityFailed = ref(false);
@@ -782,15 +777,6 @@ async function updateDashboardVisibility() {
     clearDashboardCache();
   }
 }
-
-// Default to the user's saved preference (falls back to `everything` per store defaults)
-const deleteMode = ref<DeleteBookMode>(
-  (userSettingsStore.activeSettings.bookDelete
-    ?.defaultMode as DeleteBookMode) ?? 'everything',
-);
-
-// “Remember my choice” toggle for this modal
-const rememberDeleteChoice = ref(false);
 
 const router = useRouter();
 const chosenView = ref<'book' | 'reading' | null>(null);
@@ -895,55 +881,20 @@ watch(
   },
 );
 
-async function deleteBook() {
-  if (!bookId.value || deleting.value) return;
-
-  deleting.value = true;
-  errorMessage.value = null;
-
-  try {
-    const url = new URL(
-      `/api/books/${encodeURIComponent(bookId.value)}`,
-      window.location.origin,
-    );
-
-    // Server-supported delete modes (query param: `mode`)
-    // - db_only:     DB rows only (no disk changes)
-    // - everything:  DB rows + delete the book folder under `library/`
-    url.searchParams.set('mode', deleteMode.value);
-
-    // Persist preference if requested
-    if (rememberDeleteChoice.value) {
-      await userSettingsStore.updateSettings({
-        bookDelete: {
-          ...userSettingsStore.activeSettings.bookDelete,
-          defaultMode: deleteMode.value,
-        },
-      });
-    }
-
-    const res = await fetch(url.toString(), {
-      method: 'DELETE',
-    });
-
-    if (!res.ok) {
-      throw new Error(`Delete failed (${res.status})`);
-    }
-
-    invalidateBookDetail(bookId.value);
-    clearDashboardCache();
-    showDeleteConfirm.value = false;
-    router.back();
-  } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to delete book';
-  } finally {
-    deleting.value = false;
-  }
+function openDeleteConfirm() {
+  if (!book.value) return;
+  const authors = (book.value.authors ?? [])
+    .map((a) => a.name)
+    .filter(Boolean)
+    .join(', ');
+  openDeleteBookModal({
+    bookId: book.value.id,
+    bookTitle: book.value.title,
+    bookAuthors: authors,
+    onDeleted: () => {
+      router.back();
+    },
+  });
 }
 
 let bookLoadGeneration = 0;
@@ -1284,6 +1235,7 @@ const { copy } = useClipboard();
               v-if="book.files?.length"
               :key="book.id"
               :book-id="book.id"
+              :book-title="book.title"
               :files="book.files"
             />
             <BooksBookShareMenu
@@ -1461,8 +1413,7 @@ const { copy } = useClipboard();
                 v-tooltip="'Delete book'"
                 class="bd-btn quiet small edition-delete"
                 type="button"
-                :disabled="deleting"
-                @click="showDeleteConfirm = true"
+                @click="openDeleteConfirm"
               >
                 <Icon name="lucide:trash-2" class="text-xl" /> Delete book
               </button>
@@ -1889,124 +1840,6 @@ const { copy } = useClipboard();
           </aside>
         </section>
         <BookEditor v-if="editing" :key="book.id" inline :book-id="book.id" />
-        <ModalWindow
-          :open="showDeleteConfirm"
-          @close="() => (showDeleteConfirm = false)"
-        >
-          <div class="flex flex-col gap-4 w-90 max-w-full">
-            <div class="text-lg font-semibold text-(--contrast-error-color)">
-              Delete book?
-            </div>
-
-            <div class="text-sm opacity-80">
-              Choose what to delete. This action cannot be undone.
-            </div>
-
-            <div class="text-sm">
-              <div class="opacity-70">Book</div>
-              <div class="font-medium">{{ book.title }}</div>
-              <div class="opacity-70">
-                {{
-                  (book.authors ?? [])
-                    .map((a) => a.name)
-                    .filter(Boolean)
-                    .join(', ')
-                }}
-              </div>
-            </div>
-
-            <div class="text-sm space-y-3">
-              <div class="font-semibold">Delete options</div>
-
-              <!-- Option 1: DB only -->
-              <label class="flex items-start gap-2 cursor-pointer">
-                <input
-                  v-model="deleteMode"
-                  type="radio"
-                  name="delete-mode"
-                  value="db_only"
-                  class="peer sr-only"
-                  :disabled="deleting"
-                />
-                <span
-                  class="h-4 w-4 mt-1 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                ></span>
-                <div class="min-w-0">
-                  <div class="font-medium">Database only</div>
-                  <div class="opacity-70 text-xs">
-                    Deletes the database record(s) only. The library folder and
-                    files remain on disk.
-                  </div>
-                </div>
-              </label>
-
-              <!-- Option 2: Everything -->
-              <label class="flex items-start gap-2 cursor-pointer">
-                <input
-                  v-model="deleteMode"
-                  type="radio"
-                  name="delete-mode"
-                  value="everything"
-                  class="peer sr-only"
-                  :disabled="deleting"
-                />
-                <span
-                  class="h-4 w-4 mt-1 border border-(--error-color) rounded transition peer-checked:bg-(--error-color) cursor-pointer shrink-0"
-                ></span>
-                <div class="min-w-0">
-                  <div class="font-medium text-(--contrast-error-color)">
-                    Everything (remove folder)
-                  </div>
-                  <div class="opacity-70 text-xs">
-                    Deletes the database record(s) and removes the book’s folder
-                    under <span class="font-mono">library/</span>.
-                  </div>
-                </div>
-              </label>
-
-              <!-- Remember choice -->
-              <label class="flex items-center gap-2 cursor-pointer pt-1">
-                <input
-                  v-model="rememberDeleteChoice"
-                  type="checkbox"
-                  class="peer sr-only"
-                  :disabled="deleting"
-                />
-                <span
-                  class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                ></span>
-                <span class="opacity-80 text-xs">Remember my selection</span>
-              </label>
-            </div>
-
-            <div class="flex gap-2 justify-end">
-              <button
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm"
-                type="button"
-                :disabled="deleting"
-                @click="showDeleteConfirm = false"
-              >
-                Cancel
-              </button>
-
-              <button
-                class="px-3 py-2 rounded-md bg-(--error-color) text-(--contrast-error-inverse-color) hover:opacity-90 text-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                type="button"
-                :disabled="deleting"
-                @click="deleteBook"
-              >
-                <span v-if="deleting">Deleting...</span>
-                <span v-else>
-                  {{
-                    deleteMode === 'db_only'
-                      ? 'Delete (DB only)'
-                      : 'Delete (Everything)'
-                  }}
-                </span>
-              </button>
-            </div>
-          </div>
-        </ModalWindow>
       </main>
 
       <div v-else class="text-sm opacity-80">No book loaded.</div>

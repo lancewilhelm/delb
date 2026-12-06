@@ -128,7 +128,9 @@ function mountBookDetail(opts: {
     '~/components/Books/TbrRationaleEditor.vue': stubModule(
       'tbr-rationale-editor',
     ),
-    '~/components/ModalWindow.vue': stubModule('modal-window'),
+    '~/composables/useBookQuickActions': {
+      openDeleteBookModal: () => {},
+    },
     '~/components/ui/UiDateInput.vue': stubModule('ui-date-input'),
     '~/components/ViewSelectorDropdown.vue': stubModule(
       'view-selector-dropdown',
