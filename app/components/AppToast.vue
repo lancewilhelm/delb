@@ -22,7 +22,7 @@ const emit = defineEmits<{
       v-if="toastKey !== null"
       :key="toastKey"
       role="status"
-      class="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[min(36rem,100%)] px-4 py-2.5 rounded-lg border border-(--contrast-border-color) bg-(--bg-color) text-(--contrast-text-color) shadow-lg"
+      class="ui-sheet pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[min(36rem,100%)] px-4 py-2.5"
       @mouseenter="emit('hold')"
       @mouseleave="emit('release')"
       @focusin="emit('hold')"

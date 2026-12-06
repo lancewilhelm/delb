@@ -131,7 +131,7 @@ onBeforeUnmount(clearCloseTimer);
   <UiDropdownMenu
     v-model:open="open"
     label="Share this book"
-    panel-class="absolute right-0 mt-1 w-64 bg-(--bg-color) border border-(--contrast-border-color) rounded-md shadow-lg z-150 overflow-hidden"
+    panel-class="ui-sheet ui-menu-panel absolute right-0 mt-1.5 w-64 z-150 overflow-hidden"
   >
     <template #trigger="{ toggle, panelId }">
       <button
@@ -150,14 +150,16 @@ onBeforeUnmount(clearCloseTimer);
       <span class="sr-only" aria-live="polite">{{ liveAnnouncement }}</span>
     </template>
 
-    <div class="px-3 py-2 border-b border-(--contrast-border-color)">
-      <div class="text-xs opacity-70">Share this book</div>
+    <div
+      class="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-(--ui-muted)"
+    >
+      Share this book
     </div>
 
-    <div class="divide-y divide-(--contrast-border-color)/25">
+    <div class="grid gap-0.5">
       <div>
         <button
-          class="w-full px-3 py-2.5 text-left justify-start gap-3 transition rounded-none flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+          class="ui-menu-item items-start py-2"
           role="menuitem"
           type="button"
           @click="copyBookLink"
@@ -197,7 +199,7 @@ onBeforeUnmount(clearCloseTimer);
       </div>
 
       <button
-        class="w-full px-3 py-2.5 text-left justify-start gap-3 transition rounded-none flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+        class="ui-menu-item items-start py-2"
         role="menuitem"
         type="button"
         @click="openTemporaryLinks"
@@ -218,7 +220,7 @@ onBeforeUnmount(clearCloseTimer);
       </button>
 
       <button
-        class="w-full px-3 py-2.5 text-left justify-start gap-3 transition rounded-none flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+        class="ui-menu-item items-start py-2"
         role="menuitem"
         type="button"
         @click="openStatusCard"
@@ -239,7 +241,7 @@ onBeforeUnmount(clearCloseTimer);
       </button>
 
       <button
-        class="w-full px-3 py-2.5 text-left justify-start gap-3 transition rounded-none flex items-start hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-90 hover:opacity-100"
+        class="ui-menu-item items-start py-2"
         role="menuitem"
         type="button"
         @click="openMiniCover"

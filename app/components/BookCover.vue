@@ -395,7 +395,7 @@ const menuItems = computed(() => rootMenuItems.value);
     <Teleport v-if="isMenuOpen" to="body">
       <div
         ref="menuEl"
-        class="fixed z-50 min-w-40 overflow-hidden rounded-md border bg-(--bg-color) text-(--contrast-text-color) shadow-lg"
+        class="ui-sheet ui-menu-panel fixed z-50 min-w-44 overflow-hidden"
         :style="{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }"
         role="menu"
         @contextmenu.prevent
@@ -410,12 +410,7 @@ const menuItems = computed(() => rootMenuItems.value);
           :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
           :aria-checked="item.checked"
           :tabindex="item.disabled || actionPending ? -1 : 0"
-          class="w-full px-3 py-2 text-left text-sm select-none"
-          :class="
-            item.disabled || actionPending
-              ? 'opacity-50 cursor-not-allowed'
-              : 'hover:bg-black/6 cursor-pointer'
-          "
+          class="ui-menu-item select-none"
           :aria-disabled="item.disabled || actionPending ? 'true' : 'false'"
           @click="
             onMenuItemClick(item, $event.currentTarget as HTMLElement | null)
@@ -428,7 +423,7 @@ const menuItems = computed(() => rootMenuItems.value);
             )
           "
         >
-          <span class="flex items-center justify-between gap-2">
+          <span class="flex w-full items-center justify-between gap-2">
             <span>{{ labelForItem(item) }}</span>
             <Icon
               v-if="'children' in item"
@@ -456,7 +451,7 @@ const menuItems = computed(() => rootMenuItems.value);
       <div
         v-if="submenu"
         ref="submenuEl"
-        class="fixed z-50 min-w-40 overflow-hidden rounded-md border bg-(--bg-color) text-(--contrast-text-color) shadow-lg"
+        class="ui-sheet ui-menu-panel fixed z-50 min-w-44 overflow-hidden"
         :style="{ left: `${submenu.pos.x}px`, top: `${submenu.pos.y}px` }"
         role="menu"
         @contextmenu.prevent
@@ -467,17 +462,12 @@ const menuItems = computed(() => rootMenuItems.value);
           :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
           :aria-checked="item.checked"
           :tabindex="item.disabled || actionPending ? -1 : 0"
-          class="w-full px-3 py-2 text-left text-sm select-none"
-          :class="
-            item.disabled || actionPending
-              ? 'opacity-50 cursor-not-allowed'
-              : 'hover:bg-black/6 cursor-pointer'
-          "
+          class="ui-menu-item select-none"
           :aria-disabled="item.disabled || actionPending ? 'true' : 'false'"
           @click="onMenuItemClick(item, null)"
           @keydown="onSubmenuItemKeydown($event, item)"
         >
-          <span class="flex items-center justify-between gap-2">
+          <span class="flex w-full items-center justify-between gap-2">
             <span>{{ labelForItem(item) }}</span>
             <Icon v-if="item.checked" name="lucide:check" aria-hidden="true" />
           </span>

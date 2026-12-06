@@ -24,10 +24,9 @@ const props = withDefaults(
     ariaLabelledby: undefined,
     placeholder: undefined,
     disabled: false,
-    inputClass:
-      'w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)',
+    inputClass: 'ui-input',
     listboxClass:
-      'absolute z-50 mt-1 w-full max-h-56 overflow-y-auto rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg',
+      'ui-sheet ui-menu-panel absolute z-50 mt-1.5 w-full max-h-56 overflow-y-auto',
     preventEnterSubmit: false,
   },
 );
@@ -157,12 +156,8 @@ function onKeydown(event: KeyboardEvent) {
         :key="option.id"
         role="option"
         :aria-selected="index === highlightedIndex"
-        class="w-full px-3 py-2 text-left text-sm cursor-pointer"
-        :class="
-          index === highlightedIndex
-            ? 'bg-(--sub-color)/20'
-            : 'hover:bg-(--sub-color)/10'
-        "
+        class="ui-menu-item"
+        :class="index === highlightedIndex ? 'is-active' : ''"
         @pointerenter="highlightedIndex = index"
         @pointerdown.prevent="selectOption(option)"
       >

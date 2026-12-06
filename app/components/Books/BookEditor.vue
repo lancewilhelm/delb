@@ -2541,39 +2541,36 @@ watch(
 
     <ModalWindow
       :open="leaveConfirmOpen"
+      :padded="false"
       role="alertdialog"
       aria-labelledby="book-editor-leave-title"
       aria-describedby="book-editor-leave-message"
       @close="cancelLeaveConfirm"
     >
-      <div v-if="leavePrompt" class="flex flex-col gap-4 max-w-md w-full">
-        <div class="flex items-start gap-3">
-          <Icon
-            name="lucide:triangle-alert"
-            class="text-xl text-(--contrast-error-color) shrink-0 mt-0.5"
-            aria-hidden="true"
-          />
-          <div class="flex flex-col gap-1 min-w-0">
-            <h2
-              id="book-editor-leave-title"
-              class="text-base font-semibold text-(--contrast-main-color)"
-            >
+      <div v-if="leavePrompt" class="w-[min(28rem,calc(100vw-2rem))]">
+        <div class="ui-dialog-head">
+          <div class="flex items-start gap-3 min-w-0">
+            <div class="ui-dialog-glyph" aria-hidden="true">
+              <Icon name="lucide:triangle-alert" class="text-lg" />
+            </div>
+            <h2 id="book-editor-leave-title" class="ui-dialog-title pt-0.5">
               {{ leavePrompt.title }}
             </h2>
-            <p
-              id="book-editor-leave-message"
-              class="text-sm text-(--contrast-text-color) opacity-85"
-            >
-              {{ leavePrompt.message }}
-            </p>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+        <p
+          id="book-editor-leave-message"
+          class="ui-dialog-body sm:pl-[4.25rem]"
+        >
+          {{ leavePrompt.message }}
+        </p>
+
+        <div class="ui-dialog-foot flex-wrap">
           <button
             ref="leaveStayButton"
             type="button"
-            class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            class="ui-btn ui-btn--secondary"
             :disabled="leaveConfirmSaving"
             @click="cancelLeaveConfirm"
           >
@@ -2582,7 +2579,7 @@ watch(
 
           <button
             type="button"
-            class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--error-color)/10 text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            class="ui-btn ui-btn--danger"
             :disabled="leaveConfirmSaving"
             @click="discardAndLeave"
           >
@@ -2592,7 +2589,7 @@ watch(
           <button
             v-if="leavePrompt.canSaveAndLeave"
             type="button"
-            class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90 text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            class="ui-btn ui-btn--primary"
             :disabled="leaveConfirmSaving || saveDisabled"
             @click="saveAndLeave"
           >

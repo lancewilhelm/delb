@@ -40,7 +40,7 @@ function selectBooksSort(
 <template>
   <UiDropdownMenu
     label="Sort books"
-    panel-class="absolute right-0 mt-1 w-48 border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50 overflow-hidden"
+    panel-class="ui-sheet ui-menu-panel absolute right-0 mt-1.5 w-48 z-50 overflow-hidden"
   >
     <template #trigger="{ open, toggle, panelId }">
       <button
@@ -63,8 +63,10 @@ function selectBooksSort(
     </template>
 
     <template #default="{ close }">
-      <div class="px-2 py-1 border-b border-(--contrast-border-color)">
-        <div class="text-xs opacity-70">Sort</div>
+      <div
+        class="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-(--ui-muted)"
+      >
+        Sort
       </div>
 
       <div>
@@ -72,12 +74,8 @@ function selectBooksSort(
           v-for="o in booksSortOptions"
           :key="o.id"
           type="button"
-          class="w-full px-3 py-2 text-left flex justify-between gap-3 rounded-none"
-          :class="
-            uiStore.booksSortKey === o.id
-              ? 'bg-(--sub-color)/20'
-              : 'hover:bg-(--sub-color)/15'
-          "
+          class="ui-menu-item justify-between"
+          :class="uiStore.booksSortKey === o.id ? 'font-semibold' : ''"
           role="menuitem"
           @click="selectBooksSort(o.id, close)"
         >

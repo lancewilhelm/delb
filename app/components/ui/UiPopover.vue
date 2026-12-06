@@ -83,7 +83,7 @@ defineExpose({ open, close, toggle, panelRef });
       :aria-label="label"
       :class="[
         panelClass ||
-          `absolute ${align === 'left' ? 'left-0' : 'right-0'} mt-1 border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50`,
+          `ui-sheet absolute ${align === 'left' ? 'left-0' : 'right-0'} mt-1.5 z-50`,
       ]"
     >
       <slot :close="close" />
