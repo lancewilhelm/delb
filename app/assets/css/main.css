@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './ui.css';
 
 @layer components {
   .segmented-options {
@@ -242,9 +243,19 @@
     padding: 0.5em;
   }
 
-  input:focus,
-  textarea:focus {
+  input:focus:not(:focus-visible),
+  textarea:focus:not(:focus-visible) {
     outline: none;
+  }
+
+  :where(button, a, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--contrast-main-color);
+    outline-offset: 2px;
+  }
+
+  :where(input:not([type='range']), textarea):focus-visible {
+    outline: 2px solid var(--contrast-main-color);
+    outline-offset: 1px;
   }
 
   button {
