@@ -8,6 +8,7 @@ Delb has one shared library that the server owns. Server roles decide who can ch
 
 | Capability                                                      | `owner` | `admin` | `editor` | `reader` |
 | --------------------------------------------------------------- | ------- | ------- | -------- | -------- |
+| Export visible books                                            | Yes     | Yes     | Yes      | Yes      |
 | Read visible books and manage private reading data              | Yes     | Yes     | Yes      | Yes      |
 | Add books, edit metadata and tags, replace files, merge, delete | Yes     | Yes     | Yes      | No       |
 | Rearrange the library bookshelf (without tag rules)             | Yes     | Yes     | Yes      | No       |
@@ -56,12 +57,19 @@ The shared Bookshelf view layout is stored in `bookshelf_layouts` with `scope_ki
 | `POST /api/auth/admin/set-role`                | Change a non-owner account's role                                 |
 | `GET /api/settings/admin/users/{id}/tag-rules` | An account's `allowTags` and `blockTags` (Admin only)             |
 | `PUT /api/settings/admin/users/{id}/tag-rules` | Replace an account's rules with `allowTagIds` and `blockTagIds`   |
+| `POST /api/books/export`                       | Download visible ebook files or catalog data                      |
 | `POST /api/books/merge`                        | Merge visible catalog entries into a primary book                 |
 | `GET /api/library/bookshelf`                   | The visible library bookshelf, its revision, token, and `canEdit` |
 | `PUT /api/library/bookshelf`                   | Save the library bookshelf (Editors and Admins without tag rules) |
 | `/api/bookshelf-pictures/library/main`         | Library bookshelf pictures                                        |
 
 `PUT .../tag-rules` returns 400 when a tag appears in both lists or does not exist, 403 for non-admins, 404 for an unknown account, and 409 for rules on an `owner` or `admin` account.
+
+## Book exports
+
+`POST /api/books/export` requires a session and a trusted request origin. Every signed-in role can export its visible books. The request takes either `bookIds` or `allVisible: true`, and a `format` of `zip`, `csv`, or `json`. Delb omits hidden books even when the caller supplies their IDs. Status, rating, and progress come from the caller's own reading data.
+
+A ZIP contains managed ebook bytes and a `catalog.json` manifest that lists the exported filenames and any skipped files. Use `fileFormat` to limit the archive to `epub`, `pdf`, `mobi`, or `azw3`. The default is `all`. A ZIP request that exceeds 200 visible books or 512 MiB of ebook files returns 413. A request that has no visible books or no downloadable files for a ZIP returns 404.
 
 ## Book merges
 

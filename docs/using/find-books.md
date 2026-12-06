@@ -69,6 +69,16 @@ Editors, Admins, and the Owner can change the catalog:
 - Choose **Convert to EPUB** to queue background conversion for the selected books with a MOBI or AZW3 file and no EPUB. Delb prefers AZW3 when both formats are present, keeps the original files, and skips conversions that are already queued or running.
 - Choose **Delete selected** and check the count in the confirmation. Deleting removes the book entries, their files in the library, and everyone's reading history for those books. You cannot undo this action.
 
+## Export books
+
+Anyone signed in can export books that they can see. In **Books**, choose the grid or list view, select **Select**, and pick at least one book. Open **Actions > Export…**. Choose **Selected books** to export your selection or **All visible books** to export your entire visible catalog, regardless of the current filters.
+
+- **Ebook files (ZIP)** downloads managed ebook files and a `catalog.json` manifest that lists the exported filenames and any skipped files. Choose **All formats** or filter to EPUB, PDF, MOBI, or AZW3. Each ZIP can contain up to 200 books and 512 MiB of ebook files.
+- **Catalog spreadsheet (CSV)** downloads catalog fields for a spreadsheet.
+- **Catalog data (JSON)** downloads the same catalog fields as structured data.
+
+Exports respect your tag visibility rules and include only your own reading status, rating, and progress.
+
 ## Arrange your bookshelf
 
 Select **Bookshelf View** in the Books view switcher. The library has one shared bookshelf. Book filters dim nonmatching books without moving them.
