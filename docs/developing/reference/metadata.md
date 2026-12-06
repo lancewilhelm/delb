@@ -6,7 +6,11 @@ The book details route opens the shared editor in place with `?edit=1`. Existing
 
 `POST /api/books/:id/files` adds an absent format. `PUT /api/books/:id/files/:fileId` replaces the selected file with a file of the same format. Both require catalog edit access and one multipart file. Successful writes use the book storage lock and journal, assign a new file ID, and preserve the other formats and catalog metadata.
 
-On the book page, selecting **Edit** opens **Files and copies** with the per-book EPUB metadata sync status and controls. The editor loads that status from `GET /api/books/:id/metadata-sync` and refreshes it when a file is added, replaced, or converted.
+On the book page, selecting **Edit** opens **Files and copies** with the per-book EPUB and PDF metadata sync status and controls. The editor loads that status from `GET /api/books/:id/metadata-sync` and refreshes it when a file is added, replaced, or converted.
+
+Catalog saves, duplicate merges, and bulk edits queue the same book-level task. The bulk edit option keeps its existing `syncEpubMetadata` request field and applies to both formats. Manual sync uses `POST /api/books/:id/metadata-sync`.
+
+PDF updates append a revision with an Info dictionary, an XMP stream, and a catalog object that points to the stream. They preserve the original bytes, file ID, and saved reading positions. Delb rejects encrypted and digitally signed PDFs and keeps their bytes intact. File replacements use the storage journal, and the task records errors so that editors can retry. Other writable files on the same book can still sync if one file fails.
 
 ## Provider availability
 

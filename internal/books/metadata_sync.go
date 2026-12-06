@@ -1,6 +1,7 @@
 package books
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
+	"github.com/lancewilhelm/delb/internal/pdf"
 	"github.com/lancewilhelm/delb/internal/storage"
 )
 
@@ -33,6 +35,83 @@ const (
 
 	signedEPUBSyncError = "Signed EPUBs cannot be modified without invalidating their signatures."
 )
+
+// MetadataSyncFormatsSQL is used by book and health queries to select supported formats.
+const MetadataSyncFormatsSQL = "('epub', 'pdf')"
+
+type metadataFormat struct {
+	inspect func([]byte, epub.CatalogMetadata) ([]epub.MetadataFieldDiff, error)
+	rewrite func([]byte, epub.CatalogMetadata) ([]byte, error)
+}
+
+var metadataFormats = map[string]metadataFormat{
+	"epub": {
+		inspect: func(raw []byte, catalog epub.CatalogMetadata) ([]epub.MetadataFieldDiff, error) {
+			embedded, err := epub.InspectMetadata(raw, nil)
+			if err != nil {
+				return nil, err
+			}
+			return epub.DiffMetadata(catalog, embedded), nil
+		},
+		rewrite: func(raw []byte, catalog epub.CatalogMetadata) ([]byte, error) {
+			res, err := epub.SetMetadata(raw, catalog, epub.MetadataMutationOptions{RepairMimetype: true})
+			if err != nil {
+				return nil, err
+			}
+			return res.Data, nil
+		},
+	},
+	"pdf": {
+		inspect: pdf.DiffMetadata,
+		rewrite: func(raw []byte, catalog epub.CatalogMetadata) ([]byte, error) {
+			return pdf.SetMetadata(raw, catalog, time.Time{})
+		},
+	},
+}
+
+type metadataSyncFile struct {
+	id, format, relativePath string
+}
+
+func (s *Service) metadataSyncFiles(ctx context.Context, bookID string) ([]metadataSyncFile, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, format, relative_path
+		FROM book_files
+		WHERE book_id = ?
+		ORDER BY created_at ASC, id ASC
+	`, bookID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var files []metadataSyncFile
+	for rows.Next() {
+		var file metadataSyncFile
+		if err := rows.Scan(&file.id, &file.format, &file.relativePath); err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	return files, rows.Err()
+}
+
+func (s *Service) readMetadataSyncFile(f metadataSyncFile) (string, []byte, error) {
+	label := strings.ToUpper(strings.TrimSpace(f.format))
+	absPath, err := storage.ResolveUnderLibrary(s.libraryDir, f.relativePath)
+	if err != nil {
+		return "", nil, &userFacingTaskError{message: fmt.Sprintf("The %s file path is invalid.", label)}
+	}
+	raw, err := storage.ReadRegularFile(absPath, maxBookUploadBytes)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return "", nil, &userFacingTaskError{message: fmt.Sprintf("The %s file is missing from library storage.", label)}
+	case errors.Is(err, storage.ErrFileReadLimit):
+		return "", nil, &userFacingTaskError{message: fmt.Sprintf("The %s file exceeds the supported size limit.", label)}
+	case err != nil:
+		return "", nil, &userFacingTaskError{message: fmt.Sprintf("The %s file could not be read from disk.", label)}
+	}
+	return absPath, raw, nil
+}
 
 type BookFileMetadataSyncStatus struct {
 	FileID       string                   `json:"fileId"`
@@ -188,33 +267,8 @@ func (s *Service) InspectBookMetadataSync(ctx context.Context, bookID string) (B
 		return BookMetadataSyncStatus{}, err
 	}
 
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, format, relative_path
-		FROM book_files
-		WHERE book_id = ?
-		ORDER BY created_at ASC, id ASC
-	`, bookID)
+	bookFiles, err := s.metadataSyncFiles(ctx, bookID)
 	if err != nil {
-		return BookMetadataSyncStatus{}, err
-	}
-	type fileRow struct {
-		id           string
-		format       string
-		relativePath string
-	}
-	var bookFiles []fileRow
-	for rows.Next() {
-		var f fileRow
-		if err := rows.Scan(&f.id, &f.format, &f.relativePath); err != nil {
-			_ = rows.Close()
-			return BookMetadataSyncStatus{}, err
-		}
-		bookFiles = append(bookFiles, f)
-	}
-	if err := rows.Close(); err != nil {
-		return BookMetadataSyncStatus{}, err
-	}
-	if err := rows.Err(); err != nil {
 		return BookMetadataSyncStatus{}, err
 	}
 
@@ -229,13 +283,14 @@ func (s *Service) InspectBookMetadataSync(ctx context.Context, bookID string) (B
 		LatestTask: latestTask,
 	}
 
-	epubCount := 0
+	supportedCount := 0
 	outOfSyncCount := 0
 	unreadableCount := 0
 
 	for _, f := range bookFiles {
 		normFormat := strings.ToLower(strings.TrimSpace(f.format))
-		if normFormat != "epub" {
+		format, supported := metadataFormats[normFormat]
+		if !supported {
 			label := strings.ToUpper(normFormat)
 			if label == "" {
 				label = "this"
@@ -251,7 +306,7 @@ func (s *Service) InspectBookMetadataSync(ctx context.Context, bookID string) (B
 			continue
 		}
 
-		epubCount++
+		supportedCount++
 		entry := BookFileMetadataSyncStatus{
 			FileID:       f.id,
 			Format:       f.format,
@@ -259,44 +314,28 @@ func (s *Service) InspectBookMetadataSync(ctx context.Context, bookID string) (B
 			Diffs:        make([]epub.MetadataFieldDiff, 0),
 		}
 
-		absPath, rerr := storage.ResolveUnderLibrary(s.libraryDir, f.relativePath)
-		if rerr != nil {
+		_, raw, err := s.readMetadataSyncFile(f)
+		if err != nil {
 			unreadableCount++
 			entry.Status = FileMetadataStatusUnreadable
-			entry.Message = "The EPUB file path is invalid."
+			entry.Message = classifyFileTaskError(ctx, FileTaskKindSyncMetadata, err)
 			out.Files = append(out.Files, entry)
 			continue
 		}
-		raw, rerr := storage.ReadRegularFile(absPath, maxBookUploadBytes)
-		if rerr != nil {
+
+		diffs, err := format.inspect(raw, catalog)
+		if err != nil {
 			unreadableCount++
 			entry.Status = FileMetadataStatusUnreadable
-			if errors.Is(rerr, os.ErrNotExist) {
-				entry.Message = "The EPUB file is missing from library storage."
-			} else if errors.Is(rerr, storage.ErrFileReadLimit) {
-				entry.Message = "The EPUB file exceeds the supported size limit."
+			if normFormat == "pdf" && !errors.Is(err, pdf.ErrEncrypted) && !errors.Is(err, pdf.ErrSigned) {
+				entry.Message = "The PDF file could not be inspected because it is invalid, damaged, or uses an unsupported structure."
 			} else {
-				entry.Message = "The EPUB file could not be read from disk."
+				entry.Message = classifyFileTaskError(ctx, FileTaskKindSyncMetadata, err)
 			}
 			out.Files = append(out.Files, entry)
 			continue
 		}
 
-		embedded, ierr := epub.InspectMetadata(raw, nil)
-		if ierr != nil {
-			unreadableCount++
-			entry.Status = FileMetadataStatusUnreadable
-			var epubErr *epub.Error
-			if errors.As(ierr, &epubErr) && strings.TrimSpace(epubErr.Message) != "" {
-				entry.Message = epubErr.Message
-			} else {
-				entry.Message = "The EPUB file could not be inspected because it is invalid or damaged."
-			}
-			out.Files = append(out.Files, entry)
-			continue
-		}
-
-		diffs := epub.DiffMetadata(catalog, embedded)
 		entry.Diffs = diffs
 		if len(diffs) == 0 {
 			entry.Status = FileMetadataStatusInSync
@@ -310,7 +349,7 @@ func (s *Service) InspectBookMetadataSync(ctx context.Context, bookID string) (B
 	switch {
 	case len(bookFiles) == 0:
 		out.OverallStatus = MetadataSyncStatusNoFiles
-	case epubCount == 0:
+	case supportedCount == 0:
 		out.OverallStatus = MetadataSyncStatusUnsupportedOnly
 	case latestTask != nil && (latestTask.Status == FileTaskStatusQueued || latestTask.Status == FileTaskStatusRunning):
 		out.OverallStatus = MetadataSyncStatusPending
@@ -328,7 +367,7 @@ func (s *Service) InspectBookMetadataSync(ctx context.Context, bookID string) (B
 }
 
 // EnqueueMetadataSync queues a background sync_metadata task for bookID if the
-// book has at least one EPUB file. Repeated calls while a queued task exists
+// book has at least one supported file. Repeated calls while a queued task exists
 // coalesce onto that queued task; calls while a task is actively running queue
 // one follow-up task so concurrent edits are not dropped.
 func (s *Service) EnqueueMetadataSync(ctx context.Context, bookID, requestedBy string) (*BookFileTaskDTO, bool, error) {
@@ -346,15 +385,15 @@ func (s *Service) EnqueueMetadataSync(ctx context.Context, bookID, requestedBy s
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var hasEPUB bool
+	var hasSupportedFiles bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS(
-			SELECT 1 FROM book_files WHERE book_id = ? AND lower(format) = 'epub'
+			SELECT 1 FROM book_files WHERE book_id = ? AND lower(trim(format)) IN `+MetadataSyncFormatsSQL+`
 		)
-	`, bookID).Scan(&hasEPUB); err != nil {
+	`, bookID).Scan(&hasSupportedFiles); err != nil {
 		return nil, false, err
 	}
-	if !hasEPUB {
+	if !hasSupportedFiles {
 		return nil, false, nil
 	}
 
@@ -376,7 +415,6 @@ func (s *Service) EnqueueMetadataSync(ctx context.Context, bookID, requestedBy s
 
 	now := time.Now().UTC().Unix()
 	taskID := uuid.NewString()
-	targetFormat := "epub"
 	var reqByVal any
 	var reqByPtr *string
 	if trimmed := strings.TrimSpace(requestedBy); trimmed != "" {
@@ -389,8 +427,8 @@ func (s *Service) EnqueueMetadataSync(ctx context.Context, bookID, requestedBy s
 			id, book_id, kind, source_file_id, target_format,
 			replace_existing, status, error, requested_by,
 			created_at, started_at, finished_at, updated_at
-		) VALUES (?, ?, ?, NULL, ?, 0, ?, NULL, ?, ?, NULL, NULL, ?)
-	`, taskID, bookID, FileTaskKindSyncMetadata, targetFormat,
+		) VALUES (?, ?, ?, NULL, NULL, 0, ?, NULL, ?, ?, NULL, NULL, ?)
+	`, taskID, bookID, FileTaskKindSyncMetadata,
 		FileTaskStatusQueued, reqByVal, now, now); err != nil {
 		return nil, false, err
 	}
@@ -402,13 +440,11 @@ func (s *Service) EnqueueMetadataSync(ctx context.Context, bookID, requestedBy s
 	s.notifyFileTasks()
 
 	nowISO := formatUnixSecISO(now)
-	targetCopy := targetFormat
 	dto := BookFileTaskDTO{
 		ID:              taskID,
 		BookID:          bookID,
 		Kind:            FileTaskKindSyncMetadata,
 		SourceFileID:    nil,
-		TargetFormat:    &targetCopy,
 		ReplaceExisting: false,
 		Status:          FileTaskStatusQueued,
 		Error:           nil,
@@ -432,72 +468,56 @@ func (s *Service) executeSyncMetadataTask(ctx context.Context, task fileTaskReco
 	}
 
 	return storage.WithBookStorageLock(ctx, s.libraryDir, task.BookID, func() error {
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT id, relative_path
-			FROM book_files
-			WHERE book_id = ? AND lower(format) = 'epub'
-			ORDER BY created_at ASC, id ASC
-		`, task.BookID)
+		files, err := s.metadataSyncFiles(ctx, task.BookID)
 		if err != nil {
 			return err
 		}
-		type epubFile struct {
-			id           string
-			relativePath string
-		}
-		var epubFiles []epubFile
-		for rows.Next() {
-			var ef epubFile
-			if err := rows.Scan(&ef.id, &ef.relativePath); err != nil {
-				_ = rows.Close()
-				return err
+
+		var updates []storage.CoverUpdateFile
+		var failures []string
+		for _, f := range files {
+			normFormat := strings.ToLower(strings.TrimSpace(f.format))
+			format, supported := metadataFormats[normFormat]
+			if !supported {
+				continue
 			}
-			epubFiles = append(epubFiles, ef)
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		if err := rows.Err(); err != nil {
-			return err
+			path, raw, err := s.readMetadataSyncFile(f)
+			if err == nil {
+				var updated []byte
+				updated, err = format.rewrite(raw, catalog)
+				if err == nil && len(updated) > maxBookUploadBytes {
+					err = &userFacingTaskError{message: fmt.Sprintf("Updating the %s metadata would exceed the supported file size limit.", strings.ToUpper(normFormat))}
+				}
+				if err == nil && !bytes.Equal(raw, updated) {
+					updates = append(updates, storage.CoverUpdateFile{TargetPath: path, Data: updated})
+				}
+			}
+			if err != nil {
+				if normFormat == "pdf" {
+					err = pdfMetadataTaskError(err)
+				}
+				failures = append(failures, classifyFileTaskError(ctx, FileTaskKindSyncMetadata, err))
+			}
 		}
 
-		if len(epubFiles) == 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		taskStatus := FileTaskStatusSucceeded
+		var taskError any
+		if len(failures) > 0 {
+			taskStatus = FileTaskStatusFailed
+			taskError = strings.Join(uniqByLower(failures), " ")
+		}
+
+		if len(updates) == 0 {
 			now := time.Now().UTC().Unix()
 			_, err := s.db.ExecContext(ctx, `
 				UPDATE book_file_tasks
-				SET status = ?, error = NULL, finished_at = ?, updated_at = ?
+				SET status = ?, error = ?, finished_at = ?, updated_at = ?
 				WHERE id = ?
-			`, FileTaskStatusSucceeded, now, now, task.ID)
+			`, taskStatus, taskError, now, now, task.ID)
 			return err
-		}
-
-		updates := make([]storage.CoverUpdateFile, 0, len(epubFiles))
-		for _, ef := range epubFiles {
-			absPath, err := storage.ResolveUnderLibrary(s.libraryDir, ef.relativePath)
-			if err != nil {
-				return &userFacingTaskError{message: "An EPUB file path for this book is invalid."}
-			}
-			raw, err := storage.ReadRegularFile(absPath, maxBookUploadBytes)
-			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					return &userFacingTaskError{message: "An EPUB file for this book is missing from library storage."}
-				}
-				if errors.Is(err, storage.ErrFileReadLimit) {
-					return &userFacingTaskError{message: "An EPUB file for this book exceeds the supported size limit."}
-				}
-				return err
-			}
-
-			res, err := epub.SetMetadata(raw, catalog, epub.MetadataMutationOptions{
-				RepairMimetype: true,
-			})
-			if err != nil {
-				return err
-			}
-			updates = append(updates, storage.CoverUpdateFile{
-				TargetPath: absPath,
-				Data:       res.Data,
-			})
 		}
 
 		targetDirAbs := filepath.Dir(updates[0].TargetPath)
@@ -530,9 +550,9 @@ func (s *Service) executeSyncMetadataTask(ctx context.Context, task fileTaskReco
 				}
 				if _, err := tx.ExecContext(ctx, `
 					UPDATE book_file_tasks
-					SET status = ?, error = NULL, finished_at = ?, updated_at = ?
+					SET status = ?, error = ?, finished_at = ?, updated_at = ?
 					WHERE id = ?
-				`, FileTaskStatusSucceeded, now, now, task.ID); err != nil {
+				`, taskStatus, taskError, now, now, task.ID); err != nil {
 					return err
 				}
 				return tx.Commit()
@@ -591,7 +611,7 @@ func (s *Service) handlePostBookMetadataSync(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if !queued || task == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "This book does not have an EPUB file to sync.")
+		httpapi.WriteError(w, http.StatusBadRequest, "This book does not have a supported file to sync.")
 		return
 	}
 

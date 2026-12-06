@@ -1967,7 +1967,7 @@ func (s *Service) UpdateBookMetadata(
 	})
 	if err == nil {
 		if _, _, syncErr := s.EnqueueMetadataSync(ctx, bookID, userID); syncErr != nil {
-			s.logger.WarnContext(ctx, "UpdateBookMetadata: failed to enqueue EPUB metadata sync", "bookId", bookID, "error", syncErr)
+			s.logger.WarnContext(ctx, "UpdateBookMetadata: failed to enqueue file metadata sync", "bookId", bookID, "error", syncErr)
 		}
 	}
 	return storageWarning, err

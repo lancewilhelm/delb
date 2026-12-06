@@ -34,18 +34,18 @@ To convert several books, open **Books → Select**, pick the books, and choose 
 
 DRM-protected MOBI and AZW3 files cannot be converted and show a clear error message. When conversion replaces an existing EPUB, Delb keeps the existing file until the new EPUB is ready and then clears exact saved reading positions for all readers of that book while preserving reading status and progress history. If a conversion fails, the existing EPUB and saved reading positions stay intact.
 
-### Keep EPUB metadata in sync with the catalog
+### Keep file metadata in sync with the catalog
 
-When an editor saves catalog changes on a book that has an EPUB file, Delb automatically queues a background update that writes the catalog title, authors, description, publisher, publication date, language, genres and tags, series, and ISBN into the EPUB file. Catalog saves finish immediately and do not fail or revert if the file update cannot complete, such as when an EPUB is digitally signed or damaged. Metadata-only updates preserve exact saved reading positions for all readers.
+When an editor saves catalog changes, Delb queues a background update for the book's EPUB and PDF files. It writes the catalog title, authors, description, publisher, publication date, language, genres and tags, series, and ISBN. Catalog saves succeed independently of these updates. For example, a digitally signed, encrypted, or damaged PDF can prevent a file update while the catalog edit is saved. Metadata-only updates preserve exact saved reading positions for all readers.
 
-Open the book and select **Edit**. Under **Files and copies**, Delb checks each EPUB against the catalog and reports whether the file matches, differs, is updating in the background, or failed to update:
+Open the book and select **Edit**. Under **Files and copies**, Delb checks each EPUB and PDF against the catalog.
 
-- When fields differ, expand **Catalog vs. File** to inspect the exact differences. Editors and Admins can select **Sync metadata to EPUB** to write the catalog values into the file.
-- When an EPUB already matches, Editors and Admins can select **Check metadata** to run a fresh comparison.
-- When an update fails, Delb keeps the error visible across page reloads and restarts and shows a **Retry** button for Editors and Admins.
-- For formats that Delb does not yet rewrite (MOBI, AZW3, and PDF), Delb shows a separate notice instead of reporting an error.
+- When fields differ, expand **Catalog vs. File** to see the differences for each format. Select **Sync metadata to file** or **Sync metadata to files** to write the catalog values.
+- When the files match, select **Check metadata** to compare them again.
+- When an update fails, Delb keeps the error visible across reloads and restarts and offers **Retry**.
+- MOBI and AZW3 show a notice that automatic metadata writing is unavailable.
 
-To check older books across the whole library, an Admin or Owner can run **Run deep checks** under **Settings → Admin → Library** and select **Sync out-of-sync EPUBs** to queue background updates for every mismatched EPUB.
+To check older books across the library, an Admin or Owner can select **Run deep checks** under **Settings → Admin → Library**, then select **Sync out-of-sync book files** to queue updates for mismatched EPUB and PDF files.
 
 ![EPUB reader with navigation and reading controls](../images/reader.png)
 

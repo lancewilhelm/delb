@@ -78,7 +78,7 @@ func TestAdminHealthEPUBConversionBackfill(t *testing.T) {
 	attachMOBI(target)
 	hasEPUB := createBook("Already has EPUB")
 	attachMOBI(hasEPUB)
-	attachEPUBFileOnDisk(t, env, "existing-epub", hasEPUB, "existing/book.epub", makeAdminTestEPUB(t, "Already has EPUB", "Author"))
+	attachMetadataFileOnDisk(t, env, "existing-epub", hasEPUB, "existing/book.epub", makeAdminTestEPUB(t, "Already has EPUB", "Author"))
 	createBook("Reference-only book")
 
 	checkFinding := func(mode string, sampleLimit int) map[string]any {

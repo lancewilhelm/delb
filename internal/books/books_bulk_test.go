@@ -13,6 +13,7 @@ import (
 
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/storage"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 const (
@@ -210,12 +211,13 @@ func TestBulkCatalogMetadataChangesAndOrphanCleanup(t *testing.T) {
 	}
 }
 
-func TestBulkCatalogMetadataEPUBSync(t *testing.T) {
+func TestBulkCatalogFileMetadataSync(t *testing.T) {
 	env := newReadingEnv(t)
 	optedIn, optedOut, byDefault, withoutFile := env.book("Opted in"), env.book("Opted out"), env.book("Default"), env.book("No file")
-	for _, id := range []string{optedIn, optedOut, byDefault} {
+	for _, id := range []string{optedIn, optedOut} {
 		env.attachFile(id, "book.epub", buildMinimalTestEPUB(t, "Example Book", "Example Author", false))
 	}
+	env.attachFile(byDefault, "book.pdf", testfixture.ClassicPDF("/Title (Example Book)", "", ""))
 	language := map[string]any{"mode": "set", "value": "fr"}
 	bulkRequest(t, env, bulkMetadataPath, map[string]any{
 		"bookIds": []string{optedIn, withoutFile}, "language": language, "syncEpubMetadata": true,

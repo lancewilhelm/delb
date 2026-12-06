@@ -2,13 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { readResponseError } from '~/utils/responseError';
 
-type BookFileItem = {
-  id: string;
-  format: string;
-  relativePath?: string;
-  downloadName?: string;
-};
-
 type MetadataFieldDiff = {
   field: string;
   catalog: string;
@@ -77,7 +70,6 @@ const FIELD_LABELS: Record<string, string> = {
 
 const props = defineProps<{
   bookId: string;
-  files: BookFileItem[];
   revision: number;
 }>();
 
@@ -89,8 +81,16 @@ const requestError = ref('');
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let loadGeneration = 0;
 
-const hasEpub = computed(() =>
-  props.files.some((f) => f.format.trim().toLowerCase() === 'epub'),
+const supportedFiles = computed(
+  () =>
+    syncStatus.value?.files.filter((f) => f.status !== 'unsupported_format') ??
+    [],
+);
+const formatLabel = computed(() => metadataFileLabel(supportedFiles.value));
+const syncButtonLabel = computed(() =>
+  supportedFiles.value.length === 1
+    ? 'Sync metadata to file'
+    : 'Sync metadata to files',
 );
 
 const isTaskActive = computed(() => {
@@ -98,23 +98,17 @@ const isTaskActive = computed(() => {
   return st === 'queued' || st === 'running';
 });
 
-const epubDiffs = computed<MetadataFieldDiff[]>(() => {
-  const seen = new Set<string>();
-  const out: MetadataFieldDiff[] = [];
-  for (const f of syncStatus.value?.files ?? []) {
-    if (f.format.trim().toLowerCase() !== 'epub') continue;
-    for (const d of f.diffs ?? []) {
-      if (seen.has(d.field)) continue;
-      seen.add(d.field);
-      out.push(d);
-    }
-  }
-  return out;
-});
-
-const differingFieldNames = computed(() =>
-  epubDiffs.value.map((d) => fieldLabel(d.field).toLowerCase()),
+const filesWithDiffs = computed(() =>
+  supportedFiles.value.filter((file) => file.diffs.length > 0),
 );
+const diffFormatLabel = computed(() => metadataFileLabel(filesWithDiffs.value));
+const differingFieldNames = computed(() => [
+  ...new Set(
+    filesWithDiffs.value.flatMap((file) =>
+      file.diffs.map((diff) => fieldLabel(diff.field).toLowerCase()),
+    ),
+  ),
+]);
 
 const unsupportedFormats = computed(() => {
   const seen = new Set<string>();
@@ -136,7 +130,7 @@ const failureMessage = computed(() => {
     (f) => f.status === 'unreadable' && f.message,
   );
   if (unreadable?.message) return unreadable.message;
-  return 'EPUB metadata update failed.';
+  return 'Book file metadata update failed.';
 });
 
 const showSection = computed(() => {
@@ -144,6 +138,11 @@ const showSection = computed(() => {
   if (!syncStatus.value) return false;
   return syncStatus.value.overallStatus !== 'no_files';
 });
+
+function metadataFileLabel(files: BookFileMetadataSyncStatus[]): string {
+  const formats = new Set(files.map((f) => f.format.trim().toUpperCase()));
+  return formats.size === 1 ? ([...formats][0] ?? 'Book file') : 'Book file';
+}
 
 function fieldLabel(field: string): string {
   return FIELD_LABELS[field] ?? field;
@@ -214,7 +213,7 @@ async function triggerSync() {
   const currentBookId = props.bookId;
   if (
     !currentBookId ||
-    !hasEpub.value ||
+    supportedFiles.value.length === 0 ||
     submitting.value ||
     isTaskActive.value
   ) {
@@ -233,7 +232,7 @@ async function triggerSync() {
 
     if (!res.ok) {
       throw new Error(
-        await readResponseError(res, 'Could not start EPUB metadata sync.'),
+        await readResponseError(res, 'Could not start file metadata sync.'),
       );
     }
 
@@ -252,7 +251,7 @@ async function triggerSync() {
     schedulePoll(generation);
   } catch (e) {
     requestError.value =
-      e instanceof Error ? e.message : 'Could not start EPUB metadata sync.';
+      e instanceof Error ? e.message : 'Could not start file metadata sync.';
   } finally {
     submitting.value = false;
   }
@@ -291,8 +290,8 @@ onBeforeUnmount(() => {
     >
       {{
         syncStatus?.latestTask?.status === 'queued'
-          ? 'Queued to sync metadata to EPUB…'
-          : 'Syncing metadata to EPUB…'
+          ? 'Queued to sync file metadata…'
+          : 'Syncing file metadata…'
       }}
     </p>
 
@@ -301,7 +300,7 @@ onBeforeUnmount(() => {
       class="bd-row sync-row"
     >
       <p class="bd-sub sync-status" role="status" aria-live="polite">
-        EPUB metadata matches catalog.
+        {{ formatLabel }} metadata matches the catalog.
       </p>
       <button
         type="button"
@@ -320,21 +319,21 @@ onBeforeUnmount(() => {
     >
       <div class="bd-row sync-row">
         <p class="bd-sub sync-status" role="status" aria-live="polite">
-          EPUB metadata differs from catalog<template
+          {{ diffFormatLabel }} metadata differs from the catalog<template
             v-if="differingFieldNames.length"
           >
             ({{ differingFieldNames.join(', ') }})</template
           >.
         </p>
         <button
-          v-if="hasEpub"
+          v-if="supportedFiles.length"
           type="button"
           class="bd-btn line small"
           :disabled="submitting"
           @click="triggerSync"
         >
           <Icon name="lucide:refresh-cw" aria-hidden="true" />
-          {{ submitting ? 'Starting…' : 'Sync metadata to EPUB' }}
+          {{ submitting ? 'Starting…' : syncButtonLabel }}
         </button>
       </div>
     </div>
@@ -347,7 +346,7 @@ onBeforeUnmount(() => {
         {{ failureMessage }}
       </p>
       <button
-        v-if="hasEpub"
+        v-if="supportedFiles.length"
         type="button"
         class="bd-btn quiet small"
         :disabled="submitting"
@@ -358,23 +357,39 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <details v-if="!isTaskActive && epubDiffs.length > 0" class="sync-details">
+    <details
+      v-if="!isTaskActive && filesWithDiffs.length > 0"
+      class="sync-details"
+    >
       <summary class="bd-sub sync-summary">Catalog vs. File</summary>
-      <dl class="sync-diff-list">
-        <div v-for="diff in epubDiffs" :key="diff.field" class="sync-diff-item">
-          <dt class="sync-diff-field">{{ fieldLabel(diff.field) }}</dt>
-          <dd class="sync-diff-values">
-            <div>
-              <span class="sync-diff-label">Catalog:</span>
-              <span>{{ diff.catalog || '(empty)' }}</span>
-            </div>
-            <div>
-              <span class="sync-diff-label">File:</span>
-              <span>{{ diff.embedded || '(empty)' }}</span>
-            </div>
-          </dd>
-        </div>
-      </dl>
+      <div
+        v-for="file in filesWithDiffs"
+        :key="file.fileId"
+        class="sync-file-diffs"
+      >
+        <p v-if="supportedFiles.length > 1" class="bd-sub">
+          {{ file.format.toUpperCase() }}
+        </p>
+        <dl class="sync-diff-list">
+          <div
+            v-for="diff in file.diffs"
+            :key="diff.field"
+            class="sync-diff-item"
+          >
+            <dt class="sync-diff-field">{{ fieldLabel(diff.field) }}</dt>
+            <dd class="sync-diff-values">
+              <div>
+                <span class="sync-diff-label">Catalog:</span>
+                <span>{{ diff.catalog || '(empty)' }}</span>
+              </div>
+              <div>
+                <span class="sync-diff-label">File:</span>
+                <span>{{ diff.embedded || '(empty)' }}</span>
+              </div>
+            </dd>
+          </div>
+        </dl>
+      </div>
     </details>
 
     <p v-if="unsupportedFormats.length > 0" class="bd-sub sync-unsupported">
@@ -411,6 +426,9 @@ onBeforeUnmount(() => {
 .sync-summary {
   cursor: pointer;
   user-select: none;
+}
+.sync-file-diffs {
+  margin-top: 6px;
 }
 .sync-diff-list {
   display: grid;

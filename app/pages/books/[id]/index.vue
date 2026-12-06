@@ -1490,7 +1490,6 @@ const { copy } = useClipboard();
             <BookMetadataSync
               v-if="editing"
               :book-id="book.id"
-              :files="book.files ?? []"
               :revision="metadataSyncRevision"
             />
             <div class="copies">

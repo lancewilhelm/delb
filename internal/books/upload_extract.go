@@ -5,6 +5,7 @@ import (
 
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/mobi"
+	"github.com/lancewilhelm/delb/internal/pdf"
 )
 
 func ReadUploadContents(format string, data []byte, fallbackTitle string, includeCover bool) (epub.UploadContents, error) {
@@ -43,12 +44,28 @@ func ReadUploadContents(format string, data []byte, fallbackTitle string, includ
 			},
 			Cover: cover,
 		}, nil
-	default:
-		return epub.UploadContents{
-			Metadata: epub.Metadata{
-				Title:  fallbackTitle,
-				Author: "Unknown Author",
-			},
-		}, nil
+	case "pdf":
+		parsed, err := pdf.InspectMetadata(data)
+		if err != nil {
+			break
+		}
+		title, author := fallbackTitle, "Unknown Author"
+		if parsed.Title != "" {
+			title = parsed.Title
+		}
+		for _, name := range parsed.Authors {
+			if name = strings.TrimSpace(name); name != "" {
+				author = name
+				break
+			}
+		}
+		return epub.UploadContents{Metadata: epub.Metadata{
+			Title: title, Author: author, Description: parsed.Description,
+			Publisher: parsed.Publisher, Published: parsed.Published,
+			Language: parsed.Language, Subjects: parsed.Subjects, ISBN: parsed.ISBN,
+		}}, nil
 	}
+	return epub.UploadContents{Metadata: epub.Metadata{
+		Title: fallbackTitle, Author: "Unknown Author",
+	}}, nil
 }
