@@ -28,6 +28,7 @@ import {
 } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
+import BookConvertEpub from '~/components/Books/BookConvertEpub.vue';
 import BookFileUpload from '~/components/Books/BookFileUpload.vue';
 import BookCover from '~/components/BookCover.vue';
 import BooksBookPersonalShelves from '~/components/Books/BookPersonalShelves.vue';
@@ -1476,6 +1477,12 @@ const { copy } = useClipboard();
               :key="book.id"
               :book-id="book.id"
               @saved="refreshFiles"
+            />
+            <BookConvertEpub
+              :book-id="book.id"
+              :files="book.files ?? []"
+              :can-edit="canEditBook"
+              @converted="refreshFiles"
             />
             <div class="copies">
               <template v-if="canEditBook">

@@ -63,7 +63,10 @@ async function upload() {
     <div v-else class="bd-row pending" role="group" aria-live="polite">
       <span
         >{{ file ? 'Replace this file with' : 'Add' }} <b>{{ pending.name }}</b
-        >?</span
+        >?<template v-if="file?.format.toLowerCase() === 'epub'">
+          Replacing the EPUB clears exact saved reading positions for all
+          readers while keeping reading status and progress history.</template
+        ></span
       >
       <button
         type="button"
