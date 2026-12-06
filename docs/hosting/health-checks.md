@@ -26,15 +26,23 @@ A book entry without an attached file is a valid catalog entry for a physical or
 | Finding                             | Next step                                                                                                                      |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Empty title                         | Inspect the book entry and correct its metadata                                                                                |
-| Duplicate identifier or fuzzy match | Compare the entries; similarity does not prove that they are the same edition                                                  |
+| Duplicate identifier or fuzzy match | Use **Review & Merge** to compare the entries and confirm that they represent the same book                                    |
 | Missing file or cover               | Compare the database path with the managed library and any retained operation journals                                         |
 | Missing thumbnail                   | Inspect the source cover and prior cover operation before regenerating thumbnails                                              |
 | Out-of-sync EPUB metadata           | Select **Sync out-of-sync EPUBs** (`POST /api/settings/admin/metadata-sync`) to queue background updates, or inspect each book |
 
 Back up the database and managed library together before performing manual repairs. Follow [storage recovery](storage-recovery.md) whenever retained operation journals are involved.
 
+## Review and merge duplicates
+
+1. Open **Settings → Admin → Library** and run quick or deep checks.
+2. Under **Duplicate identifiers** or **Possible duplicates**, select **Review & Merge** on a set of entries.
+3. Compare the entries and choose the primary book. Select **Merge books** to confirm.
+
+Delb removes the duplicate entries and runs the same health check mode again. Duplicate samples include a `bookIds` array with the IDs of the entries in each group or pair. Keep entries separate when you want to track different editions or copies independently. See [Merge duplicate books](../using/find-books.md#merge-duplicate-books) for what Delb keeps.
+
 ## Ingestion checks and scope
 
-Upload, Calibre, Goodreads, and dropbox ingestion handlers run their own input and duplicate checks rather than executing the full admin health suite. Automatic repair, duplicate merging, and deployment-specific restore drills are outside the health endpoint's scope.
+Upload, Calibre, Goodreads, and dropbox ingestion handlers run their own input and duplicate checks rather than executing the full admin health suite. Health checks report candidates. Confirmed merges use the separate book merge endpoint.
 
 See the [health handler](../../internal/admin/health.go) for current limits, check IDs, and response fields.

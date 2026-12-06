@@ -43,6 +43,21 @@ Clear applied filters when a book seems to be missing. Empty results can mean th
 
 The sidebar's shelf, tag multi-select, and rating controls marked **coming soon** are disabled placeholders. They are not active filters.
 
+## Merge duplicate books
+
+Editors, Admins, and Owners can merge entries for the same book.
+
+1. In **Books**, choose the grid or list view and select **Select**.
+2. Select two or more entries for the same book.
+3. Open **Actions > Merge books**.
+4. Compare the entries and choose the primary book. Select **Merge books** to confirm.
+
+Delb keeps the primary entry and its files, adds missing file formats, and fills blank metadata. It combines authors, tags, genres, and identifiers, then removes the duplicate entries. If two entries have different values for the same identifier type, Delb keeps the primary entry’s value.
+
+Each reader keeps their notes, quotes, progress history, and Shelf memberships. When a reader has records for the same field on both entries, Delb keeps their primary record. This applies to reading status, ratings, reviews, saved positions, reading preferences, and TBR rationale.
+
+Admins and Owners can also start a merge from [Library health checks](../hosting/health-checks.md#review-and-merge-duplicates).
+
 ## Arrange your bookshelf
 
 Select **Bookshelf View** in the Books view switcher. The library has one shared bookshelf. Book filters dim nonmatching books without moving them.

@@ -13,9 +13,11 @@ import { useAuth } from '~/composables/useAuth';
 import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
+import BookMergeModal from '~/components/Books/BookMergeModal.vue';
 import BooksInfiniteGrid from '~/components/Books/BooksInfiniteGrid.vue';
 import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
 import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
@@ -205,6 +207,39 @@ const actionsOpen = ref(false);
 
 function closeActionsDropdown() {
   actionsOpen.value = false;
+}
+
+const mergeBookIds = ref<string[]>([]);
+const mergeSelectionBusy = ref(false);
+const mergeSelectionError = ref('');
+const canMergeSelection = computed(
+  () =>
+    canEditCatalog.value &&
+    (selectionStore.allSelectedInScope ||
+      selectionStore.selectedBookIds.size >= 2),
+);
+
+async function openMergeModal() {
+  if (!canMergeSelection.value || mergeSelectionBusy.value) return;
+  mergeSelectionBusy.value = true;
+  mergeSelectionError.value = '';
+  closeActionsDropdown();
+  try {
+    const ids = await resolveSelectedBookIds();
+    if (ids.length < 2) throw new Error('Select at least two books to merge.');
+    mergeBookIds.value = ids;
+  } catch (error) {
+    mergeSelectionError.value =
+      extractFetchErrorMessage(error) ?? 'Could not load the selected books.';
+  } finally {
+    mergeSelectionBusy.value = false;
+  }
+}
+
+function finishMerge() {
+  mergeBookIds.value = [];
+  selectionStore.setMode({ enabled: false });
+  refreshBooksGrid();
 }
 
 type CopyChange = 'keep' | 'mark' | 'clear';
@@ -611,6 +646,16 @@ onMounted(() => {
                     >
                       <span class="truncate text-sm">Set status</span>
                     </button>
+                    <button
+                      v-if="canMergeSelection"
+                      class="ui-menu-item"
+                      role="menuitem"
+                      type="button"
+                      :disabled="mergeSelectionBusy"
+                      @click="openMergeModal"
+                    >
+                      <span class="truncate text-sm">Merge books</span>
+                    </button>
                   </div>
                 </UiDropdownMenu>
 
@@ -1015,6 +1060,23 @@ onMounted(() => {
         </div>
 
         <slot name="scope" />
+
+        <p v-if="mergeSelectionBusy" role="status" class="px-3 py-1">
+          Loading selected books…
+        </p>
+        <p
+          v-if="mergeSelectionError"
+          role="alert"
+          class="px-3 py-1 text-(--contrast-error-color)"
+        >
+          {{ mergeSelectionError }}
+        </p>
+        <BookMergeModal
+          :open="mergeBookIds.length >= 2"
+          :book-ids="mergeBookIds"
+          @close="mergeBookIds = []"
+          @merged="finishMerge"
+        />
 
         <!-- Body -->
         <p v-if="addToShelfResult" role="status" class="px-3 py-1">
