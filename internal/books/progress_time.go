@@ -46,4 +46,4 @@ func init() {
 
 const progressEventTimeSQL = `delb_progress_event_time(source, occurred_at, created_at)`
 
-const progressHistoryOrderSQL = progressEventTimeSQL + ` DESC, (source = 'manual') DESC, occurred_at DESC, created_at DESC, rowid DESC`
+const progressHistoryOrderSQL = progressEventTimeSQL + ` DESC, (source IN ('manual', 'kosync')) DESC, occurred_at DESC, created_at DESC, rowid DESC`

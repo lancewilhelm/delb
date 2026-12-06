@@ -28,6 +28,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/goodreads"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/kindle"
+	"github.com/lancewilhelm/delb/internal/kosync"
 	"github.com/lancewilhelm/delb/internal/logging"
 	"github.com/lancewilhelm/delb/internal/mcp"
 	"github.com/lancewilhelm/delb/internal/opds"
@@ -280,6 +281,10 @@ func main() {
 		DB: opened.DB, Connections: readerConnections,
 		LibraryDir: cfg.LibraryDir, Logger: rootLogger.With("component", "opds"),
 	})
+	kosyncServer := kosync.NewServer(kosync.Options{
+		DB: opened.DB, Connections: readerConnections,
+		LibraryDir: cfg.LibraryDir, Logger: rootLogger.With("component", "kosync"),
+	})
 	handler := httpapi.NewHandler(httpapi.RouterOptions{
 		DB:          opened.DB,
 		Logger:      rootLogger.With("component", "httpapi"),
@@ -294,6 +299,7 @@ func main() {
 			mcpSvc,
 			ereader.NewHTTPHandlers(readerConnections, authSvc),
 			opdsServer,
+			kosyncServer,
 			goodreadsSvc,
 			backup.NewHTTPHandlers(backupSvc, authSvc),
 		},

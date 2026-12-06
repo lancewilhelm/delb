@@ -14,9 +14,22 @@ type Connection = {
 
 type ListedConnection = Connection & { lastUsedAt: string | null };
 type CreatedConnection = Connection & { password: string };
-type CopyField = 'catalog URL' | 'username' | 'password';
+type CopyField = 'catalog URL' | 'sync server URL' | 'username' | 'password';
 
-const catalogURL = `${window.location.origin}/opds`;
+const connectionURLs = [
+  {
+    id: 'reader-catalog-url',
+    label: 'OPDS catalog URL',
+    field: 'catalog URL',
+    url: `${window.location.origin}/opds`,
+  },
+  {
+    id: 'reader-sync-url',
+    label: 'KOReader sync server URL',
+    field: 'sync server URL',
+    url: `${window.location.origin}/api/kosync`,
+  },
+] satisfies { id: string; label: string; field: CopyField; url: string }[];
 const connections = ref<ListedConnection[]>([]);
 const name = ref('');
 const username = ref('');
@@ -64,7 +77,7 @@ async function create() {
 async function revoke(connection: Connection) {
   const confirmed = await confirmDialog({
     title: 'Revoke e-reader connection?',
-    message: `${connection.name} will lose access to your OPDS catalog.`,
+    message: `${connection.name} will lose access to OPDS and KOReader Progress Sync.`,
     confirmLabel: 'Revoke connection',
     tone: 'danger',
   });
@@ -115,24 +128,29 @@ onMounted(async () => {
   <SettingsUIGroup title="E-reader connections" icon="lucide:book-open">
     <div class="flex w-full min-w-0 max-w-2xl flex-col gap-4">
       <p>
-        Add the OPDS catalog to your e-reader app to browse and download the
-        books you can access.
+        Use the same e-reader username and password for the OPDS catalog and
+        KOReader Progress Sync.
       </p>
-      <div class="flex flex-col gap-1 text-sm">
-        <label for="reader-catalog-url">OPDS catalog URL</label>
+      <div
+        v-for="connectionURL in connectionURLs"
+        :key="connectionURL.id"
+        class="flex flex-col gap-1 text-sm"
+      >
+        <label :for="connectionURL.id">{{ connectionURL.label }}</label>
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
-            id="reader-catalog-url"
-            :value="catalogURL"
+            :id="connectionURL.id"
+            :value="connectionURL.url"
             readonly
             class="ui-input min-w-0 flex-1 font-mono text-xs"
           />
           <button
             type="button"
             class="ui-btn ui-btn--secondary ui-btn--sm shrink-0 self-start sm:self-auto"
-            @click="copy('catalog URL', catalogURL)"
+            :aria-label="`${copied === connectionURL.field ? 'Copied' : 'Copy'} ${connectionURL.label}`"
+            @click="copy(connectionURL.field, connectionURL.url)"
           >
-            {{ copied === 'catalog URL' ? 'Copied' : 'Copy URL' }}
+            {{ copied === connectionURL.field ? 'Copied' : 'Copy URL' }}
           </button>
         </div>
       </div>

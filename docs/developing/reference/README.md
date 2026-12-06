@@ -15,6 +15,7 @@ These pages describe feature contracts and implementation behavior. Start with t
 | Reading status, dates, and progress rules           | [Reading status and progress](reading-status-progress.md) |
 | Finished-book share cards and the finish summary    | [Share cards](share-cards.md)                             |
 | E-reader catalog and device credentials             | [OPDS](opds.md)                                           |
+| KOReader Progress Sync and Delb reading history     | [KOSync](kosync.md)                                       |
 | External providers and metadata imports             | [Metadata](metadata.md)                                   |
 | Calibre's import-source database                    | [Calibre schema](calibre-schema.md)                       |
 

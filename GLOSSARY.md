@@ -96,6 +96,9 @@ The softened Library art behind books in progress on the wide Reading view. The 
 **Hide from dashboard**:
 A reader's personal choice to omit a book from dashboard artwork and lists while keeping it in dashboard totals and in Books.
 
+**KOSync**:
+The protocol that KOReader uses to sync reading progress. Delb supports it through [e-reader connections](docs/using/connect-an-ereader.md#sync-progress-with-koreader). See the [KOSync reference](docs/developing/reference/kosync.md) for the API.
+
 **OPDS**:
 Open Publication Distribution System, a catalog format that e-reader apps use to browse and download ebooks. Delb serves an OPDS 1.2 catalog for each account through its [e-reader connections](docs/using/connect-an-ereader.md).
 
