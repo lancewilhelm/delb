@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import BookCover from '~/components/BookCover.vue';
 import BookActionsMenu from '~/components/Books/BookActionsMenu.vue';
+import { useLongPressContextMenu } from '~/composables/useLongPressContextMenu';
 import type { BookStatusChange } from '~/utils/bookReadingStatus';
 import { buildBookCoverUrl } from '~/utils/covers';
 import { relativeDay } from '~/utils/dashboardSummary';
@@ -26,10 +27,10 @@ const emit = defineEmits<{
 
 const actionsMenuRef = ref<InstanceType<typeof BookActionsMenu> | null>(null);
 
-function onCoverContextMenu(event: MouseEvent) {
-  event.preventDefault();
-  actionsMenuRef.value?.openAt(event.clientX, event.clientY);
-}
+const contextMenuHandlers = useLongPressContextMenu({
+  onOpen: ({ x, y }, focusReturn) =>
+    actionsMenuRef.value?.openAt(x, y, focusReturn),
+});
 
 const to = computed(() => `/books/${encodeURIComponent(props.book.id)}`);
 const coverSrc = computed(() =>
@@ -54,30 +55,33 @@ const detail = computed(() => {
 </script>
 
 <template>
-  <article class="reading-book book-card-actions-host">
-    <div class="relative">
-      <RouterLink :to="to" class="reading-book-link" :aria-label="book.title">
-        <span class="reading-book-cover" @contextmenu="onCoverContextMenu">
-          <BookCover :src="coverSrc" :title="book.title" alt="" />
-        </span>
-      </RouterLink>
-      <div class="absolute top-2 right-2 z-20">
-        <BookActionsMenu
-          ref="actionsMenuRef"
-          :book-id="book.id"
-          :book-title="book.title"
-          :book-authors="author"
-          :initial-status="rank ? 'to_be_read' : 'reading'"
-          trigger-variant="overlay"
-          @status-change="(change) => emit('status-change', change)"
-          @shelves-change="emit('shelves-change')"
-          @deleted="(id) => emit('deleted', id)"
-        />
-      </div>
-    </div>
-    <RouterLink :to="to" class="reading-book-title-link">
+  <article class="reading-book">
+    <RouterLink
+      :to="to"
+      class="reading-book-link ui-long-press-target"
+      @pointerdown="contextMenuHandlers.onPointerDown"
+      @pointermove="contextMenuHandlers.onPointerMove"
+      @pointerup="contextMenuHandlers.onPointerUp"
+      @pointercancel="contextMenuHandlers.onPointerCancel"
+      @click.capture="contextMenuHandlers.onClickCapture"
+      @contextmenu="contextMenuHandlers.onContextMenu"
+      @keydown="contextMenuHandlers.onKeydown"
+    >
+      <span class="reading-book-cover">
+        <BookCover :src="coverSrc" :title="book.title" alt="" />
+      </span>
       <span class="reading-book-title">{{ book.title }}</span>
     </RouterLink>
+    <BookActionsMenu
+      ref="actionsMenuRef"
+      :book-id="book.id"
+      :book-title="book.title"
+      :book-authors="author"
+      :initial-status="rank ? 'to_be_read' : 'reading'"
+      @status-change="(change) => emit('status-change', change)"
+      @shelves-change="emit('shelves-change')"
+      @deleted="(id) => emit('deleted', id)"
+    />
     <span v-if="author" class="reading-book-author">{{ author }}</span>
     <span class="reading-book-detail">{{ detail }}</span>
     <span
@@ -110,8 +114,7 @@ const detail = computed(() => {
   flex-direction: column;
   min-width: 0;
 }
-.reading-book-link,
-.reading-book-title-link {
+.reading-book-link {
   display: flex;
   flex-direction: column;
   min-width: 0;

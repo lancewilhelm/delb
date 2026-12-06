@@ -113,7 +113,7 @@ The shelf tiles use `GET /api/shelves?dashboard=1&previews=25&pile=10`, with the
 
 The page paints the last overview for the same user from local cache while it fetches fresh data. Pile art keeps the sample that it painted first (see [Card art](#card-art)), so a pile does not swap books or drop in again when the fresh overview arrives. A pile from an overview cached before `piles` existed, or cached at another pile size, stays empty until fresh data arrives. A new request cancels the previous one, and a late response cannot replace the current one. A failed load offers Retry.
 
-The cards for books in progress expose the shared book actions menu (from the `⋯` cover button or cover right-click), including **Reading status**. A change that moves a book out of Reading reloads the overview so every count and card stays consistent. Overviews cached before `facts` and `year` existed show the hero without those lines until fresh data arrives.
+The cards for books in progress expose the shared book actions menu (from right-click, long-press on touch devices, or `Shift+F10`), including **Reading status**. A change that moves a book out of Reading reloads the overview so every count and card stays consistent. Overviews cached before `facts` and `year` existed show the hero without those lines until fresh data arrives.
 
 ## Sources and verification
 

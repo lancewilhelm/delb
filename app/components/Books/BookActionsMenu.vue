@@ -50,13 +50,11 @@ const props = withDefaults(
     bookTitle: string;
     bookAuthors?: string;
     initialStatus?: string | null;
-    triggerVariant?: 'overlay' | 'row';
     disabled?: boolean;
   }>(),
   {
     bookAuthors: '',
     initialStatus: null,
-    triggerVariant: 'overlay',
     disabled: false,
   },
 );
@@ -71,13 +69,11 @@ const { canEditCatalog } = useAuth();
 const shareCard = useShareCardStore();
 const userSettingsStore = useUserSettingsStore();
 
-const triggerRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
 const isOpen = ref(false);
-const openedViaTrigger = ref(true);
-const anchorMode = ref<'trigger' | 'pointer'>('trigger');
 const pointerOrigin = ref({ x: 0, y: 0 });
 const menuPos = ref({ x: 0, y: 0 });
+let returnFocusEl: HTMLElement | null = null;
 
 const currentStatus = ref<UserBookStatusValue | null>(
   normalizeStatus(props.initialStatus),
@@ -136,31 +132,9 @@ function positionPanel() {
   if (!panel) return;
   const panelRect = panel.getBoundingClientRect();
 
-  if (anchorMode.value === 'pointer') {
-    menuPos.value = clampFixedPosition({
-      x: pointerOrigin.value.x,
-      y: pointerOrigin.value.y,
-      panelWidth: panelRect.width,
-      panelHeight: panelRect.height,
-      viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight,
-      padding: 8,
-    });
-    return;
-  }
-
-  const trigger = triggerRef.value;
-  if (!trigger) return;
-  const triggerRect = trigger.getBoundingClientRect();
-  const fitsBelow =
-    triggerRect.bottom + 6 + panelRect.height <= window.innerHeight - 8;
-  const desiredY = fitsBelow
-    ? triggerRect.bottom + 6
-    : triggerRect.top - panelRect.height - 6;
-
   menuPos.value = clampFixedPosition({
-    x: triggerRect.right - panelRect.width,
-    y: desiredY,
+    x: pointerOrigin.value.x,
+    y: pointerOrigin.value.y,
     panelWidth: panelRect.width,
     panelHeight: panelRect.height,
     viewportWidth: window.innerWidth,
@@ -218,20 +192,14 @@ async function hydrateMenuData(token: number) {
   positionPanel();
 }
 
-function openMenu(
-  mode: 'trigger' | 'pointer',
-  coords?: { x: number; y: number },
-) {
+function openAt(x: number, y: number, focusReturn: HTMLElement | null = null) {
   if (props.disabled) return;
   actionError.value = '';
   statusUnavailable.value = false;
   currentStatus.value = normalizeStatus(props.initialStatus);
-  anchorMode.value = mode;
-  openedViaTrigger.value = mode === 'trigger';
-  if (coords) {
-    pointerOrigin.value = coords;
-    menuPos.value = coords;
-  }
+  returnFocusEl = focusReturn;
+  pointerOrigin.value = { x, y };
+  menuPos.value = { x, y };
   isOpen.value = true;
 
   const token = ++openToken;
@@ -247,30 +215,16 @@ function closeMenu(restoreFocus = false) {
   isOpen.value = false;
   openToken++;
   actionError.value = '';
-  if (restoreFocus && openedViaTrigger.value) {
-    triggerRef.value?.focus();
+  const target = returnFocusEl;
+  returnFocusEl = null;
+  if (restoreFocus && target?.isConnected) {
+    target.focus();
   }
-}
-
-function toggleFromButton() {
-  if (isOpen.value) {
-    closeMenu(false);
-    return;
-  }
-  openMenu('trigger');
-}
-
-function openFromButton() {
-  if (!isOpen.value) openMenu('trigger');
-}
-
-function openAt(x: number, y: number) {
-  openMenu('pointer', { x, y });
 }
 
 useDismissibleLayer({
   open: isOpen,
-  containers: [triggerRef, panelRef],
+  containers: [panelRef],
   closeOnScroll: true,
   closeOnResize: true,
   onDismiss: (reason) => closeMenu(reason === 'escape'),
@@ -367,24 +321,6 @@ defineExpose({ openAt });
 </script>
 
 <template>
-  <button
-    v-if="!disabled"
-    ref="triggerRef"
-    type="button"
-    :class="
-      triggerVariant === 'overlay'
-        ? 'ui-card-menu-btn ui-card-menu-btn--overlay'
-        : 'ui-btn ui-btn--quiet ui-btn--sm w-8 px-0'
-    "
-    aria-haspopup="menu"
-    :aria-expanded="isOpen ? 'true' : 'false'"
-    :aria-label="`Actions for ${bookTitle}`"
-    @click.stop.prevent="toggleFromButton"
-    @keydown.down.stop.prevent="openFromButton"
-  >
-    <Icon name="lucide:ellipsis" class="text-base" aria-hidden="true" />
-  </button>
-
   <Teleport to="body">
     <div
       v-if="isOpen"
@@ -394,6 +330,7 @@ defineExpose({ openAt });
       class="fixed z-90 w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto ui-sheet ui-menu-panel"
       :style="{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }"
       @click.stop
+      @contextmenu.prevent
       @keydown="onPanelKeydown"
     >
       <div :id="statusLabelId" class="ui-menu-label" role="presentation">

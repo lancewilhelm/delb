@@ -69,7 +69,7 @@ The import in `internal/goodreads` reads a Goodreads library export (CSV). It ha
 
 ## Cover context menu
 
-Book grid cards, list rows, and dashboard Continue reading cards offer a consolidated actions menu (opened from the `⋯` button or by right-clicking the cover). Its **Reading status** section includes **To be read**, **Reading**, **Finished**, **DNF**, and **No status**. Choices apply to the signed-in user, including on reference-only books.
+Book grid cards, list rows, and dashboard Continue reading cards offer a consolidated actions menu (opened by right-clicking on desktop, long-pressing on touch devices, or pressing `Shift+F10`). Its **Reading status** section includes **To be read**, **Reading**, **Finished**, **DNF**, and **No status**. Choices apply to the signed-in user, including on reference-only books.
 
 Opening the menu fetches the current status. Saving uses the single-book status endpoint and the transition rules above. The menu marks the current choice, disables actions while saving, and retains errors for retry. A successful save updates the loaded book and its badge in place. A book that no longer matches a status filter is removed locally. Loaded pages, pagination cursors, and scroll position remain intact. Dashboard counts and the selected shelf update locally. Bulk selection mode keeps its existing separate status action.
 
