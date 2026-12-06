@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BookMergeModal from '~/components/Books/BookMergeModal.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { $fetch } from '~/utils/apiFetch';
 import { ref } from 'vue';
@@ -139,6 +140,58 @@ const healthBusy = ref(false);
 const healthReport = ref<HealthReport | null>(null);
 const healthErrorMessage = ref<string | null>(null);
 
+const mergeBookIds = ref<string[]>([]);
+const mergedBookIds = ref(new Set<string>());
+
+function duplicateTitle(value: unknown, fallback: string) {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'title' in value &&
+    typeof value.title === 'string' &&
+    value.title.trim()
+  ) {
+    return value.title;
+  }
+  return fallback;
+}
+
+function duplicateGroups(check: HealthCheckResult) {
+  if (
+    check.id !== 'identifiers.duplicates' &&
+    check.id !== 'duplicates.fuzzy-title-author'
+  )
+    return [];
+  return (check.sample ?? []).flatMap((sample) => {
+    if (!Array.isArray(sample.bookIds)) return [];
+    const ids = [
+      ...new Set(
+        sample.bookIds.filter(
+          (id): id is string => typeof id === 'string' && Boolean(id.trim()),
+        ),
+      ),
+    ];
+    if (ids.length < 2 || ids.some((id) => mergedBookIds.value.has(id)))
+      return [];
+    const label =
+      check.id === 'identifiers.duplicates'
+        ? [sample.type, sample.value]
+            .filter((part) => typeof part === 'string')
+            .join(' ')
+        : [
+            duplicateTitle(sample.a, 'First book'),
+            duplicateTitle(sample.b, 'Second book'),
+          ].join(' / ');
+    return [{ ids, label }];
+  });
+}
+
+function finishMerge(payload: { mergedBookIds: string[] }) {
+  mergeBookIds.value = [];
+  for (const id of payload.mergedBookIds) mergedBookIds.value.add(id);
+  if (healthReport.value) void runHealthChecks(healthReport.value.mode);
+}
+
 const metadataSyncBusy = ref(false);
 const metadataSyncMessage = ref<string | null>(null);
 const metadataSyncError = ref<string | null>(null);
@@ -185,6 +238,7 @@ async function runHealthChecks(mode: HealthMode) {
     }
 
     healthReport.value = result.data;
+    mergedBookIds.value.clear();
   } catch (err) {
     healthErrorMessage.value = operationErrorMessage(err);
   } finally {
@@ -425,6 +479,32 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
                 </span>
               </div>
 
+              <ul
+                v-if="duplicateGroups(r).length"
+                class="mt-3 divide-y divide-(--ui-rule) rounded-md border border-(--ui-rule)"
+              >
+                <li
+                  v-for="group in duplicateGroups(r)"
+                  :key="JSON.stringify([group.label, group.ids])"
+                  class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                >
+                  <span class="min-w-0 break-words text-sm">
+                    <span class="font-medium">{{ group.label }}</span>
+                    <span class="ml-2 text-xs text-(--ui-muted)"
+                      >{{ group.ids.length }} books</span
+                    >
+                  </span>
+                  <button
+                    type="button"
+                    class="ui-btn ui-btn--secondary ui-btn--sm shrink-0"
+                    :disabled="healthBusy"
+                    @click="mergeBookIds = group.ids"
+                  >
+                    Review &amp; Merge
+                  </button>
+                </li>
+              </ul>
+
               <details
                 v-if="(r.sample && r.sample.length) || r.meta"
                 class="mt-2 text-xs opacity-80"
@@ -446,6 +526,13 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
         </div>
       </div>
     </SettingsUIGroup>
+
+    <BookMergeModal
+      :open="mergeBookIds.length >= 2"
+      :book-ids="mergeBookIds"
+      @close="mergeBookIds = []"
+      @merged="finishMerge"
+    />
 
     <SettingsUIGroup
       v-if="lastResult"

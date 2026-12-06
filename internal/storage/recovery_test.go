@@ -113,3 +113,34 @@ func TestRecoverStoredJournalTraversal(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoverDeletePrunesEmptyDirectoryFromEitherJournalFormat(t *testing.T) {
+	for _, field := range []string{"pruneEmptyParents", "pruneEmptyDirs"} {
+		t.Run(field, func(t *testing.T) {
+			root := t.TempDir()
+			bookDir := filepath.Join(root, "Duplicate book")
+			if err := os.Mkdir(bookDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// The committed delete removed the file before cleanup was interrupted.
+			journal := map[string]any{
+				"version": 1, "id": "op", "bookId": "duplicate",
+				"sources": []string{filepath.Join(bookDir, "book.epub")}, field: true,
+			}
+			dir := filepath.Join(root, ".delb-delete-op")
+			if err := publishStoredJournal(dir+".preparing", dir, journal); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			decision := memDecision(map[string]bool{"op": true})
+			if err := RecoverStoredDeletes(ctx, root, decision, func(id string, work func() error) error {
+				return WithBookStorageLock(ctx, root, id, work)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(bookDir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected recovery to remove the empty directory, got %v", err)
+			}
+		})
+	}
+}
