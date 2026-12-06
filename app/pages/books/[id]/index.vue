@@ -30,6 +30,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
 import BookConvertEpub from '~/components/Books/BookConvertEpub.vue';
 import BookFileUpload from '~/components/Books/BookFileUpload.vue';
+import BookMetadataSync from '~/components/Books/BookMetadataSync.vue';
 import BookCover from '~/components/BookCover.vue';
 import BooksBookPersonalShelves from '~/components/Books/BookPersonalShelves.vue';
 import BooksBookNotes from '~/components/Books/BookNotes.vue';
@@ -152,6 +153,7 @@ const progressSyncErrorMessage = ref<string | null>(null);
 const progressSyncEnabledValue = ref(false);
 
 const progressHistoryRevision = ref(0);
+const metadataSyncRevision = ref(0);
 
 function formatDateInput(value?: string | number | Date | null): string {
   if (!value) return '';
@@ -866,6 +868,7 @@ function fileSummary(file: CachedBookFile) {
 }
 function refreshFiles() {
   invalidateBookDetail(bookId.value);
+  metadataSyncRevision.value += 1;
   void loadBook();
 }
 function startEditing() {
@@ -877,6 +880,7 @@ watch(
   (next, previous) => {
     if (previous === '1' && next !== '1') {
       invalidateBookDetail(bookId.value);
+      metadataSyncRevision.value += 1;
       void loadBook();
     }
   },
@@ -1483,6 +1487,12 @@ const { copy } = useClipboard();
               :files="book.files ?? []"
               :can-edit="canEditBook"
               @converted="refreshFiles"
+            />
+            <BookMetadataSync
+              :book-id="book.id"
+              :files="book.files ?? []"
+              :can-edit="canEditBook"
+              :revision="metadataSyncRevision"
             />
             <div class="copies">
               <template v-if="canEditBook">
