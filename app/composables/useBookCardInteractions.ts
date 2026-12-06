@@ -1,12 +1,10 @@
 import { computed, onBeforeUnmount } from 'vue';
-import { useBookCardContextMenu } from '~/composables/useBookCardContextMenu';
 import type { BookViewBook } from '~/utils/bookFields';
 import {
   cancelBookDetailPrefetch,
   primeBookPreviews,
   scheduleBookDetailPrefetch,
 } from '~/utils/bookPreviewCache';
-import type { BookStatusChange } from '~/utils/bookReadingStatus';
 import { buildBookCoverUrl } from '~/utils/covers';
 import { navigateTo } from '~/utils/navigation';
 
@@ -17,7 +15,6 @@ export function useBookCardInteractions(
     measureMetadata?: boolean;
   }>,
   emit: {
-    (e: 'status-change', change: BookStatusChange): void;
     (e: 'toggle-select', bookId: string, meta: { shiftKey?: boolean }): void;
   },
 ) {
@@ -30,10 +27,17 @@ export function useBookCardInteractions(
     });
   });
 
-  const getContextMenuItems = useBookCardContextMenu({
-    bookId: () => props.book.id,
-    bookTitle: () => props.book.title,
-    onChanged: (change) => emit('status-change', change),
+  const authorSummary = computed(() => {
+    if (props.book.authors?.length) {
+      return props.book.authors
+        .map((author) => author.name)
+        .filter(Boolean)
+        .join(', ');
+    }
+    if (props.book.authorNames?.length) {
+      return props.book.authorNames.filter(Boolean).join(', ');
+    }
+    return props.book.author ?? '';
   });
 
   function onToggleSelect(event?: MouseEvent) {
@@ -64,7 +68,7 @@ export function useBookCardInteractions(
 
   return {
     coverSrc,
-    getContextMenuItems,
+    authorSummary,
     onOpenBook,
     onToggleSelect,
     onPrefetchIntent,

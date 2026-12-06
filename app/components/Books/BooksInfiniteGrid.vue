@@ -142,6 +142,8 @@ const {
   hasMore,
   onBookToggleSelect,
   onBookStatusChanged,
+  onBookDeleted,
+  onBookShelvesChanged,
   loadFirstPage,
   maybeLoadMoreNearBottom,
 } = useBookPaging({
@@ -403,6 +405,8 @@ onBeforeUnmount(() => {
                 :selected="selectionStore.isSelected(b.id)"
                 @toggle-select="onBookToggleSelect"
                 @status-change="onBookStatusChanged"
+                @shelves-change="onBookShelvesChanged"
+                @deleted="onBookDeleted"
               />
             </div>
           </div>

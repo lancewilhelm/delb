@@ -296,6 +296,113 @@
     background: transparent;
   }
 
+  .ui-menu-item--danger {
+    color: var(--ui-error-ink);
+  }
+
+  .ui-menu-item--danger:hover:not(:disabled):not([aria-disabled='true']),
+  .ui-menu-item--danger:focus-visible {
+    background: var(--ui-error-tint);
+    box-shadow: inset 2px 0 0 var(--ui-error);
+  }
+
+  [data-kindle]
+    .ui-menu-item--danger:hover:not(:disabled):not([aria-disabled='true']),
+  [data-kindle] .ui-menu-item--danger:focus-visible {
+    background: var(--ui-text);
+    color: var(--bg-color);
+    box-shadow: none;
+  }
+
+  .ui-menu-label {
+    padding: 6px 9px 4px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ui-muted);
+  }
+
+  .ui-menu-sep {
+    height: 1px;
+    margin: 5px 4px;
+    background: var(--ui-rule);
+  }
+
+  .ui-menu-slot {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--ui-muted);
+  }
+
+  .ui-menu-item--danger .ui-menu-slot {
+    color: var(--ui-error-ink);
+  }
+
+  .ui-menu-sub {
+    display: block;
+    font-size: 0.75rem;
+    line-height: 1.25;
+    color: var(--ui-muted);
+    font-weight: 400;
+  }
+
+  .ui-card-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--ui-edge);
+    border-radius: var(--ui-radius-ctl);
+    background: var(--ui-sheet);
+    color: var(--ui-text);
+    box-shadow: var(--ui-lift);
+    cursor: pointer;
+    transition:
+      opacity 140ms var(--ui-ease),
+      background-color 120ms var(--ui-ease),
+      border-color 120ms var(--ui-ease);
+  }
+
+  .ui-card-menu-btn:hover,
+  .ui-card-menu-btn[aria-expanded='true'] {
+    background: var(--ui-well);
+    border-color: var(--ui-edge-strong);
+  }
+
+  .book-card-corner {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  @media (hover: hover) {
+    .book-card-corner-actions {
+      position: absolute;
+      top: 0;
+      right: 0;
+    }
+
+    .ui-card-menu-btn--overlay {
+      opacity: 0;
+    }
+
+    .book-card-actions-host:hover .ui-card-menu-btn--overlay,
+    .book-card-actions-host:focus-within .ui-card-menu-btn--overlay,
+    .ui-card-menu-btn--overlay[aria-expanded='true'] {
+      opacity: 1;
+    }
+  }
+
   .ui-dialog-head {
     display: flex;
     align-items: flex-start;

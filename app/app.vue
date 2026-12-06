@@ -7,6 +7,7 @@ import MiniCoverModal from '~/components/MiniCover/MiniCoverModal.vue';
 import ShareCardModal from '~/components/ShareCard/ShareCardModal.vue';
 import ShareCardToast from '~/components/ShareCard/ShareCardToast.vue';
 import BooksAddedToast from '~/components/Books/BooksAddedToast.vue';
+import BookQuickActionsHost from '~/components/Books/BookQuickActionsHost.vue';
 import UiConfirmDialog from '~/components/ui/UiConfirmDialog.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useConfirmDialogState } from '~/composables/useConfirmDialog';
@@ -56,6 +57,7 @@ watch(
     <GlobalSearchModal v-if="loggedIn" />
     <ShareCardModal />
     <MiniCoverModal />
+    <BookQuickActionsHost v-if="loggedIn" />
     <UiConfirmDialog
       :open="Boolean(confirmState)"
       :title="confirmState?.title ?? ''"

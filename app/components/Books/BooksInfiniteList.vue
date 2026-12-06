@@ -46,6 +46,7 @@ const listRowGapPx = 0;
 const rowPaddingY = 6;
 const rowPaddingX = 10;
 const listColumnGapPx = 16;
+const actionsColumnWidthPx = 32;
 const visibleFields = computed(() =>
   userSettingsStore.activeSettings.bookList.fields.filter(
     (field) => field.visible,
@@ -77,8 +78,14 @@ const listContentMinWidthPx = computed(() => {
     (sum, field) => sum + bookFieldDefinition(field.id).width,
     0,
   );
-  const gapTotal = listColumnGapPx * visibleFields.value.length;
-  return headerCoverWidthPx.value + columnsTotal + gapTotal + rowPaddingX * 2;
+  const gapTotal = listColumnGapPx * (visibleFields.value.length + 1);
+  return (
+    headerCoverWidthPx.value +
+    columnsTotal +
+    gapTotal +
+    actionsColumnWidthPx +
+    rowPaddingX * 2
+  );
 });
 
 const listRowLayoutStyle = computed<Record<string, string>>(() => ({
@@ -121,6 +128,8 @@ const {
   hasMore,
   onBookToggleSelect,
   onBookStatusChanged,
+  onBookDeleted,
+  onBookShelvesChanged,
   loadFirstPage,
   maybeLoadMoreNearBottom,
 } = useBookPaging({
@@ -265,6 +274,7 @@ trackLayout({
             >
               {{ bookFieldDefinition(field.id).label }}
             </div>
+            <div class="ml-auto shrink-0 w-8" aria-hidden="true" />
           </div>
         </div>
 
@@ -281,6 +291,8 @@ trackLayout({
               :selected="selectionStore.isSelected(b.id)"
               @toggle-select="onBookToggleSelect"
               @status-change="onBookStatusChanged"
+              @shelves-change="onBookShelvesChanged"
+              @deleted="onBookDeleted"
               @measure="measureRow"
             />
           </div>
