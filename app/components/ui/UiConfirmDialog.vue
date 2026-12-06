@@ -11,12 +11,14 @@ const props = withDefaults(
     cancelLabel?: string;
     tone?: 'danger' | 'default';
     busy?: boolean;
+    error?: string;
   }>(),
   {
     confirmLabel: 'Confirm',
     cancelLabel: 'Cancel',
     tone: 'default',
     busy: false,
+    error: '',
   },
 );
 
@@ -76,6 +78,13 @@ function onCancel() {
         </button>
       </div>
 
+      <p
+        v-if="error"
+        class="px-4 pb-2 text-sm text-(--contrast-error-color)"
+        role="alert"
+      >
+        {{ error }}
+      </p>
       <div class="ui-dialog-foot">
         <button
           ref="cancelButton"

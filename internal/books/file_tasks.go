@@ -13,12 +13,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/db/sqlutil"
+	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/mobi"
 	"github.com/lancewilhelm/delb/internal/storage"
 )
 
 const (
-	FileTaskKindConvertEPUB = "convert_epub"
+	FileTaskKindConvertEPUB  = "convert_epub"
+	FileTaskKindSyncMetadata = "sync_metadata"
 
 	FileTaskStatusQueued    = "queued"
 	FileTaskStatusRunning   = "running"
@@ -208,6 +210,8 @@ func (s *Service) executeFileTask(ctx context.Context, task fileTaskRecord) {
 	switch task.Kind {
 	case FileTaskKindConvertEPUB:
 		err = s.executeConvertEPUBTask(ctx, task)
+	case FileTaskKindSyncMetadata:
+		err = s.executeSyncMetadataTask(ctx, task)
 	default:
 		err = &userFacingTaskError{message: "Unsupported file task."}
 	}
@@ -215,7 +219,7 @@ func (s *Service) executeFileTask(ctx context.Context, task fileTaskRecord) {
 		return
 	}
 
-	msg := classifyFileTaskError(ctx, err)
+	msg := classifyFileTaskError(ctx, task.Kind, err)
 	s.logger.WarnContext(ctx, "book file task failed",
 		"taskId", task.ID,
 		"bookId", task.BookID,
@@ -236,13 +240,28 @@ func (s *Service) failFileTask(ctx context.Context, taskID, errMsg string) {
 	}
 }
 
-func classifyFileTaskError(ctx context.Context, err error) string {
+func classifyFileTaskError(ctx context.Context, kind string, err error) string {
 	var userErr *userFacingTaskError
 	if errors.As(err, &userErr) && strings.TrimSpace(userErr.message) != "" {
 		return userErr.message
 	}
 	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 		return interruptedFileTaskError
+	}
+	var epubErr *epub.Error
+	if errors.As(err, &epubErr) {
+		switch epubErr.Code {
+		case epub.ErrSignedEpub:
+			return signedEPUBSyncError
+		case epub.ErrArchiveLimitExceeded:
+			return "This EPUB exceeds the archive size limit."
+		case epub.ErrInvalidEpub:
+			return "This EPUB could not be updated because it is invalid or damaged."
+		default:
+			if strings.TrimSpace(epubErr.Message) != "" {
+				return epubErr.Message
+			}
+		}
 	}
 	var mobiErr *mobi.Error
 	if errors.As(err, &mobiErr) {
@@ -256,6 +275,9 @@ func classifyFileTaskError(ctx context.Context, err error) string {
 		case mobi.ErrInvalidMobi:
 			return "This file could not be converted because it is invalid or damaged."
 		}
+	}
+	if kind == FileTaskKindSyncMetadata {
+		return "EPUB metadata update failed."
 	}
 	return "EPUB conversion failed."
 }

@@ -131,11 +131,15 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/books/{id}/files", reqSess(s.handleListBookFiles))
 	mux.HandleFunc("GET /api/books/{id}/file-tasks", reqSess(s.handleListBookFileTasks))
 	mux.HandleFunc("POST /api/books/{id}/conversions", reqSess(s.handleCreateConversion))
+	mux.HandleFunc("GET /api/books/{id}/metadata-sync", reqSess(s.handleGetBookMetadataSync))
+	mux.HandleFunc("POST /api/books/{id}/metadata-sync", reqSess(s.handlePostBookMetadataSync))
 	s.registerShareLinkRoutes(mux, reqSess)
 
 	// Bulk operations
 	mux.HandleFunc("POST /api/books/bulk/copies", reqSess(s.handleBulkCopies))
 	mux.HandleFunc("POST /api/books/bulk/status", reqSess(s.handleBulkStatus))
+	mux.HandleFunc("POST /api/books/bulk/metadata", reqSess(s.handleBulkMetadata))
+	mux.HandleFunc("POST /api/books/bulk/delete", reqSess(s.handleBulkDelete))
 
 	// Metadata search & import (note: GET /api/books/metadata/search matches Nitro without auth check)
 	mux.HandleFunc("GET /api/books/metadata/search", s.handleMetadataSearch)

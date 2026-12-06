@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -820,7 +821,273 @@ func (s *Service) runDeepHealthChecks(
 		out = append(out, check)
 	}
 
+	// 8) EPUB files out of sync with catalog metadata
+	if s.books != nil {
+		check, err := s.checkEPUBMetadataSync(ctx, sampleLimit, maxFilesToStat)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, check)
+	}
+
 	return out, nil
+}
+
+func (s *Service) checkEPUBMetadataSync(ctx context.Context, sampleLimit, maxBooksToScan int) (healthCheckResult, error) {
+	type epubBookRow struct {
+		id    string
+		title string
+	}
+	var epubBooks []epubBookRow
+	if maxBooksToScan > 0 {
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT DISTINCT b.id, b.title
+			FROM books b
+			INNER JOIN book_files bf ON bf.book_id = b.id
+			WHERE lower(bf.format) = 'epub'
+			ORDER BY b.id ASC
+			LIMIT ?
+		`, maxBooksToScan)
+		if err != nil {
+			return healthCheckResult{}, err
+		}
+		for rows.Next() {
+			var r epubBookRow
+			if err := rows.Scan(&r.id, &r.title); err != nil {
+				_ = rows.Close()
+				return healthCheckResult{}, err
+			}
+			epubBooks = append(epubBooks, r)
+		}
+		if err := rows.Close(); err != nil {
+			return healthCheckResult{}, err
+		}
+		if err := rows.Err(); err != nil {
+			return healthCheckResult{}, err
+		}
+	}
+
+	scanned := 0
+	outOfSync := 0
+	unreadable := 0
+	sample := make([]map[string]any, 0)
+
+	for _, b := range epubBooks {
+		status, err := s.books.InspectBookMetadataSync(ctx, b.id)
+		if err != nil {
+			var httpErr *httpapi.HTTPError
+			if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
+				continue
+			}
+			return healthCheckResult{}, err
+		}
+		scanned++
+
+		fieldSet := make(map[string]struct{})
+		fields := make([]string, 0)
+		hasOutOfSync := false
+		hasUnreadable := false
+
+		for _, f := range status.Files {
+			if !strings.EqualFold(strings.TrimSpace(f.Format), "epub") {
+				continue
+			}
+			switch f.Status {
+			case books.FileMetadataStatusOutOfSync:
+				hasOutOfSync = true
+				for _, d := range f.Diffs {
+					if _, seen := fieldSet[d.Field]; !seen {
+						fieldSet[d.Field] = struct{}{}
+						fields = append(fields, d.Field)
+					}
+				}
+			case books.FileMetadataStatusUnreadable:
+				hasUnreadable = true
+			}
+		}
+
+		if hasOutOfSync {
+			outOfSync++
+			if len(sample) < sampleLimit {
+				sample = append(sample, map[string]any{
+					"bookId": b.id,
+					"title":  b.title,
+					"fields": fields,
+				})
+			}
+		}
+		if hasUnreadable {
+			unreadable++
+			if !hasOutOfSync && len(sample) < sampleLimit {
+				sample = append(sample, map[string]any{
+					"bookId":     b.id,
+					"title":      b.title,
+					"fields":     []string{},
+					"unreadable": true,
+				})
+			}
+		}
+	}
+
+	check := healthCheckResult{
+		ID:      "epub.metadata-out-of-sync",
+		Name:    "EPUB files out of sync with catalog metadata",
+		Status:  healthOK,
+		Message: "All checked EPUB files match catalog metadata",
+		Meta: map[string]any{
+			"scanned":    scanned,
+			"outOfSync":  outOfSync,
+			"unreadable": unreadable,
+		},
+		Sample: sample,
+	}
+	if outOfSync > 0 || unreadable > 0 {
+		check.Status = healthWarn
+		switch {
+		case outOfSync > 0 && unreadable > 0:
+			check.Message = fmt.Sprintf("%d book(s) have EPUB metadata out of sync with the catalog and %d have unreadable EPUB files", outOfSync, unreadable)
+		case outOfSync > 0:
+			check.Message = fmt.Sprintf("%d book(s) have EPUB metadata out of sync with the catalog", outOfSync)
+		default:
+			check.Message = fmt.Sprintf("%d book(s) have unreadable EPUB files", unreadable)
+		}
+		check.HowToFix = "Use Sync out-of-sync EPUBs to queue background metadata updates, or open an affected book, select Edit, and check Files and copies."
+	}
+	return check, nil
+}
+
+// POST /api/settings/admin/metadata-sync
+func (s *Service) handleAdminMetadataSync(w http.ResponseWriter, r *http.Request) {
+	swu, ok := s.requireAdminOrOwner(w, r)
+	if !ok {
+		return
+	}
+	if err := s.auth.ValidateCSRF(r); err != nil {
+		httpapi.WriteError(w, err.Status, err.Message)
+		return
+	}
+	if s.books == nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "Books service is not configured")
+		return
+	}
+
+	var body struct {
+		BookIDs []string `json:"bookIds"`
+	}
+	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil {
+		httpapi.WriteHTTPError(w, err)
+		return
+	}
+
+	ctx := r.Context()
+	var targetBookIDs []string
+	if len(body.BookIDs) > 0 {
+		seen := make(map[string]struct{}, len(body.BookIDs))
+		for _, id := range body.BookIDs {
+			trimmed := strings.TrimSpace(id)
+			if trimmed == "" {
+				continue
+			}
+			if _, dup := seen[trimmed]; dup {
+				continue
+			}
+			seen[trimmed] = struct{}{}
+			targetBookIDs = append(targetBookIDs, trimmed)
+		}
+	} else {
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT DISTINCT book_id
+			FROM book_files
+			WHERE lower(format) = 'epub'
+			ORDER BY book_id ASC
+		`)
+		if err != nil {
+			s.writeErr(w, "POST /api/settings/admin/metadata-sync query failed", err)
+			return
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				s.writeErr(w, "POST /api/settings/admin/metadata-sync scan failed", err)
+				return
+			}
+			targetBookIDs = append(targetBookIDs, id)
+		}
+		if err := rows.Close(); err != nil {
+			s.writeErr(w, "POST /api/settings/admin/metadata-sync close failed", err)
+			return
+		}
+		if err := rows.Err(); err != nil {
+			s.writeErr(w, "POST /api/settings/admin/metadata-sync rows failed", err)
+			return
+		}
+	}
+
+	scanned := 0
+	outOfSync := 0
+	queued := 0
+	inSync := 0
+	unreadable := 0
+
+	for _, bookID := range targetBookIDs {
+		status, err := s.books.InspectBookMetadataSync(ctx, bookID)
+		if err != nil {
+			var httpErr *httpapi.HTTPError
+			if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
+				continue
+			}
+			s.writeErr(w, "POST /api/settings/admin/metadata-sync inspect failed", err)
+			return
+		}
+
+		hasEPUB := false
+		hasOutOfSync := false
+		hasUnreadable := false
+		for _, f := range status.Files {
+			if !strings.EqualFold(strings.TrimSpace(f.Format), "epub") {
+				continue
+			}
+			hasEPUB = true
+			switch f.Status {
+			case books.FileMetadataStatusOutOfSync:
+				hasOutOfSync = true
+			case books.FileMetadataStatusUnreadable:
+				hasUnreadable = true
+			}
+		}
+		if !hasEPUB {
+			continue
+		}
+		scanned++
+
+		if hasOutOfSync {
+			outOfSync++
+			_, wasQueued, err := s.books.EnqueueMetadataSync(ctx, bookID, swu.User.ID)
+			if err != nil {
+				s.writeErr(w, "POST /api/settings/admin/metadata-sync enqueue failed", err)
+				return
+			}
+			if wasQueued {
+				queued++
+			}
+		} else if hasUnreadable {
+			unreadable++
+		} else {
+			inSync++
+		}
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"scanned":    scanned,
+			"outOfSync":  outOfSync,
+			"queued":     queued,
+			"inSync":     inSync,
+			"unreadable": unreadable,
+		},
+	})
 }
 
 func nullStrVal(v sql.NullString) any {

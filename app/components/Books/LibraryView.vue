@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { FetchError } from 'ofetch';
+import UiConfirmDialog from '~/components/ui/UiConfirmDialog.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import UiPopover from '~/components/ui/UiPopover.vue';
@@ -12,10 +14,19 @@ import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
 import { useAuth } from '~/composables/useAuth';
 import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
+import { clearDashboardCache } from '~/utils/dashboardCache';
 import { $fetch } from '~/utils/apiFetch';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
+import BookBulkEditModal from '~/components/Books/BookBulkEditModal.vue';
 import BooksInfiniteGrid from '~/components/Books/BooksInfiniteGrid.vue';
 import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
 import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
@@ -205,6 +216,99 @@ const actionsOpen = ref(false);
 
 function closeActionsDropdown() {
   actionsOpen.value = false;
+}
+
+const catalogAction = ref<'edit' | 'delete' | null>(null);
+const actionsTrigger = ref<HTMLButtonElement | null>(null);
+const catalogBookIds = ref<string[]>([]);
+const resolvingCatalogSelection = ref(false);
+const deletingSelected = ref(false);
+const catalogNotice = ref('');
+const catalogError = ref('');
+const deleteError = ref('');
+
+async function openCatalogAction(action: 'edit' | 'delete') {
+  if (!canEditCatalog.value || resolvingCatalogSelection.value) return;
+  closeActionsDropdown();
+  actionsTrigger.value?.focus();
+  catalogNotice.value = '';
+  catalogError.value = '';
+  deleteError.value = '';
+  resolvingCatalogSelection.value = true;
+  try {
+    const ids = [...new Set(await resolveSelectedBookIds())];
+    if (!ids.length) throw new Error('No matching books are selected.');
+    catalogBookIds.value = ids;
+    catalogAction.value = action;
+  } catch (error) {
+    catalogError.value =
+      error instanceof Error ? error.message : 'Could not load the selection.';
+  } finally {
+    resolvingCatalogSelection.value = false;
+  }
+}
+
+function closeCatalogEdit() {
+  catalogAction.value = null;
+  void nextTick(() => actionsTrigger.value?.focus());
+}
+
+function finishCatalogAction(message: string) {
+  catalogNotice.value = message;
+  catalogAction.value = null;
+  selectionStore.setMode({ enabled: false });
+  clearDashboardCache();
+  refreshBooksGrid();
+}
+
+function bookCount(count: number) {
+  return `${count} ${count === 1 ? 'book' : 'books'}`;
+}
+
+function onBulkMetadataSaved(result: {
+  updated: number;
+  skipped: number;
+  syncQueued: number;
+  preservedLastAuthorCount: number;
+}) {
+  const messages = [`Updated ${bookCount(result.updated)}.`];
+  if (result.skipped) messages.push(`Skipped ${bookCount(result.skipped)}.`);
+  if (result.preservedLastAuthorCount) {
+    messages.push(
+      `Kept the last author on ${bookCount(result.preservedLastAuthorCount)}.`,
+    );
+  }
+  if (result.syncQueued) {
+    messages.push(
+      `Queued EPUB metadata sync for ${bookCount(result.syncQueued)}.`,
+    );
+  }
+  finishCatalogAction(messages.join(' '));
+}
+
+async function deleteSelectedBooks() {
+  if (deletingSelected.value || !canEditCatalog.value) return;
+  deletingSelected.value = true;
+  deleteError.value = '';
+  try {
+    const { data } = await $fetch<{
+      data: { deleted: number; skipped: number; failed: number };
+    }>('/api/books/bulk/delete', {
+      method: 'POST',
+      body: { bookIds: catalogBookIds.value },
+    });
+    const messages = [`Deleted ${bookCount(data.deleted)}.`];
+    if (data.skipped) messages.push(`Skipped ${bookCount(data.skipped)}.`);
+    if (data.failed)
+      messages.push(`Could not finish deleting ${bookCount(data.failed)}.`);
+    finishCatalogAction(messages.join(' '));
+  } catch (error) {
+    deleteError.value =
+      (error instanceof FetchError && error.data?.message) ||
+      'Could not delete the selected books. Try again.';
+  } finally {
+    deletingSelected.value = false;
+  }
 }
 
 type CopyChange = 'keep' | 'mark' | 'clear';
@@ -561,8 +665,10 @@ onMounted(() => {
                 >
                   <template #trigger="{ open, toggle, panelId }">
                     <button
+                      ref="actionsTrigger"
                       class="p-1 flex items-center gap-2 h-full"
                       type="button"
+                      aria-label="Actions"
                       aria-haspopup="menu"
                       :aria-expanded="open"
                       :aria-controls="open ? panelId : undefined"
@@ -611,6 +717,26 @@ onMounted(() => {
                     >
                       <span class="truncate text-sm">Set status</span>
                     </button>
+                    <template v-if="canEditCatalog">
+                      <button
+                        class="ui-menu-item"
+                        role="menuitem"
+                        type="button"
+                        :disabled="resolvingCatalogSelection"
+                        @click="openCatalogAction('edit')"
+                      >
+                        <span class="truncate text-sm">Edit metadata</span>
+                      </button>
+                      <button
+                        class="ui-menu-item ui-menu-item--danger"
+                        role="menuitem"
+                        type="button"
+                        :disabled="resolvingCatalogSelection"
+                        @click="openCatalogAction('delete')"
+                      >
+                        <span class="truncate text-sm">Delete selected</span>
+                      </button>
+                    </template>
                   </div>
                 </UiDropdownMenu>
 
@@ -1017,6 +1143,40 @@ onMounted(() => {
         <slot name="scope" />
 
         <!-- Body -->
+        <p
+          v-if="resolvingCatalogSelection"
+          role="status"
+          class="px-3 py-1 text-sm"
+        >
+          Loading selected books…
+        </p>
+        <p v-if="catalogNotice" role="status" class="px-3 py-1 text-sm">
+          {{ catalogNotice }}
+        </p>
+        <p
+          v-if="catalogError"
+          role="alert"
+          class="px-3 py-1 text-sm text-(--contrast-error-color)"
+        >
+          {{ catalogError }}
+        </p>
+        <BookBulkEditModal
+          v-if="catalogAction === 'edit'"
+          :book-ids="catalogBookIds"
+          @close="closeCatalogEdit"
+          @saved="onBulkMetadataSaved"
+        />
+        <UiConfirmDialog
+          :open="catalogAction === 'delete'"
+          :title="`Delete ${catalogBookIds.length} selected ${catalogBookIds.length === 1 ? 'book' : 'books'}?`"
+          message="Delb will permanently remove these books, their library files, and everyone’s reading history for them."
+          confirm-label="Delete selected"
+          tone="danger"
+          :busy="deletingSelected"
+          :error="deleteError"
+          @cancel="catalogAction = null"
+          @confirm="deleteSelectedBooks"
+        />
         <p v-if="addToShelfResult" role="status" class="px-3 py-1">
           {{ addToShelfResult }}
         </p>

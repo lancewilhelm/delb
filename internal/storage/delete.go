@@ -14,10 +14,11 @@ import (
 )
 
 type deleteJournal struct {
-	Version int      `json:"version"`
-	ID      string   `json:"id"`
-	BookID  string   `json:"bookId"`
-	Sources []string `json:"sources"`
+	Version        int      `json:"version"`
+	ID             string   `json:"id"`
+	BookID         string   `json:"bookId"`
+	Sources        []string `json:"sources"`
+	PruneEmptyDirs bool     `json:"pruneEmptyDirs,omitempty"`
 }
 
 // DBDeleteDecision returns an OperationDecision backed by storage_operations for delete/replace ops.
@@ -97,6 +98,18 @@ func finishDeleteJournal(ctx context.Context, root, dir string, journal deleteJo
 				return err
 			}
 		}
+		if journal.PruneEmptyDirs {
+			for _, source := range journal.Sources {
+				parent := filepath.Dir(source)
+				// Avoid pruning through a directory symlink.
+				realRoot, rootErr := filepath.EvalSymlinks(root)
+				realParent, parentErr := filepath.EvalSymlinks(parent)
+				rel, relErr := filepath.Rel(root, parent)
+				if rootErr == nil && parentErr == nil && relErr == nil && realParent == filepath.Join(realRoot, rel) {
+					cleanupEmptyParents(parent, root)
+				}
+			}
+		}
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return err
@@ -113,6 +126,30 @@ func DeleteStoredFiles(
 	decision OperationDecision,
 	commit func(operationID string) error,
 ) error {
+	return deleteStoredFiles(ctx, root, bookID, sources, decision, commit, false)
+}
+
+// DeleteStoredBookFiles deletes the files of a removed book and prunes empty directories.
+func DeleteStoredBookFiles(
+	ctx context.Context,
+	root string,
+	bookID string,
+	sources []string,
+	decision OperationDecision,
+	commit func(operationID string) error,
+) error {
+	return deleteStoredFiles(ctx, root, bookID, sources, decision, commit, true)
+}
+
+func deleteStoredFiles(
+	ctx context.Context,
+	root string,
+	bookID string,
+	sources []string,
+	decision OperationDecision,
+	commit func(operationID string) error,
+	pruneEmptyDirs bool,
+) error {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return err
@@ -128,10 +165,11 @@ func DeleteStoredFiles(
 	}
 
 	journal := deleteJournal{
-		Version: 1,
-		ID:      uuid.NewString(),
-		BookID:  bookID,
-		Sources: uniqueSources,
+		Version:        1,
+		ID:             uuid.NewString(),
+		BookID:         bookID,
+		Sources:        uniqueSources,
+		PruneEmptyDirs: pruneEmptyDirs,
 	}
 	if err := validateDeleteJournal(absRoot, journal); err != nil {
 		return err
