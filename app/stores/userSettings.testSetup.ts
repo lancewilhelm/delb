@@ -12,6 +12,7 @@ import {
 } from '../utils/appearanceContrast';
 import {
   defaultThemePreference,
+  normalizeFavoriteThemes,
   normalizeThemePreference,
 } from '../utils/themePreference';
 import {
@@ -46,6 +47,7 @@ export function createUserSettingsTestStore(globals: Record<string, unknown>) {
     normalizeAppearanceContrast,
     normalizeBookTitleFont,
     defaultThemePreference,
+    normalizeFavoriteThemes,
     normalizeThemePreference,
     defaultDashboardSettings,
     normalizeDashboardSettings,

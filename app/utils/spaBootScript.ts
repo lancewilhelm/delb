@@ -45,16 +45,22 @@ export function buildSpaBootScript(): string {
       ? Object.assign({}, base, base.mobile.settings)
       : base;
 
+    var isKnownTheme = function (name) {
+      return typeof name === 'string' && safeTheme.test(name) && (name === 'custom' || Object.prototype.hasOwnProperty.call(presetCanvasColors, name));
+    };
+
     var pref = defaults;
-    if (typeof active.theme === 'string' && safeTheme.test(active.theme) && !active.themePreference) {
-      pref = Object.assign({}, defaults, { mode: 'fixed', fixed: active.theme });
+    if (typeof active.theme === 'string' && active.theme && !active.themePreference) {
+      pref = isKnownTheme(active.theme)
+        ? Object.assign({}, defaults, { mode: 'fixed', fixed: active.theme })
+        : defaults;
     } else if (active.themePreference && typeof active.themePreference === 'object') {
       var tp = active.themePreference;
       pref = {
         mode: tp.mode === 'fixed' ? 'fixed' : 'system',
-        fixed: typeof tp.fixed === 'string' && safeTheme.test(tp.fixed) ? tp.fixed : defaults.fixed,
-        light: typeof tp.light === 'string' && safeTheme.test(tp.light) ? tp.light : defaults.light,
-        dark: typeof tp.dark === 'string' && safeTheme.test(tp.dark) ? tp.dark : defaults.dark
+        fixed: isKnownTheme(tp.fixed) ? tp.fixed : defaults.fixed,
+        light: isKnownTheme(tp.light) ? tp.light : defaults.light,
+        dark: isKnownTheme(tp.dark) ? tp.dark : defaults.dark
       };
     }
 

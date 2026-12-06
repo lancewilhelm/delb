@@ -10,11 +10,3 @@
   --colorful-error-color: #f794ca;
   --colorful-error-extra-color: #f279c2;
 }
-
-nav .textButton {
-  color: #ba96db;
-}
-
-nav .textButton:hover {
-  color: #212b43;
-}

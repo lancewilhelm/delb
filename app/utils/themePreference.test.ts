@@ -4,7 +4,12 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
 import { computed, reactive, ref, watch } from 'vue';
-import { defaultThemePreference, resolveTheme } from './themePreference';
+import {
+  defaultThemePreference,
+  normalizeFavoriteThemes,
+  normalizeThemePreference,
+  resolveTheme,
+} from './themePreference';
 import { buildSpaBootScript } from './spaBootScript';
 
 test('system changes, previews, fixed selection and resuming system resolve through one watcher', () => {
@@ -320,5 +325,83 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
   assert.equal(
     runBoot({ stored: '{not-valid-json', dark: false }).themeEl?.href,
     '/css/themes/guage_light.css',
+  );
+
+  // Removed preset themes fall back to defaults instead of requesting missing CSS
+  const removedFixedStored = JSON.stringify({
+    settings: {
+      themePreference: {
+        mode: 'fixed',
+        fixed: 'chaos_theory',
+        light: 'frozen_llama',
+        dark: 'stealth',
+      },
+    },
+  });
+  assert.equal(
+    runBoot({ stored: removedFixedStored, dark: false }).themeEl?.href,
+    '/css/themes/guage_light.css',
+  );
+
+  const removedSystemStored = JSON.stringify({
+    settings: {
+      themePreference: {
+        mode: 'system',
+        fixed: 'paper',
+        light: 'frozen_llama',
+        dark: 'stealth',
+      },
+    },
+  });
+  assert.equal(
+    runBoot({ stored: removedSystemStored, dark: true }).themeEl?.href,
+    '/css/themes/guage_dark.css',
+  );
+
+  const removedLegacyStored = JSON.stringify({
+    settings: {
+      theme: 'chaos_theory',
+    },
+  });
+  assert.equal(
+    runBoot({ stored: removedLegacyStored, dark: true }).themeEl?.href,
+    '/css/themes/guage_dark.css',
+  );
+});
+
+test('removed preset names fall back to defaults and drop out of favorites', () => {
+  assert.deepEqual(
+    normalizeThemePreference({
+      mode: 'fixed',
+      fixed: 'chaos_theory',
+      light: 'frozen_llama',
+      dark: 'night_fairy',
+    }),
+    {
+      mode: 'fixed',
+      fixed: 'guage_light',
+      light: 'guage_light',
+      dark: 'night_fairy',
+    },
+  );
+  assert.deepEqual(
+    normalizeThemePreference(undefined, 'chaos_theory'),
+    defaultThemePreference(),
+  );
+  assert.deepEqual(normalizeThemePreference(undefined, 'viridescent'), {
+    ...defaultThemePreference(),
+    mode: 'fixed',
+    fixed: 'viridescent',
+  });
+  assert.deepEqual(
+    normalizeFavoriteThemes([
+      'night_fairy',
+      'chaos_theory',
+      'custom',
+      'night_fairy',
+      'camping',
+      123,
+    ]),
+    ['night_fairy', 'custom', 'camping'],
   );
 });

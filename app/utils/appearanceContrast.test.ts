@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import themes from '../assets/json/themes.json';
 import {
   appearanceContrastTarget,
@@ -41,6 +41,22 @@ test('inverse error text uses each preset’s authored error background', () => 
     );
     const authored = /--error-color:\s*([^;]+);/.exec(css)?.[1]?.trim();
     assert.equal(theme.errorColor, authored, theme.name);
+  }
+});
+
+test('preset theme stylesheets match themes.json and contain only :root variables', () => {
+  const cssDir = new URL('../../public/css/themes/', import.meta.url);
+  const diskThemes = readdirSync(cssDir)
+    .filter((file) => file.endsWith('.css'))
+    .map((file) => file.slice(0, -4))
+    .sort();
+  const catalogThemes = themes.map((theme) => theme.name).sort();
+  assert.deepEqual(diskThemes, catalogThemes);
+
+  for (const theme of themes) {
+    const css = readFileSync(new URL(`${theme.name}.css`, cssDir), 'utf8');
+    const stripped = css.replace(/:root\s*\{[^}]*\}/s, '').trim();
+    assert.equal(stripped, '', `${theme.name}.css should only declare :root`);
   }
 });
 
