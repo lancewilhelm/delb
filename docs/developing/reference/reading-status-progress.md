@@ -81,6 +81,7 @@ Progress logs live in `user_book_progress_log` to support charting and history.
 - Page-number logging requires `books.pages` to be set so percent can be computed.
 - Reader sync is per book and off by default; when enabled it appends
   `source=reader` logs.
+- [KOSync](kosync.md) adds `source=kosync` entries for changed percentages on matching books.
 - `PUT /api/books/{id}/progress-logs/{logId}` replaces the entry's value. Supply `occurredAt` to change its date or time.
   using the same payload as POST. It keeps the entry ID and creation time and
   records the correction as manual. `DELETE` on the same path removes one entry.

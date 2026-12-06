@@ -265,10 +265,16 @@ func TestMergeTwoBooksKeepsEveryReadersHistory(t *testing.T) {
 		INSERT INTO book_share_links (id, token_hash, book_id, created_by_user_id, created_at, expires_at)
 		VALUES ('share', 'token-hash', ?, ?, 1, 2000000000)
 	`, secondary, readerB)
+	for _, id := range []string{readerA, readerB} {
+		mergeExec(t, env, `
+			INSERT INTO kosync_progress (user_id, document, book_id, progress, percentage, updated_at)
+			VALUES (?, '00000000000000000000000000000000', ?, '15', 0.25, 3)
+		`, id, secondary)
+	}
 
 	var response mergeResponse
 	env.do(http.MethodPost, "/api/books/merge", mergeBody(primary, secondary), &response)
-	if response.Data.ReadingRecordsMoved != 13 || response.Data.FilesAdded != 0 {
+	if response.Data.ReadingRecordsMoved != 15 || response.Data.FilesAdded != 0 {
 		t.Fatalf("merge result = %+v", response.Data)
 	}
 	for _, row := range records {
@@ -291,6 +297,7 @@ func TestMergeTwoBooksKeepsEveryReadersHistory(t *testing.T) {
 		SELECT group_concat(shelf_id || ':' || placement ORDER BY shelf_id) FROM personal_shelf_books WHERE book_id = ?
 	`, primary)
 	mergeValue(t, env, primary, `SELECT book_id FROM book_share_links WHERE id = 'share' AND created_by_user_id = ?`, readerB)
+	mergeValue(t, env, 2, `SELECT COUNT(*) FROM kosync_progress WHERE book_id = ? AND progress = '15'`, primary)
 	mergeValue(t, env, 0, `SELECT COUNT(*) FROM books WHERE id = ?`, secondary)
 	mergeValue(t, env, 0, `SELECT COUNT(*) FROM book_file_tasks`)
 }

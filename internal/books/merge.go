@@ -255,12 +255,12 @@ func mergeReadingRecords(ctx context.Context, tx *sql.Tx, primary, secondary str
 	for _, table := range []string{
 		"user_book_status", "book_ratings", "user_book_reviews", "user_book_reading_position",
 		"user_book_preferences", "user_book_rationale", "personal_shelf_books",
-		"book_notes", "book_quotes", "user_book_progress_log", "book_share_links",
+		"book_notes", "book_quotes", "user_book_progress_log", "book_share_links", "kosync_progress",
 	} {
 		query := `UPDATE ` + table + ` AS secondary SET book_id = ?1 WHERE book_id = ?2`
 		switch table {
-		case "book_notes", "book_quotes", "user_book_progress_log", "book_share_links":
-			// Each entry has its own ID, so multiple rows can move for the same reader.
+		case "book_notes", "book_quotes", "user_book_progress_log", "book_share_links", "kosync_progress":
+			// These rows have their own keys, so multiple rows can move for the same reader.
 		default:
 			ownerKey := "user_id"
 			if table == "personal_shelf_books" {

@@ -226,13 +226,15 @@ const rows = computed(() => {
           : `${percentLabel(entry.progressPercent)}%`,
       delta,
       source:
-        entry.source === 'reader'
-          ? 'Reader'
-          : entry.source === 'status-finished'
-            ? 'Marked finished'
-            : entry.source === 'manual'
-              ? 'Manually logged'
-              : '',
+        entry.source === 'kosync'
+          ? 'KOReader'
+          : entry.source === 'reader'
+            ? 'Reader'
+            : entry.source === 'status-finished'
+              ? 'Marked finished'
+              : entry.source === 'manual'
+                ? 'Manually logged'
+                : '',
     };
   });
 });

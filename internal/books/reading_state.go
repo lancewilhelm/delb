@@ -271,8 +271,21 @@ func transitionBookStatusesWithAuth(
 		}
 	}
 
-	nowSec := now.UTC().Unix()
+	result, err := applyBookStatusChanges(ctx, tx, userID, bookIDs, change, now.Unix())
+	if err != nil {
+		return statusTransitionResult{}, err
+	}
+	return result, tx.Commit()
+}
 
+func applyBookStatusChanges(
+	ctx context.Context,
+	tx *sql.Tx,
+	userID string,
+	bookIDs []string,
+	change statusChange,
+	nowSec int64,
+) (statusTransitionResult, error) {
 	visiblePages := make(map[string]*int64)
 	if len(bookIDs) > 0 {
 		args := make([]any, 0, len(bookIDs)+1)
@@ -578,10 +591,6 @@ func transitionBookStatusesWithAuth(
 			r := tbrRankByID[results[i].BookID]
 			results[i].TbrRank = &r
 		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return statusTransitionResult{}, err
 	}
 
 	updatedCount := 0
