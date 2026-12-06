@@ -20,6 +20,7 @@ export type KindleSmtpStatus = {
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
+import { confirmDialog } from '~/composables/useConfirmDialog';
 import { $fetch } from '~/utils/apiFetch';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 
@@ -91,7 +92,13 @@ async function save() {
 }
 
 async function remove() {
-  if (!confirm('Remove the saved SMTP relay and its password?')) return;
+  const confirmed = await confirmDialog({
+    title: 'Remove saved SMTP relay?',
+    message: 'The saved SMTP relay settings and password will be deleted.',
+    confirmLabel: 'Remove SMTP',
+    tone: 'danger',
+  });
+  if (!confirmed) return;
   busy.value = true;
   message.value = '';
   error.value = '';

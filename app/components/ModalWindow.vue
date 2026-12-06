@@ -5,6 +5,7 @@ import { useDialogFocus } from '~/composables/useDialogFocus';
 type Props = {
   open: boolean;
   widthFull?: boolean;
+  padded?: boolean;
   role?: 'dialog' | 'alertdialog';
   ariaLabel?: string;
   ariaLabelledby?: string;
@@ -14,6 +15,7 @@ type Props = {
 
 const props = withDefaults(defineProps<Props>(), {
   widthFull: false,
+  padded: true,
   role: 'dialog',
   ariaLabel: undefined,
   ariaLabelledby: undefined,
@@ -52,7 +54,7 @@ function onBackdropClick() {
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed top-0 left-0 w-full h-full bg-black/50 flex items-center justify-center z-150"
+      class="fixed top-0 left-0 w-full h-full bg-(--ui-scrim) flex items-center justify-center z-150"
       @pointerdown="onBackdropPointerDown"
       @click="onBackdropClick"
     >
@@ -64,8 +66,8 @@ function onBackdropClick() {
         :aria-label="ariaLabel"
         :aria-labelledby="ariaLabelledby"
         :aria-describedby="ariaDescribedby"
-        class="bg-(--bg-color) border border-(--contrast-main-border-color) m-4 md:max-w-[80%] lg:max-w-[60%] p-4 rounded-lg shadow-lg focus:outline-none"
-        :class="widthFull ? 'w-full' : ''"
+        class="ui-sheet m-4 md:max-w-[80%] lg:max-w-[60%] overflow-hidden focus:outline-none"
+        :class="[widthFull ? 'w-full' : '', padded ? 'p-4' : '']"
         @keydown="onKeydown"
         @click.stop
       >

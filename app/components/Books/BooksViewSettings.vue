@@ -10,7 +10,7 @@ defineProps<{ mode: BookViewMode }>();
   <UiPopover
     :label="`${mode === 'grid' ? 'Grid' : 'List'} view settings`"
     focus-selector="input"
-    panel-class="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto border border-(--contrast-border-color) bg-(--bg-color) rounded-md shadow-lg z-50 p-3"
+    panel-class="ui-sheet absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto z-50 p-3.5"
   >
     <template #trigger="{ open, toggle, panelId }">
       <button

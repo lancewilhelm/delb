@@ -101,7 +101,7 @@ onMounted(updateLayout);
       v-model:open="open"
       menu-role="none"
       wrapper-class="relative min-w-0"
-      :panel-class="`absolute mt-1 max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-44 overflow-y-auto rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg z-150 ${layout === 'compact' ? 'right-0' : 'left-0'}`"
+      :panel-class="`ui-sheet ui-menu-panel absolute mt-1.5 max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-44 overflow-y-auto z-150 ${layout === 'compact' ? 'right-0' : 'left-0'}`"
     >
       <template #trigger="{ toggle, panelId }">
         <button
@@ -142,13 +142,9 @@ onMounted(updateLayout);
           v-for="item in menuItems"
           :key="item.to"
           :to="item.to"
-          class="w-full px-3 py-2 text-left justify-start gap-3 transition rounded-none flex items-center"
+          class="ui-menu-item"
           :aria-current="isActive(item) ? 'page' : undefined"
-          :class="
-            isActive(item)
-              ? 'bg-(--sub-color)/20 text-(--contrast-main-color)'
-              : 'hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-80 hover:opacity-100'
-          "
+          :class="isActive(item) ? 'is-active font-semibold' : ''"
           @click="close(false)"
         >
           <Icon :name="item.icon" class="opacity-80 shrink-0" />

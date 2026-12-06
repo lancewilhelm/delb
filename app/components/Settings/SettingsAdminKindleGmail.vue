@@ -11,6 +11,7 @@ export type KindleGmailStatus = {
 <script setup lang="ts">
 import { FetchError } from 'ofetch';
 import { computed, onMounted, ref, watch } from 'vue';
+import { confirmDialog } from '~/composables/useConfirmDialog';
 import { $fetch } from '~/utils/apiFetch';
 defineOptions({ name: 'SettingsAdminKindleGmail' });
 
@@ -102,12 +103,14 @@ async function connect() {
 }
 
 async function disconnect() {
-  if (
-    !confirm(
-      'Disconnect Gmail? Readers can’t use Send to Kindle through this account until an admin connects Gmail again.',
-    )
-  )
-    return;
+  const confirmed = await confirmDialog({
+    title: 'Disconnect Gmail?',
+    message:
+      'Readers can’t use Send to Kindle through this account until an admin connects Gmail again.',
+    confirmLabel: 'Disconnect Gmail',
+    tone: 'danger',
+  });
+  if (!confirmed) return;
   busy.value = true;
   outcome.value = null;
   message.value = '';
