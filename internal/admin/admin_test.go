@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,6 +217,11 @@ func TestAdminHealthQuickAndDeep(t *testing.T) {
 	if checks["identifiers.duplicates"]["status"] != "warn" {
 		t.Fatalf("expected identifiers.duplicates warn, got %v", checks["identifiers.duplicates"])
 	}
+	identifierSample := checks["identifiers.duplicates"]["sample"].([]any)[0].(map[string]any)
+	identifierIDs := identifierSample["bookIds"].([]any)
+	if len(identifierIDs) != 2 || !slices.Contains(identifierIDs, any(b1ID)) || !slices.Contains(identifierIDs, any(b2ID)) {
+		t.Fatalf("identifier duplicate sample IDs = %v, want %s and %s", identifierIDs, b1ID, b2ID)
+	}
 	if _, hasCollections := checks["collections.default"]; hasCollections {
 		t.Fatalf("collection health checks should be gone: %v", checks["collections.default"])
 	}
@@ -239,6 +245,11 @@ func TestAdminHealthQuickAndDeep(t *testing.T) {
 	}
 	if deepChecks["duplicates.fuzzy-title-author"]["status"] != "warn" {
 		t.Fatalf("expected fuzzy warn, got %v", deepChecks["duplicates.fuzzy-title-author"])
+	}
+	fuzzySample := deepChecks["duplicates.fuzzy-title-author"]["sample"].([]any)[0].(map[string]any)
+	fuzzyIDs := fuzzySample["bookIds"].([]any)
+	if len(fuzzyIDs) != 2 || !slices.Contains(fuzzyIDs, any(b1ID)) || !slices.Contains(fuzzyIDs, any(b2ID)) {
+		t.Fatalf("fuzzy duplicate sample IDs = %v, want %s and %s", fuzzyIDs, b1ID, b2ID)
 	}
 	if deepChecks["book-files.missing-on-disk"]["status"] != "error" {
 		t.Fatalf("expected missing file error, got %v", deepChecks["book-files.missing-on-disk"])
