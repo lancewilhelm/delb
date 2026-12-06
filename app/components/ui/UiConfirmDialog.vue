@@ -48,7 +48,7 @@ function onCancel() {
   >
     <div class="w-[min(27.5rem,calc(100vw-2rem))]">
       <div class="ui-dialog-head">
-        <div class="flex items-start gap-3 min-w-0">
+        <div class="flex items-start gap-3 min-w-0 flex-1">
           <div
             v-if="tone === 'danger'"
             class="ui-dialog-glyph"
@@ -56,9 +56,14 @@ function onCancel() {
           >
             <Icon name="lucide:triangle-alert" class="text-lg" />
           </div>
-          <h2 :id="titleId" class="ui-dialog-title pt-0.5">
-            {{ title }}
-          </h2>
+          <div class="min-w-0 flex-1">
+            <h2 :id="titleId" class="ui-dialog-title pt-0.5">
+              {{ title }}
+            </h2>
+            <p :id="messageId" class="ui-dialog-body">
+              {{ message }}
+            </p>
+          </div>
         </div>
         <button
           type="button"
@@ -70,14 +75,6 @@ function onCancel() {
           <Icon name="lucide:x" />
         </button>
       </div>
-
-      <p
-        :id="messageId"
-        class="ui-dialog-body"
-        :class="tone === 'danger' ? 'sm:pl-[4.25rem]' : ''"
-      >
-        {{ message }}
-      </p>
 
       <div class="ui-dialog-foot">
         <button

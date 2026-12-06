@@ -2549,22 +2549,20 @@ watch(
     >
       <div v-if="leavePrompt" class="w-[min(28rem,calc(100vw-2rem))]">
         <div class="ui-dialog-head">
-          <div class="flex items-start gap-3 min-w-0">
+          <div class="flex items-start gap-3 min-w-0 flex-1">
             <div class="ui-dialog-glyph" aria-hidden="true">
               <Icon name="lucide:triangle-alert" class="text-lg" />
             </div>
-            <h2 id="book-editor-leave-title" class="ui-dialog-title pt-0.5">
-              {{ leavePrompt.title }}
-            </h2>
+            <div class="min-w-0 flex-1">
+              <h2 id="book-editor-leave-title" class="ui-dialog-title pt-0.5">
+                {{ leavePrompt.title }}
+              </h2>
+              <p id="book-editor-leave-message" class="ui-dialog-body">
+                {{ leavePrompt.message }}
+              </p>
+            </div>
           </div>
         </div>
-
-        <p
-          id="book-editor-leave-message"
-          class="ui-dialog-body sm:pl-[4.25rem]"
-        >
-          {{ leavePrompt.message }}
-        </p>
 
         <div class="ui-dialog-foot flex-wrap">
           <button

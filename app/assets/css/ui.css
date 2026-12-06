@@ -7,6 +7,7 @@
   --ui-muted: var(--ui-sub);
   --ui-error-ink: var(--ui-error);
   --ui-error-fill: var(--error-color);
+  --ui-error-tint: var(--ui-well);
   --ui-on-error: #ffffff;
 
   --ui-well: var(--sub-alt-color);
@@ -42,6 +43,7 @@
     --ui-muted: color-mix(in oklab, var(--ui-sub) 48%, var(--ui-text));
     --ui-error-ink: color-mix(in oklab, var(--ui-error) 70%, var(--ui-text));
     --ui-error-fill: color-mix(in oklab, var(--error-color) 86%, black);
+    --ui-error-tint: color-mix(in oklab, var(--ui-error) 16%, var(--ui-well));
     --ui-foot: color-mix(in oklab, var(--sub-alt-color) 55%, var(--bg-color));
     --ui-scrim: color-mix(in srgb, var(--bg-color) 42%, rgb(0 0 0 / 0.72));
     --ui-rule: color-mix(in srgb, var(--ui-border) 50%, transparent);
@@ -64,6 +66,7 @@
 
 [data-kindle] {
   --ui-muted: var(--ui-text);
+  --ui-error-tint: var(--bg-color);
   --ui-scrim: rgb(0 0 0 / 0.35);
   --ui-foot: var(--bg-color);
   --ui-rule: var(--ui-border);
@@ -316,6 +319,10 @@
     color: var(--ui-muted);
   }
 
+  .ui-dialog-head .ui-dialog-body {
+    padding: 6px 0 12px;
+  }
+
   .ui-dialog-foot {
     display: flex;
     justify-content: flex-end;
@@ -333,7 +340,7 @@
     width: 36px;
     height: 36px;
     border-radius: 9px;
-    background: color-mix(in oklab, var(--ui-error) 16%, var(--ui-well));
+    background: var(--ui-error-tint);
     color: var(--ui-error-ink);
     box-shadow: var(--ui-well-shadow);
   }
