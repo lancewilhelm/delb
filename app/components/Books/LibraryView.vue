@@ -473,28 +473,25 @@ const bookshelfActive = computed(
   () => hydrated.value && uiStore.bookshelfActive,
 );
 const bookshelfView = ref<{
-  canLeave: () => boolean;
+  canLeave: () => Promise<boolean>;
   refreshCatalog: () => Promise<void>;
 } | null>(null);
 // Books from the Add book dialog belong in the list right away.
 watch(() => addedBooks.revision, refreshBooksGrid);
-function setBookshelfActive(active: boolean, nextMode?: 'grid' | 'list') {
+async function setBookshelfActive(active: boolean, nextMode?: 'grid' | 'list') {
   if (
     !active &&
     bookshelfActive.value &&
     bookshelfView.value &&
-    !bookshelfView.value.canLeave()
+    !(await bookshelfView.value.canLeave())
   )
     return;
   if (nextMode) uiStore.setBooksViewMode(nextMode);
   uiStore.setBookshelfActive(active);
 }
-function canLeave() {
-  return (
-    !bookshelfActive.value ||
-    !bookshelfView.value ||
-    bookshelfView.value.canLeave()
-  );
+async function canLeave(): Promise<boolean> {
+  if (!bookshelfActive.value || !bookshelfView.value) return true;
+  return bookshelfView.value.canLeave();
 }
 defineExpose({ canLeave, refreshBooksGrid });
 watch(bookshelfActive, (active) => {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
 import { onMounted, ref } from 'vue';
+import { confirmDialog } from '~/composables/useConfirmDialog';
 import SettingsKindle from '~/components/Settings/SettingsKindle.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 type Connection = {
@@ -72,7 +73,13 @@ async function changeMetadataPermission(connection: Connection, event: Event) {
   }
 }
 async function revoke(id: string) {
-  if (!confirm('Revoke this connection? The agent will lose access.')) return;
+  const confirmed = await confirmDialog({
+    title: 'Revoke connection?',
+    message: 'The connected agent will lose access to your library.',
+    confirmLabel: 'Revoke connection',
+    tone: 'danger',
+  });
+  if (!confirmed) return;
   busy.value = true;
   error.value = '';
   try {

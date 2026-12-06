@@ -591,6 +591,11 @@ try {
       await ui.click(method('SMTP'));
       await ui.click(byText('button', 'Remove saved SMTP'));
       await ui.until(
+        q('[role="alertdialog"]'),
+        'Remove SMTP confirmation dialog',
+      );
+      await ui.click(byText('[role="alertdialog"] button', 'Remove SMTP'));
+      await ui.until(
         q('#kindle-smtp-host') +
           ' && document.querySelector("#kindle-smtp-host").value === ""',
         'saved SMTP removed',
@@ -613,6 +618,11 @@ try {
       'Disconnect Gmail button',
     );
     await ui.click(byText('button', 'Disconnect Gmail'));
+    await ui.until(
+      q('[role="alertdialog"]'),
+      'Disconnect Gmail confirmation dialog',
+    );
+    await ui.click(byText('[role="alertdialog"] button', 'Disconnect Gmail'));
     await ui.until(
       `document.body.innerText.includes('Gmail is disconnected, and Google revoked') && document.body.innerText.includes('Not connected')`,
       'disconnected notice',

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmDialog } from '~/composables/useConfirmDialog';
 import { useAuth } from '~/composables/useAuth';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
@@ -576,15 +577,24 @@ function retrySave() {
   saveError.value = '';
   void save();
 }
-function reloadNewer() {
-  if (confirm('Discard these unsaved changes and load the newer arrangement?'))
-    void load();
+async function reloadNewer() {
+  const confirmed = await confirmDialog({
+    title: 'Discard unsaved changes?',
+    message: 'Discard these unsaved changes and load the newer arrangement?',
+    confirmLabel: 'Discard and reload',
+    tone: 'danger',
+  });
+  if (confirmed) void load();
 }
-function canLeave() {
-  return (
-    (!dirty.value && !saving.value) ||
-    confirm('Your bookshelf has unsaved changes. Leave anyway?')
-  );
+async function canLeave(): Promise<boolean> {
+  if (!dirty.value && !saving.value) return true;
+  return confirmDialog({
+    title: 'Leave bookshelf?',
+    message: 'Your bookshelf has unsaved changes. Leave anyway?',
+    confirmLabel: 'Leave anyway',
+    cancelLabel: 'Stay here',
+    tone: 'danger',
+  });
 }
 defineExpose({ canLeave, refreshCatalog });
 onBeforeRouteLeave(() => canLeave());

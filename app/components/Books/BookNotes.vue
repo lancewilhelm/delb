@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmDialog } from '~/composables/useConfirmDialog';
 import { $fetch } from '~/utils/apiFetch';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -122,7 +123,14 @@ async function saveEdit(note: Note) {
 }
 
 async function remove(note: Note) {
-  if (busy.value || !confirm('Delete this note?')) return;
+  if (busy.value) return;
+  const confirmed = await confirmDialog({
+    title: 'Delete note?',
+    message: 'This note will be permanently removed from your reading notes.',
+    confirmLabel: 'Delete note',
+    tone: 'danger',
+  });
+  if (!confirmed) return;
   busy.value = true;
   error.value = '';
   try {

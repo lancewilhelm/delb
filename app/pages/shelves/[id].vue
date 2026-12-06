@@ -2,6 +2,7 @@
 import { $fetch } from '~/utils/apiFetch';
 import { navigateTo } from '~/utils/navigation';
 import { computed, onMounted, ref } from 'vue';
+import { confirmDialog } from '~/composables/useConfirmDialog';
 import { RouterLink, useRoute } from 'vue-router';
 import ShelvesBookPicker from '~/components/Shelves/BookPicker.vue';
 import BooksLibraryView from '~/components/Books/LibraryView.vue';
@@ -47,9 +48,14 @@ async function rename() {
   }
 }
 async function removeShelf() {
-  if (library.value && !library.value.canLeave()) return;
-  if (!confirm('Delete this Shelf? The books will stay in the library.'))
-    return;
+  if (library.value && !(await library.value.canLeave())) return;
+  const confirmed = await confirmDialog({
+    title: 'Delete this Shelf?',
+    message: 'The Shelf will be deleted. The books will stay in the library.',
+    confirmLabel: 'Delete Shelf',
+    tone: 'danger',
+  });
+  if (!confirmed) return;
   try {
     await $fetch(`/api/shelves/${encodeURIComponent(id.value)}`, {
       method: 'DELETE',
@@ -59,8 +65,8 @@ async function removeShelf() {
     error.value = 'Could not delete this Shelf.';
   }
 }
-function openPicker(next: 'add' | 'remove') {
-  if (library.value && !library.value.canLeave()) return;
+async function openPicker(next: 'add' | 'remove') {
+  if (library.value && !(await library.value.canLeave())) return;
   picker.value = next;
 }
 onMounted(load);
