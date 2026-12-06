@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/lancewilhelm/delb/internal/auth"
+	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/logging"
 )
@@ -15,18 +16,20 @@ const iso8601Millis = "2006-01-02T15:04:05.000Z"
 
 // ServiceOptions configures the Admin Operations service (health, Calibre import/rescan, nuke, logs).
 type ServiceOptions struct {
-	DB          *sql.DB
-	AuthService *auth.Service
-	LibraryDir  string
-	CalibreDir  string
-	LogManager  *logging.Manager
-	Logger      *slog.Logger
+	DB           *sql.DB
+	AuthService  *auth.Service
+	BooksService *books.Service
+	LibraryDir   string
+	CalibreDir   string
+	LogManager   *logging.Manager
+	Logger       *slog.Logger
 }
 
 // Service implements Phase 2D admin HTTP routes.
 type Service struct {
 	db         *sql.DB
 	auth       *auth.Service
+	books      *books.Service
 	libraryDir string
 	calibreDir string
 	logs       *logging.Manager
@@ -56,6 +59,7 @@ func NewService(opts ServiceOptions) *Service {
 	return &Service{
 		db:         opts.DB,
 		auth:       opts.AuthService,
+		books:      opts.BooksService,
 		libraryDir: libraryDir,
 		calibreDir: calibreDir,
 		logs:       opts.LogManager,
@@ -66,6 +70,7 @@ func NewService(opts ServiceOptions) *Service {
 // RegisterRoutes mounts the admin routes onto mux.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings/admin/health", s.handleAdminHealth)
+	mux.HandleFunc("POST /api/settings/admin/metadata-sync", s.handleAdminMetadataSync)
 	mux.HandleFunc("POST /api/settings/admin/calibre", s.handleAdminCalibre)
 	mux.HandleFunc("GET /api/settings/admin/logs", s.handleAdminLogs)
 	mux.HandleFunc("PUT /api/settings/admin/logs/level", s.handleAdminLogsLevel)
