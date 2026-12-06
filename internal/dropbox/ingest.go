@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/books"
-	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
@@ -92,13 +91,9 @@ func ingestDropboxFile(
 		fallbackTitle = "Untitled"
 	}
 
-	contents := epub.UploadContents{Metadata: epub.Metadata{Title: fallbackTitle, Author: "Unknown Author"}}
-	if format == "epub" {
-		parsed, err := epub.ReadUpload(buf, fallbackTitle, true)
-		if err != nil {
-			return nil, err
-		}
-		contents = parsed
+	contents, err := books.ReadUploadContents(format, buf, fallbackTitle, true)
+	if err != nil {
+		return nil, err
 	}
 	metadata := contents.Metadata
 	embeddedCover := contents.Cover

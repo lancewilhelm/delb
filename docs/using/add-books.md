@@ -10,7 +10,7 @@ Open **Add book** in the header. The dialog has **Upload files**, **By metadata*
 2. Drop files into the upload area, or browse for EPUB, PDF, MOBI, or AZW3 files.
 3. Select **Upload**.
 
-Delb extracts the available metadata and stores the files in its managed library. Extraction varies by format; review the details after import.
+Delb extracts embedded metadata and covers from EPUB, MOBI, and AZW3 uploads, and it stores all uploaded files in its managed library. Review the imported details after upload.
 
 Uploads run sequentially in the dialog. The dialog closes after the last file. If a file fails, the dialog stays open with the error and keeps that file and the files after it.
 
