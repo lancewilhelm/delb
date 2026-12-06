@@ -78,7 +78,6 @@ const FIELD_LABELS: Record<string, string> = {
 const props = defineProps<{
   bookId: string;
   files: BookFileItem[];
-  canEdit: boolean;
   revision: number;
 }>();
 
@@ -214,7 +213,6 @@ async function fetchMetadataSync(
 async function triggerSync() {
   const currentBookId = props.bookId;
   if (
-    !props.canEdit ||
     !currentBookId ||
     !hasEpub.value ||
     submitting.value ||
@@ -306,7 +304,6 @@ onBeforeUnmount(() => {
         EPUB metadata matches catalog.
       </p>
       <button
-        v-if="canEdit"
         type="button"
         class="bd-btn quiet small"
         :disabled="checking"
@@ -330,7 +327,7 @@ onBeforeUnmount(() => {
           >.
         </p>
         <button
-          v-if="canEdit && hasEpub"
+          v-if="hasEpub"
           type="button"
           class="bd-btn line small"
           :disabled="submitting"
@@ -350,7 +347,7 @@ onBeforeUnmount(() => {
         {{ failureMessage }}
       </p>
       <button
-        v-if="canEdit && hasEpub"
+        v-if="hasEpub"
         type="button"
         class="bd-btn quiet small"
         :disabled="submitting"

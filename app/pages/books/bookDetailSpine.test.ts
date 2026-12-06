@@ -30,6 +30,7 @@ function stubModule(tag: string) {
 function mountBookDetail(opts: {
   showDetailSpine: boolean;
   spineRevision: string | null;
+  canEdit?: boolean;
 }) {
   const source = readFileSync(
     new URL('./[id]/index.vue', import.meta.url),
@@ -61,7 +62,13 @@ function mountBookDetail(opts: {
     },
   });
 
+  const route = vue.reactive({
+    params: { id: 'book-1' },
+    query: { edit: '' },
+  });
+
   const bookFixture = {
+    canEdit: opts.canEdit ?? false,
     id: 'book-1',
     title: 'Dune',
     coverImagePath: 'covers/dune.jpg',
@@ -80,7 +87,7 @@ function mountBookDetail(opts: {
     },
     'vue-router': {
       RouterLink: stubComponent('router-link'),
-      useRoute: () => ({ params: { id: 'book-1' }, query: {} }),
+      useRoute: () => route,
       useRouter: () => ({ back: () => {} }),
     },
     '~/components/ui/UiDropdownMenu.vue': stubModule('ui-dropdown-menu'),
@@ -172,7 +179,7 @@ function mountBookDetail(opts: {
   const findAll = (predicate: (node: VueTestNode) => boolean) =>
     all().filter(predicate);
 
-  return { app, activeSettings, findAll };
+  return { app, activeSettings, findAll, route };
 }
 
 test('book detail page gates spine artwork and image request on coverStyle.showDetailSpine', async () => {
@@ -291,4 +298,35 @@ test('book detail page falls back to standalone cover when book has no spineRevi
     globalThis.document = previousDocument;
     globalThis.fetch = previousFetch;
   }
+});
+
+test('book detail mounts EPUB metadata sync only while editing', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {} }));
+
+  const view = mountBookDetail({
+    showDetailSpine: false,
+    spineRevision: null,
+    canEdit: true,
+  });
+  t.after(() => view.app.unmount());
+  const metadataSync = () =>
+    view.findAll((n) => n.type === 'book-metadata-sync');
+
+  await vue.nextTick();
+  assert.equal(metadataSync().length, 0);
+
+  view.route.query.edit = '1';
+  await vue.nextTick();
+  const [sync] = metadataSync();
+  assert.ok(sync);
+  assert.equal(sync.parent?.type, 'section');
+  assert.ok(
+    sync.parent.children.some(
+      (n) => n.type === 'h2' && n.text === 'Files and copies',
+    ),
+  );
+
+  view.route.query.edit = '';
+  await vue.nextTick();
+  assert.equal(metadataSync().length, 0);
 });
