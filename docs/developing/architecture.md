@@ -29,7 +29,8 @@ flowchart TD
 | Persistent records        | [Migrations](../../.drizzle/migrations), [database connection](../../internal/db/db.go)                      | Pure-Go SQLite (`modernc.org/sqlite`) with WAL mode and startup migrations    |
 | Book bytes and covers     | [Book handlers](../../internal/books), [storage operations](../../internal/storage)                          | Filesystem paths, exclusive writes, per-book locks, journals, and recovery    |
 | Bookshelves and spines    | [Bookshelf service](../../internal/bookshelf), [spine service](../../internal/spines)                        | Shared and personal bookshelf layouts, shelf pictures, and spine artwork      |
-| Ebook parsing and covers  | [EPUB package](../../internal/epub/epub.go), [MOBI package](../../internal/mobi/mobi.go)                     | Independent EPUB rewriting and pure-Go MOBI/AZW3 metadata and cover parsing   |
+| Ebook parsing and covers  | [EPUB package](../../internal/epub/epub.go), [MOBI package](../../internal/mobi/mobi.go)                     | Independent EPUB rewriting and pure-Go MOBI/AZW3 reading and EPUB conversion  |
+| Background file tasks     | [Book file tasks](../../internal/books/file_tasks.go)                                                        | Single-worker queue for background EPUB conversions, started after recovery   |
 | Imports and agents        | [Goodreads](../../internal/goodreads), [Calibre](../../internal/admin/calibre.go), [MCP](../../internal/mcp) | Goodreads CSV import, Calibre migration, and Streamable HTTP MCP tools        |
 | Background ingestion      | [Dropbox watcher](../../internal/dropbox/watcher.go)                                                         | In-process folder watcher started after storage recovery succeeds             |
 | Administration and logs   | [Admin service](../../internal/admin), [logging](../../internal/logging)                                     | Health checks, Calibre import, and rotating structured server logs            |
@@ -50,7 +51,7 @@ These checks are related but distinct. Seeing a book does not grant a metadata e
 
 ## Startup and storage consistency
 
-At startup, `storage.StartRecovery` in [recovery.go](../../internal/storage/recovery.go) reconciles interrupted create, cover, move, and delete operations. Its middleware gates incoming requests until recovery completes, and the dropbox watcher waits on the same recovery gate before polling.
+At startup, `storage.StartRecovery` in [recovery.go](../../internal/storage/recovery.go) reconciles interrupted create, cover, move, and delete operations. Its middleware gates incoming requests until recovery completes. The Dropbox watcher, scheduled backup service, and book file task runner in `internal/books` all wait on the same recovery gate before starting background work.
 
 File-backed mutations use operation journals and database commit decisions. Per-book SQLite locks under `library/.delb-locks` serialize writers. Database transactions decide whether staged changes committed; filesystem recovery finishes or restores the corresponding bytes. This coordinates two persistence systems without claiming that one atomic transaction covers both.
 
