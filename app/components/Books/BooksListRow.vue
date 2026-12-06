@@ -3,6 +3,7 @@ import { useResizeObserver } from '@vueuse/core';
 import { useBookCardInteractions } from '~/composables/useBookCardInteractions';
 import { computed, ref } from 'vue';
 import BookCover from '~/components/BookCover.vue';
+import BookActionsMenu from '~/components/Books/BookActionsMenu.vue';
 import BooksBookCopyBadges from '~/components/Books/BookCopyBadges.vue';
 import BooksBookStatusBadge from '~/components/Books/BookStatusBadge.vue';
 import BooksMetadataField from '~/components/Books/BooksMetadataField.vue';
@@ -32,6 +33,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'status-change', change: BookStatusChange): void;
+  (e: 'shelves-change'): void;
+  (e: 'deleted', bookId: string): void;
   (e: 'toggle-select', bookId: string, meta?: { shiftKey?: boolean }): void;
   (e: 'measure', bookId: string, height: number): void;
 }>();
@@ -73,13 +76,21 @@ const visibleFields = computed(() =>
   props.fields.filter((field) => field.visible),
 );
 
+const actionsMenuRef = ref<InstanceType<typeof BookActionsMenu> | null>(null);
+
 const {
   coverSrc,
-  getContextMenuItems,
+  authorSummary,
   onOpenBook,
   onPrefetchIntent,
   onCancelPrefetchIntent,
 } = useBookCardInteractions(props, emit);
+
+function onRowContextMenu(event: MouseEvent) {
+  if (props.selectable || !props.book.id) return;
+  event.preventDefault();
+  actionsMenuRef.value?.openAt(event.clientX, event.clientY);
+}
 </script>
 
 <template>
@@ -95,6 +106,7 @@ const {
     @pointerleave="onCancelPrefetchIntent"
     @focusin="onPrefetchIntent"
     @focusout="onCancelPrefetchIntent"
+    @contextmenu="onRowContextMenu"
   >
     <div class="flex items-center gap-4 w-full min-w-0">
       <div class="shrink-0 relative" :style="coverStyle">
@@ -103,7 +115,6 @@ const {
           :alt="`Cover for ${props.book.title}`"
           :title="props.book.title"
           class="cursor-pointer h-full w-full"
-          :context-menu-items="props.selectable ? [] : getContextMenuItems"
           @click.stop="onOpenBook"
         />
         <BooksBookCopyBadges
@@ -140,6 +151,21 @@ const {
           mode="list"
           :selectable="selectable"
           @open="onOpenBook"
+        />
+      </div>
+
+      <div class="ml-auto shrink-0 w-8 flex justify-end">
+        <BookActionsMenu
+          v-if="!props.selectable && props.book.id"
+          ref="actionsMenuRef"
+          :book-id="props.book.id"
+          :book-title="props.book.title"
+          :book-authors="authorSummary"
+          :initial-status="props.book.status"
+          trigger-variant="row"
+          @status-change="(change) => emit('status-change', change)"
+          @shelves-change="emit('shelves-change')"
+          @deleted="(id) => emit('deleted', id)"
         />
       </div>
     </div>

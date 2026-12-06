@@ -110,6 +110,22 @@ export function useBookPaging({
     if (!books.value.length && hasMore.value) void loadNextPage();
   }
 
+  function onBookDeleted(bookId: string) {
+    const index = books.value.findIndex((book) => book.id === bookId);
+    if (index === -1) return;
+    books.value.splice(index, 1);
+    if (props.selectionEnabled) {
+      selectionStore.setKnownBookIdsInScope(books.value.map((book) => book.id));
+    }
+    if (!books.value.length && hasMore.value) void loadNextPage();
+  }
+
+  function onBookShelvesChanged() {
+    if (props.endpoint.includes('/api/shelves/')) {
+      void loadFirstPage();
+    }
+  }
+
   let requestGeneration = 0;
 
   function reset(preserveSelection: boolean) {
@@ -240,6 +256,8 @@ export function useBookPaging({
     hasMore,
     onBookToggleSelect,
     onBookStatusChanged,
+    onBookDeleted,
+    onBookShelvesChanged,
     loadFirstPage,
     maybeLoadMoreNearBottom,
   };
