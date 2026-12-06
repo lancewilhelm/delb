@@ -182,9 +182,19 @@ async function merge() {
                 :src="buildSavedBookCoverUrl(book, 'thumb')"
                 :title="book.title"
                 alt=""
+                :fill="false"
                 class="h-16 w-11 shrink-0"
-              />
-              <div class="min-w-0 space-y-1 break-words">
+              >
+                <template #placeholder>
+                  <div
+                    aria-hidden="true"
+                    class="flex h-full w-full items-center justify-center bg-black/6 text-(--ui-muted)"
+                  >
+                    <Icon name="lucide:book" class="size-4" />
+                  </div>
+                </template>
+              </BookCover>
+              <div class="min-w-0 flex-1 space-y-1 break-words">
                 <p class="font-semibold">{{ book.title }}</p>
                 <p v-if="authors.length" class="text-(--ui-muted)">
                   {{ authors.join(', ') }}
