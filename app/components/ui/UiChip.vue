@@ -1,6 +1,7 @@
 <script setup lang="ts">
 type Props = {
   label: string;
+  removeLabel?: string;
 };
 
 const props = defineProps<Props>();
@@ -18,7 +19,7 @@ const emit = defineEmits(['remove']);
     <button
       type="button"
       class="opacity-70 hover:opacity-100 hover:bg-(--bg-color)"
-      aria-label="Remove tag"
+      :aria-label="removeLabel ?? 'Remove tag'"
       @click.stop="emit('remove')"
     >
       <Icon name="lucide:x" class="scale-110" />
