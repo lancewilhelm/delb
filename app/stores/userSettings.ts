@@ -32,6 +32,7 @@ import {
 import type { CoverGloss } from '~/utils/covers';
 import {
   defaultThemePreference,
+  normalizeFavoriteThemes,
   normalizeThemePreference,
   type ThemePreference,
 } from '~/utils/themePreference';
@@ -295,8 +296,11 @@ function normalizeReaderTheme(theme: unknown): ReaderTheme {
 function normalizeProfileSettings(
   settings: BaseUserSettings,
 ): BaseUserSettings {
+  const themePreference = normalizeThemePreference(settings.themePreference);
   return {
     ...settings,
+    themePreference,
+    favoriteThemes: normalizeFavoriteThemes(settings.favoriteThemes),
     bookTitleFont: normalizeBookTitleFont(settings.bookTitleFont),
     appearanceContrast: normalizeAppearanceContrast(
       settings.appearanceContrast,
@@ -319,7 +323,7 @@ function normalizeProfileSettings(
           : true,
     },
     ...(settings.customTheme !== undefined ||
-    Object.values(settings.themePreference).includes('custom')
+    Object.values(themePreference).includes('custom')
       ? { customTheme: normalizeCustomTheme(settings.customTheme) }
       : {}),
     dashboard: normalizeDashboardSettings(settings.dashboard),
