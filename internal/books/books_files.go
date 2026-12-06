@@ -254,13 +254,12 @@ func (s *Service) processOneBookUpload(
 			fallbackTitle = "Untitled"
 		}
 
-		contents := epub.UploadContents{Metadata: epub.Metadata{Title: fallbackTitle, Author: "Unknown Author"}}
-		if ext == "epub" {
-			parsed, err := epub.ReadUpload(part.Data, fallbackTitle, replaceBookID == "")
-			if err != nil {
-				return err
+		contents, err := ReadUploadContents(ext, part.Data, fallbackTitle, replaceBookID == "")
+		if err != nil {
+			if ext == "mobi" || ext == "azw3" {
+				return httpapi.NewError(http.StatusBadRequest, "Invalid MOBI/AZW3 file.")
 			}
-			contents = parsed
+			return err
 		}
 		metadata := contents.Metadata
 		embeddedCover := contents.Cover

@@ -1,0 +1,85 @@
+package mobi
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+)
+
+const (
+	MaxFileSize  = 100 * 1024 * 1024
+	pdbHeaderLen = 78
+)
+
+type PDBHeader struct {
+	Name       string
+	Type       string
+	Creator    string
+	NumRecords uint16
+}
+
+type recordRange struct {
+	Start uint32
+	End   uint32
+}
+
+func parsePDB(input []byte) (PDBHeader, []recordRange, error) {
+	if len(input) > MaxFileSize {
+		return PDBHeader{}, nil, newError(ErrFileTooLarge, "MOBI/AZW3 exceeds the 100 MiB file limit", nil)
+	}
+	if len(input) < pdbHeaderLen {
+		return PDBHeader{}, nil, newError(ErrInvalidMobi, "file is shorter than the 78-byte PalmDB header", nil)
+	}
+
+	hdr := PDBHeader{
+		Name:       string(bytes.TrimRight(input[0:32], "\x00")),
+		Type:       string(input[60:64]),
+		Creator:    string(input[64:68]),
+		NumRecords: binary.BigEndian.Uint16(input[76:78]),
+	}
+
+	magic := hdr.Type + hdr.Creator
+	if magic != "BOOKMOBI" && magic != "TEXtREAd" {
+		return PDBHeader{}, nil, newError(ErrInvalidMobi, fmt.Sprintf("unexpected PalmDB type/creator %q", magic), nil)
+	}
+	if hdr.NumRecords == 0 {
+		return PDBHeader{}, nil, newError(ErrInvalidMobi, "PalmDB contains zero records", nil)
+	}
+
+	tableEnd := pdbHeaderLen + int(hdr.NumRecords)*8
+	if tableEnd > len(input) {
+		return PDBHeader{}, nil, newError(ErrInvalidMobi, "PalmDB record table is truncated", nil)
+	}
+
+	fileLen := uint32(len(input))
+	minOffset := uint32(tableEnd)
+	offsets := make([]uint32, hdr.NumRecords)
+	for i := range int(hdr.NumRecords) {
+		entryStart := pdbHeaderLen + i*8
+		off := binary.BigEndian.Uint32(input[entryStart : entryStart+4])
+		if off < minOffset || off > fileLen {
+			return PDBHeader{}, nil, newError(ErrInvalidMobi, fmt.Sprintf("record %d offset %d is out of bounds", i, off), nil)
+		}
+		if i > 0 && off < offsets[i-1] {
+			return PDBHeader{}, nil, newError(ErrInvalidMobi, fmt.Sprintf("record %d offset %d precedes record %d offset %d", i, off, i-1, offsets[i-1]), nil)
+		}
+		offsets[i] = off
+	}
+
+	records := make([]recordRange, hdr.NumRecords)
+	for i := range int(hdr.NumRecords) {
+		end := fileLen
+		if i+1 < int(hdr.NumRecords) {
+			end = offsets[i+1]
+		}
+		records[i] = recordRange{
+			Start: offsets[i],
+			End:   end,
+		}
+	}
+	if records[0].End <= records[0].Start {
+		return PDBHeader{}, nil, newError(ErrInvalidMobi, "record 0 is empty", nil)
+	}
+
+	return hdr, records, nil
+}

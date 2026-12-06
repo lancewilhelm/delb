@@ -14,6 +14,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
+	"github.com/lancewilhelm/delb/internal/mobi"
 	"github.com/lancewilhelm/delb/internal/storage"
 )
 
@@ -50,6 +51,12 @@ func (s *Service) handleBookFileUpload(w http.ResponseWriter, r *http.Request) {
 	if format == "pdf" && !bytes.Contains(file.Data[:min(len(file.Data), 1024)], []byte("%PDF-")) {
 		httpapi.WriteError(w, 400, "Invalid PDF file.")
 		return
+	}
+	if format == "mobi" || format == "azw3" {
+		if err := mobi.Validate(file.Data); err != nil {
+			httpapi.WriteError(w, 400, "Invalid MOBI/AZW3 file.")
+			return
+		}
 	}
 	err = storage.WithBookStorageLock(ctx, s.libraryDir, bookID, func() error {
 		relDir, _, err := storage.ResolveBookStorageDir(ctx, s.db, s.libraryDir, bookID)
