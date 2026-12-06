@@ -483,6 +483,15 @@ function onStatusChange(change: BookStatusChange) {
   void loadOverview();
 }
 
+function onBookDeleted() {
+  void loadOverview();
+  void loadShelves();
+}
+
+function onBookShelvesChanged() {
+  void loadShelves();
+}
+
 onMounted(() => {
   void loadOverview();
   void loadShelves();
@@ -533,6 +542,8 @@ onBeforeUnmount(() => {
           @set-art="setLibraryArt"
           @need-more="loadMoreRecent"
           @status-change="onStatusChange"
+          @shelves-change="onBookShelvesChanged"
+          @deleted="onBookDeleted"
         />
 
         <p v-if="loading" class="dashboard-message" role="status">Loading…</p>

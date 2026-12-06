@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { $fetch } from '~/utils/apiFetch';
 import { ref } from 'vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
@@ -246,19 +247,11 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
       description="one-time import of metadata + file pointers (idempotent via calibre book id)"
     >
       <div class="mt-4 space-y-3">
-        <label class="flex items-center gap-2 text-sm">
-          <input
-            v-model="importDryRun"
-            type="checkbox"
-            :disabled="runBusy"
-            class="peer sr-only"
-          />
-          <span
-            class="h-5 w-5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer"
-          ></span>
-
-          <span>dry run (preview only; no changes)</span>
-        </label>
+        <UiCheckbox
+          v-model="importDryRun"
+          :disabled="runBusy"
+          label="dry run (preview only; no changes)"
+        />
 
         <div class="flex gap-2">
           <button

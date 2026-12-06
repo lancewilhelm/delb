@@ -141,7 +141,7 @@ async function save() {
         type="search"
         placeholder="filter tags"
         aria-label="Filter tags"
-        class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+        class="ui-input"
       />
       <div v-if="!tags.length" class="text-sm opacity-80">
         No tags yet. Add shared tags to books first.
@@ -160,7 +160,7 @@ async function save() {
           <select
             :value="modeFor(tag.id)"
             :aria-label="`Rule for ${tag.name}`"
-            class="p-1 border border-(--contrast-border-color) rounded bg-(--bg-color)"
+            class="ui-select py-1 min-h-8 w-auto"
             :disabled="saving"
             @change="onModeChange(tag.id, $event)"
           >
@@ -179,7 +179,8 @@ async function save() {
       {{ savedMessage }}
     </p>
     <button
-      class="bg-(--sub-alt-color) text-(--contrast-text-color) p-2 rounded-lg disabled:opacity-50"
+      type="button"
+      class="ui-btn ui-btn--secondary"
       :disabled="loading || saving || !dirty"
       @click="save"
     >

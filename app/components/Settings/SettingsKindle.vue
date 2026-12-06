@@ -93,7 +93,7 @@ async function save() {
           </span>
           <button
             type="button"
-            class="px-3 py-1 rounded-md border border-(--contrast-border-color)"
+            class="ui-btn ui-btn--secondary ui-btn--sm"
             @click="copySender"
           >
             {{ copied ? 'Copied' : 'Copy' }}
@@ -104,7 +104,7 @@ async function save() {
           <p>
             Find your Kindle address in Amazon’s Personal Document Settings.
           </p>
-          <label class="flex flex-col gap-1">
+          <label class="flex flex-col gap-1 text-sm">
             Kindle email
             <input
               v-model.trim="email"
@@ -112,14 +112,14 @@ async function save() {
               maxlength="254"
               placeholder="name@kindle.com"
               :disabled="saving"
-              class="max-w-96 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+              class="ui-input max-w-96"
               @input="saved = false"
             />
           </label>
           <button
             type="submit"
             :disabled="saving"
-            class="self-start px-3 py-2 rounded-md bg-(--sub-alt-color) disabled:opacity-50"
+            class="ui-btn ui-btn--primary self-start"
           >
             {{ saving ? 'Saving…' : 'Save Kindle email' }}
           </button>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useBookCardInteractions } from '~/composables/useBookCardInteractions';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import BookCover from '~/components/BookCover.vue';
+import BookActionsMenu from '~/components/Books/BookActionsMenu.vue';
 import BooksBookCopyBadges from '~/components/Books/BookCopyBadges.vue';
 import BooksBookStatusBadge from '~/components/Books/BookStatusBadge.vue';
 import BooksMetadataField from '~/components/Books/BooksMetadataField.vue';
@@ -50,18 +51,32 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'status-change', change: BookStatusChange): void;
+  (e: 'shelves-change'): void;
+  (e: 'deleted', bookId: string): void;
   /** Fired when in selection mode and the user toggles selection for this book. */
   (e: 'toggle-select', bookId: string, meta?: { shiftKey?: boolean }): void;
 }>();
 
+const actionsMenuRef = ref<InstanceType<typeof BookActionsMenu> | null>(null);
+
 const {
   coverSrc,
-  getContextMenuItems,
+  authorSummary,
   onOpenBook,
   onPrefetchIntent,
   onCancelPrefetchIntent,
   onToggleSelect,
 } = useBookCardInteractions(props, emit);
+
+const actionsEnabled = computed(
+  () => !props.selectable && !props.measureMetadata && Boolean(props.book.id),
+);
+
+function onCoverContextMenu(event: MouseEvent) {
+  if (!actionsEnabled.value) return;
+  event.preventDefault();
+  actionsMenuRef.value?.openAt(event.clientX, event.clientY);
+}
 
 const visibleFields = computed(() =>
   props.fields.filter((field) => field.visible),
@@ -70,7 +85,11 @@ const visibleFields = computed(() =>
 
 <template>
   <div
-    :class="['w-full', props.class]"
+    :class="[
+      'w-full',
+      actionsEnabled ? 'book-card-actions-host' : '',
+      props.class,
+    ]"
     @pointerenter="onPrefetchIntent"
     @pointerleave="onCancelPrefetchIntent"
     @focusin="onPrefetchIntent"
@@ -84,17 +103,29 @@ const visibleFields = computed(() =>
           :title="props.book.title"
           class="cursor-pointer"
           :class="lockAspectRatio ? 'aspect-2/3' : ''"
-          :context-menu-items="props.selectable ? [] : getContextMenuItems"
           @click="onOpenBook"
+          @contextmenu="onCoverContextMenu"
         />
         <BooksBookCopyBadges
           :physical="props.book.hasPhysicalCopy"
           :audiobook="props.book.hasAudiobookCopy"
         />
-        <BooksBookStatusBadge
-          v-if="!props.selectable"
-          :status="props.book.status"
-        />
+        <div v-if="!props.selectable" class="book-card-corner">
+          <BooksBookStatusBadge :status="props.book.status" inline />
+          <div v-if="actionsEnabled" class="book-card-corner-actions">
+            <BookActionsMenu
+              ref="actionsMenuRef"
+              :book-id="props.book.id"
+              :book-title="props.book.title"
+              :book-authors="authorSummary"
+              :initial-status="props.book.status"
+              trigger-variant="overlay"
+              @status-change="(change) => emit('status-change', change)"
+              @shelves-change="emit('shelves-change')"
+              @deleted="(id) => emit('deleted', id)"
+            />
+          </div>
+        </div>
 
         <!-- Selection overlay -->
         <div

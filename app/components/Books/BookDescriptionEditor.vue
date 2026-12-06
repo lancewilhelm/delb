@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import Link from '@tiptap/extension-link';
 import StarterKit from '@tiptap/starter-kit';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
@@ -149,26 +149,58 @@ function toggleBlockquote() {
   editor.value?.chain().focus().toggleBlockquote().run();
 }
 
+const linkEditorOpen = ref(false);
+const linkUrlDraft = ref('');
+const linkUrlError = ref('');
+const linkUrlInput = ref<HTMLInputElement | null>(null);
+
 function editLink() {
   const instance = editor.value;
-  if (!instance || typeof window === 'undefined') return;
+  if (!instance) return;
 
-  const previousUrl = instance.getAttributes('link').href ?? '';
-  const input = window.prompt('Enter link URL', previousUrl || 'https://');
-  if (input === null) return;
+  const previousUrl = String(instance.getAttributes('link').href ?? '');
+  linkUrlDraft.value = previousUrl || 'https://';
+  linkUrlError.value = '';
+  linkEditorOpen.value = true;
+  void nextTick(() => {
+    linkUrlInput.value?.focus();
+    linkUrlInput.value?.select();
+  });
+}
 
-  const href = normalizeLinkInput(input);
+function closeLinkEditor() {
+  linkEditorOpen.value = false;
+  linkUrlError.value = '';
+  editor.value?.commands.focus();
+}
+
+function applyLink() {
+  const instance = editor.value;
+  if (!instance) return;
+
+  const raw = linkUrlDraft.value;
+  if (!raw.trim()) {
+    instance.chain().focus().extendMarkRange('link').unsetLink().run();
+    linkEditorOpen.value = false;
+    linkUrlError.value = '';
+    return;
+  }
+
+  const href = normalizeLinkInput(raw);
   if (!href) {
-    if (!input.trim()) {
-      instance.chain().focus().extendMarkRange('link').unsetLink().run();
-    }
+    linkUrlError.value =
+      'Enter a valid link URL (javascript: and data: links are not allowed).';
     return;
   }
 
   instance.chain().focus().extendMarkRange('link').setLink({ href }).run();
+  linkEditorOpen.value = false;
+  linkUrlError.value = '';
 }
 
 function removeLink() {
+  linkEditorOpen.value = false;
+  linkUrlError.value = '';
   editor.value?.chain().focus().extendMarkRange('link').unsetLink().run();
 }
 
@@ -178,217 +210,417 @@ function clearFormatting() {
 </script>
 
 <template>
-  <div class="grid gap-2">
-    <div class="flex flex-wrap gap-2">
-      <button
-        type="button"
-        class="flex-1 sm:flex-none border border-(--contrast-border-color) px-3 py-2 rounded-md transition text-sm"
-        :class="
-          mode === 'rich'
-            ? 'bg-(--main-color)/20'
-            : 'hover:bg-(--main-color)/10'
-        "
-        :aria-pressed="mode === 'rich' ? 'true' : 'false'"
-        @click="setMode('rich')"
-      >
-        Rich text
-      </button>
-      <button
-        type="button"
-        class="flex-1 sm:flex-none border border-(--contrast-border-color) px-3 py-2 rounded-md transition text-sm"
-        :class="
-          mode === 'html'
-            ? 'bg-(--main-color)/20'
-            : 'hover:bg-(--main-color)/10'
-        "
-        :aria-pressed="mode === 'html' ? 'true' : 'false'"
-        @click="setMode('html')"
-      >
-        HTML
-      </button>
-    </div>
-
-    <div v-if="mode === 'rich'" class="grid gap-2">
-      <div class="grid gap-2">
-          <div class="flex flex-wrap gap-2">
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="isActive('paragraph') ? 'description-toolbar-btn-active' : ''"
-              title="Paragraph"
-              @mousedown.prevent="toggleParagraph"
-            >
-              P
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="
-                isActive('heading', { level: 2 })
-                  ? 'description-toolbar-btn-active'
-                  : ''
-              "
-              title="Heading 2"
-              @mousedown.prevent="toggleHeading(2)"
-            >
-              H2
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="
-                isActive('heading', { level: 3 })
-                  ? 'description-toolbar-btn-active'
-                  : ''
-              "
-              title="Heading 3"
-              @mousedown.prevent="toggleHeading(3)"
-            >
-              H3
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="isActive('bold') ? 'description-toolbar-btn-active' : ''"
-              title="Bold"
-              @mousedown.prevent="toggleBold"
-            >
-              <strong>B</strong>
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="
-                isActive('italic') ? 'description-toolbar-btn-active' : ''
-              "
-              title="Italic"
-              @mousedown.prevent="toggleItalic"
-            >
-              <em>I</em>
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="
-                isActive('bulletList') ? 'description-toolbar-btn-active' : ''
-              "
-              title="Bullet list"
-              @mousedown.prevent="toggleBulletList"
-            >
-              UL
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="
-                isActive('orderedList') ? 'description-toolbar-btn-active' : ''
-              "
-              title="Numbered list"
-              @mousedown.prevent="toggleOrderedList"
-            >
-              OL
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="
-                isActive('blockquote') ? 'description-toolbar-btn-active' : ''
-              "
-              title="Blockquote"
-              @mousedown.prevent="toggleBlockquote"
-            >
-              Quote
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              :class="isActive('link') ? 'description-toolbar-btn-active' : ''"
-              title="Add or edit link"
-              @mousedown.prevent="editLink"
-            >
-              Link
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              title="Remove link"
-              @mousedown.prevent="removeLink"
-            >
-              Unlink
-            </button>
-            <button
-              type="button"
-              class="description-toolbar-btn"
-              title="Clear formatting"
-              @mousedown.prevent="clearFormatting"
-            >
-              Clear
-            </button>
-          </div>
-
-          <div
-            class="description-editor-shell rounded-md border border-(--contrast-border-color) bg-(--bg-color) overflow-y-auto"
-            @click="focusEditor"
+  <div class="desc-editor-frame">
+    <div
+      class="desc-toolbar"
+      role="toolbar"
+      aria-label="Description formatting"
+    >
+      <div v-if="mode === 'rich'" class="desc-toolbar-groups">
+        <div class="desc-toolbar-group" role="group" aria-label="Text style">
+          <button
+            v-tooltip="'Paragraph'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('paragraph') }"
+            title="Paragraph"
+            aria-label="Paragraph"
+            :aria-pressed="isActive('paragraph') ? 'true' : 'false'"
+            @mousedown.prevent="toggleParagraph"
           >
-            <EditorContent :editor="editor" />
-          </div>
+            <Icon name="lucide:pilcrow" class="text-sm" aria-hidden="true" />
+          </button>
+          <button
+            v-tooltip="'Heading 2'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('heading', { level: 2 }) }"
+            title="Heading 2"
+            aria-label="Heading 2"
+            :aria-pressed="isActive('heading', { level: 2 }) ? 'true' : 'false'"
+            @mousedown.prevent="toggleHeading(2)"
+          >
+            <Icon name="lucide:heading-2" class="text-sm" aria-hidden="true" />
+          </button>
+          <button
+            v-tooltip="'Heading 3'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('heading', { level: 3 }) }"
+            title="Heading 3"
+            aria-label="Heading 3"
+            :aria-pressed="isActive('heading', { level: 3 }) ? 'true' : 'false'"
+            @mousedown.prevent="toggleHeading(3)"
+          >
+            <Icon name="lucide:heading-3" class="text-sm" aria-hidden="true" />
+          </button>
         </div>
+
+        <span class="desc-sep" aria-hidden="true" />
+
+        <div class="desc-toolbar-group" role="group" aria-label="Formatting">
+          <button
+            v-tooltip="'Bold'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('bold') }"
+            title="Bold"
+            aria-label="Bold"
+            :aria-pressed="isActive('bold') ? 'true' : 'false'"
+            @mousedown.prevent="toggleBold"
+          >
+            <Icon name="lucide:bold" class="text-sm" aria-hidden="true" />
+          </button>
+          <button
+            v-tooltip="'Italic'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('italic') }"
+            title="Italic"
+            aria-label="Italic"
+            :aria-pressed="isActive('italic') ? 'true' : 'false'"
+            @mousedown.prevent="toggleItalic"
+          >
+            <Icon name="lucide:italic" class="text-sm" aria-hidden="true" />
+          </button>
+        </div>
+
+        <span class="desc-sep" aria-hidden="true" />
+
+        <div
+          class="desc-toolbar-group"
+          role="group"
+          aria-label="Lists and quote"
+        >
+          <button
+            v-tooltip="'Bullet list'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('bulletList') }"
+            title="Bullet list"
+            aria-label="Bullet list"
+            :aria-pressed="isActive('bulletList') ? 'true' : 'false'"
+            @mousedown.prevent="toggleBulletList"
+          >
+            <Icon name="lucide:list" class="text-sm" aria-hidden="true" />
+          </button>
+          <button
+            v-tooltip="'Numbered list'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('orderedList') }"
+            title="Numbered list"
+            aria-label="Numbered list"
+            :aria-pressed="isActive('orderedList') ? 'true' : 'false'"
+            @mousedown.prevent="toggleOrderedList"
+          >
+            <Icon
+              name="lucide:list-ordered"
+              class="text-sm"
+              aria-hidden="true"
+            />
+          </button>
+          <button
+            v-tooltip="'Blockquote'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('blockquote') }"
+            title="Blockquote"
+            aria-label="Blockquote"
+            :aria-pressed="isActive('blockquote') ? 'true' : 'false'"
+            @mousedown.prevent="toggleBlockquote"
+          >
+            <Icon name="lucide:quote" class="text-sm" aria-hidden="true" />
+          </button>
+        </div>
+
+        <span class="desc-sep" aria-hidden="true" />
+
+        <div
+          class="desc-toolbar-group"
+          role="group"
+          aria-label="Links and reset"
+        >
+          <button
+            v-tooltip="'Add or edit link'"
+            type="button"
+            class="desc-tool-btn"
+            :class="{ 'is-active': isActive('link') || linkEditorOpen }"
+            title="Add or edit link"
+            aria-label="Add or edit link"
+            :aria-pressed="
+              isActive('link') || linkEditorOpen ? 'true' : 'false'
+            "
+            @mousedown.prevent="editLink"
+          >
+            <Icon name="lucide:link" class="text-sm" aria-hidden="true" />
+          </button>
+          <button
+            v-tooltip="'Remove link'"
+            type="button"
+            class="desc-tool-btn"
+            title="Remove link"
+            aria-label="Remove link"
+            @mousedown.prevent="removeLink"
+          >
+            <Icon name="lucide:unlink" class="text-sm" aria-hidden="true" />
+          </button>
+          <button
+            v-tooltip="'Clear formatting'"
+            type="button"
+            class="desc-tool-btn"
+            title="Clear formatting"
+            aria-label="Clear formatting"
+            @mousedown.prevent="clearFormatting"
+          >
+            <Icon
+              name="lucide:remove-formatting"
+              class="text-sm"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      </div>
+
+      <span v-else class="text-xs text-(--ui-muted) px-1.5">
+        HTML source mode
+      </span>
+
+      <div
+        class="desc-mode-switch"
+        role="group"
+        aria-label="Description editor mode"
+      >
+        <button
+          type="button"
+          class="desc-mode-btn"
+          :class="{ 'is-active': mode === 'rich' }"
+          :aria-pressed="mode === 'rich' ? 'true' : 'false'"
+          @click="setMode('rich')"
+        >
+          Rich text
+        </button>
+        <button
+          type="button"
+          class="desc-mode-btn"
+          :class="{ 'is-active': mode === 'html' }"
+          :aria-pressed="mode === 'html' ? 'true' : 'false'"
+          @click="setMode('html')"
+        >
+          HTML
+        </button>
+      </div>
     </div>
 
-    <div v-else class="grid gap-2">
-      <div class="text-xs opacity-70">
-        Source edit mode for legacy or unusual markup.
-      </div>
-      <textarea
-        :value="modelValue"
-        class="description-source w-full h-52 max-h-52 overflow-y-auto px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm resize-y"
-        :placeholder="placeholder"
-        @input="
-          emit(
-            'update:modelValue',
-            (($event.target as HTMLTextAreaElement | null)?.value ?? ''),
-          )
-        "
+    <form
+      v-if="mode === 'rich' && linkEditorOpen"
+      class="desc-link-bar"
+      @submit.prevent="applyLink"
+      @keydown.esc.stop.prevent="closeLinkEditor"
+    >
+      <label class="sr-only" for="description-link-url">Link URL</label>
+      <input
+        id="description-link-url"
+        ref="linkUrlInput"
+        v-model="linkUrlDraft"
+        type="text"
+        inputmode="url"
+        placeholder="https://example.com"
+        class="ui-input flex-1 min-w-44"
+        :aria-invalid="linkUrlError ? 'true' : undefined"
       />
+      <button type="submit" class="ui-btn ui-btn--primary ui-btn--sm">
+        Apply
+      </button>
+      <button
+        type="button"
+        class="ui-btn ui-btn--secondary ui-btn--sm"
+        @click="removeLink"
+      >
+        Remove
+      </button>
+      <button
+        type="button"
+        class="ui-btn ui-btn--quiet ui-btn--sm"
+        @click="closeLinkEditor"
+      >
+        Cancel
+      </button>
+      <p
+        v-if="linkUrlError"
+        role="alert"
+        class="w-full text-xs text-(--ui-error-ink)"
+      >
+        {{ linkUrlError }}
+      </p>
+    </form>
+
+    <div
+      v-if="mode === 'rich'"
+      class="description-editor-shell overflow-y-auto"
+      @click="focusEditor"
+    >
+      <EditorContent :editor="editor" />
     </div>
+
+    <textarea
+      v-else
+      :value="modelValue"
+      aria-label="Description HTML source"
+      class="description-source w-full h-52 max-h-52 overflow-y-auto px-3 py-2.5 bg-transparent text-sm resize-y border-0 rounded-none"
+      :placeholder="placeholder"
+      @input="
+        emit(
+          'update:modelValue',
+          ($event.target as HTMLTextAreaElement | null)?.value ?? '',
+        )
+      "
+    />
   </div>
 </template>
 
 <style scoped>
+.desc-editor-frame {
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius-ctl);
+  background: var(--ui-well);
+  box-shadow: var(--ui-well-shadow);
+  overflow: hidden;
+  transition: border-color 120ms var(--ui-ease);
+}
+
+.desc-editor-frame:focus-within {
+  border-color: var(--ui-edge-strong);
+}
+
+.desc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  background: var(--ui-foot);
+  border-bottom: 1px solid var(--ui-rule);
+}
+
+.desc-toolbar-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.desc-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.desc-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--ui-rule);
+}
+
+.desc-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ui-ease),
+    border-color 120ms var(--ui-ease),
+    color 120ms var(--ui-ease);
+}
+
+.desc-tool-btn:hover {
+  background: var(--ui-well);
+  color: var(--ui-text);
+}
+
+.desc-tool-btn.is-active {
+  background: var(--ui-sheet);
+  border-color: var(--ui-edge);
+  color: var(--ui-main);
+  box-shadow: var(--ui-lift);
+}
+
+.desc-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border: 1px solid var(--ui-edge-soft);
+  border-radius: 7px;
+  background: var(--ui-well);
+}
+
+.desc-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ui-ease),
+    color 120ms var(--ui-ease);
+}
+
+.desc-mode-btn:hover {
+  color: var(--ui-text);
+}
+
+.desc-mode-btn.is-active {
+  background: var(--ui-sheet);
+  color: var(--ui-text);
+  box-shadow: var(--ui-lift);
+}
+
+:global([data-kindle]) .desc-tool-btn.is-active,
+:global([data-kindle]) .desc-mode-btn.is-active {
+  background: var(--ui-text);
+  border-color: var(--ui-text);
+  color: var(--bg-color);
+  box-shadow: none;
+}
+
+.desc-link-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--ui-sheet);
+  border-bottom: 1px solid var(--ui-rule);
+}
+
 .description-source {
   font-family: 'Paper Mono', var(--font-mono);
 }
 
-.description-toolbar-btn {
-  align-items: center;
-  background: color-mix(in srgb, var(--bg-color) 100%, transparent);
-  border: 1px solid var(--contrast-border-color);
-  border-radius: 0.375rem;
-  cursor: pointer;
-  display: inline-flex;
-  font-size: 0.875rem;
-  gap: 0.375rem;
-  justify-content: center;
-  min-height: 2.25rem;
-  min-width: 2.25rem;
-  padding: 0.5rem 0.75rem;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
-}
-
-.description-toolbar-btn:hover {
-  background: color-mix(in srgb, var(--main-color) 10%, var(--bg-color));
-}
-
-.description-toolbar-btn-active {
-  background: color-mix(in srgb, var(--main-color) 20%, var(--bg-color));
-  border-color: color-mix(in srgb, var(--main-color) 50%, var(--contrast-border-color));
+.description-source:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .description-editor-shell {
-  max-height: 13rem;
+  max-height: 14rem;
 }
 
 :deep(.tiptap) {
@@ -447,7 +679,8 @@ function clearFormatting() {
 }
 
 :deep(.tiptap blockquote) {
-  border-left: 3px solid color-mix(in srgb, var(--main-color) 40%, var(--contrast-border-color));
+  border-left: 3px solid
+    color-mix(in srgb, var(--main-color) 40%, var(--contrast-border-color));
   opacity: 0.85;
   padding-left: 0.9rem;
 }

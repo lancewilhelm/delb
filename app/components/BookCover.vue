@@ -1,19 +1,6 @@
 <script setup lang="ts">
-import { useDismissibleLayer } from '~/composables/useDismissibleLayer';
+import { computed, ref, useSlots, watch } from 'vue';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import {
-  clampFixedPosition,
-  computeSubmenuPosition,
-} from '~/utils/floatingPosition';
-import { navigateTo } from '~/utils/navigation';
-import { computed, nextTick, ref, useSlots, watch } from 'vue';
-import type { CoverMenuItem as ContextMenuItem } from '~/utils/coverMenu';
-
-type ContextMenuItemSubmenu = Extract<ContextMenuItem, { children: unknown }>;
-type ContextMenuItemAction = Extract<ContextMenuItem, { onSelect: unknown }>;
-
-type ContextMenuItemsProp =
-  ContextMenuItem[] | (() => ContextMenuItem[] | Promise<ContextMenuItem[]>);
 
 type Props = {
   /**
@@ -62,12 +49,6 @@ type Props = {
 
   /** Fill the parent. Disable when the caller sizes the cover itself. */
   fill?: boolean;
-
-  /**
-   * Optional right-click/long-press context menu items.
-   * When empty/omitted, context menu is disabled.
-   */
-  contextMenuItems?: ContextMenuItemsProp;
 };
 
 const props = withDefaults(defineProps<Props>(), {
@@ -80,30 +61,13 @@ const props = withDefaults(defineProps<Props>(), {
   priority: false,
   fill: true,
   class: undefined,
-  contextMenuItems: () => [],
 });
 
 const userSettingsStore = useUserSettingsStore();
 const slots = useSlots();
 
-// Vue will merge `class` on the root automatically, but we keep a prop for explicitness.
 const activeSrc = ref<string | null>(props.src ?? null);
 const dimensions = ref<{ width: number; height: number } | null>(null);
-
-const isMenuOpen = ref(false);
-const menuPos = ref<{ x: number; y: number }>({ x: 0, y: 0 });
-const menuEl = ref<HTMLElement | null>(null);
-const menuLoading = ref(false);
-const actionPending = ref(false);
-const actionError = ref<string | null>(null);
-const rootMenuItems = ref<ContextMenuItem[]>([]);
-const submenu = ref<{
-  parentKey: string;
-  items: ContextMenuItem[];
-  pos: { x: number; y: number };
-} | null>(null);
-const submenuEl = ref<HTMLElement | null>(null);
-let menuLoadToken = 0;
 
 watch(
   () => props.src,
@@ -136,206 +100,6 @@ function onImgError() {
   dimensions.value = null;
 }
 
-function closeMenu() {
-  isMenuOpen.value = false;
-  menuLoading.value = false;
-  rootMenuItems.value = [];
-  submenu.value = null;
-}
-
-async function resolveMenuItems(): Promise<ContextMenuItem[]> {
-  const v = props.contextMenuItems;
-  if (!v) return [];
-
-  if (typeof v === 'function') {
-    const out = v();
-    return Array.isArray(out) ? out : await out;
-  }
-
-  return v;
-}
-
-async function onContextMenu(e: MouseEvent) {
-  if (!props.contextMenuItems) return;
-  if (
-    Array.isArray(props.contextMenuItems) &&
-    props.contextMenuItems.length === 0
-  ) {
-    return;
-  }
-
-  e.preventDefault();
-
-  actionError.value = null;
-  isMenuOpen.value = true;
-  menuPos.value = { x: e.clientX, y: e.clientY };
-  menuLoading.value = true;
-  submenu.value = null;
-
-  const token = ++menuLoadToken;
-  try {
-    const items = await resolveMenuItems();
-    if (token !== menuLoadToken) return;
-
-    if (!items.length) {
-      closeMenu();
-      return;
-    }
-
-    rootMenuItems.value = items;
-  } finally {
-    if (token === menuLoadToken) {
-      menuLoading.value = false;
-    }
-  }
-}
-
-function labelForItem(item: ContextMenuItem) {
-  if (item.label) return item.label;
-  switch (item.key) {
-    case 'view':
-      return 'View';
-    case 'download':
-      return 'Download';
-    default:
-      return item.key;
-  }
-}
-
-function isSubmenuItem(item: ContextMenuItem): item is ContextMenuItemSubmenu {
-  return (
-    'children' in item &&
-    Array.isArray((item as unknown as { children?: unknown }).children)
-  );
-}
-
-function isActionItem(item: ContextMenuItem): item is ContextMenuItemAction {
-  return (
-    'onSelect' in item &&
-    typeof (item as unknown as { onSelect?: unknown }).onSelect === 'function'
-  );
-}
-
-function onMenuItemKeydown(e: KeyboardEvent, item: ContextMenuItem) {
-  if (item.disabled || actionPending.value) return;
-  if (e.key === 'ArrowRight' && isSubmenuItem(item)) {
-    e.preventDefault();
-    const target = e.currentTarget as HTMLElement | null;
-    if (target) openSubmenuFor(item, target);
-    return;
-  }
-
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  void onMenuItemClick(item, e.currentTarget as HTMLElement | null);
-}
-
-function onSubmenuItemKeydown(e: KeyboardEvent, item: ContextMenuItem) {
-  if (item.disabled || actionPending.value) return;
-
-  if (e.key === 'ArrowLeft') {
-    e.preventDefault();
-    submenu.value = null;
-    return;
-  }
-
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  void onMenuItemClick(item, null);
-}
-
-function onMenuItemPointerEnter(item: ContextMenuItem, el: HTMLElement | null) {
-  if (item.disabled || actionPending.value) return;
-  if (!isSubmenuItem(item)) {
-    submenu.value = null;
-    return;
-  }
-
-  if (!el) return;
-  openSubmenuFor(item, el);
-}
-
-function openSubmenuFor(item: ContextMenuItemSubmenu, anchorEl: HTMLElement) {
-  const rect = anchorEl.getBoundingClientRect();
-  submenu.value = {
-    parentKey: item.key,
-    items: item.children,
-    pos: { x: rect.right, y: rect.top },
-  };
-
-  nextTick(() => {
-    const el = submenuEl.value;
-    const s = submenu.value;
-    if (!el || !s) return;
-
-    const panelRect = el.getBoundingClientRect();
-    submenu.value = {
-      ...s,
-      pos: computeSubmenuPosition({
-        anchorRect: rect,
-        panelWidth: panelRect.width,
-        panelHeight: panelRect.height,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-        padding: 8,
-      }),
-    };
-  });
-}
-
-async function onMenuItemClick(item: ContextMenuItem, el: HTMLElement | null) {
-  if (item.disabled || actionPending.value) return;
-
-  if (isSubmenuItem(item)) {
-    if (el) openSubmenuFor(item, el);
-    return;
-  }
-
-  if (isActionItem(item)) {
-    actionPending.value = true;
-    actionError.value = null;
-    try {
-      await item.onSelect();
-      closeMenu();
-    } catch (error) {
-      actionError.value =
-        error instanceof Error ? error.message : 'Failed to complete action.';
-    } finally {
-      actionPending.value = false;
-    }
-    return;
-  }
-
-  closeMenu();
-  await navigateTo(item.to);
-}
-
-watch(isMenuOpen, async (open) => {
-  if (!open) return;
-
-  await nextTick();
-
-  const el = menuEl.value;
-  if (!el) return;
-
-  const rect = el.getBoundingClientRect();
-  menuPos.value = clampFixedPosition({
-    x: menuPos.value.x,
-    y: menuPos.value.y,
-    panelWidth: rect.width,
-    panelHeight: rect.height,
-    viewportWidth: window.innerWidth,
-    viewportHeight: window.innerHeight,
-    padding: 8,
-  });
-});
-
-useDismissibleLayer({
-  open: isMenuOpen,
-  containers: [menuEl, submenuEl],
-  onDismiss: () => closeMenu(),
-});
-
 const hasSrc = computed(() => !!activeSrc.value);
 const coverStyle = computed(() => userSettingsStore.activeSettings.coverStyle);
 const resolutionLabel = computed(() => {
@@ -343,8 +107,6 @@ const resolutionLabel = computed(() => {
   if (!d) return null;
   return `${d.width}×${d.height}`;
 });
-
-const menuItems = computed(() => rootMenuItems.value);
 </script>
 
 <template>
@@ -361,7 +123,6 @@ const menuItems = computed(() => rootMenuItems.value);
         grayscale: coverStyle.grayscale,
       },
     ]"
-    @contextmenu="onContextMenu"
   >
     <template v-if="hasSrc">
       <img
@@ -391,89 +152,6 @@ const menuItems = computed(() => rootMenuItems.value);
         {{ props.title }}
       </div>
     </slot>
-
-    <Teleport v-if="isMenuOpen" to="body">
-      <div
-        ref="menuEl"
-        class="ui-sheet ui-menu-panel fixed z-50 min-w-44 overflow-hidden"
-        :style="{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }"
-        role="menu"
-        @contextmenu.prevent
-      >
-        <div v-if="menuLoading" class="px-3 py-2 text-sm opacity-70">
-          Loading…
-        </div>
-
-        <div
-          v-for="item in menuItems"
-          :key="item.key"
-          :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
-          :aria-checked="item.checked"
-          :tabindex="item.disabled || actionPending ? -1 : 0"
-          class="ui-menu-item select-none"
-          :aria-disabled="item.disabled || actionPending ? 'true' : 'false'"
-          @click="
-            onMenuItemClick(item, $event.currentTarget as HTMLElement | null)
-          "
-          @keydown="onMenuItemKeydown($event, item)"
-          @pointerenter="
-            onMenuItemPointerEnter(
-              item,
-              $event.currentTarget as HTMLElement | null,
-            )
-          "
-        >
-          <span class="flex w-full items-center justify-between gap-2">
-            <span>{{ labelForItem(item) }}</span>
-            <Icon
-              v-if="'children' in item"
-              name="lucide:chevron-right"
-              class="opacity-70"
-            />
-          </span>
-        </div>
-        <div
-          v-if="actionPending"
-          role="status"
-          class="px-3 py-2 text-sm opacity-70"
-        >
-          Saving…
-        </div>
-        <div
-          v-if="actionError"
-          role="alert"
-          class="max-w-64 px-3 py-2 text-sm text-(--contrast-error-color)"
-        >
-          {{ actionError }}
-        </div>
-      </div>
-
-      <div
-        v-if="submenu"
-        ref="submenuEl"
-        class="ui-sheet ui-menu-panel fixed z-50 min-w-44 overflow-hidden"
-        :style="{ left: `${submenu.pos.x}px`, top: `${submenu.pos.y}px` }"
-        role="menu"
-        @contextmenu.prevent
-      >
-        <div
-          v-for="item in submenu.items"
-          :key="item.key"
-          :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
-          :aria-checked="item.checked"
-          :tabindex="item.disabled || actionPending ? -1 : 0"
-          class="ui-menu-item select-none"
-          :aria-disabled="item.disabled || actionPending ? 'true' : 'false'"
-          @click="onMenuItemClick(item, null)"
-          @keydown="onSubmenuItemKeydown($event, item)"
-        >
-          <span class="flex w-full items-center justify-between gap-2">
-            <span>{{ labelForItem(item) }}</span>
-            <Icon v-if="item.checked" name="lucide:check" aria-hidden="true" />
-          </span>
-        </div>
-      </div>
-    </Teleport>
   </div>
 </template>
 

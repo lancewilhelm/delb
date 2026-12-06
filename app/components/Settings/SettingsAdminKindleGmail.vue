@@ -292,7 +292,7 @@ async function copyRedirect() {
           >
           <button
             type="button"
-            class="px-3 py-1 rounded-md border border-(--contrast-border-color)"
+            class="ui-btn ui-btn--secondary ui-btn--sm"
             @click="copyRedirect"
           >
             {{ copied ? 'Copied' : 'Copy' }}
@@ -339,7 +339,7 @@ async function copyRedirect() {
           placeholder="delb-books@gmail.com"
           :readonly="status.connected"
           :disabled="busy"
-          class="max-w-96 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+          class="ui-input max-w-96"
         />
       </label>
       <label class="flex flex-col gap-1">
@@ -353,7 +353,7 @@ async function copyRedirect() {
           placeholder="1234-abc.apps.googleusercontent.com"
           :readonly="status.connected"
           :disabled="busy"
-          class="max-w-xl px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+          class="ui-input max-w-xl"
         />
       </label>
       <label class="flex flex-col gap-1">
@@ -366,25 +366,21 @@ async function copyRedirect() {
           autocomplete="off"
           :placeholder="secretSaved ? 'Saved' : 'GOCSPX-…'"
           :disabled="busy"
-          class="max-w-96 px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+          class="ui-input max-w-96"
         />
         <span v-if="secretSaved" class="text-sm"
           >Saved. Leave it empty to keep the saved secret.</span
         >
       </label>
       <div class="flex flex-wrap gap-2">
-        <button
-          type="submit"
-          :disabled="busy"
-          class="px-3 py-2 rounded-md bg-(--sub-alt-color) disabled:opacity-50"
-        >
+        <button type="submit" :disabled="busy" class="ui-btn ui-btn--primary">
           {{ status.connected ? 'Reconnect Gmail' : 'Connect Gmail' }}
         </button>
         <button
           v-if="status.connected"
           type="button"
           :disabled="busy"
-          class="px-3 py-2 rounded-md border border-(--contrast-border-color) disabled:opacity-50"
+          class="ui-btn ui-btn--secondary"
           @click="disconnect"
         >
           Disconnect Gmail

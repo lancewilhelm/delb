@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import UiPopover from '~/components/ui/UiPopover.vue';
 import {
@@ -277,11 +278,15 @@ function openStatusModal() {
   closeActionsDropdown();
 }
 
-function closeStatusModal() {
+function resetStatusModal() {
   statusModalOpen.value = false;
-  statusSubmitting.value = false;
   statusError.value = null;
   selectedBulkStatus.value = null;
+}
+
+function closeStatusModal() {
+  if (statusSubmitting.value) return;
+  resetStatusModal();
 }
 
 async function applyBulkStatus() {
@@ -312,7 +317,7 @@ async function applyBulkStatus() {
     selectionStore.clearSelection();
     selectionStore.setMode({ enabled: false });
 
-    closeStatusModal();
+    resetStatusModal();
     refreshBooksGrid();
   } catch (err: unknown) {
     const e = err as FetchErrorLike;
@@ -739,34 +744,44 @@ onMounted(() => {
                 </div>
               </ModalWindow>
 
-              <!-- Bulk status modal -->
-              <ModalWindow :open="statusModalOpen" @close="closeStatusModal">
-                <div class="flex flex-col gap-3 w-110 max-w-[90vw]">
-                  <div class="flex items-start justify-between gap-4">
-                    <div>
-                      <div class="text-lg font-semibold">Set status</div>
-                      <div class="text-sm opacity-80">
+              <ModalWindow
+                :open="statusModalOpen"
+                :padded="false"
+                aria-labelledby="bulk-status-title"
+                @close="closeStatusModal"
+              >
+                <div class="w-[min(24rem,calc(100vw-2rem))]">
+                  <div class="ui-dialog-head">
+                    <div class="min-w-0 flex-1">
+                      <h2 id="bulk-status-title" class="ui-dialog-title">
+                        Set status
+                      </h2>
+                      <p class="ui-dialog-body">
                         This will overwrite the status of selected books that
                         already have one.
-                      </div>
+                      </p>
                     </div>
-
-                    <Icon
-                      v-tooltip="'Close'"
-                      name="lucide:x"
-                      class="scale-150 cursor-pointer opacity-80 hover:opacity-100"
+                    <button
+                      type="button"
+                      class="ui-btn ui-btn--quiet ui-btn--sm"
+                      aria-label="Close"
+                      :disabled="statusSubmitting"
                       @click="closeStatusModal"
-                    />
+                    >
+                      <Icon name="lucide:x" />
+                    </button>
                   </div>
 
-                  <div class="space-y-2">
-                    <div class="text-sm opacity-80">Choose status</div>
+                  <div class="px-5 pb-4 space-y-2.5">
+                    <div class="text-xs font-medium text-(--ui-muted)">
+                      Choose status
+                    </div>
 
                     <div class="space-y-2">
                       <label
                         v-for="opt in STATUS_OPTIONS"
                         :key="String(opt.value ?? '')"
-                        class="flex items-center gap-2 cursor-pointer"
+                        class="flex items-center gap-2.5 cursor-pointer text-sm"
                       >
                         <input
                           v-model="selectedBulkStatus"
@@ -777,30 +792,35 @@ onMounted(() => {
                           :disabled="statusSubmitting"
                         />
                         <span
-                          class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
+                          aria-hidden="true"
+                          class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--ui-main)"
                           :class="
-                            statusSubmitting
-                              ? 'peer-checked:bg-(--sub-color) cursor-default!'
-                              : ''
+                            selectedBulkStatus === opt.value
+                              ? 'border-(--ui-main) bg-(--ui-well)'
+                              : 'border-(--ui-edge-strong) bg-(--ui-well)'
                           "
-                        ></span>
-                        <div class="min-w-0">
-                          <div class="text-sm">{{ opt.label }}</div>
-                        </div>
+                        >
+                          <span
+                            v-if="selectedBulkStatus === opt.value"
+                            class="h-2 w-2 rounded-full bg-(--ui-main)"
+                          />
+                        </span>
+                        <span class="min-w-0">{{ opt.label }}</span>
                       </label>
                     </div>
 
                     <p
                       v-if="statusError"
-                      class="text-sm text-(--contrast-error-color)"
+                      role="alert"
+                      class="text-sm text-(--ui-error-ink)"
                     >
                       {{ statusError }}
                     </p>
                   </div>
 
-                  <div class="flex gap-2 justify-end">
+                  <div class="ui-dialog-foot">
                     <button
-                      class="px-3 py-2"
+                      class="ui-btn ui-btn--secondary"
                       type="button"
                       :disabled="statusSubmitting"
                       @click="closeStatusModal"
@@ -809,7 +829,7 @@ onMounted(() => {
                     </button>
 
                     <button
-                      class="px-3 py-2 bg-(--main-color) text-(--contrast-inverse-color) disabled:opacity-60 disabled:cursor-not-allowed"
+                      class="ui-btn ui-btn--primary"
                       type="button"
                       :disabled="statusSubmitting"
                       @click="applyBulkStatus"
@@ -932,44 +952,20 @@ onMounted(() => {
 
                   <div class="text-sm font-medium opacity-90">Status</div>
 
-                  <div class="space-y-2">
-                    <label
-                      class="flex items-center gap-2 cursor-pointer"
-                      @click.prevent="toggleNoStatus"
-                    >
-                      <input
-                        type="checkbox"
-                        class="peer sr-only"
-                        :checked="includeNoStatus"
-                        @change="toggleNoStatus"
-                      />
-                      <span
-                        class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                      ></span>
-                      <div class="min-w-0">
-                        <div class="text-sm">No status</div>
-                      </div>
-                    </label>
+                  <div class="flex flex-col gap-2">
+                    <UiCheckbox
+                      :model-value="includeNoStatus"
+                      label="No status"
+                      @update:model-value="toggleNoStatus"
+                    />
 
-                    <label
+                    <UiCheckbox
                       v-for="opt in readingStatusOptions"
                       :key="opt.value"
-                      class="flex items-center gap-2 cursor-pointer"
-                      @click.prevent="toggleStatusSelected(opt.value)"
-                    >
-                      <input
-                        type="checkbox"
-                        class="peer sr-only"
-                        :checked="isStatusSelected(opt.value)"
-                        @change="toggleStatusSelected(opt.value)"
-                      />
-                      <span
-                        class="h-4 w-4 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer shrink-0"
-                      ></span>
-                      <div class="min-w-0">
-                        <div class="text-sm">{{ opt.label }}</div>
-                      </div>
-                    </label>
+                      :model-value="isStatusSelected(opt.value)"
+                      :label="opt.label"
+                      @update:model-value="toggleStatusSelected(opt.value)"
+                    />
                   </div>
 
                   <div class="border-t border-(--contrast-border-color)"></div>
@@ -1026,49 +1022,91 @@ onMounted(() => {
         </p>
         <ModalWindow
           :open="addToShelfOpen"
-          aria-label="Add to Shelf"
-          @close="addToShelfOpen = false"
-          ><div class="flex flex-col gap-3 w-80 max-w-full">
-            <h2 class="font-semibold text-xl">Add to Shelf</h2>
-            <p v-if="addToShelfLoading" role="status">Loading your Shelves…</p>
-            <p v-else-if="!availableShelves.length && !addToShelfError">
-              You don't have a Shelf yet.
-              <RouterLink to="/shelves" class="underline"
-                >Create a Shelf</RouterLink
-              >
-              first.
-            </p>
-            <label v-else-if="availableShelves.length"
-              >Shelf
-              <select
-                v-model="chosenShelf"
-                class="block w-full p-2 border rounded"
-              >
-                <option
-                  v-for="shelf in availableShelves"
-                  :key="shelf.id"
-                  :value="shelf.id"
-                >
-                  {{ shelf.name }}
-                </option>
-              </select></label
-            >
-            <p v-if="addToShelfError" role="alert">{{ addToShelfError }}</p>
-            <div class="flex justify-end gap-3">
-              <button type="button" @click="addToShelfOpen = false">
-                Cancel</button
-              ><button
+          :padded="false"
+          aria-labelledby="bulk-add-shelf-title"
+          @close="if (!addToShelfBusy) addToShelfOpen = false;"
+        >
+          <div class="w-[min(24rem,calc(100vw-2rem))]">
+            <div class="ui-dialog-head">
+              <h2 id="bulk-add-shelf-title" class="ui-dialog-title">
+                Add to Shelf
+              </h2>
+              <button
                 type="button"
+                class="ui-btn ui-btn--quiet ui-btn--sm"
+                aria-label="Close"
+                :disabled="addToShelfBusy"
+                @click="addToShelfOpen = false"
+              >
+                <Icon name="lucide:x" />
+              </button>
+            </div>
+            <div class="px-5 pb-4 flex flex-col gap-3 text-sm">
+              <p
+                v-if="addToShelfLoading"
+                role="status"
+                class="text-(--ui-muted)"
+              >
+                Loading your Shelves…
+              </p>
+              <p
+                v-else-if="!availableShelves.length && !addToShelfError"
+                class="text-(--ui-muted)"
+              >
+                You don't have a Shelf yet.
+                <RouterLink
+                  to="/shelves"
+                  class="underline text-(--ui-text)"
+                  @click="addToShelfOpen = false"
+                >
+                  Create a Shelf
+                </RouterLink>
+                first.
+              </p>
+              <label
+                v-else-if="availableShelves.length"
+                class="flex flex-col gap-1"
+              >
+                Shelf
+                <select v-model="chosenShelf" class="ui-select">
+                  <option
+                    v-for="shelf in availableShelves"
+                    :key="shelf.id"
+                    :value="shelf.id"
+                  >
+                    {{ shelf.name }}
+                  </option>
+                </select>
+              </label>
+              <p
+                v-if="addToShelfError"
+                role="alert"
+                class="text-(--ui-error-ink)"
+              >
+                {{ addToShelfError }}
+              </p>
+            </div>
+            <div class="ui-dialog-foot">
+              <button
+                type="button"
+                class="ui-btn ui-btn--secondary"
+                :disabled="addToShelfBusy"
+                @click="addToShelfOpen = false"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="ui-btn ui-btn--primary"
                 :disabled="!chosenShelf || addToShelfBusy"
                 @click="addSelectionToShelf"
               >
                 {{ addToShelfBusy ? 'Adding…' : 'Add books' }}
               </button>
             </div>
-          </div></ModalWindow
-        >
+          </div>
+        </ModalWindow>
         <div class="flex-1 min-h-0 overflow-hidden flex flex-col">
-          <!-- Render per-view. -->
           <div class="flex flex-col flex-1 min-h-0">
             <!-- Only the books grid scrolls (BooksInfiniteGrid owns the scroller) -->
             <component

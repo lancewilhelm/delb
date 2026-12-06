@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { logger } from '~/utils/logger';
@@ -134,27 +135,13 @@ const targetUserId = computed({
     description="watch a local folder and auto-ingest supported book files"
   >
     <div class="space-y-4 w-full">
-      <label class="flex items-center gap-2 text-sm">
-        <input
-          v-model="enabled"
-          type="checkbox"
-          class="peer sr-only"
-          :disabled="!isAdmin"
-        />
-        <span
-          class="h-5 w-5 border border-(--contrast-border-color) rounded transition peer-checked:bg-(--main-color) cursor-pointer"
-          :class="
-            !isAdmin ? 'peer-checked:bg-(--sub-color) cursor-default!' : ''
-          "
-        ></span>
-        <span class="font-semibold">enabled</span>
-      </label>
+      <UiCheckbox v-model="enabled" :disabled="!isAdmin" label="Enabled" />
 
       <div class="space-y-1">
         <div class="text-sm font-semibold">dropbox folder (relative)</div>
         <input
           v-model="dir"
-          class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+          class="ui-input"
           placeholder="dropbox"
           :disabled="!isAdmin"
         />
@@ -171,13 +158,13 @@ const targetUserId = computed({
         <div class="flex gap-2">
           <input
             v-model="extensionsInput"
-            class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+            class="ui-input"
             :disabled="!isAdmin"
             @keyup.enter="saveExtensions"
           />
           <button
             type="button"
-            class="px-3 py-2 rounded-lg bg-(--main-color) text-(--contrast-inverse-color) disabled:opacity-50 disabled:cursor-not-allowed"
+            class="ui-btn ui-btn--primary"
             :disabled="!isAdmin"
             @click="saveExtensions"
           >
@@ -193,7 +180,7 @@ const targetUserId = computed({
             v-model.number="pollIntervalMs"
             type="number"
             min="250"
-            class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+            class="ui-input"
             :disabled="!isAdmin"
           />
         </div>
@@ -203,7 +190,7 @@ const targetUserId = computed({
             v-model.number="stablePassesRequired"
             type="number"
             min="1"
-            class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+            class="ui-input"
             :disabled="!isAdmin"
           />
         </div>
@@ -213,7 +200,7 @@ const targetUserId = computed({
             v-model.number="stableMaxAgeMs"
             type="number"
             min="1000"
-            class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+            class="ui-input"
             :disabled="!isAdmin"
           />
         </div>
@@ -223,7 +210,7 @@ const targetUserId = computed({
         <div class="text-sm font-semibold">importing user (optional)</div>
         <select
           v-model="targetUserId"
-          class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+          class="ui-select"
           :disabled="!isAdmin || usersLoading"
         >
           <option value="">(default: system owner)</option>

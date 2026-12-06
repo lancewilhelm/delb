@@ -5,23 +5,44 @@ import DelbLogo from '~/components/DelbLogo.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 import SettingsUIToggle from '~/components/Settings/UI/SettingsUIToggle.vue';
+import { useToastStore } from '~/stores/toast';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { appVersion } from '~/utils/appVersion';
 
 const userSettingsStore = useUserSettingsStore();
+const toastStore = useToastStore();
 const shareCardPrompt = userSettingsStore.settingRef<boolean>(
   'shareCard.promptOnFinish',
   { immediate: true },
 );
 
 const changePasswordModalVisible = ref(false);
-const changePasswordSuccess = ref(false);
+const changePasswordSaving = ref(false);
+const changePasswordError = ref('');
 const currentPassword = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');
 const { changePassword, changeEmail, updateUser, fetchSession, user, signOut } =
   useAuth();
 const signingOut = ref(false);
+
+function openPasswordModal() {
+  changePasswordError.value = '';
+  changePasswordModalVisible.value = true;
+}
+
+function resetPasswordModal() {
+  changePasswordModalVisible.value = false;
+  changePasswordError.value = '';
+  currentPassword.value = '';
+  newPassword.value = '';
+  confirmPassword.value = '';
+}
+
+function closePasswordModal() {
+  if (changePasswordSaving.value) return;
+  resetPasswordModal();
+}
 
 async function handleSignOut() {
   if (signingOut.value) return;
@@ -32,38 +53,38 @@ async function handleSignOut() {
     signingOut.value = false;
   }
 }
+
 async function handleUpdatePassword() {
+  if (changePasswordSaving.value) return;
+  changePasswordError.value = '';
+
   if (newPassword.value !== confirmPassword.value) {
-    alert('New password and confirmation do not match');
+    changePasswordError.value = 'New password and confirmation do not match.';
     return;
   }
 
-  const { error } = await changePassword({
-    currentPassword: currentPassword.value,
-    newPassword: newPassword.value,
-  });
+  changePasswordSaving.value = true;
+  try {
+    const { error } = await changePassword({
+      currentPassword: currentPassword.value,
+      newPassword: newPassword.value,
+    });
 
-  if (error) {
-    alert('Error updating password: ' + error.message);
-    console.error('Error updating password:', error);
-    return;
+    if (error) {
+      changePasswordError.value = error.message || 'Could not update password.';
+      return;
+    }
+
+    resetPasswordModal();
+    toastStore.show('Password updated', { tone: 'success' });
+  } finally {
+    changePasswordSaving.value = false;
   }
-
-  // Reset the form
-  changePasswordModalVisible.value = false;
-  currentPassword.value = '';
-  newPassword.value = '';
-  confirmPassword.value = '';
-
-  changePasswordSuccess.value = true;
-  setTimeout(() => {
-    changePasswordSuccess.value = false;
-  }, 3000);
 }
 
 const profileName = ref('');
 const profileEmail = ref('');
-const profileUpdateSuccess = ref(false);
+const profileError = ref('');
 const profileUpdating = ref(false);
 
 watch(
@@ -86,17 +107,18 @@ const profileDirty = computed(() => {
 
 async function handleUpdateProfile() {
   if (!user.value || profileUpdating.value) return;
+  profileError.value = '';
 
   const trimmedName = profileName.value.trim();
   const trimmedEmail = profileEmail.value.trim();
 
   if (!trimmedName) {
-    alert('Please enter your name');
+    profileError.value = 'Please enter your name.';
     return;
   }
 
   if (!trimmedEmail) {
-    alert('Please enter your email');
+    profileError.value = 'Please enter your email.';
     return;
   }
 
@@ -118,91 +140,81 @@ async function handleUpdateProfile() {
     }
 
     await fetchSession();
-    profileUpdateSuccess.value = true;
-    setTimeout(() => {
-      profileUpdateSuccess.value = false;
-    }, 3000);
+    toastStore.show('Profile updated', { tone: 'success' });
   } catch (error: unknown) {
     const message =
       error && typeof error === 'object' && 'message' in error
         ? String((error as { message?: unknown }).message ?? 'Unknown error')
         : 'Unknown error';
-    alert('Error updating profile: ' + message);
-    console.error('Error updating profile:', error);
+    profileError.value = `Could not update profile: ${message}`;
   } finally {
     profileUpdating.value = false;
   }
 }
 </script>
+
 <template>
   <div class="w-full">
     <SettingsUIGroup title="Credentials" icon="lucide:lock">
       <div class="flex flex-wrap items-center gap-2">
         <button
-          class="flex items-center gap-1 px-4 py-2 text-left rounded-lg bg-(--sub-alt-color)"
-          @click="changePasswordModalVisible = true"
+          type="button"
+          class="ui-btn ui-btn--secondary"
+          @click="openPasswordModal"
         >
-          update password
+          Update password
         </button>
         <button
-          class="flex items-center gap-1.5 px-4 py-2 text-left rounded-lg bg-(--sub-alt-color) disabled:opacity-60"
+          type="button"
+          class="ui-btn ui-btn--secondary"
           :disabled="signingOut"
           @click="handleSignOut"
         >
-          <Icon name="lucide:log-out" class="w-4 h-4" />
-          sign out
+          <Icon name="lucide:log-out" class="w-4 h-4" aria-hidden="true" />
+          Sign out
         </button>
-        <div
-          v-if="changePasswordSuccess"
-          class="flex items-center gap-2 italic text-(--contrast-main-color)"
-        >
-          <Icon
-            name="lucide:check"
-            class="w-4 h-4 text-(--contrast-main-color)"
-          />
-          password updated
-        </div>
       </div>
     </SettingsUIGroup>
     <SettingsUIGroup title="Profile" icon="lucide:user" class="flex flex-col">
-      <div class="flex flex-col gap-2 max-w-[320px]">
+      <form
+        class="flex flex-col gap-2.5 max-w-80"
+        @submit.prevent="handleUpdateProfile"
+      >
         <input
           v-model="profileName"
           type="text"
           autocomplete="name"
-          placeholder="name"
-          class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+          placeholder="Name"
+          aria-label="Name"
+          class="ui-input"
+          :disabled="profileUpdating"
         />
         <input
           v-model="profileEmail"
           type="email"
           autocomplete="email"
-          placeholder="email"
-          class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+          placeholder="Email"
+          aria-label="Email"
+          class="ui-input"
+          :disabled="profileUpdating"
         />
+        <p
+          v-if="profileError"
+          role="alert"
+          class="text-sm text-(--ui-error-ink)"
+        >
+          {{ profileError }}
+        </p>
         <div class="flex items-center gap-2">
           <button
-            class="flex items-center gap-2 bg-(--main-color) text-(--contrast-inverse-color) p-2 rounded-lg px-4 cursor-pointer"
-            :class="[
-              profileDirty ? 'opacity-100' : 'opacity-60 cursor-not-allowed',
-            ]"
+            type="submit"
+            class="ui-btn ui-btn--primary"
             :disabled="!profileDirty || profileUpdating"
-            @click="handleUpdateProfile"
           >
-            save changes
+            {{ profileUpdating ? 'Saving…' : 'Save changes' }}
           </button>
-          <div
-            v-if="profileUpdateSuccess"
-            class="flex items-center gap-2 italic text-(--contrast-main-color)"
-          >
-            <Icon
-              name="lucide:check"
-              class="w-4 h-4 text-(--contrast-main-color)"
-            />
-            profile updated
-          </div>
         </div>
-      </div>
+      </form>
     </SettingsUIGroup>
     <SettingsUIGroup title="Share cards" icon="lucide:share-2">
       <SettingsUIToggle
@@ -240,47 +252,86 @@ async function handleUpdateProfile() {
       </a>
     </SettingsUIGroup>
 
-    <!-- Change Password Modal -->
     <ModalWindow
       :open="changePasswordModalVisible"
-      @close="
-        () => {
-          changePasswordModalVisible = false;
-          currentPassword = '';
-          newPassword = '';
-          confirmPassword = '';
-        }
-      "
+      :padded="false"
+      aria-labelledby="change-password-title"
+      @close="closePasswordModal"
     >
-      <div class="flex flex-col items-center justify-center gap-2">
-        <input
-          v-model="currentPassword"
-          type="password"
-          placeholder="current password"
-          class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
-          @keyup.enter="handleUpdatePassword"
-        />
-        <input
-          v-model="newPassword"
-          type="password"
-          placeholder="new password"
-          class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
-          @keyup.enter="handleUpdatePassword"
-        />
-        <input
-          v-model="confirmPassword"
-          type="password"
-          placeholder="confirm new password"
-          class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
-          @keyup.enter="handleUpdatePassword"
-        />
-        <button
-          class="flex items-center gap-2 mt-2 bg-(--main-color) text-(--contrast-inverse-color) p-2 rounded-lg px-4 cursor-pointer"
-          @click="handleUpdatePassword"
-        >
-          update password
-        </button>
-      </div>
+      <form
+        class="w-[min(24rem,calc(100vw-2rem))]"
+        @submit.prevent="handleUpdatePassword"
+      >
+        <div class="ui-dialog-head">
+          <h2 id="change-password-title" class="ui-dialog-title">
+            Update password
+          </h2>
+          <button
+            type="button"
+            class="ui-btn ui-btn--quiet ui-btn--sm"
+            aria-label="Close"
+            :disabled="changePasswordSaving"
+            @click="closePasswordModal"
+          >
+            <Icon name="lucide:x" />
+          </button>
+        </div>
+
+        <div class="px-5 pb-4 flex flex-col gap-2.5">
+          <input
+            v-model="currentPassword"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Current password"
+            aria-label="Current password"
+            class="ui-input"
+            :disabled="changePasswordSaving"
+          />
+          <input
+            v-model="newPassword"
+            type="password"
+            autocomplete="new-password"
+            placeholder="New password"
+            aria-label="New password"
+            class="ui-input"
+            :disabled="changePasswordSaving"
+          />
+          <input
+            v-model="confirmPassword"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Confirm new password"
+            aria-label="Confirm new password"
+            class="ui-input"
+            :disabled="changePasswordSaving"
+          />
+          <p
+            v-if="changePasswordError"
+            role="alert"
+            class="text-sm text-(--ui-error-ink)"
+          >
+            {{ changePasswordError }}
+          </p>
+        </div>
+
+        <div class="ui-dialog-foot">
+          <button
+            type="button"
+            class="ui-btn ui-btn--secondary"
+            :disabled="changePasswordSaving"
+            @click="closePasswordModal"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="ui-btn ui-btn--primary"
+            :disabled="changePasswordSaving"
+          >
+            {{ changePasswordSaving ? 'Updating…' : 'Update password' }}
+          </button>
+        </div>
+      </form>
     </ModalWindow>
   </div>
 </template>
