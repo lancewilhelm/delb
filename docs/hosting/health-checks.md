@@ -6,10 +6,10 @@ Health checks report findings only. They do not automatically repair or delete r
 
 ## Modes and results
 
-| Mode    | Checks                                                                                                                                                              |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quick` | Empty titles and duplicate identifiers                                                                                                                              |
-| `deep`  | Quick checks plus bounded fuzzy title and author comparisons, file existence, cover-path existence, missing thumbnail checks, and EPUB and PDF metadata sync checks |
+| Mode    | Checks                                                                                                                                                                           |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quick` | Empty titles and duplicate identifiers                                                                                                                                           |
+| `deep`  | Quick checks plus bounded fuzzy title and author comparisons, file existence, cover-path existence, missing thumbnail checks, and EPUB, PDF, MOBI, and AZW3 metadata sync checks |
 
 Each result includes an ID, name, status (`ok`, `warn`, or `error`), message, and optional remediation guidance, metadata, and sample rows (`sample`).
 
@@ -31,7 +31,7 @@ A book entry without an attached file is a valid catalog entry for a physical or
 | Missing thumbnail                   | Inspect the source cover and prior cover operation before regenerating thumbnails                                                                           |
 | Out-of-sync file metadata           | Select **Sync out-of-sync book files** (`POST /api/settings/admin/metadata-sync`) to queue background updates, or open an affected book and select **Edit** |
 
-When you edit an affected book, **Files and copies** shows the metadata status of each EPUB and PDF. Expand **Catalog vs. File** to see which fields differ, then select **Sync metadata to file** or **Sync metadata to files** to write the catalog values. Select **Check metadata** to compare matching files again, or **Retry** if an update failed.
+When you edit an affected book, **Files and copies** shows the metadata status of each EPUB, PDF, MOBI, and AZW3. Expand **Catalog vs. File** to see which fields differ, then select **Sync metadata to file** or **Sync metadata to files** to write the catalog values. Select **Check metadata** to compare matching files again, or **Retry** if an update failed.
 
 Back up the database and managed library together before performing manual repairs. Follow [storage recovery](storage-recovery.md) whenever retained operation journals are involved.
 

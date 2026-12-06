@@ -928,6 +928,7 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 		}
 	}
 
+	// Keep the existing check ID for clients that use it to show the sync action.
 	check := healthCheckResult{
 		ID:      "epub.metadata-out-of-sync",
 		Name:    "Book files out of sync with catalog metadata",

@@ -393,7 +393,7 @@ onBeforeUnmount(() => {
     </details>
 
     <p v-if="unsupportedFormats.length > 0" class="bd-sub sync-unsupported">
-      Automatic metadata writing is not yet supported for
+      Automatic metadata writing is unavailable for
       {{ unsupportedFormats.join(', ') }}.
     </p>
 
@@ -448,6 +448,7 @@ onBeforeUnmount(() => {
   margin: 0;
   display: grid;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
 .sync-diff-label {
   opacity: 0.7;

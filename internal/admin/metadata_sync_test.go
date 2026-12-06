@@ -103,7 +103,21 @@ func TestAdminHealthDeepFileMetadataSyncAndBulkBackfill(t *testing.T) {
 	b3ID := b3Resp["data"].(map[string]any)["book"].(map[string]any)["id"].(string)
 	attachMetadataFileOnDisk(t, env, "f-sync-3", b3ID, "book3/stale.pdf", testfixture.ClassicPDF("/Title (Old Three) /Author (Author Three)", "", ""))
 
-	// Deep health check should report 2 out-of-sync books with sample fields.
+	for format, content := range map[string][]byte{
+		"mobi": testfixture.MOBI6("Old MOBI", "Test Author", "<html><body><p>Body</p></body></html>", 0, nil),
+		"azw3": testfixture.AZW3("Old AZW3", "Test Author", "Body", nil),
+	} {
+		status, resp := env.doJSON(&owner, http.MethodPost, "/api/books", map[string]any{
+			"title": "Catalog " + format, "authors": []string{"Test Author"},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("create %s book = %d (%v)", format, status, resp)
+		}
+		bookID := resp["data"].(map[string]any)["book"].(map[string]any)["id"].(string)
+		attachMetadataFileOnDisk(t, env, "f-sync-"+format, bookID, format+"/stale."+format, content)
+	}
+
+	// Deep health check should report 4 out-of-sync books with sample fields.
 	status, deepResp := env.doJSON(&owner, http.MethodPost, "/api/settings/admin/health", map[string]any{"mode": "deep"})
 	if status != http.StatusOK {
 		t.Fatalf("deep health = %d (%v)", status, deepResp)
@@ -121,12 +135,12 @@ func TestAdminHealthDeepFileMetadataSyncAndBulkBackfill(t *testing.T) {
 		t.Fatalf("epub.metadata-out-of-sync status = %v, want warn", syncCheck["status"])
 	}
 	meta := syncCheck["meta"].(map[string]any)
-	if meta["scanned"].(float64) != 3 || meta["outOfSync"].(float64) != 2 || meta["unreadable"].(float64) != 0 {
+	if meta["scanned"].(float64) != 5 || meta["outOfSync"].(float64) != 4 || meta["unreadable"].(float64) != 0 {
 		t.Fatalf("unexpected epub.metadata-out-of-sync meta: %+v", meta)
 	}
 	sample := syncCheck["sample"].([]any)
-	if len(sample) != 2 {
-		t.Fatalf("expected 2 sample rows, got %+v", sample)
+	if len(sample) != 4 {
+		t.Fatalf("expected 4 sample rows, got %+v", sample)
 	}
 
 	// Bulk sync targeted to only b2ID first
@@ -144,15 +158,15 @@ func TestAdminHealthDeepFileMetadataSyncAndBulkBackfill(t *testing.T) {
 		t.Fatalf("ProcessPendingFileTasks targeted: %v", err)
 	}
 
-	// Bulk sync across entire library (empty body) should now find 1 outOfSync (b3ID), 2 inSync, queue 1.
+	// Bulk sync across entire library (empty body) should now find and queue the three remaining mismatches.
 	status, allResp := env.doJSON(&owner, http.MethodPost, "/api/settings/admin/metadata-sync", map[string]any{})
 	if status != http.StatusOK {
 		t.Fatalf("full POST metadata-sync = %d (%v)", status, allResp)
 	}
 	allData := allResp["data"].(map[string]any)
-	if allData["scanned"].(float64) != 3 ||
-		allData["outOfSync"].(float64) != 1 ||
-		allData["queued"].(float64) != 1 ||
+	if allData["scanned"].(float64) != 5 ||
+		allData["outOfSync"].(float64) != 3 ||
+		allData["queued"].(float64) != 3 ||
 		allData["inSync"].(float64) != 2 ||
 		allData["unreadable"].(float64) != 0 {
 		t.Fatalf("unexpected full metadata-sync summary: %+v", allData)

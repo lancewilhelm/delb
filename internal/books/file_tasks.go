@@ -277,6 +277,9 @@ func classifyFileTaskError(ctx context.Context, kind string, err error) string {
 	}
 	var mobiErr *mobi.Error
 	if errors.As(err, &mobiErr) {
+		if kind == FileTaskKindSyncMetadata {
+			return mobiErr.Message
+		}
 		switch mobiErr.Code {
 		case mobi.ErrProtectedMobi:
 			return drmProtectedFileError

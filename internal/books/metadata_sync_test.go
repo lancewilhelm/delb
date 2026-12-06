@@ -13,6 +13,7 @@ import (
 
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/epub"
+	"github.com/lancewilhelm/delb/internal/mobi"
 	"github.com/lancewilhelm/delb/internal/pdf"
 	"github.com/lancewilhelm/delb/internal/storage"
 	"github.com/lancewilhelm/delb/internal/testfixture"
@@ -207,7 +208,7 @@ func TestMetadataSyncFailureOnSignedEPUBDoesNotBlockCatalogSave(t *testing.T) {
 	}
 }
 
-func TestMetadataSyncDistinguishesFormatsAndNoFiles(t *testing.T) {
+func TestMetadataSyncUpdatesAllFormatsAndReportsNoFiles(t *testing.T) {
 	owner := newReadingEnv(t)
 
 	// 1. No files
@@ -217,47 +218,81 @@ func TestMetadataSyncDistinguishesFormatsAndNoFiles(t *testing.T) {
 		t.Fatalf("no files overallStatus = %q, want no_files", noFilesStatus.OverallStatus)
 	}
 
-	// 2. Unsupported format (MOBI)
-	unsupportedID := owner.book("Legacy Formats")
-	mobiBytes := buildTestMOBI6(t, "Legacy Formats", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
-	pdfBytes := testfixture.ClassicPDF("/Title (Stale PDF Title)", "", "")
-	owner.attachFile(unsupportedID, "book.mobi", mobiBytes)
-
-	unsupportedStatus := getMetadataSyncStatus(t, owner, unsupportedID)
-	if unsupportedStatus.OverallStatus != books.MetadataSyncStatusUnsupportedOnly {
-		t.Fatalf("unsupported overallStatus = %q, want unsupported_only", unsupportedStatus.OverallStatus)
+	staleTitles := map[string]string{
+		"epub": "Stale EPUB Title",
+		"pdf":  "Stale PDF Title",
+		"mobi": "Stale MOBI Title",
+		"azw3": "Stale AZW3 Title",
 	}
-	if len(unsupportedStatus.Files) != 1 {
-		t.Fatalf("expected 1 unsupported file, got %+v", unsupportedStatus.Files)
-	}
-	for _, f := range unsupportedStatus.Files {
-		if f.Status != books.FileMetadataStatusUnsupportedFormat {
-			t.Fatalf("file %s status = %q, want unsupported_format", f.Format, f.Status)
-		}
-	}
-
-	// 3. Mixed: out-of-sync EPUB + PDF
 	mixedID := owner.book("Catalog Title")
-	owner.attachFile(mixedID, "book.epub", buildMinimalTestEPUB(t, "Stale EPUB Title", "Test Author", false))
-	owner.attachFile(mixedID, "book.pdf", pdfBytes)
+	owner.attachFile(mixedID, "book.epub", buildMinimalTestEPUB(t, staleTitles["epub"], "Test Author", false))
+	owner.attachFile(mixedID, "book.pdf", testfixture.ClassicPDF("/Title (Stale PDF Title)", "", ""))
+	owner.attachFile(mixedID, "book.mobi", testfixture.MOBI6(staleTitles["mobi"], "Test Author", "<html><body><p>Hi</p></body></html>", 0, nil))
+	owner.attachFile(mixedID, "book.azw3", testfixture.AZW3(staleTitles["azw3"], "Test Author", "Hi", nil))
 
 	mixedStatus := getMetadataSyncStatus(t, owner, mixedID)
 	if mixedStatus.OverallStatus != books.MetadataSyncStatusOutOfSync {
 		t.Fatalf("mixed overallStatus = %q, want out_of_sync", mixedStatus.OverallStatus)
 	}
-	var epubFile, pdfFile *books.BookFileMetadataSyncStatus
-	for i := range mixedStatus.Files {
-		if mixedStatus.Files[i].Format == "epub" {
-			epubFile = &mixedStatus.Files[i]
-		} else if mixedStatus.Files[i].Format == "pdf" {
-			pdfFile = &mixedStatus.Files[i]
+	if len(mixedStatus.Files) != len(staleTitles) {
+		t.Fatalf("inspection returned %d files, want %d", len(mixedStatus.Files), len(staleTitles))
+	}
+	for _, file := range mixedStatus.Files {
+		if file.Status != books.FileMetadataStatusOutOfSync || len(file.Diffs) == 0 ||
+			file.Diffs[0].Field != "title" || file.Diffs[0].Embedded != staleTitles[file.Format] {
+			t.Fatalf("unexpected stale file status: %+v", file)
 		}
 	}
-	if epubFile == nil || epubFile.Status != books.FileMetadataStatusOutOfSync || len(epubFile.Diffs) == 0 || epubFile.Diffs[0].Field != "title" {
-		t.Fatalf("unexpected epub file status: %+v", epubFile)
+
+	res, _ := owner.doJSON(http.MethodPost, "/api/books/"+mixedID+"/metadata-sync", nil)
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("manual sync = %d, want 202", res.StatusCode)
 	}
-	if pdfFile == nil || pdfFile.Status != books.FileMetadataStatusOutOfSync || len(pdfFile.Diffs) == 0 || pdfFile.Diffs[0].Embedded != "Stale PDF Title" {
-		t.Fatalf("unexpected pdf file status: %+v", pdfFile)
+	if err := owner.booksSvc.ProcessPendingFileTasks(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	synced := getMetadataSyncStatus(t, owner, mixedID)
+	if synced.OverallStatus != books.MetadataSyncStatusInSync || synced.LatestTask == nil ||
+		synced.LatestTask.Status != books.FileTaskStatusSucceeded || len(synced.Files) != len(staleTitles) {
+		t.Fatalf("unexpected sync status: %+v", synced)
+	}
+	for _, file := range synced.Files {
+		if file.Status != books.FileMetadataStatusInSync || len(file.Diffs) != 0 {
+			t.Errorf("unexpected synced file status: %+v", file)
+		}
+	}
+}
+
+func TestProtectedMOBIMetadataSyncKeepsFileBytes(t *testing.T) {
+	owner := newReadingEnv(t)
+	bookID := owner.book("Protected book")
+	original := testfixture.MOBI6("Old title", "Test Author", "<html><body><p>Hi</p></body></html>", 2, nil)
+	owner.attachFile(bookID, "book.mobi", original)
+	before := getMetadataSyncStatus(t, owner, bookID)
+	if len(before.Files) != 1 || before.Files[0].Status != books.FileMetadataStatusUnreadable ||
+		before.Files[0].Message != mobi.MetadataDRMError {
+		t.Fatalf("unexpected protected file status: %+v", before.Files)
+	}
+
+	res, _ := owner.doJSON(http.MethodPost, "/api/books/"+bookID+"/metadata-sync", nil)
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("manual sync = %d, want 202", res.StatusCode)
+	}
+	if err := owner.booksSvc.ProcessPendingFileTasks(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	after := getMetadataSyncStatus(t, owner, bookID)
+	if after.OverallStatus != books.MetadataSyncStatusFailed || after.LatestTask == nil ||
+		after.LatestTask.Error == nil || *after.LatestTask.Error != mobi.MetadataDRMError {
+		t.Fatalf("unexpected task result: %+v", after.LatestTask)
+	}
+	path, err := storage.ResolveUnderLibrary(owner.lib, before.Files[0].RelativePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("protected bytes changed or could not be read: %v", err)
 	}
 }
 

@@ -34,16 +34,15 @@ DRM-protected MOBI and AZW3 files cannot be converted and show a clear error mes
 
 ### Keep file metadata in sync with the catalog
 
-When an editor saves catalog changes, Delb queues a background update for the book's EPUB and PDF files. It writes the catalog title, authors, description, publisher, publication date, language, genres and tags, series, and ISBN. Catalog saves succeed independently of these updates. For example, a digitally signed, encrypted, or damaged PDF can prevent a file update while the catalog edit is saved. Metadata-only updates preserve exact saved reading positions for all readers.
+When an editor saves catalog changes, Delb queues a background update for the book's EPUB, PDF, MOBI, and AZW3 files. Delb writes the catalog title, authors, description, publisher, publication date, language, genres and tags, and ISBN. EPUB and PDF also support series. A catalog save succeeds even if a file update fails, for example when a MOBI or AZW3 has DRM or a PDF is digitally signed. Metadata-only updates preserve exact saved reading positions for all readers.
 
-Open the book and select **Edit**. Under **Files and copies**, Delb checks each EPUB and PDF against the catalog.
+Open the book and select **Edit**. Under **Files and copies**, Delb checks each EPUB, PDF, MOBI, and AZW3 against the catalog.
 
 - When fields differ, expand **Catalog vs. File** to see the differences for each format. Select **Sync metadata to file** or **Sync metadata to files** to write the catalog values.
 - When the files match, select **Check metadata** to compare them again.
 - When an update fails, Delb keeps the error visible across reloads and restarts and offers **Retry**.
-- MOBI and AZW3 show a notice that automatic metadata writing is unavailable.
 
-To check older books across the library, an Admin or Owner can select **Run deep checks** under **Settings → Admin → Library**, then select **Sync out-of-sync book files** to queue updates for mismatched EPUB and PDF files.
+To check older books across the library, an Admin or Owner can select **Run deep checks** under **Settings → Admin → Library**, then select **Sync out-of-sync book files** to queue updates for mismatched ebook files.
 
 ![EPUB reader with navigation and reading controls](../images/reader.png)
 
