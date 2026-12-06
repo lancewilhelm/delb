@@ -1178,7 +1178,7 @@ function startManualEntry() {
           <div class="flex gap-2 w-full justify-center">
             <button
               v-tooltip="'Remove all pending uploads'"
-              class="px-3 py-2 w-full disabled:opacity-50 hover:bg-(--error-color)! bg-(--sub-color)/15"
+              class="px-3 py-2 w-full disabled:opacity-50 hover:bg-(--error-color) bg-(--sub-color)/15"
               :disabled="uploading"
               @click="clearFiles"
             >

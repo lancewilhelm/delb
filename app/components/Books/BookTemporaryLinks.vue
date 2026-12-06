@@ -105,13 +105,12 @@ onMounted(loadLinks);
 </script>
 
 <template>
-  <ModalWindow :open="true" @close="emit('close')">
-    <section
-      class="flex flex-col gap-4 w-[min(28rem,calc(100vw-4rem))]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="temporary-link-title"
-    >
+  <ModalWindow
+    :open="true"
+    aria-labelledby="temporary-link-title"
+    @close="emit('close')"
+  >
+    <section class="flex flex-col gap-4 w-[min(28rem,calc(100vw-4rem))]">
       <div class="flex flex-col gap-1">
         <h2 id="temporary-link-title" class="text-lg font-semibold">
           Temporary link

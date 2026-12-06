@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { useCommandPalette } from '~/composables/useCommandPalette';
+import { useDialogFocus } from '~/composables/useDialogFocus';
 import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useUiStore } from '~/stores/ui';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { computed, isRef, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  isRef,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { useRoute } from 'vue-router';
 import BooksViewFieldsSettings from '~/components/Books/BooksViewFieldsSettings.vue';
 import CommandPaletteThemeItem from '~/components/CommandPalette/CommandPaletteThemeItem.vue';
@@ -14,30 +23,6 @@ const appearance = useThemeAppearance();
 const uiStore = useUiStore();
 const dialogRef = ref<HTMLElement | null>(null);
 const editorRef = ref<HTMLElement | null>(null);
-let previousFocus: HTMLElement | null = null;
-function containFocus(event: KeyboardEvent) {
-  if (event.key !== 'Tab') return;
-  const controls = Array.from(
-    dialogRef.value?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), [tabindex="0"]',
-    ) ?? [],
-  );
-  if (!controls.length) {
-    event.preventDefault();
-    return;
-  }
-  const index = controls.indexOf(document.activeElement as HTMLElement);
-  if (event.shiftKey && index <= 0) {
-    event.preventDefault();
-    controls[controls.length - 1]?.focus();
-  } else if (
-    !event.shiftKey &&
-    (index === -1 || index === controls.length - 1)
-  ) {
-    event.preventDefault();
-    controls[0]?.focus();
-  }
-}
 
 // --- Palette State
 const {
@@ -58,14 +43,15 @@ const {
   debouncedPreviewTheme,
 } = useCommandPalette();
 
-function handleDialogKeydown(event: KeyboardEvent) {
-  containFocus(event);
-  if (event.key !== 'Escape') return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (selectedOption.value) goBack();
-  else closePalette();
-}
+const { onKeydown: handleDialogKeydown } = useDialogFocus({
+  open: () => uiStore.commandPaletteVisible,
+  container: dialogRef,
+  initialFocus: () => inputRef.value,
+  onEscape: () => {
+    if (selectedOption.value) goBack();
+    else closePalette();
+  },
+});
 
 const numberInputValue = computed<number | string | null>({
   get: () => {
@@ -95,9 +81,6 @@ function handleKeyDown(event: KeyboardEvent) {
   if (cmdOrCtrl && event.shiftKey && event.key.toLowerCase() === 'p') {
     event.preventDefault();
     uiStore.setCommandPaletteVisible(!uiStore.commandPaletteVisible);
-    nextTick(() => inputRef.value?.focus());
-  } else if (event.key === 'Escape') {
-    closePalette();
   }
 }
 onMounted(() => {
@@ -106,21 +89,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyDown));
-
-watch(
-  () => uiStore.commandPaletteVisible,
-  (newVal) => {
-    if (newVal) {
-      previousFocus = document.activeElement as HTMLElement;
-      nextTick(() => {
-        inputRef.value?.focus();
-      });
-    } else {
-      previousFocus?.focus();
-      previousFocus = null;
-    }
-  },
-);
 </script>
 
 <template>
@@ -164,7 +132,7 @@ watch(
               : undefined
           "
           placeholder="search"
-          class="w-full bg-transparent! px-2! rounded-t-lg! rounded-b-none! focus:outline-none command-palette-input"
+          class="w-full bg-transparent px-2 rounded-t-lg rounded-b-none focus:outline-none command-palette-input"
           @keydown="handleInputKeydown"
         />
       </div>
@@ -271,7 +239,7 @@ watch(
           <div class="flex items-center gap-4 w-full">
             <input
               v-model.number="selectedOption.slider.model"
-              class="slider w-full!"
+              class="slider w-full"
               type="range"
               :aria-label="selectedOption.label"
               :min="selectedOption.slider.min"

@@ -1,15 +1,14 @@
 <script setup lang="ts">
+import UiCombobox from '~/components/ui/UiCombobox.vue';
 import { useAuth } from '~/composables/useAuth';
-import { $fetch } from '~/utils/apiFetch';
+import { useDismissibleLayer } from '~/composables/useDismissibleLayer';
 import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  useId,
-  watch,
-} from 'vue';
+  focusMenuItem,
+  handleMenuKeydown,
+} from '~/composables/useMenuKeyboard';
+import { $fetch } from '~/utils/apiFetch';
+import { clampFixedPosition } from '~/utils/floatingPosition';
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 type EntityRef = { id: string; name: string };
 type MenuOrigin =
   | { kind: 'pointer'; x: number; y: number; returnFocus: HTMLElement | null }
@@ -82,11 +81,17 @@ async function openFor(entity: EntityRef, origin: MenuOrigin) {
     origin.kind === 'anchor' ? origin.anchor.getBoundingClientRect() : null;
   const x = origin.kind === 'pointer' ? origin.x : (anchor?.left ?? 0);
   const y = origin.kind === 'pointer' ? origin.y : (anchor?.bottom ?? 0);
-  menuPosition.value = {
-    left: Math.max(0, Math.min(x, window.innerWidth - bounds.width)),
-    top: Math.max(0, Math.min(y, window.innerHeight - bounds.height)),
-  };
-  panel.value?.querySelector('button')?.focus();
+  const clamped = clampFixedPosition({
+    x,
+    y,
+    panelWidth: bounds.width,
+    panelHeight: bounds.height,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    padding: 0,
+  });
+  menuPosition.value = { left: clamped.x, top: clamped.y };
+  focusMenuItem(panel.value);
 }
 function openTriggerMenu() {
   if (props.entity && trigger.value)
@@ -121,68 +126,30 @@ function onClose() {
   state.value = { kind: 'closed' };
   restoreFocus();
 }
-function onOutside(event: MouseEvent) {
-  if (
-    menuOpen.value &&
-    event.target instanceof Node &&
-    !menu.value?.contains(event.target) &&
-    !panel.value?.contains(event.target)
-  )
+useDismissibleLayer({
+  open: menuOpen,
+  containers: [menu, panel],
+  closeOnFocusOut: true,
+  closeOnScroll: true,
+  closeOnResize: true,
+  onDismiss: (reason) => {
     closeMenu();
-}
-function onFocus(event: FocusEvent) {
-  if (
-    menuOpen.value &&
-    event.target instanceof Node &&
-    !panel.value?.contains(event.target)
-  )
-    closeMenu();
-}
-function onKey(event: KeyboardEvent) {
-  if (!menuOpen.value || !panel.value?.contains(document.activeElement)) return;
-  if (event.key === 'Tab' || event.key === 'Escape') {
-    if (event.key === 'Escape') event.preventDefault();
-    closeMenu();
-    restoreFocus();
-    return;
-  }
-  const items = Array.from(panel.value?.querySelectorAll('button') ?? []);
-  const index = items.findIndex((item) => item === document.activeElement);
-  let next: number;
-  switch (event.key) {
-    case 'ArrowDown':
-      next = (index + 1) % items.length;
-      break;
-    case 'ArrowUp':
-      next = (index - 1 + items.length) % items.length;
-      break;
-    case 'Home':
-      next = 0;
-      break;
-    case 'End':
-      next = items.length - 1;
-      break;
-    default:
-      return;
-  }
-  event.preventDefault();
-  items[next]?.focus();
-}
-onMounted(() => {
-  document.addEventListener('mousedown', onOutside);
-  document.addEventListener('keydown', onKey);
-  document.addEventListener('focusin', onFocus);
-  document.addEventListener('scroll', closeMenu, true);
-  window.addEventListener('resize', closeMenu);
+    if (reason === 'escape') restoreFocus();
+  },
 });
+
+function onMenuKeydown(event: KeyboardEvent) {
+  handleMenuKeydown(event, panel.value, {
+    onClose: (shouldRestore) => {
+      closeMenu();
+      if (shouldRestore) restoreFocus();
+    },
+  });
+}
+
 onBeforeUnmount(() => {
   menuGeneration++;
   searchGeneration++;
-  document.removeEventListener('mousedown', onOutside);
-  document.removeEventListener('keydown', onKey);
-  document.removeEventListener('focusin', onFocus);
-  document.removeEventListener('scroll', closeMenu, true);
-  window.removeEventListener('resize', closeMenu);
 });
 watch(query, async (value) => {
   const generation = ++searchGeneration;
@@ -261,11 +228,12 @@ async function submit() {
         }"
         role="menu"
         class="fixed z-200 w-40 rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg"
+        @keydown="onMenuKeydown"
       >
         <button
           type="button"
           role="menuitem"
-          class="w-full justify-start! px-3 py-2 text-left hover:bg-(--sub-color)/15"
+          class="w-full justify-start px-3 py-2 text-left hover:bg-(--sub-color)/15"
           @click="openDialog('merge')"
         >
           {{ mergeTitle }}
@@ -273,7 +241,7 @@ async function submit() {
         <button
           type="button"
           role="menuitem"
-          class="w-full justify-start! px-3 py-2 text-left hover:bg-(--sub-color)/15"
+          class="w-full justify-start px-3 py-2 text-left hover:bg-(--sub-color)/15"
           @click="openDialog('delete')"
         >
           {{ deleteTitle }}
@@ -329,25 +297,18 @@ async function submit() {
             </div>
           </div>
           <label :for="searchId" class="text-sm">Destination {{ kind }}</label>
-          <input
+          <UiCombobox
             :id="searchId"
             v-model="query"
-            class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
+            :options="results"
+            :open="!state.target && results.length > 0"
             :placeholder="`Search ${kind}s`"
             :disabled="pending"
+            listbox-class="mt-1 max-h-40 overflow-auto rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
             @input="state.target = null"
+            @select="state.target = $event"
+            @close="results = []"
           />
-          <div v-if="!state.target" class="max-h-40 overflow-auto">
-            <button
-              v-for="result in results"
-              :key="result.id"
-              type="button"
-              class="flex w-full justify-start! text-left px-3 py-2 hover:bg-(--sub-color)/15"
-              @click="state.target = result"
-            >
-              {{ result.name }}
-            </button>
-          </div>
         </div>
         <p
           v-if="error"

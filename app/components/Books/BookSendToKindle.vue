@@ -84,13 +84,13 @@ async function send() {
     Send to Kindle
   </button>
 
-  <ModalWindow v-if="open" :open="open" @close="open = sending">
-    <section
-      class="flex flex-col gap-4 w-full max-w-96"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Send to Kindle"
-    >
+  <ModalWindow
+    v-if="open"
+    :open="open"
+    aria-label="Send to Kindle"
+    @close="open = sending"
+  >
+    <section class="flex flex-col gap-4 w-full max-w-96">
       <h2 class="text-lg font-semibold">Send to Kindle</h2>
       <template v-if="confirmation">
         <p role="status">{{ confirmation }}</p>

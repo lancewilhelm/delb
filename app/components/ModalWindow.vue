@@ -1,22 +1,42 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue';
+import { ref } from 'vue';
+import { useDialogFocus } from '~/composables/useDialogFocus';
+
 type Props = {
   open: boolean;
   widthFull?: boolean;
+  role?: 'dialog' | 'alertdialog';
+  ariaLabel?: string;
+  ariaLabelledby?: string;
+  ariaDescribedby?: string;
+  initialFocus?: HTMLElement | null | (() => HTMLElement | null | undefined);
 };
-defineProps<Props>();
+
+const props = withDefaults(defineProps<Props>(), {
+  widthFull: false,
+  role: 'dialog',
+  ariaLabel: undefined,
+  ariaLabelledby: undefined,
+  ariaDescribedby: undefined,
+  initialFocus: undefined,
+});
 
 const emit = defineEmits(['close']);
+const panelRef = ref<HTMLElement | null>(null);
 
-/**
- * Prevent "click-drag to select text inside modal, release outside" from closing the modal.
- * We only close when the pointer interaction *starts* on the backdrop itself.
- */
+const { onKeydown } = useDialogFocus({
+  open: () => props.open,
+  container: panelRef,
+  onEscape: () => emit('close'),
+  initialFocus: () =>
+    typeof props.initialFocus === 'function'
+      ? props.initialFocus()
+      : props.initialFocus,
+});
+
 let closeOnPointerUp = false;
 
 function onBackdropPointerDown(event: PointerEvent) {
-  // Only consider it a backdrop interaction if it began on the backdrop element itself,
-  // not on children (the modal content).
   closeOnPointerUp = event.target === event.currentTarget;
 }
 
@@ -26,22 +46,6 @@ function onBackdropClick() {
   }
   closeOnPointerUp = false;
 }
-
-// Add event listener for escape key to close the modal
-onMounted(() => {
-  const handleKeydown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      emit('close');
-    }
-  };
-
-  window.addEventListener('keydown', handleKeydown);
-
-  // Cleanup the event listener on component unmount
-  onBeforeUnmount(() => {
-    window.removeEventListener('keydown', handleKeydown);
-  });
-});
 </script>
 
 <template>
@@ -53,8 +57,16 @@ onMounted(() => {
       @click="onBackdropClick"
     >
       <div
-        class="bg-(--bg-color) border border-(--contrast-main-border-color) m-4 md:max-w-[80%] lg:max-w-[60%] p-4 rounded-lg shadow-lg"
+        ref="panelRef"
+        tabindex="-1"
+        :role="role"
+        aria-modal="true"
+        :aria-label="ariaLabel"
+        :aria-labelledby="ariaLabelledby"
+        :aria-describedby="ariaDescribedby"
+        class="bg-(--bg-color) border border-(--contrast-main-border-color) m-4 md:max-w-[80%] lg:max-w-[60%] p-4 rounded-lg shadow-lg focus:outline-none"
         :class="widthFull ? 'w-full' : ''"
+        @keydown="onKeydown"
         @click.stop
       >
         <slot />

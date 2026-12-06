@@ -447,13 +447,13 @@ function close() {
 </script>
 
 <template>
-  <ModalWindow :open="open" width-full @close="close">
-    <div
-      class="flex flex-col gap-4 max-h-[calc(100dvh-4rem)] overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="share-card-title"
-    >
+  <ModalWindow
+    :open="open"
+    width-full
+    aria-labelledby="share-card-title"
+    @close="close"
+  >
+    <div class="flex flex-col gap-4 max-h-[calc(100dvh-4rem)] overflow-y-auto">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <h2 id="share-card-title" class="text-lg font-semibold">

@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import type { createNameSuggestionField } from '~/composables/useBookEditorSuggestions';
+import { computed, useId } from 'vue';
+import UiCombobox from '~/components/ui/UiCombobox.vue';
+import type {
+  createNameSuggestionField,
+  NameSuggestion,
+} from '~/composables/useBookEditorSuggestions';
 
 const props = defineProps<{
   label: 'Publisher' | 'Series';
@@ -10,6 +14,7 @@ const props = defineProps<{
 }>();
 
 const name = defineModel<string>({ required: true });
+const inputId = useId();
 const changed = computed(() => name.value.trim() !== props.baseline.trim());
 
 function reset() {
@@ -24,12 +29,18 @@ function mirrorInput(event: Event) {
   const composing = 'composing' in input && input.composing;
   props.search.setQuery(composing ? name.value : input.value);
 }
+
+function selectSuggestion(suggestion: NameSuggestion) {
+  name.value = suggestion.name;
+  props.search.close();
+}
 </script>
 
 <template>
   <div class="grid gap-2">
     <div class="flex items-center gap-1">
       <label
+        :for="inputId"
         class="text-sm opacity-70"
         :class="changed ? 'text-(--contrast-error-color)' : ''"
         >{{ label }}</label
@@ -42,39 +53,20 @@ function mirrorInput(event: Event) {
         @click="reset"
       />
     </div>
-    <div class="relative">
-      <input
-        v-model="name"
-        class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-        :aria-label="ariaLabel"
-        type="text"
-        :placeholder="`${label} name`"
-        @input="mirrorInput"
-        @keydown.esc="search.clear()"
-        @focus="search.focus()"
-        @blur="search.blur()"
-      />
-
-      <div
-        v-if="search.open && (search.searching || search.suggestions.length)"
-        class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-      >
-        <div v-if="search.searching" class="px-3 py-2 text-sm opacity-70">
-          Searching…
-        </div>
-
-        <div
-          v-for="suggestion in search.suggestions"
-          :key="suggestion.id"
-          class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-          @pointerdown.prevent="
-            name = suggestion.name;
-            search.close();
-          "
-        >
-          {{ suggestion.name }}
-        </div>
-      </div>
-    </div>
+    <UiCombobox
+      :id="inputId"
+      v-model="name"
+      :options="search.suggestions"
+      :open="search.open"
+      :loading="search.searching"
+      :aria-label="ariaLabel"
+      :placeholder="`${label} name`"
+      @input="mirrorInput"
+      @select="selectSuggestion"
+      @open="search.focus()"
+      @close="search.clear()"
+      @focus="search.focus()"
+      @blur="search.blur()"
+    />
   </div>
 </template>

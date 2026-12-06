@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onClickOutside } from '@vueuse/core';
+import UiCombobox from '~/components/ui/UiCombobox.vue';
+import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
@@ -1277,13 +1278,7 @@ function closeMetadataSearch() {
 
 const globalSettingsStore = useGlobalSettingsStore();
 
-// In the inline editor, one Find metadata menu offers a manual search and an
-// automatic fill from the default provider.
 const metadataMenuOpen = ref(false);
-const metadataMenuRef = ref<HTMLElement | null>(null);
-onClickOutside(metadataMenuRef, () => {
-  metadataMenuOpen.value = false;
-});
 const metadataProviderLabel = computed(() => {
   const provider =
     globalSettingsStore.settings.metadataProvider ?? 'googleBooks';
@@ -1611,76 +1606,72 @@ watch(
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-              <div
+              <UiDropdownMenu
                 v-if="inline"
-                ref="metadataMenuRef"
-                class="relative"
-                @keydown.esc="metadataMenuOpen = false"
+                v-model:open="metadataMenuOpen"
+                label="Find metadata"
+                panel-class="metadata-menu absolute right-0 top-full z-50 mt-1 w-64 overflow-hidden rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg"
               >
+                <template #trigger="{ open, toggle, panelId }">
+                  <button
+                    type="button"
+                    class="bd-btn quiet small"
+                    aria-haspopup="menu"
+                    :aria-expanded="open"
+                    :aria-controls="open ? panelId : undefined"
+                    :disabled="autoFetchingMetadata"
+                    @click="toggle"
+                  >
+                    <Icon
+                      :name="
+                        autoFetchingMetadata
+                          ? 'lucide:loader-circle'
+                          : 'lucide:search'
+                      "
+                      :class="
+                        autoFetchingMetadata ? 'motion-safe:animate-spin' : ''
+                      "
+                      aria-hidden="true"
+                    />
+                    {{ autoFetchingMetadata ? 'Filling…' : 'Find metadata' }}
+                    <Icon
+                      name="lucide:chevron-down"
+                      aria-hidden="true"
+                      class="opacity-70"
+                    />
+                  </button>
+                </template>
+
                 <button
                   type="button"
-                  class="bd-btn quiet small"
-                  aria-haspopup="menu"
-                  :aria-expanded="metadataMenuOpen"
-                  :disabled="autoFetchingMetadata"
-                  @click="metadataMenuOpen = !metadataMenuOpen"
+                  role="menuitem"
+                  class="metadata-menu-item"
+                  @click="chooseMetadataSearch"
                 >
-                  <Icon
-                    :name="
-                      autoFetchingMetadata
-                        ? 'lucide:loader-circle'
-                        : 'lucide:search'
-                    "
-                    :class="
-                      autoFetchingMetadata ? 'motion-safe:animate-spin' : ''
-                    "
-                    aria-hidden="true"
-                  />
-                  {{ autoFetchingMetadata ? 'Filling…' : 'Find metadata' }}
-                  <Icon
-                    name="lucide:chevron-down"
-                    aria-hidden="true"
-                    class="opacity-70"
-                  />
+                  <Icon name="lucide:search" aria-hidden="true" />
+                  <span
+                    ><b>Search manually</b
+                    ><small
+                      >Compare matches and choose which fields to import.</small
+                    ></span
+                  >
                 </button>
-                <div
-                  v-if="metadataMenuOpen"
-                  role="menu"
-                  aria-label="Find metadata"
-                  class="metadata-menu absolute right-0 top-full z-50 mt-1 w-64 overflow-hidden rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg"
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="metadata-menu-item"
+                  @click="chooseAutoFetch"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="metadata-menu-item"
-                    @click="chooseMetadataSearch"
+                  <Icon name="lucide:wand-sparkles" aria-hidden="true" />
+                  <span
+                    ><b>Fill automatically</b
+                    ><small
+                      >Use the best match from
+                      {{ metadataProviderLabel }}.</small
+                    ></span
                   >
-                    <Icon name="lucide:search" aria-hidden="true" />
-                    <span
-                      ><b>Search manually</b
-                      ><small
-                        >Compare matches and choose which fields to
-                        import.</small
-                      ></span
-                    >
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="metadata-menu-item"
-                    @click="chooseAutoFetch"
-                  >
-                    <Icon name="lucide:wand-sparkles" aria-hidden="true" />
-                    <span
-                      ><b>Fill automatically</b
-                      ><small
-                        >Use the best match from
-                        {{ metadataProviderLabel }}.</small
-                      ></span
-                    >
-                  </button>
-                </div>
-              </div>
+                </button>
+              </UiDropdownMenu>
               <button
                 v-if="inline"
                 type="button"
@@ -1701,7 +1692,7 @@ watch(
               </button>
 
               <button
-                class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90! text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90 text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 type="button"
                 :disabled="saveDisabled || (inline && !hasUnsavedChanges)"
                 @click="save()"
@@ -1824,7 +1815,7 @@ watch(
             <div class="flex flex-wrap gap-1 pt-2 justify-center">
               <button
                 v-if="!isCreateMode && activeBookId"
-                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60"
+                class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60"
                 type="button"
                 :disabled="saving"
                 @click="spineModalOpen = true"
@@ -1837,7 +1828,7 @@ watch(
               <div class="flex flex-wrap gap-1 pt-2 justify-center">
                 <button
                   v-tooltip="'Upload cover from computer'"
-                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                   type="button"
                   :disabled="saving || coverUrlLoading"
                   @click="pickCoverFile"
@@ -1849,7 +1840,7 @@ watch(
                 <button
                   v-if="selectedCoverFile || coverResetPending"
                   v-tooltip="'Reset cover to original'"
-                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2!"
+                  class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2"
                   type="button"
                   :disabled="saving"
                   @click="resetCoverPreview"
@@ -1860,7 +1851,7 @@ watch(
 
                 <button
                   v-tooltip="'Clear current cover'"
-                  class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed!"
+                  class="px-3 py-2 rounded-md border border-(--error-color) text-(--contrast-error-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                   type="button"
                   :disabled="
                     saving ||
@@ -1889,7 +1880,7 @@ watch(
                     @keydown.enter.prevent="previewCoverFromUrl"
                   />
                   <button
-                    class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2! disabled:opacity-60 disabled:cursor-not-allowed"
+                    class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                     type="button"
                     :disabled="
                       saving ||
@@ -2091,65 +2082,44 @@ watch(
                   /></span>
                 </div>
 
-                <!-- Author input + suggestions -->
-                <div class="relative">
-                  <input
-                    v-model="authorInput"
-                    class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                    aria-label="Add an author"
-                    type="text"
-                    placeholder="Type an author name… (comma to create chips)"
-                    @keydown.enter.prevent="
-                      (() => {
-                        const committed = chipCommitOnEnter(
-                          authorChips,
-                          authorInput,
-                        );
-                        if (committed.committed) {
-                          authorChips = committed.chips;
-                          authorInput = committed.input;
-                          authorSuggestOpen = false;
-                        }
-                      })()
-                    "
-                    @keydown.esc="
-                      (() => {
-                        authorSuggestions = [];
+                <UiCombobox
+                  v-model="authorInput"
+                  :options="authorSuggestions"
+                  :open="authorSuggestOpen"
+                  :loading="authorSearching"
+                  aria-label="Add an author"
+                  placeholder="Type an author name… (comma to create chips)"
+                  prevent-enter-submit
+                  @select="
+                    (s) => {
+                      authorChips = chipAddFromSuggestion(authorChips, s);
+                      authorInput = '';
+                      authorSuggestOpen = false;
+                    }
+                  "
+                  @submit="
+                    (() => {
+                      const committed = chipCommitOnEnter(
+                        authorChips,
+                        authorInput,
+                      );
+                      if (committed.committed) {
+                        authorChips = committed.chips;
+                        authorInput = committed.input;
                         authorSuggestOpen = false;
-                      })()
-                    "
-                    @focus="authorSuggestOpen = !!authorSuggestions.length"
-                  />
-
-                  <div
-                    v-if="
-                      authorSuggestOpen &&
-                      (authorSearching || authorSuggestions.length)
-                    "
-                    class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                  >
-                    <div
-                      v-if="authorSearching"
-                      class="px-3 py-2 text-sm opacity-70"
-                    >
-                      Searching…
-                    </div>
-
-                    <div
-                      v-for="s in authorSuggestions"
-                      :key="s.id"
-                      type="button"
-                      class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                      @click="
-                        authorChips = chipAddFromSuggestion(authorChips, s);
-                        authorInput = '';
-                        authorSuggestOpen = false;
-                      "
-                    >
-                      {{ s.name }}
-                    </div>
-                  </div>
-                </div>
+                      }
+                    })()
+                  "
+                  @open="authorSuggestOpen = !!authorSuggestions.length"
+                  @close="
+                    (() => {
+                      authorSuggestions = [];
+                      authorSuggestOpen = false;
+                    })()
+                  "
+                  @focus="authorSuggestOpen = !!authorSuggestions.length"
+                  @blur="authorSuggestOpen = false"
+                />
               </div>
             </Teleport>
             <Teleport
@@ -2282,41 +2252,21 @@ watch(
                   />
                 </div>
 
-                <div class="relative">
-                  <input
-                    v-model="field.input"
-                    class="w-full px-3 py-2 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                    type="text"
-                    :placeholder="field.placeholder"
-                    @keydown.enter.prevent="field.commit()"
-                    @keydown.esc="field.clearSuggestions()"
-                    @focus="field.open = !!field.suggestions.length"
-                  />
-
-                  <div
-                    v-if="
-                      field.open &&
-                      (field.searching || field.suggestions.length)
-                    "
-                    class="absolute z-50 mt-1 w-full rounded-md border border-(--contrast-border-color) bg-(--bg-color) shadow-lg overflow-hidden"
-                  >
-                    <div
-                      v-if="field.searching"
-                      class="px-3 py-2 text-sm opacity-70"
-                    >
-                      Searching…
-                    </div>
-
-                    <div
-                      v-for="suggestion in field.suggestions"
-                      :key="suggestion.id"
-                      class="w-full px-3 py-2 text-left text-sm hover:bg-(--sub-color)/10 cursor-pointer"
-                      @click="field.select(suggestion)"
-                    >
-                      {{ suggestion.name }}
-                    </div>
-                  </div>
-                </div>
+                <UiCombobox
+                  v-model="field.input"
+                  :options="field.suggestions"
+                  :open="field.open"
+                  :loading="field.searching"
+                  :aria-label="field.label"
+                  :placeholder="field.placeholder"
+                  prevent-enter-submit
+                  @select="field.select($event)"
+                  @submit="field.commit()"
+                  @open="field.open = !!field.suggestions.length"
+                  @close="field.clearSuggestions()"
+                  @focus="field.open = !!field.suggestions.length"
+                  @blur="field.open = false"
+                />
               </div>
             </Teleport>
             <Teleport
@@ -2582,24 +2532,21 @@ watch(
       </div>
     </div>
 
-    <!-- Metadata Search Modal -->
     <BookMetadataSearchModal
       :open="metadataSearchOpen"
       :initial-query="metadataSearchQuery"
-      @close="if (!leaveConfirmOpen) closeMetadataSearch();"
+      @close="closeMetadataSearch()"
       @select="handleMetadataSelect"
     />
 
-    <!-- Unsaved Changes Confirmation Modal -->
-    <ModalWindow :open="leaveConfirmOpen" @close="cancelLeaveConfirm">
-      <div
-        v-if="leavePrompt"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="book-editor-leave-title"
-        aria-describedby="book-editor-leave-message"
-        class="flex flex-col gap-4 max-w-md w-full"
-      >
+    <ModalWindow
+      :open="leaveConfirmOpen"
+      role="alertdialog"
+      aria-labelledby="book-editor-leave-title"
+      aria-describedby="book-editor-leave-message"
+      @close="cancelLeaveConfirm"
+    >
+      <div v-if="leavePrompt" class="flex flex-col gap-4 max-w-md w-full">
         <div class="flex items-start gap-3">
           <Icon
             name="lucide:triangle-alert"
@@ -2645,7 +2592,7 @@ watch(
           <button
             v-if="leavePrompt.canSaveAndLeave"
             type="button"
-            class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90! text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color) hover:bg-(--main-color)/90 text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             :disabled="leaveConfirmSaving || saveDisabled"
             @click="saveAndLeave"
           >

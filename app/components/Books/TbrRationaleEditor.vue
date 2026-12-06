@@ -122,7 +122,7 @@ onBeforeUnmount(() => controller?.abort());
     <button
       v-else-if="!error"
       type="button"
-      class="text-left! justify-start! w-full whitespace-pre-wrap wrap-anywhere p-2 rounded-md hover:bg-(--sub-color)/10"
+      class="text-left justify-start w-full whitespace-pre-wrap wrap-anywhere p-2 rounded-md hover:bg-(--sub-color)/10"
       :aria-label="saved ? 'Edit your TBR rationale' : 'Add rationale'"
       @click="edit"
     >

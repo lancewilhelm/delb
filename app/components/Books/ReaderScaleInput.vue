@@ -14,7 +14,7 @@ const value = defineModel<number>({ required: true });
         :min="min"
         :max="max"
         step="1"
-        class="slider w-full!"
+        class="slider w-full"
       />
       <span class="w-10 text-right">{{ value }}%</span>
     </div>

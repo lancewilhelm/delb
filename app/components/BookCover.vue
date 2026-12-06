@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { useDismissibleLayer } from '~/composables/useDismissibleLayer';
 import { useUserSettingsStore } from '~/stores/userSettings';
+import {
+  clampFixedPosition,
+  computeSubmenuPosition,
+} from '~/utils/floatingPosition';
 import { navigateTo } from '~/utils/navigation';
-import { computed, nextTick, ref, useSlots, watch, watchEffect } from 'vue';
+import { computed, nextTick, ref, useSlots, watch } from 'vue';
 import type { CoverMenuItem as ContextMenuItem } from '~/utils/coverMenu';
 
 type ContextMenuItemSubmenu = Extract<ContextMenuItem, { children: unknown }>;
@@ -264,23 +269,16 @@ function openSubmenuFor(item: ContextMenuItemSubmenu, anchorEl: HTMLElement) {
     if (!el || !s) return;
 
     const panelRect = el.getBoundingClientRect();
-    const padding = 8;
-
-    const opensRightOverflow =
-      s.pos.x + panelRect.width + padding > window.innerWidth;
-    const desiredX = opensRightOverflow
-      ? rect.left - panelRect.width
-      : rect.right;
-
-    const maxX = window.innerWidth - panelRect.width - padding;
-    const maxY = window.innerHeight - panelRect.height - padding;
-
     submenu.value = {
       ...s,
-      pos: {
-        x: Math.min(Math.max(padding, desiredX), Math.max(padding, maxX)),
-        y: Math.min(Math.max(padding, rect.top), Math.max(padding, maxY)),
-      },
+      pos: computeSubmenuPosition({
+        anchorRect: rect,
+        panelWidth: panelRect.width,
+        panelHeight: panelRect.height,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        padding: 8,
+      }),
     };
   });
 }
@@ -321,40 +319,21 @@ watch(isMenuOpen, async (open) => {
   if (!el) return;
 
   const rect = el.getBoundingClientRect();
-  const padding = 8;
-  const maxX = window.innerWidth - rect.width - padding;
-  const maxY = window.innerHeight - rect.height - padding;
-
-  menuPos.value = {
-    x: Math.min(Math.max(padding, menuPos.value.x), Math.max(padding, maxX)),
-    y: Math.min(Math.max(padding, menuPos.value.y), Math.max(padding, maxY)),
-  };
+  menuPos.value = clampFixedPosition({
+    x: menuPos.value.x,
+    y: menuPos.value.y,
+    panelWidth: rect.width,
+    panelHeight: rect.height,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    padding: 8,
+  });
 });
 
-watchEffect((onCleanup) => {
-  if (!isMenuOpen.value) return;
-
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') closeMenu();
-  }
-
-  function onPointerDown(e: Event) {
-    const target = e.target as Node | null;
-    if (!target) return;
-    if (menuEl.value?.contains(target)) return;
-    if (submenuEl.value?.contains(target)) return;
-    closeMenu();
-  }
-
-  document.addEventListener('keydown', onKeyDown);
-  document.addEventListener('mousedown', onPointerDown);
-  document.addEventListener('touchstart', onPointerDown);
-
-  onCleanup(() => {
-    document.removeEventListener('keydown', onKeyDown);
-    document.removeEventListener('mousedown', onPointerDown);
-    document.removeEventListener('touchstart', onPointerDown);
-  });
+useDismissibleLayer({
+  open: isMenuOpen,
+  containers: [menuEl, submenuEl],
+  onDismiss: () => closeMenu(),
 });
 
 const hasSrc = computed(() => !!activeSrc.value);

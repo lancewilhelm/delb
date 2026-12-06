@@ -286,7 +286,7 @@ onBeforeUnmount(() => {
       >
         <Icon name="lucide:arrow-left" class="text-2xl" />
       </button>
-      <h1 class="min-w-0 flex-1 truncate text-lg! font-semibold">
+      <h1 class="min-w-0 flex-1 truncate text-lg font-semibold">
         {{ title }}
       </h1>
       <a

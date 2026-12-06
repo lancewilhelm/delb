@@ -357,8 +357,8 @@ async function setUserPassword() {
                       class="flex items-center p-2 rounded-lg"
                       :class="[
                         u.banned
-                          ? 'bg-(--main-color)! text-(--contrast-inverse-color)'
-                          : 'bg-(--error-color)! text-(--contrast-error-inverse-color)',
+                          ? 'bg-(--main-color) text-(--contrast-inverse-color)'
+                          : 'bg-(--error-color) text-(--contrast-error-inverse-color)',
                       ]"
                       @click="
                         () => {
@@ -380,7 +380,7 @@ async function setUserPassword() {
                       <Icon v-else name="lucide:play" class="scale-125" />
                     </button>
                     <button
-                      class="flex items-center bg-(--error-color)! p-2 rounded-lg text-(--contrast-error-inverse-color)"
+                      class="flex items-center bg-(--error-color) p-2 rounded-lg text-(--contrast-error-inverse-color)"
                       @click="
                         () => {
                           deleteUserModalVisible = true;
@@ -408,7 +408,7 @@ async function setUserPassword() {
       </div>
       <div class="w-full flex justify-center">
         <button
-          class="flex items-center gap-2 mt-4 bg-(--main-color)! text-(--contrast-inverse-color)! p-2 rounded-lg px-4 cursor-pointer"
+          class="flex items-center gap-2 mt-4 bg-(--main-color) text-(--contrast-inverse-color) p-2 rounded-lg px-4 cursor-pointer"
           @click="
             () => {
               createUserModalVisible = true;

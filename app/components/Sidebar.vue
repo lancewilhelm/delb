@@ -86,7 +86,9 @@ onBeforeUnmount(() => {
     >
       <div v-if="!isCollapsed" class="flex items-center gap-2 min-w-0">
         <div class="min-w-0">
-          <div class="text-md font-semibold text-(--contrast-main-color)">Filters</div>
+          <div class="text-md font-semibold text-(--contrast-main-color)">
+            Filters
+          </div>
         </div>
       </div>
 
@@ -117,8 +119,8 @@ onBeforeUnmount(() => {
         <div>
           <button
             v-tooltip="'Shelf filter (coming soon)'"
-            class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none!"
-            :class="isCollapsed ? '' : 'justify-start!'"
+            class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none"
+            :class="isCollapsed ? '' : 'justify-start'"
             disabled
           >
             <Icon
@@ -130,8 +132,8 @@ onBeforeUnmount(() => {
 
           <button
             v-tooltip="'Shelf filter (coming soon)'"
-            class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none!"
-            :class="isCollapsed ? '' : 'justify-start!'"
+            class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none"
+            :class="isCollapsed ? '' : 'justify-start'"
             disabled
           >
             <Icon
@@ -143,8 +145,8 @@ onBeforeUnmount(() => {
 
           <button
             v-tooltip="'Shelf filter (coming soon)'"
-            class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none!"
-            :class="isCollapsed ? '' : 'justify-start!'"
+            class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none"
+            :class="isCollapsed ? '' : 'justify-start'"
             disabled
           >
             <Icon
@@ -167,8 +169,8 @@ onBeforeUnmount(() => {
 
         <button
           v-tooltip="'Tag filters (coming soon)'"
-          class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none!"
-          :class="isCollapsed ? '' : 'justify-start!'"
+          class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none"
+          :class="isCollapsed ? '' : 'justify-start'"
           disabled
         >
           <Icon
@@ -190,8 +192,8 @@ onBeforeUnmount(() => {
 
         <button
           v-tooltip="'Rating filter (coming soon)'"
-          class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none!"
-          :class="isCollapsed ? '' : 'justify-start!'"
+          class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none"
+          :class="isCollapsed ? '' : 'justify-start'"
           disabled
         >
           <Icon
@@ -216,8 +218,8 @@ onBeforeUnmount(() => {
 
         <button
           v-tooltip="'More facets (coming soon)'"
-          class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none!"
-          :class="isCollapsed ? '' : 'justify-start!'"
+          class="w-full px-3 py-2 flex items-center gap-2 opacity-70 rounded-none"
+          :class="isCollapsed ? '' : 'justify-start'"
           disabled
         >
           <Icon

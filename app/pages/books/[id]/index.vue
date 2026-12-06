@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMouseDismissiblePanel } from '~/composables/useMouseDismissiblePanel';
+import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import { formatLocalYmd } from '~/utils/dateInput';
 import {
   noReadingStatus,
@@ -679,8 +679,6 @@ const hasPdf = computed(() =>
 const downloading = ref(false);
 
 const downloadDropdownOpen = ref(false);
-const downloadAnchorRef = ref<HTMLElement | null>(null);
-const downloadPanelRef = ref<HTMLElement | null>(null);
 
 function closeDownloadDropdown() {
   downloadDropdownOpen.value = false;
@@ -689,13 +687,6 @@ function closeDownloadDropdown() {
 function toggleDownloadDropdown() {
   downloadDropdownOpen.value = !downloadDropdownOpen.value;
 }
-
-useMouseDismissiblePanel({
-  open: downloadDropdownOpen,
-  panel: downloadPanelRef,
-  anchor: downloadAnchorRef,
-  close: closeDownloadDropdown,
-});
 
 type BookFile = NonNullable<Book['files']>[number];
 
@@ -1193,43 +1184,55 @@ const { copy } = useClipboard();
               Read PDF
             </RouterLink>
 
-            <div v-if="book.files && book.files.length > 0" class="relative">
-              <button
-                ref="downloadAnchorRef"
-                v-tooltip="'Download book'"
-                class="bd-btn line"
-                type="button"
-                :disabled="downloading"
-                :aria-expanded="downloadDropdownOpen"
-                aria-haspopup="menu"
-                @click="onDownloadClick"
-              >
-                <Icon
-                  :name="
-                    downloading ? 'lucide:loader-circle' : 'lucide:download'
+            <UiDropdownMenu
+              v-if="book.files && book.files.length > 0"
+              v-model:open="downloadDropdownOpen"
+              label="Download as"
+              panel-class="absolute right-0 mt-1 w-44 bg-(--bg-color) border border-(--contrast-border-color) rounded-md shadow-lg z-150 overflow-hidden"
+            >
+              <template #trigger="{ panelId }">
+                <button
+                  v-tooltip="'Download book'"
+                  class="bd-btn line"
+                  type="button"
+                  :disabled="downloading"
+                  :aria-expanded="
+                    downloadChoices.length > 1
+                      ? downloadDropdownOpen
+                      : undefined
                   "
-                  class="text-lg"
-                  :class="[downloading ? 'animate-spin' : '']"
-                />
-                {{
-                  book.files.length === 1
-                    ? book.files[0]?.format.toUpperCase()
-                    : 'Download'
-                }}
-                <Icon
-                  v-if="book.files.length > 1"
-                  name="lucide:chevron-down"
-                  class="text-base opacity-70"
-                  :class="downloadDropdownOpen ? 'rotate-180' : ''"
-                />
-              </button>
+                  :aria-controls="
+                    downloadDropdownOpen && downloadChoices.length > 1
+                      ? panelId
+                      : undefined
+                  "
+                  :aria-haspopup="
+                    downloadChoices.length > 1 ? 'menu' : undefined
+                  "
+                  @click="onDownloadClick"
+                >
+                  <Icon
+                    :name="
+                      downloading ? 'lucide:loader-circle' : 'lucide:download'
+                    "
+                    class="text-lg"
+                    :class="[downloading ? 'animate-spin' : '']"
+                  />
+                  {{
+                    book.files.length === 1
+                      ? book.files[0]?.format.toUpperCase()
+                      : 'Download'
+                  }}
+                  <Icon
+                    v-if="book.files.length > 1"
+                    name="lucide:chevron-down"
+                    class="text-base opacity-70"
+                    :class="downloadDropdownOpen ? 'rotate-180' : ''"
+                  />
+                </button>
+              </template>
 
-              <div
-                v-if="downloadDropdownOpen && downloadChoices.length > 1"
-                ref="downloadPanelRef"
-                class="absolute right-0 mt-1 w-44 bg-(--bg-color) border border-(--contrast-border-color) rounded-md shadow-lg z-150 overflow-hidden"
-                role="menu"
-              >
+              <template v-if="downloadChoices.length > 1">
                 <div
                   class="px-3 py-2 border-b border-(--contrast-border-color)"
                 >
@@ -1240,7 +1243,7 @@ const { copy } = useClipboard();
                   <button
                     v-for="opt in downloadChoices"
                     :key="opt.file.id"
-                    class="w-full px-3 py-2 text-left justify-start! gap-3 transition rounded-none! flex items-center hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-80 hover:opacity-100"
+                    class="w-full px-3 py-2 text-left justify-start gap-3 transition rounded-none flex items-center hover:bg-(--sub-color)/15 text-(--contrast-main-color) opacity-80 hover:opacity-100"
                     role="menuitem"
                     type="button"
                     :disabled="downloading"
@@ -1249,8 +1252,8 @@ const { copy } = useClipboard();
                     <span class="truncate text-sm">{{ opt.label }}</span>
                   </button>
                 </div>
-              </div>
-            </div>
+              </template>
+            </UiDropdownMenu>
             <select
               v-model="selectedStatusValue"
               class="bd-select mast-status"

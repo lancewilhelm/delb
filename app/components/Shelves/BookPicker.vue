@@ -116,7 +116,7 @@ async function add() {
         type="search"
         aria-label="Search books"
         placeholder="search library (title, author, ISBN)"
-        class="w-full bg-transparent! px-2! rounded-t-lg! rounded-b-none! focus:outline-none"
+        class="w-full bg-transparent px-2 rounded-t-lg rounded-b-none focus:outline-none"
       />
       <button
         type="button"
