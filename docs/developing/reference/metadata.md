@@ -14,6 +14,8 @@ PDF updates append a revision with an Info dictionary, an XMP stream, and a cata
 
 MOBI and AZW3 updates rewrite the catalog fields in the EXTH block, the full title, and the language in the MOBI header. For a combo file, Delb updates both headers and recalculates the PalmDB record offsets. Content, images, and other EXTH records remain intact. Inspecting a combo file uses the KF8 metadata for comparison. DRM-protected files and files with unsupported encodings are reported as failures. MOBI and AZW3 have no interoperable series fields, so the series name and number stay in the catalog and are excluded from file comparison.
 
+[Bulk EPUB conversion](epub-reader.md#bulk-epub-conversion) adds an EPUB and keeps the source files. Metadata sync updates the files already attached to the book.
+
 ## Provider availability
 
 | Provider     | Search endpoint                                  | Configuration                                               |

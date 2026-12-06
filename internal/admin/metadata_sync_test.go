@@ -104,8 +104,8 @@ func TestAdminHealthDeepFileMetadataSyncAndBulkBackfill(t *testing.T) {
 	attachMetadataFileOnDisk(t, env, "f-sync-3", b3ID, "book3/stale.pdf", testfixture.ClassicPDF("/Title (Old Three) /Author (Author Three)", "", ""))
 
 	for format, content := range map[string][]byte{
-		"mobi": testfixture.MOBI6("Old MOBI", "Test Author", "<html><body><p>Body</p></body></html>", 0, nil),
-		"azw3": testfixture.AZW3("Old AZW3", "Test Author", "Body", nil),
+		"mobi": testfixture.BuildMOBI6("Old MOBI", "Test Author", "<html><body><p>Body</p></body></html>", 0, nil),
+		"azw3": testfixture.BuildAZW3("Old AZW3", "Test Author", "Body", nil),
 	} {
 		status, resp := env.doJSON(&owner, http.MethodPost, "/api/books", map[string]any{
 			"title": "Catalog " + format, "authors": []string{"Test Author"},

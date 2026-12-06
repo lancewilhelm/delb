@@ -155,7 +155,7 @@ func TestConvertMOBIAndAZW3ToEPUBEndToEnd(t *testing.T) {
 	// 1. MOBI6 conversion with catalog metadata + disk cover override.
 	embeddedCover := mustTinyPNG(t)
 	catalogCover := makeDistinctPNG(t, 20, 140, 220)
-	mobiBytes := testfixture.MOBI6("Original MOBI Title",
+	mobiBytes := testfixture.BuildMOBI6("Original MOBI Title",
 		"Original MOBI Author",
 		"<html><body><h1>Chapter One</h1><p>Hello from MOBI6.</p></body></html>",
 		0,
@@ -287,7 +287,7 @@ func TestConvertMOBIAndAZW3ToEPUBEndToEnd(t *testing.T) {
 	}
 
 	// 2. AZW3 (KF8) conversion with embedded cover fallback (no disk cover uploaded).
-	azw3Bytes := testfixture.AZW3("KF8 Source Title", "KF8 Author", "Hello from AZW3.", embeddedCover)
+	azw3Bytes := testfixture.BuildAZW3("KF8 Source Title", "KF8 Author", "Hello from AZW3.", embeddedCover)
 	azw3BookID := env.book("KF8 Catalog Title")
 	env.attachFile(azw3BookID, "sample.azw3", azw3Bytes)
 	azw3Files := env.listBookFiles(azw3BookID)
@@ -353,7 +353,7 @@ func TestConvertDRMProtectedMOBIFailsAndKeepsExistingEPUB(t *testing.T) {
 
 	bookID := env.book("Protected Book")
 	origEPUB := makeTestEPUBBytes(t, "Protected Book", "Author")
-	drmMOBI := testfixture.MOBI6("Protected Book", "Author", "<html><body>secret</body></html>", 2, nil)
+	drmMOBI := testfixture.BuildMOBI6("Protected Book", "Author", "<html><body>secret</body></html>", 2, nil)
 
 	env.attachFile(bookID, "existing.epub", origEPUB)
 	env.attachFile(bookID, "locked.mobi", drmMOBI)
@@ -411,7 +411,7 @@ func TestConvertReplaceExistingEPUBResetsReadingPositionsForAllReaders(t *testin
 
 	bookID := owner.book("Shared Replacement Book")
 	origEPUB := makeTestEPUBBytes(t, "Old Edition", "Author")
-	mobiBytes := testfixture.MOBI6("New Edition", "Author", "<html><body><p>Updated text.</p></body></html>", 0, nil)
+	mobiBytes := testfixture.BuildMOBI6("New Edition", "Author", "<html><body><p>Updated text.</p></body></html>", 0, nil)
 
 	owner.attachFile(bookID, "old.epub", origEPUB)
 	owner.attachFile(bookID, "source.mobi", mobiBytes)
@@ -549,7 +549,7 @@ func TestManualEPUBReplacementResetsReadingPositions(t *testing.T) {
 func TestFileTaskRunnerStartupRecoveryAndQueuedProcessing(t *testing.T) {
 	env := newReadingEnv(t)
 	bookID := env.book("Startup Recovery Book")
-	mobiBytes := testfixture.MOBI6("Startup Recovery Book", "Author", "<html><body><p>Recovered.</p></body></html>", 0, nil)
+	mobiBytes := testfixture.BuildMOBI6("Startup Recovery Book", "Author", "<html><body><p>Recovered.</p></body></html>", 0, nil)
 	env.attachFile(bookID, "book.mobi", mobiBytes)
 	mobiFile := env.listBookFiles(bookID)[0]
 
@@ -608,7 +608,7 @@ func TestFileTasksPermissionsAndVisibility(t *testing.T) {
 	}
 
 	bookID := owner.book("Permission Test Book")
-	mobiBytes := testfixture.MOBI6("Permission Test Book", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
+	mobiBytes := testfixture.BuildMOBI6("Permission Test Book", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
 	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n")
 	owner.attachFile(bookID, "book.mobi", mobiBytes)
 	owner.attachFile(bookID, "book.pdf", pdfBytes)

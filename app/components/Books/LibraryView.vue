@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { FetchError } from 'ofetch';
+import {
+  formatBulkConversionSummary,
+  type BulkConversionSummary,
+} from '~/utils/bulkConversionSummary';
 import UiConfirmDialog from '~/components/ui/UiConfirmDialog.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
@@ -120,6 +124,13 @@ const selectedCountLabel = computed(() => {
   return `${selectionStore.selectedBookIds.size}`;
 });
 
+const selectModeLabel = computed(() =>
+  selectionStore.selectMode ? 'Done' : 'Select',
+);
+const selectAllLabel = computed(() =>
+  selectionStore.allSelectedInScope ? 'Clear all' : 'Select all',
+);
+
 const showActions = computed(() => {
   if (!selectionStore.selectMode) return false;
   if (selectionStore.allSelectedInScope) return true;
@@ -234,6 +245,7 @@ const resolvingCatalogSelection = ref(false);
 const deletingSelected = ref(false);
 const catalogNotice = ref('');
 const catalogError = ref('');
+const queueingConversion = ref(false);
 const deleteError = ref('');
 
 async function openCatalogAction(action: 'edit' | 'merge' | 'delete') {
@@ -295,6 +307,34 @@ function onBulkMetadataSaved(result: {
     );
   }
   finishCatalogAction(messages.join(' '));
+}
+
+async function convertSelectedBooks() {
+  if (
+    !canEditCatalog.value ||
+    resolvingCatalogSelection.value ||
+    queueingConversion.value
+  )
+    return;
+  closeActionsDropdown();
+  actionsTrigger.value?.focus();
+  catalogNotice.value = '';
+  catalogError.value = '';
+  queueingConversion.value = true;
+  try {
+    const bookIds = await resolveSelectedBookIds();
+    if (!bookIds.length) throw new Error('No matching books are selected.');
+    const { data } = await $fetch<{ data: BulkConversionSummary }>(
+      '/api/books/convert-epub',
+      { method: 'POST', body: { bookIds } },
+    );
+    catalogNotice.value = formatBulkConversionSummary(data);
+  } catch (error) {
+    catalogError.value =
+      extractFetchErrorMessage(error) ?? 'Could not queue EPUB conversions.';
+  } finally {
+    queueingConversion.value = false;
+  }
 }
 
 async function deleteSelectedBooks() {
@@ -749,6 +789,17 @@ onMounted(() => {
                         <span class="truncate text-sm">Merge books</span>
                       </button>
                       <button
+                        class="ui-menu-item"
+                        role="menuitem"
+                        type="button"
+                        :disabled="
+                          resolvingCatalogSelection || queueingConversion
+                        "
+                        @click="convertSelectedBooks"
+                      >
+                        <span class="truncate text-sm">Convert to EPUB</span>
+                      </button>
+                      <button
                         class="ui-menu-item ui-menu-item--danger"
                         role="menuitem"
                         type="button"
@@ -774,6 +825,7 @@ onMounted(() => {
                   v-if="selectionStore.selectMode"
                   class="p-1 flex items-center gap-2 h-full disabled:opacity-40 disabled:cursor-not-allowed"
                   type="button"
+                  :aria-label="selectAllLabel"
                   :disabled="Boolean(titleFilter.trim())"
                   :title="
                     titleFilter.trim()
@@ -794,10 +846,7 @@ onMounted(() => {
                     class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
                   />
                   <span class="hidden lg:block text-sm opacity-80">
-                    <span v-if="selectionStore.allSelectedInScope"
-                      >Clear all</span
-                    >
-                    <span v-else>Select all</span>
+                    {{ selectAllLabel }}
                   </span>
                 </button>
 
@@ -805,6 +854,7 @@ onMounted(() => {
                 <button
                   class="p-1 flex items-center gap-2 h-full"
                   type="button"
+                  :aria-label="selectModeLabel"
                   @click="toggleSelectMode"
                 >
                   <Icon
@@ -816,8 +866,7 @@ onMounted(() => {
                     class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
                   />
                   <span class="hidden lg:block text-sm opacity-80">
-                    <span v-if="selectionStore.selectMode">Done</span>
-                    <span v-else>Select</span>
+                    {{ selectModeLabel }}
                   </span>
                 </button>
               </div>
@@ -1171,8 +1220,14 @@ onMounted(() => {
         >
           Loading selected books…
         </p>
-        <p v-if="catalogNotice" role="status" class="px-3 py-1 text-sm">
-          {{ catalogNotice }}
+        <p
+          v-if="queueingConversion || catalogNotice"
+          role="status"
+          class="px-3 py-1 text-sm"
+        >
+          {{
+            queueingConversion ? 'Queueing EPUB conversions…' : catalogNotice
+          }}
         </p>
         <p
           v-if="catalogError"

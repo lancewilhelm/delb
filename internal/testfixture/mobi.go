@@ -6,12 +6,12 @@ import (
 	"strings"
 )
 
-type testEXTH struct {
+type exthRecord struct {
 	typ  uint32
 	data []byte
 }
 
-func buildTestPDB(name string, records [][]byte) []byte {
+func BuildMOBIPDB(name string, records [][]byte) []byte {
 	hdr := make([]byte, 78)
 	copy(hdr[0:32], name)
 	copy(hdr[60:64], "BOOK")
@@ -35,7 +35,7 @@ func buildTestPDB(name string, records [][]byte) []byte {
 	return out.Bytes()
 }
 
-func MOBI6(title, author, bodyHTML string, encryption uint16, coverPNG []byte) []byte {
+func BuildMOBI6(title, author, bodyHTML string, encryption uint16, coverPNG []byte) []byte {
 	headerLen := uint32(232)
 	rec := make([]byte, 16+headerLen)
 	binary.BigEndian.PutUint16(rec[0:2], 1) // uncompressed
@@ -49,7 +49,7 @@ func MOBI6(title, author, bodyHTML string, encryption uint16, coverPNG []byte) [
 	binary.BigEndian.PutUint32(rec[36:40], 6)
 	rec[95] = 9 // English
 
-	exthRecs := []testEXTH{
+	exthRecs := []exthRecord{
 		{typ: 100, data: []byte(author)},
 		{typ: 503, data: []byte(title)},
 	}
@@ -58,33 +58,16 @@ func MOBI6(title, author, bodyHTML string, encryption uint16, coverPNG []byte) [
 		binary.BigEndian.PutUint32(rec[108:112], 2)
 		coverOff := make([]byte, 4)
 		binary.BigEndian.PutUint32(coverOff, 0)
-		exthRecs = append(exthRecs, testEXTH{typ: 201, data: coverOff})
+		exthRecs = append(exthRecs, exthRecord{typ: 201, data: coverOff})
 		extra = append(extra, coverPNG)
 	} else {
 		binary.BigEndian.PutUint32(rec[108:112], 0xffffffff)
 	}
 
-	binary.BigEndian.PutUint32(rec[128:132], 0x40)
-	var body bytes.Buffer
-	for _, r := range exthRecs {
-		_ = binary.Write(&body, binary.BigEndian, r.typ)
-		_ = binary.Write(&body, binary.BigEndian, uint32(8+len(r.data)))
-		body.Write(r.data)
-	}
-	exth := make([]byte, 12+body.Len())
-	copy(exth[0:4], "EXTH")
-	binary.BigEndian.PutUint32(exth[4:8], uint32(len(exth)))
-	binary.BigEndian.PutUint32(exth[8:12], uint32(len(exthRecs)))
-	copy(exth[12:], body.Bytes())
-
-	rec0 := append(rec, exth...)
-	titleOff := uint32(len(rec0))
-	binary.BigEndian.PutUint32(rec0[84:88], titleOff)
-	binary.BigEndian.PutUint32(rec0[88:92], uint32(len(title)))
-	rec0 = append(rec0, []byte(title)...)
+	rec0 := buildMOBIHeaderRecord(rec, title, exthRecs)
 
 	records := append([][]byte{rec0}, extra...)
-	return buildTestPDB("SyntheticM6", records)
+	return BuildMOBIPDB("SyntheticM6", records)
 }
 
 func encodeTestVarLen(v uint32) []byte {
@@ -174,7 +157,7 @@ func buildTestINDX(tagDefs [][4]byte, entries []struct {
 	return recs, cncxOffsets
 }
 
-func AZW3(title, author, paragraph string, coverPNG []byte) []byte {
+func BuildAZW3(title, author, paragraph string, coverPNG []byte) []byte {
 	skelHTML := `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>S</title></head><body aid="B0"></body></html>`
 	insertOff := uint32(strings.Index(skelHTML, `</body>`))
 	fragHTML := `<p id="p1">` + paragraph + `</p>`
@@ -251,15 +234,27 @@ func AZW3(title, author, paragraph string, coverPNG []byte) []byte {
 	binary.BigEndian.PutUint32(rec[252:256], 3)
 	binary.BigEndian.PutUint32(rec[260:264], 0xffffffff)
 
-	exthRecs := []testEXTH{
+	exthRecs := []exthRecord{
 		{typ: 100, data: []byte(author)},
 		{typ: 503, data: []byte(title)},
 	}
 	if len(coverPNG) > 0 {
 		coverOff := make([]byte, 4)
 		binary.BigEndian.PutUint32(coverOff, 0)
-		exthRecs = append(exthRecs, testEXTH{typ: 201, data: coverOff})
+		exthRecs = append(exthRecs, exthRecord{typ: 201, data: coverOff})
 	}
+	rec0 := buildMOBIHeaderRecord(rec, title, exthRecs)
+
+	records := [][]byte{rec0, textStream, fdstRec}
+	records = append(records, skelRecs...)
+	records = append(records, fragRecs...)
+	if len(coverPNG) > 0 {
+		records = append(records, coverPNG)
+	}
+	return BuildMOBIPDB("SyntheticKF8", records)
+}
+
+func buildMOBIHeaderRecord(rec []byte, title string, exthRecs []exthRecord) []byte {
 	binary.BigEndian.PutUint32(rec[128:132], 0x40)
 	var body bytes.Buffer
 	for _, r := range exthRecs {
@@ -277,13 +272,5 @@ func AZW3(title, author, paragraph string, coverPNG []byte) []byte {
 	titleOff := uint32(len(rec0))
 	binary.BigEndian.PutUint32(rec0[84:88], titleOff)
 	binary.BigEndian.PutUint32(rec0[88:92], uint32(len(title)))
-	rec0 = append(rec0, []byte(title)...)
-
-	records := [][]byte{rec0, textStream, fdstRec}
-	records = append(records, skelRecs...)
-	records = append(records, fragRecs...)
-	if len(coverPNG) > 0 {
-		records = append(records, coverPNG)
-	}
-	return buildTestPDB("SyntheticKF8", records)
+	return append(rec0, title...)
 }

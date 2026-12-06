@@ -30,7 +30,7 @@ func TestMetadataSyncRoundTrip(t *testing.T) {
 		exth: append(slices.Clone(unknown), syntheticEXTHRecord{Type: 503, Data: []byte("MOBI old title")}),
 	})
 	body := []byte("<html><body><p>" + paragraph + "</p></body></html>")
-	standalone := testfixture.AZW3("Standalone old title", "Old author", paragraph, cover)
+	standalone := testfixture.BuildAZW3("Standalone old title", "Old author", paragraph, cover)
 	kf8, err := mobi.Open(standalone)
 	if err != nil {
 		t.Fatal(err)
@@ -199,8 +199,8 @@ func TestMetadataSyncWithoutEXTHAndWithWindows1252(t *testing.T) {
 }
 
 func TestMetadataSyncRejectsProtectedAndMalformedFiles(t *testing.T) {
-	legacyProtected := testfixture.MOBI6("Protected", "Writer", "Body", 2, nil)
-	kf8Protected := testfixture.AZW3("Protected", "Writer", "Body", nil)
+	legacyProtected := testfixture.BuildMOBI6("Protected", "Writer", "Body", 2, nil)
+	kf8Protected := testfixture.BuildAZW3("Protected", "Writer", "Body", nil)
 	kf8Start := binary.BigEndian.Uint32(kf8Protected[78:82])
 	binary.BigEndian.PutUint16(kf8Protected[kf8Start+12:kf8Start+14], 2)
 	header := buildTestHeaderRecord(testHeaderConfig{version: 6, numTextRecords: 1, title: []byte("Original")})

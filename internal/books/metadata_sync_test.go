@@ -227,8 +227,8 @@ func TestMetadataSyncUpdatesAllFormatsAndReportsNoFiles(t *testing.T) {
 	mixedID := owner.book("Catalog Title")
 	owner.attachFile(mixedID, "book.epub", buildMinimalTestEPUB(t, staleTitles["epub"], "Test Author", false))
 	owner.attachFile(mixedID, "book.pdf", testfixture.ClassicPDF("/Title (Stale PDF Title)", "", ""))
-	owner.attachFile(mixedID, "book.mobi", testfixture.MOBI6(staleTitles["mobi"], "Test Author", "<html><body><p>Hi</p></body></html>", 0, nil))
-	owner.attachFile(mixedID, "book.azw3", testfixture.AZW3(staleTitles["azw3"], "Test Author", "Hi", nil))
+	owner.attachFile(mixedID, "book.mobi", testfixture.BuildMOBI6(staleTitles["mobi"], "Test Author", "<html><body><p>Hi</p></body></html>", 0, nil))
+	owner.attachFile(mixedID, "book.azw3", testfixture.BuildAZW3(staleTitles["azw3"], "Test Author", "Hi", nil))
 
 	mixedStatus := getMetadataSyncStatus(t, owner, mixedID)
 	if mixedStatus.OverallStatus != books.MetadataSyncStatusOutOfSync {
@@ -266,7 +266,7 @@ func TestMetadataSyncUpdatesAllFormatsAndReportsNoFiles(t *testing.T) {
 func TestProtectedMOBIMetadataSyncKeepsFileBytes(t *testing.T) {
 	owner := newReadingEnv(t)
 	bookID := owner.book("Protected book")
-	original := testfixture.MOBI6("Old title", "Test Author", "<html><body><p>Hi</p></body></html>", 2, nil)
+	original := testfixture.BuildMOBI6("Old title", "Test Author", "<html><body><p>Hi</p></body></html>", 2, nil)
 	owner.attachFile(bookID, "book.mobi", original)
 	before := getMetadataSyncStatus(t, owner, bookID)
 	if len(before.Files) != 1 || before.Files[0].Status != books.FileMetadataStatusUnreadable ||
