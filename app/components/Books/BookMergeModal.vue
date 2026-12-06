@@ -132,7 +132,7 @@ async function merge() {
     @close="close"
   >
     <div
-      class="flex max-h-[calc(100dvh-2rem)] w-[min(48rem,calc(100vw-2rem))] flex-col"
+      class="flex max-h-[calc(100dvh-2rem)] w-[min(48rem,calc(100vw-2rem-2px))] flex-col"
     >
       <div class="ui-dialog-head">
         <div>
