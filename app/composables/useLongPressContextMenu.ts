@@ -2,6 +2,20 @@ import { onScopeDispose } from 'vue';
 
 export type ContextMenuCoords = { x: number; y: number };
 
+function triggerLongPressHaptic() {
+  if (
+    typeof navigator === 'undefined' ||
+    typeof navigator.vibrate !== 'function'
+  ) {
+    return;
+  }
+  try {
+    navigator.vibrate(10);
+  } catch {
+    // Ignore browsers that block vibration without an active gesture.
+  }
+}
+
 export function useLongPressContextMenu(options: {
   disabled?: () => boolean;
   delayMs?: number;
@@ -62,6 +76,7 @@ export function useLongPressContextMenu(options: {
         suppressTimer = undefined;
         suppressNextClick = false;
       }, 800);
+      triggerLongPressHaptic();
       options.onOpen(coords, null);
     }, delayMs);
   }

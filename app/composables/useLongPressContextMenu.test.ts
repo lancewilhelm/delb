@@ -64,6 +64,45 @@ test('long press opens menu after delay, suppresses release click, and skips dup
   scope.stop();
 });
 
+test('long press triggers haptic feedback when supported and ignores errors', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const vibrated: unknown[] = [];
+  const originalDescriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'navigator',
+  );
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      vibrate: (pattern: unknown) => {
+        vibrated.push(pattern);
+        return true;
+      },
+    },
+  });
+
+  try {
+    const scope = effectScope();
+    const handlers = scope.run(() =>
+      useLongPressContextMenu({
+        onOpen: () => {},
+      }),
+    )!;
+
+    handlers.onPointerDown(pointerEvent({ clientX: 40, clientY: 60 }));
+    t.mock.timers.tick(500);
+    assert.deepEqual(vibrated, [10]);
+
+    scope.stop();
+  } finally {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'navigator', originalDescriptor);
+    } else {
+      delete (globalThis as Record<string, unknown>).navigator;
+    }
+  }
+});
+
 test('long press cancels on movement or early release, while mouse right-click opens immediately', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const opened: Array<{ x: number; y: number }> = [];
