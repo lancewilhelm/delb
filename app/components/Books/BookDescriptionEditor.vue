@@ -67,6 +67,7 @@ const editor = useEditor({
       heading: {
         levels: [2, 3],
       },
+      link: false,
     }),
     Link.configure({
       autolink: true,
