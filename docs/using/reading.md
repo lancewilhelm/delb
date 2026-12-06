@@ -4,7 +4,7 @@ Sign in and open a visible book's detail page. Reading status, ratings, reviews,
 
 Use **Book** below the jacket for the description, edition details, files, and copies. **My reading** shows your progress history, dates, rating, review, notes, quotes, and shelves. A book marked **Reading** opens in **My reading**. You can read, download, share, change status, or log progress from either view.
 
-Editors can select **Edit**, after **Share** in the book's actions, to change catalog fields in place. **Save** applies the draft. **Cancel** lets you discard it or keep editing. Personal reading actions save independently. Under **Files and copies**, **Add a format** attaches a file and **Replace** changes the selected file in the same format. Both ask for confirmation.
+Editors can select **Edit**, after **Share** in the book's actions, to change catalog fields in place. **Save** applies the draft. **Cancel** lets you discard it or keep editing. Personal reading actions save independently. Under **Files and copies**, **Add a format** attaches a file and **Replace** changes the selected file in the same format. Both ask for confirmation. Replacing an EPUB clears exact saved reading positions for all readers of the book while keeping their reading status and progress history.
 
 Choose **Settings → Appearance → Font → Book title font** to use PT Serif or Noto Serif for titles on the details page. You can also search for **book title font** in the command palette. The default follows your interface font.
 
@@ -18,7 +18,19 @@ Choose **Settings → Appearance → Font → Book title font** to use PT Serif 
 
 The reader restores your saved position and saves subsequent location changes. Use its controls to change the reading mode, font, and appearance.
 
-For MOBI or AZW3, use **Download book** and an appropriate external reader. A reference-only entry has no file to read or download.
+For MOBI or AZW3, you can download the file for an external reader, or an editor can convert it to EPUB directly on the book page. A reference-only entry has no file to read or download.
+
+### Convert MOBI or AZW3 to EPUB
+
+Editors and Admins can convert an unencrypted MOBI or AZW3 file into an EPUB directly inside Delb:
+
+1. Open the book detail page and go to **Files and copies**.
+2. Select **Convert to EPUB** (if the book has both AZW3 and MOBI files, choose which source file to convert).
+3. If the book already has an EPUB, confirm the replacement dialog.
+
+Conversion runs in the background and continues even if you leave the book page. Returning to the book page shows whether the conversion is queued, running, ready, or failed, with a **Retry** button after a failure. Conversion leaves the original MOBI or AZW3 file unchanged and attaches the new EPUB to the same book entry.
+
+DRM-protected MOBI and AZW3 files cannot be converted and show a clear error message. When conversion replaces an existing EPUB, Delb keeps the existing file until the new EPUB is ready and then clears exact saved reading positions for all readers of that book while preserving reading status and progress history. If a conversion fails, the existing EPUB and saved reading positions stay intact.
 
 ![EPUB reader with navigation and reading controls](../images/reader.png)
 

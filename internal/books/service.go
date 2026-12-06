@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,6 +56,12 @@ type Service struct {
 	kindleSMTP          *kindle.SMTP
 	kindleSMTPSettings  *kindle.SMTPSettings
 	kindleGmail         *kindle.Gmail
+
+	wake              chan struct{}
+	wg                sync.WaitGroup
+	startOnce         sync.Once
+	fileTaskRunMu     sync.Mutex
+	fileTaskEnqueueMu sync.Mutex
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -88,6 +95,7 @@ func NewService(opts ServiceOptions) *Service {
 		kindleSMTP:          opts.KindleSMTP,
 		kindleSMTPSettings:  opts.KindleSMTPSettings,
 		kindleGmail:         opts.KindleGmail,
+		wake:                make(chan struct{}, 1),
 	}
 }
 
@@ -121,6 +129,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/books/{id}/files", reqSess(s.handleBookFileUpload))
 	mux.HandleFunc("PUT /api/books/{id}/files/{fileId}", reqSess(s.handleBookFileUpload))
 	mux.HandleFunc("GET /api/books/{id}/files", reqSess(s.handleListBookFiles))
+	mux.HandleFunc("GET /api/books/{id}/file-tasks", reqSess(s.handleListBookFileTasks))
+	mux.HandleFunc("POST /api/books/{id}/conversions", reqSess(s.handleCreateConversion))
 	s.registerShareLinkRoutes(mux, reqSess)
 
 	// Bulk operations

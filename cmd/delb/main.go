@@ -235,6 +235,7 @@ func main() {
 	})
 
 	recoveryGate := storage.StartRecovery(ctx, opened.DB, cfg.LibraryDir, rootLogger.With("component", "storage"))
+	booksSvc.Start(ctx, recoveryGate)
 
 	dropboxWatcher := dropbox.NewWatcher(dropbox.WatcherOptions{
 		DB:         opened.DB,
@@ -319,6 +320,7 @@ func main() {
 	select {
 	case serveErr := <-errCh:
 		stop()
+		booksSvc.Wait()
 		dropboxWatcher.Wait()
 		backupSvc.Wait()
 		if serveErr != nil {
@@ -334,6 +336,7 @@ func main() {
 			logger.Error("graceful shutdown failed", "error", err)
 			os.Exit(1)
 		}
+		booksSvc.Wait()
 		dropboxWatcher.Wait()
 		backupSvc.Wait()
 		logger.Info("Delb server shutdown complete", "durationMs", time.Since(shutdownStart).Milliseconds())

@@ -22,6 +22,8 @@ The current rendition disables scripted EPUB content with `allowScriptedContent:
 
 A saved location is usually an EPUB CFI. It is not a page number. Position and progress history remain separate records.
 
+Replacing a book's EPUB (either by uploading a replacement through `PUT /api/books/:id/files/:fileId` or by completing a MOBI/AZW3 conversion with `replaceExisting: true`) deletes all rows in `user_book_reading_position` for that book inside the same database commit transaction while keeping `user_book_status` and `user_book_progress_log` intact. Failed uploads or failed conversions leave the existing EPUB and saved positions untouched.
+
 ## Endpoints
 
 | Request                               | Contract                                                    |

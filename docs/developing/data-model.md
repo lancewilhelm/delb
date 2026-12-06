@@ -66,6 +66,8 @@ Delb's Go auth package ([`internal/auth`](../../internal/auth/store.go)) uses th
 
 `book_mini_covers` also stores per-book mini-cover studio settings independently of `book_spines`, so saving or editing a printable mini cover does not overwrite the bookshelf spine.
 
+`book_file_tasks` tracks background file tasks for a book (such as `convert_epub`, with status `queued`, `running`, `succeeded`, or `failed`, optional source file reference, replacement flag, error text, and timestamps). Delb's startup recovery marks any tasks that were still `running` when a previous server stopped as `failed` so that they stay visible and retryable on the book page.
+
 `storage_operations` stores durable operation decisions alongside the database mutation. Filesystem journals preserve the associated staged/original paths. Operation IDs connect the database decision to recovery work. These records and `.delb-*` directories are part of consistency handling, not disposable caches.
 
 Read [storage recovery](../hosting/storage-recovery.md) before changing file deletion or cleanup. Back up the database and library together.
