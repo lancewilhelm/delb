@@ -110,23 +110,21 @@ const visibleFields = computed(() =>
           :physical="props.book.hasPhysicalCopy"
           :audiobook="props.book.hasAudiobookCopy"
         />
-        <BooksBookStatusBadge
-          v-if="!props.selectable"
-          :status="props.book.status"
-          class="book-status-badge-shift"
-        />
-        <div v-if="actionsEnabled" class="absolute top-1.5 right-1.5 z-20">
-          <BookActionsMenu
-            ref="actionsMenuRef"
-            :book-id="props.book.id"
-            :book-title="props.book.title"
-            :book-authors="authorSummary"
-            :initial-status="props.book.status"
-            trigger-variant="overlay"
-            @status-change="(change) => emit('status-change', change)"
-            @shelves-change="emit('shelves-change')"
-            @deleted="(id) => emit('deleted', id)"
-          />
+        <div v-if="!props.selectable" class="book-card-corner">
+          <BooksBookStatusBadge :status="props.book.status" inline />
+          <div v-if="actionsEnabled" class="book-card-corner-actions">
+            <BookActionsMenu
+              ref="actionsMenuRef"
+              :book-id="props.book.id"
+              :book-title="props.book.title"
+              :book-authors="authorSummary"
+              :initial-status="props.book.status"
+              trigger-variant="overlay"
+              @status-change="(change) => emit('status-change', change)"
+              @shelves-change="emit('shelves-change')"
+              @deleted="(id) => emit('deleted', id)"
+            />
+          </div>
         </div>
 
         <!-- Selection overlay -->

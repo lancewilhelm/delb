@@ -46,6 +46,7 @@ const listRowGapPx = 0;
 const rowPaddingY = 6;
 const rowPaddingX = 10;
 const listColumnGapPx = 16;
+const actionsColumnWidthPx = 32;
 const visibleFields = computed(() =>
   userSettingsStore.activeSettings.bookList.fields.filter(
     (field) => field.visible,
@@ -79,7 +80,11 @@ const listContentMinWidthPx = computed(() => {
   );
   const gapTotal = listColumnGapPx * (visibleFields.value.length + 1);
   return (
-    headerCoverWidthPx.value + columnsTotal + gapTotal + 32 + rowPaddingX * 2
+    headerCoverWidthPx.value +
+    columnsTotal +
+    gapTotal +
+    actionsColumnWidthPx +
+    rowPaddingX * 2
   );
 });
 

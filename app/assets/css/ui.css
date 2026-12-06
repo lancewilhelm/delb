@@ -375,7 +375,23 @@
     border-color: var(--ui-edge-strong);
   }
 
+  .book-card-corner {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
   @media (hover: hover) {
+    .book-card-corner-actions {
+      position: absolute;
+      top: 0;
+      right: 0;
+    }
+
     .ui-card-menu-btn--overlay {
       opacity: 0;
     }
@@ -384,12 +400,6 @@
     .book-card-actions-host:focus-within .ui-card-menu-btn--overlay,
     .ui-card-menu-btn--overlay[aria-expanded='true'] {
       opacity: 1;
-    }
-  }
-
-  @media (hover: none) {
-    .book-card-actions-host .book-status-badge-shift {
-      right: 2.35rem;
     }
   }
 

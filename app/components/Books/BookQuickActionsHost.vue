@@ -5,7 +5,6 @@ import { RouterLink } from 'vue-router';
 import ModalWindow from '~/components/ModalWindow.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { useBookQuickActionsState } from '~/composables/useBookQuickActions';
-import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import { invalidateBookDetail } from '~/utils/bookPreviewCache';
@@ -16,7 +15,6 @@ type Shelf = { id: string; name: string; containsBook: boolean };
 
 const { activeAction, close } = useBookQuickActionsState();
 const userSettingsStore = useUserSettingsStore();
-const addedBooksStore = useAddedBooksStore();
 
 const shelves = ref<Shelf[]>([]);
 const shelvesLoading = ref(false);
@@ -225,12 +223,6 @@ async function confirmDeleteBook() {
   deleting.value = true;
   deleteError.value = '';
   try {
-    const url = new URL(
-      `/api/books/${encodeURIComponent(bookId)}`,
-      window.location.origin,
-    );
-    url.searchParams.set('mode', deleteMode.value);
-
     if (rememberDeleteChoice.value) {
       await userSettingsStore.updateSettings({
         bookDelete: {
@@ -240,16 +232,15 @@ async function confirmDeleteBook() {
       });
     }
 
-    const res = await fetch(url.toString(), { method: 'DELETE' });
-    if (!res.ok) {
-      throw new Error(`Delete failed (${res.status})`);
-    }
+    await $fetch(`/api/books/${encodeURIComponent(bookId)}`, {
+      method: 'DELETE',
+      query: { mode: deleteMode.value },
+    });
 
     invalidateBookDetail(bookId);
     clearDashboardCache();
     close();
     onDeleted?.(bookId);
-    addedBooksStore.bumpRevision();
   } catch (err) {
     deleteError.value =
       extractFetchErrorMessage(err) ??

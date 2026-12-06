@@ -20,6 +20,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   (e: 'status-change', change: BookStatusChange): void;
+  (e: 'shelves-change'): void;
+  (e: 'deleted', bookId: string): void;
 }>();
 
 const actionsMenuRef = ref<InstanceType<typeof BookActionsMenu> | null>(null);
@@ -68,6 +70,8 @@ const detail = computed(() => {
           :initial-status="rank ? 'to_be_read' : 'reading'"
           trigger-variant="overlay"
           @status-change="(change) => emit('status-change', change)"
+          @shelves-change="emit('shelves-change')"
+          @deleted="(id) => emit('deleted', id)"
         />
       </div>
     </div>

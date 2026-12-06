@@ -84,6 +84,8 @@ const emit = defineEmits<{
   /** A drifting wall is close to the end of the loaded covers, or the shelf has room. */
   (e: 'need-more'): void;
   (e: 'status-change', change: BookStatusChange): void;
+  (e: 'shelves-change'): void;
+  (e: 'deleted', bookId: string): void;
 }>();
 
 const views: { value: DashboardView; label: string }[] = [
@@ -456,6 +458,8 @@ function count(value: number | null) {
           :book="item.book"
           :rank="item.rank"
           @status-change="emit('status-change', $event)"
+          @shelves-change="emit('shelves-change')"
+          @deleted="emit('deleted', $event)"
         />
       </div>
 

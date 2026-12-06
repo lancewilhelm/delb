@@ -64,10 +64,6 @@ export const useAddedBooksStore = defineStore('addedBooks', () => {
     }, ms);
   }
 
-  function bumpRevision() {
-    revision.value++;
-  }
-
   function notify(book: AddedBook, action: AddedBookAction = 'added') {
     revision.value++;
     const current = toast.value;
@@ -97,7 +93,6 @@ export const useAddedBooksStore = defineStore('addedBooks', () => {
   return {
     revision,
     toast,
-    bumpRevision,
     notify,
     dismissToast,
     holdToast,

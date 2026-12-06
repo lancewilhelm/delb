@@ -121,7 +121,9 @@ export function useBookPaging({
   }
 
   function onBookShelvesChanged() {
-    if (props.endpoint.includes('/api/shelves/')) {
+    if (
+      new URL(props.endpoint, 'http://localhost').searchParams.has('shelfId')
+    ) {
       void loadFirstPage();
     }
   }
