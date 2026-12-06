@@ -120,6 +120,13 @@ const selectedCountLabel = computed(() => {
   return `${selectionStore.selectedBookIds.size}`;
 });
 
+const selectModeLabel = computed(() =>
+  selectionStore.selectMode ? 'Done' : 'Select',
+);
+const selectAllLabel = computed(() =>
+  selectionStore.allSelectedInScope ? 'Clear all' : 'Select all',
+);
+
 const showActions = computed(() => {
   if (!selectionStore.selectMode) return false;
   if (selectionStore.allSelectedInScope) return true;
@@ -774,6 +781,7 @@ onMounted(() => {
                   v-if="selectionStore.selectMode"
                   class="p-1 flex items-center gap-2 h-full disabled:opacity-40 disabled:cursor-not-allowed"
                   type="button"
+                  :aria-label="selectAllLabel"
                   :disabled="Boolean(titleFilter.trim())"
                   :title="
                     titleFilter.trim()
@@ -794,10 +802,7 @@ onMounted(() => {
                     class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
                   />
                   <span class="hidden lg:block text-sm opacity-80">
-                    <span v-if="selectionStore.allSelectedInScope"
-                      >Clear all</span
-                    >
-                    <span v-else>Select all</span>
+                    {{ selectAllLabel }}
                   </span>
                 </button>
 
@@ -805,6 +810,7 @@ onMounted(() => {
                 <button
                   class="p-1 flex items-center gap-2 h-full"
                   type="button"
+                  :aria-label="selectModeLabel"
                   @click="toggleSelectMode"
                 >
                   <Icon
@@ -816,8 +822,7 @@ onMounted(() => {
                     class="text-(--contrast-main-color) opacity-80 shrink-0 text-xl sm:text-lg"
                   />
                   <span class="hidden lg:block text-sm opacity-80">
-                    <span v-if="selectionStore.selectMode">Done</span>
-                    <span v-else>Select</span>
+                    {{ selectModeLabel }}
                   </span>
                 </button>
               </div>
