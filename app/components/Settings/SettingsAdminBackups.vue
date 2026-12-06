@@ -168,7 +168,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             :disabled="busy || status.running"
-            class="flex items-center gap-2 rounded-md border border-(--contrast-border-color) px-3 py-1.5 text-sm hover:bg-(--sub-alt-color) disabled:opacity-50"
+            class="ui-btn ui-btn--secondary ui-btn--sm"
             @click="runNow"
           >
             <Icon
@@ -269,7 +269,7 @@ onBeforeUnmount(() => {
               <select
                 id="backup-weekday"
                 v-model.number="form.weekday"
-                class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+                class="ui-select min-w-0"
               >
                 <option v-for="(day, i) in weekdays" :key="day" :value="i">
                   {{ day }}
@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
                 v-model="form.timeOfDay"
                 type="time"
                 required
-                class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+                class="ui-input min-w-0"
               />
             </label>
             <label
@@ -303,7 +303,7 @@ onBeforeUnmount(() => {
                 required
                 min="1"
                 max="168"
-                class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+                class="ui-input min-w-0"
               />
             </label>
             <label
@@ -315,7 +315,7 @@ onBeforeUnmount(() => {
               <select
                 id="backup-zone"
                 v-model="form.timeZone"
-                class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+                class="ui-select min-w-0"
               >
                 <option v-for="zone in zones" :key="zone" :value="zone">
                   {{ zone }}
@@ -332,7 +332,7 @@ onBeforeUnmount(() => {
                 min="1"
                 max="365"
                 aria-describedby="backup-keep-hint"
-                class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+                class="ui-input min-w-0"
               />
               <span id="backup-keep-hint" class="text-sm">
                 Delb removes the oldest backups after a new one is verified.
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
               spellcheck="false"
               :placeholder="status.defaultDirectory"
               aria-describedby="backup-directory-hint"
-              class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2 font-mono text-sm"
+              class="ui-input min-w-0 font-mono text-sm"
             />
             <span id="backup-directory-hint" class="text-sm">
               An absolute path on the server. Leave it blank to use

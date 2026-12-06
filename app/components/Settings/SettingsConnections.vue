@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue';
 import { confirmDialog } from '~/composables/useConfirmDialog';
 import SettingsKindle from '~/components/Settings/SettingsKindle.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
+import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 type Connection = {
   id: string;
   name: string;
@@ -53,10 +54,7 @@ async function create() {
     busy.value = false;
   }
 }
-async function changeMetadataPermission(connection: Connection, event: Event) {
-  const checkbox = event.target;
-  if (!(checkbox instanceof HTMLInputElement)) return;
-  const next = checkbox.checked;
+async function changeMetadataPermission(connection: Connection, next: boolean) {
   busy.value = true;
   error.value = '';
   try {
@@ -66,7 +64,6 @@ async function changeMetadataPermission(connection: Connection, event: Event) {
     });
     connection.canEditMetadata = next;
   } catch {
-    checkbox.checked = connection.canEditMetadata;
     error.value = 'Could not change metadata permission.';
   } finally {
     busy.value = false;
@@ -117,34 +114,31 @@ onMounted(() => {
           Connect an agent to the books you can access. Each connection has its
           own token and expires after one year.
         </p>
-        <label class="flex flex-col gap-1"
+        <label class="flex flex-col gap-1 text-sm"
           >Connection name
-          <input
-            v-model="name"
-            maxlength="80"
-            class="px-3 py-2 rounded-lg bg-(--sub-alt-color)"
-          />
+          <input v-model="name" maxlength="80" class="ui-input max-w-96" />
         </label>
-        <label class="flex gap-2 items-start"
-          ><input v-model="canWrite" type="checkbox" class="mt-1" /> Allow
-          changes to my reading status, TBR notes, and personal shelves</label
-        >
-        <label class="flex gap-2 items-start"
-          ><input v-model="canEditMetadata" type="checkbox" class="mt-1" />
-          Allow editing shared book metadata when my role permits it</label
-        >
+        <UiCheckbox
+          v-model="canWrite"
+          label="Allow changes to my reading status, TBR notes, and personal shelves"
+        />
+        <UiCheckbox
+          v-model="canEditMetadata"
+          label="Allow editing shared book metadata when my role permits it"
+        />
         <button
+          type="button"
           :disabled="busy || !name.trim()"
-          class="self-start px-4 py-2 rounded-lg bg-(--sub-alt-color) disabled:opacity-50"
+          class="ui-btn ui-btn--primary self-start"
           @click="create"
         >
           Create connection
         </button>
         <div
           v-if="token"
-          class="flex flex-col gap-2 p-4 rounded-lg bg-(--sub-alt-color)"
+          class="flex flex-col gap-2.5 p-4 rounded-lg border border-(--ui-edge-soft) bg-(--ui-well)"
         >
-          <p>
+          <p class="text-sm">
             Copy this token now. Delb cannot show it again. Store it in your
             agent's secrets.
           </p>
@@ -153,22 +147,36 @@ onMounted(() => {
             readonly
             rows="3"
             aria-label="Connection token"
-            class="w-full p-2 break-all rounded bg-(--bg-color)"
+            class="ui-textarea break-all font-mono text-xs"
           />
-          <div class="flex gap-3">
-            <button @click="copy">{{ copied ? 'Copied' : 'Copy token' }}</button
-            ><button @click="token = ''">Done</button>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              class="ui-btn ui-btn--secondary ui-btn--sm"
+              @click="copy"
+            >
+              {{ copied ? 'Copied' : 'Copy token' }}
+            </button>
+            <button
+              type="button"
+              class="ui-btn ui-btn--quiet ui-btn--sm"
+              @click="token = ''"
+            >
+              Done
+            </button>
           </div>
         </div>
-        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-if="error" role="alert" class="text-sm text-(--ui-error-ink)">
+          {{ error }}
+        </p>
         <div
           v-for="connection in connections"
           :key="connection.id"
-          class="flex flex-wrap items-center justify-between gap-2 border-t border-(--contrast-border-color) pt-3"
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-(--ui-rule) pt-3"
         >
           <div>
             <strong>{{ connection.name }}</strong>
-            <p>
+            <p class="text-sm text-(--ui-muted)">
               {{
                 connection.canWrite
                   ? 'Read and personal changes'
@@ -180,18 +188,18 @@ onMounted(() => {
               {{ new Date(connection.expiresAt).toLocaleDateString() }}
             </p>
           </div>
-          <label class="flex gap-2 items-center"
-            ><input
-              type="checkbox"
-              :checked="connection.canEditMetadata"
-              :disabled="busy"
-              @change="changeMetadataPermission(connection, $event)"
-            />
-            Allow shared metadata edits</label
-          >
-          <button
+          <UiCheckbox
+            :model-value="connection.canEditMetadata"
             :disabled="busy"
-            class="px-3 py-2 rounded-lg bg-(--sub-alt-color)"
+            label="Allow shared metadata edits"
+            @update:model-value="
+              (checked) => changeMetadataPermission(connection, checked)
+            "
+          />
+          <button
+            type="button"
+            :disabled="busy"
+            class="ui-btn ui-btn--secondary ui-btn--sm"
             @click="revoke(connection.id)"
           >
             Revoke

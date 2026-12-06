@@ -145,7 +145,7 @@ async function remove() {
           v-if="status.available"
           type="button"
           :disabled="busy"
-          class="rounded-md border border-(--contrast-border-color) px-3 py-1.5 text-sm hover:bg-(--sub-alt-color) disabled:opacity-50"
+          class="ui-btn ui-btn--secondary ui-btn--sm"
           @click="useGmailSettings"
         >
           Use Gmail settings
@@ -212,7 +212,7 @@ async function remove() {
             autocomplete="off"
             spellcheck="false"
             placeholder="smtp.example.invalid"
-            class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+            class="ui-input min-w-0"
           />
         </label>
         <label for="kindle-smtp-port" class="flex min-w-0 flex-col gap-1">
@@ -225,7 +225,7 @@ async function remove() {
             min="1"
             max="65535"
             aria-describedby="kindle-smtp-tls"
-            class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+            class="ui-input min-w-0"
           />
           <span id="kindle-smtp-tls" class="text-sm">
             Port 465 uses implicit TLS. Other ports require STARTTLS.
@@ -241,7 +241,7 @@ async function remove() {
             maxlength="254"
             autocomplete="off"
             placeholder="books@example.invalid"
-            class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+            class="ui-input min-w-0"
           />
         </label>
         <label for="kindle-smtp-limit" class="flex min-w-0 flex-col gap-1">
@@ -254,7 +254,7 @@ async function remove() {
             min="1"
             max="34"
             aria-describedby="kindle-smtp-limit-hint"
-            class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+            class="ui-input min-w-0"
           />
           <span id="kindle-smtp-limit-hint" class="text-sm"
             >Original book file size, before email encoding.</span
@@ -270,7 +270,7 @@ async function remove() {
             :required="isGmail || !!form.password"
             autocomplete="off"
             spellcheck="false"
-            class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+            class="ui-input min-w-0"
           />
           <span class="text-sm"
             >Leave empty if the relay allows sending without signing in.</span
@@ -286,7 +286,7 @@ async function remove() {
             :required="!!form.username && !savedPassword"
             :placeholder="savedPassword ? 'Saved' : undefined"
             autocomplete="new-password"
-            class="min-w-0 rounded-md border border-(--contrast-border-color) bg-(--bg-color) px-3 py-2"
+            class="ui-input min-w-0"
           />
           <span class="text-sm">
             {{
@@ -304,7 +304,7 @@ async function remove() {
         type="submit"
         form="kindle-smtp-form"
         :disabled="busy"
-        class="rounded-md bg-(--sub-alt-color) px-3 py-2 font-semibold disabled:opacity-50"
+        class="ui-btn ui-btn--primary"
       >
         Save and use SMTP
       </button>
@@ -312,7 +312,7 @@ async function remove() {
         v-if="status.smtp"
         type="button"
         :disabled="busy"
-        class="rounded-md border border-(--contrast-border-color) px-3 py-2 hover:bg-(--sub-alt-color) disabled:opacity-50"
+        class="ui-btn ui-btn--secondary"
         @click="remove"
       >
         Remove saved SMTP

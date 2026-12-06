@@ -112,11 +112,7 @@ function createCredentialForm({
       <div class="flex flex-col gap-2">
         <div class="text-sm font-semibold">Default provider</div>
 
-        <select
-          v-model="provider"
-          class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
-          :disabled="!isAdmin"
-        >
+        <select v-model="provider" class="ui-select" :disabled="!isAdmin">
           <option
             v-for="opt in providerOptions"
             :key="opt.value"
@@ -149,7 +145,7 @@ function createCredentialForm({
             autocomplete="off"
             spellcheck="false"
             placeholder="Hardcover token (stored server-side)"
-            class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+            class="ui-input"
             :disabled="!isAdmin || hardcover.saving"
             @keyup.enter="hardcover.save"
           />
@@ -169,7 +165,7 @@ function createCredentialForm({
             <div class="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                class="px-3 py-2 rounded-lg bg-(--main-color) text-(--contrast-inverse-color) disabled:opacity-50 disabled:cursor-not-allowed"
+                class="ui-btn ui-btn--primary"
                 :disabled="!isAdmin || hardcover.saving"
                 @click="hardcover.save"
               >
@@ -178,7 +174,7 @@ function createCredentialForm({
 
               <button
                 type="button"
-                class="px-3 py-2 rounded-lg border border-(--contrast-border-color) disabled:opacity-50 disabled:cursor-not-allowed"
+                class="ui-btn ui-btn--secondary"
                 :disabled="!isAdmin || hardcover.saving"
                 @click="hardcover.clear"
               >
@@ -226,7 +222,7 @@ function createCredentialForm({
             autocomplete="off"
             spellcheck="false"
             placeholder="Google Books API key (stored server-side)"
-            class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
+            class="ui-input"
             :disabled="!isAdmin || googleBooks.saving"
             @keyup.enter="googleBooks.save"
           />
@@ -248,7 +244,7 @@ function createCredentialForm({
             <div class="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                class="px-3 py-2 rounded-lg bg-(--main-color) text-(--contrast-inverse-color) disabled:opacity-50 disabled:cursor-not-allowed"
+                class="ui-btn ui-btn--primary"
                 :disabled="!isAdmin || googleBooks.saving"
                 @click="googleBooks.save"
               >
@@ -257,7 +253,7 @@ function createCredentialForm({
 
               <button
                 type="button"
-                class="px-3 py-2 rounded-lg border border-(--contrast-border-color) disabled:opacity-50 disabled:cursor-not-allowed"
+                class="ui-btn ui-btn--secondary"
                 :disabled="!isAdmin || googleBooks.saving"
                 @click="googleBooks.clear"
               >
