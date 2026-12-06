@@ -143,7 +143,7 @@ To enter a date, type it or choose it from the calendar. Delb saves the date whe
 
 Finished with a finish date creates a 100% progress entry on that date. DNF records a stop date without creating a progress entry. Returning to To be read clears the reading dates. Clearing status removes the status record.
 
-To change status while browsing, right-click a book cover and open **Reading status**. Choose a status or **No status** to clear it. A check marks your current choice. This works in grid and list views, including books without ebook files. Exit bulk selection mode to use the cover menu.
+To change status or run quick actions while browsing, open a book's **Actions** (`⋯`) menu or right-click its cover. Choose a status under **Reading status** (or **No status** to clear it); a check marks your current choice. From the same menu you can add the book to Shelves, download its files, send it to Kindle, and (for editors and administrators) edit metadata or delete the book. This works in grid view, list view, and on dashboard reading cards, including books without ebook files. Exit bulk selection mode to use the book actions menu.
 
 The menu closes after a successful save. The book's status updates in place, preserving your scroll position and loaded pages. A book leaves a filtered view if its new status no longer matches. Other loaded books stay in place. If saving fails, the menu shows an error and lets you retry.
 
