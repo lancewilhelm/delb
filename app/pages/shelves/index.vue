@@ -29,6 +29,7 @@ const loading = ref(true);
 const error = ref('');
 const creating = ref(false);
 const name = ref('');
+const nameInput = ref<HTMLInputElement | null>(null);
 const busy = ref(false);
 async function load() {
   loading.value = true;
@@ -117,7 +118,8 @@ onMounted(load);
       :open="creating"
       :padded="false"
       aria-labelledby="create-shelf-title"
-      @close="creating = false"
+      :initial-focus="() => nameInput"
+      @close="if (!busy) creating = false;"
     >
       <form class="w-[min(24rem,calc(100vw-2rem))]" @submit.prevent="create">
         <div class="ui-dialog-head">
@@ -136,10 +138,10 @@ onMounted(load);
           <label class="flex flex-col gap-1 text-sm">
             Name
             <input
+              ref="nameInput"
               v-model="name"
               maxlength="120"
               required
-              autofocus
               placeholder="Shelf name"
               class="ui-input"
               :disabled="busy"

@@ -4,7 +4,7 @@ import { confirmDialog } from '~/composables/useConfirmDialog';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useToastStore } from '~/stores/toast';
 import { logger } from '~/utils/logger';
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 import SettingsUIToggle from '~/components/Settings/UI/SettingsUIToggle.vue';
@@ -68,14 +68,11 @@ const newUserName = ref('');
 const newUserEmail = ref('');
 const newUserPassword = ref('');
 const newUserRole = ref<EditableRole>(DEFAULT_ASSIGNABLE_ROLE);
-const createUserEmailInput = ref<HTMLInputElement | null>(null);
+const createUserNameInput = ref<HTMLInputElement | null>(null);
 
 function openCreateUserModal() {
   createUserError.value = '';
   createUserModalVisible.value = true;
-  void nextTick(() => {
-    createUserEmailInput.value?.focus();
-  });
 }
 
 function closeCreateUserModal() {
@@ -138,9 +135,6 @@ function openDeleteUserModal(u: UserWithRole) {
   deleteUserEmail.value = u.email;
   deleteUserId.value = u.id;
   deleteUserModalVisible.value = true;
-  void nextTick(() => {
-    deleteUserEmailConfirmationRef.value?.focus();
-  });
 }
 
 function closeDeleteUserModal() {
@@ -241,7 +235,7 @@ const editUserError = ref('');
 const editUserPasswordError = ref('');
 const editUserSaving = ref(false);
 const editUserPasswordSaving = ref(false);
-const editUserEmailInput = ref<HTMLInputElement | null>(null);
+const editUserNameInput = ref<HTMLInputElement | null>(null);
 
 function openEditUser(user: UserWithRole) {
   if (!canEditUser(user)) return;
@@ -254,13 +248,9 @@ function openEditUser(user: UserWithRole) {
   editUserError.value = '';
   editUserPasswordError.value = '';
   editUserModalVisible.value = true;
-  void nextTick(() => {
-    editUserEmailInput.value?.focus();
-  });
 }
 
-function closeEditUser() {
-  if (editUserSaving.value || editUserPasswordSaving.value) return;
+function resetEditUser() {
   editUserModalVisible.value = false;
   editUserOriginal.value = null;
   editUserId.value = '';
@@ -270,8 +260,11 @@ function closeEditUser() {
   editUserNewPassword.value = '';
   editUserError.value = '';
   editUserPasswordError.value = '';
-  editUserSaving.value = false;
-  editUserPasswordSaving.value = false;
+}
+
+function closeEditUser() {
+  if (editUserSaving.value || editUserPasswordSaving.value) return;
+  resetEditUser();
 }
 
 function generatePassword(length = 16) {
@@ -331,8 +324,7 @@ async function saveUserEdits() {
       editUserError.value = `Error updating user: ${error.message}`;
       return;
     }
-    editUserSaving.value = false;
-    closeEditUser();
+    resetEditUser();
     toastStore.show('User updated', { tone: 'success' });
     await fetchUsers();
   } finally {
@@ -479,6 +471,7 @@ async function setUserPassword() {
       :open="createUserModalVisible"
       :padded="false"
       aria-labelledby="create-user-title"
+      :initial-focus="() => createUserNameInput"
       @close="closeCreateUserModal"
     >
       <form
@@ -500,6 +493,7 @@ async function setUserPassword() {
 
         <div class="px-5 pb-4 flex flex-col gap-2.5">
           <input
+            ref="createUserNameInput"
             v-model="newUserName"
             type="text"
             placeholder="Name"
@@ -508,7 +502,6 @@ async function setUserPassword() {
             :disabled="createUserSaving"
           />
           <input
-            ref="createUserEmailInput"
             v-model="newUserEmail"
             type="email"
             placeholder="Email"
@@ -573,6 +566,7 @@ async function setUserPassword() {
       role="alertdialog"
       aria-labelledby="delete-user-title"
       aria-describedby="delete-user-desc"
+      :initial-focus="() => deleteUserEmailConfirmationRef"
       @close="closeDeleteUserModal"
     >
       <form
@@ -655,6 +649,7 @@ async function setUserPassword() {
       :open="editUserModalVisible"
       :padded="false"
       aria-labelledby="edit-user-title"
+      :initial-focus="() => editUserNameInput"
       @close="closeEditUser"
     >
       <div class="w-[min(28rem,calc(100vw-2rem))]">
@@ -676,6 +671,7 @@ async function setUserPassword() {
         >
           <div class="flex flex-col gap-2.5">
             <input
+              ref="editUserNameInput"
               v-model="editUserName"
               type="text"
               placeholder="Name"
@@ -685,7 +681,6 @@ async function setUserPassword() {
               @keyup.enter="saveUserEdits"
             />
             <input
-              ref="editUserEmailInput"
               v-model="editUserEmail"
               type="email"
               placeholder="Email"
@@ -793,7 +788,7 @@ async function setUserPassword() {
           <button
             type="button"
             class="ui-btn ui-btn--primary"
-            :disabled="editUserSaving"
+            :disabled="editUserSaving || editUserPasswordSaving"
             @click="saveUserEdits"
           >
             {{ editUserSaving ? 'Saving…' : 'Save' }}

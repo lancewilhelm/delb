@@ -24,6 +24,12 @@ test('toast store shows, holds, releases, and dismisses messages', (t) => {
   t.mock.timers.tick(DEFAULT_TOAST_MS);
   assert.equal(store.active, null);
 
+  store.show('Sticky notice', { durationMs: 0 });
+  store.hold();
+  store.release();
+  t.mock.timers.tick(DEFAULT_TOAST_MS * 2);
+  assert.equal(store.active?.message, 'Sticky notice');
+
   store.show('Could not copy', { tone: 'error', durationMs: 3000 });
   assert.equal(store.active?.tone, 'error');
   store.dismiss();

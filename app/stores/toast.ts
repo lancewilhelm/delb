@@ -57,7 +57,7 @@ export const useToastStore = defineStore('toast', () => {
   }
 
   function release() {
-    if (active.value) {
+    if (active.value && active.value.durationMs > 0) {
       scheduleDismiss(Math.max(1500, Math.round(active.value.durationMs / 2)));
     }
   }

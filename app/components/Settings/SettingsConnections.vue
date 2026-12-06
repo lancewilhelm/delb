@@ -55,6 +55,8 @@ async function create() {
   }
 }
 async function changeMetadataPermission(connection: Connection, next: boolean) {
+  const previous = connection.canEditMetadata;
+  connection.canEditMetadata = next;
   busy.value = true;
   error.value = '';
   try {
@@ -62,8 +64,8 @@ async function changeMetadataPermission(connection: Connection, next: boolean) {
       method: 'PATCH',
       body: { id: connection.id, canEditMetadata: next },
     });
-    connection.canEditMetadata = next;
   } catch {
+    connection.canEditMetadata = previous;
     error.value = 'Could not change metadata permission.';
   } finally {
     busy.value = false;

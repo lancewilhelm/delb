@@ -188,7 +188,8 @@ function applyLink() {
 
   const href = normalizeLinkInput(raw);
   if (!href) {
-    linkUrlError.value = 'Enter a valid http, https, or mailto URL.';
+    linkUrlError.value =
+      'Enter a valid link URL (javascript: and data: links are not allowed).';
     return;
   }
 
@@ -361,17 +362,18 @@ function clearFormatting() {
           v-if="linkEditorOpen"
           class="flex flex-wrap items-center gap-2 p-2 rounded-lg border border-(--ui-edge-soft) bg-(--ui-well)"
           @submit.prevent="applyLink"
+          @keydown.esc.stop.prevent="closeLinkEditor"
         >
           <label class="sr-only" for="description-link-url">Link URL</label>
           <input
             id="description-link-url"
             ref="linkUrlInput"
             v-model="linkUrlDraft"
-            type="url"
+            type="text"
+            inputmode="url"
             placeholder="https://example.com"
             class="ui-input flex-1 min-w-44"
             :aria-invalid="linkUrlError ? 'true' : undefined"
-            @keydown.esc.stop.prevent="closeLinkEditor"
           />
           <button type="submit" class="ui-btn ui-btn--primary ui-btn--sm">
             Apply

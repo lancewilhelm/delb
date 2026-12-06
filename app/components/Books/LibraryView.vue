@@ -278,11 +278,15 @@ function openStatusModal() {
   closeActionsDropdown();
 }
 
-function closeStatusModal() {
+function resetStatusModal() {
   statusModalOpen.value = false;
-  statusSubmitting.value = false;
   statusError.value = null;
   selectedBulkStatus.value = null;
+}
+
+function closeStatusModal() {
+  if (statusSubmitting.value) return;
+  resetStatusModal();
 }
 
 async function applyBulkStatus() {
@@ -313,7 +317,7 @@ async function applyBulkStatus() {
     selectionStore.clearSelection();
     selectionStore.setMode({ enabled: false });
 
-    closeStatusModal();
+    resetStatusModal();
     refreshBooksGrid();
   } catch (err: unknown) {
     const e = err as FetchErrorLike;
@@ -740,7 +744,6 @@ onMounted(() => {
                 </div>
               </ModalWindow>
 
-              <!-- Bulk status modal -->
               <ModalWindow
                 :open="statusModalOpen"
                 :padded="false"
@@ -949,7 +952,7 @@ onMounted(() => {
 
                   <div class="text-sm font-medium opacity-90">Status</div>
 
-                  <div class="space-y-2">
+                  <div class="flex flex-col gap-2">
                     <UiCheckbox
                       :model-value="includeNoStatus"
                       label="No status"
@@ -1021,7 +1024,7 @@ onMounted(() => {
           :open="addToShelfOpen"
           :padded="false"
           aria-labelledby="bulk-add-shelf-title"
-          @close="addToShelfOpen = false"
+          @close="if (!addToShelfBusy) addToShelfOpen = false;"
         >
           <div class="w-[min(24rem,calc(100vw-2rem))]">
             <div class="ui-dialog-head">
@@ -1104,7 +1107,6 @@ onMounted(() => {
           </div>
         </ModalWindow>
         <div class="flex-1 min-h-0 overflow-hidden flex flex-col">
-          <!-- Render per-view. -->
           <div class="flex flex-col flex-1 min-h-0">
             <!-- Only the books grid scrolls (BooksInfiniteGrid owns the scroller) -->
             <component

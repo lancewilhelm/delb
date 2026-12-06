@@ -31,13 +31,17 @@ function openPasswordModal() {
   changePasswordModalVisible.value = true;
 }
 
-function closePasswordModal() {
-  if (changePasswordSaving.value) return;
+function resetPasswordModal() {
   changePasswordModalVisible.value = false;
   changePasswordError.value = '';
   currentPassword.value = '';
   newPassword.value = '';
   confirmPassword.value = '';
+}
+
+function closePasswordModal() {
+  if (changePasswordSaving.value) return;
+  resetPasswordModal();
 }
 
 async function handleSignOut() {
@@ -71,8 +75,7 @@ async function handleUpdatePassword() {
       return;
     }
 
-    changePasswordSaving.value = false;
-    closePasswordModal();
+    resetPasswordModal();
     toastStore.show('Password updated', { tone: 'success' });
   } finally {
     changePasswordSaving.value = false;
