@@ -263,8 +263,13 @@ func Open(input []byte) (*Container, error) {
 
 	if !c.IsKF8 && record0Headers.EXTH != nil && record0Headers.EXTH.Boundary < noOffset {
 		boundary := record0Headers.EXTH.Boundary
-		if boundaryRec, err := c.LoadRecord(boundary); err == nil {
-			if kf8Headers, err := parseHeaders(boundaryRec); err == nil {
+		boundaryRec, err := c.LoadRecord(boundary)
+		if err == nil && bytes.Equal(boundaryRec, []byte("BOUNDARY")) {
+			boundary++
+			boundaryRec, err = c.LoadRecord(boundary)
+		}
+		if err == nil && boundary > 0 {
+			if kf8Headers, err := parseHeaders(boundaryRec); err == nil && kf8Headers.KF8 != nil {
 				c.Headers = kf8Headers
 				c.StartRecord = boundary
 				c.IsKF8 = true
@@ -408,8 +413,8 @@ func (c *Container) Metadata() Metadata {
 	if out.Title == "" && len(mobi.Title) > 0 {
 		out.Title = cleanText(decodeText(mobi.Title, mobi.Encoding))
 	}
-	if out.Title == "" && mobi.Magic == "" && c.PDB.Name != "" {
-		out.Title = cleanText(c.PDB.Name)
+	if out.Title == "" && c.PDB.Name != "" {
+		out.Title = strings.TrimSpace(decodeText([]byte(c.PDB.Name), c.Record0.Mobi.Encoding))
 	}
 	if out.Language == "" {
 		out.Language = mobi.Language
@@ -585,54 +590,64 @@ func parseHeaders(buf []byte) (Headers, error) {
 	}, nil
 }
 
-func parseEXTH(buf []byte, encoding uint32) (*EXTHData, error) {
+func walkEXTH(buf []byte, visit func(recordType uint32, record []byte)) (int, error) {
 	if len(buf) < 12 {
-		return nil, newError(ErrInvalidMobi, "EXTH header is truncated", nil)
+		return 0, newError(ErrInvalidMobi, "EXTH header is truncated", nil)
 	}
 	if string(buf[0:4]) != "EXTH" {
-		return nil, newError(ErrInvalidMobi, "invalid EXTH header magic", nil)
+		return 0, newError(ErrInvalidMobi, "invalid EXTH header magic", nil)
 	}
 	exthLen := binary.BigEndian.Uint32(buf[4:8])
 	count := binary.BigEndian.Uint32(buf[8:12])
-	if exthLen < 12 {
-		return nil, newError(ErrInvalidMobi, "invalid EXTH header length", nil)
+	if exthLen < 12 || uint64(exthLen) > uint64(len(buf)) {
+		return 0, newError(ErrInvalidMobi, "invalid EXTH header length", nil)
 	}
-	limit := len(buf)
-	if uint64(exthLen) < uint64(limit) {
-		limit = int(exthLen)
+	limit := int(exthLen)
+	offset := 12
+	for i := uint32(0); i < count; i++ {
+		if offset+8 > limit {
+			return 0, newError(ErrInvalidMobi, "EXTH record header is truncated", nil)
+		}
+		recType := binary.BigEndian.Uint32(buf[offset : offset+4])
+		recLen := binary.BigEndian.Uint32(buf[offset+4 : offset+8])
+		if recLen < 8 || uint64(offset)+uint64(recLen) > uint64(limit) {
+			return 0, newError(ErrInvalidMobi, fmt.Sprintf("invalid EXTH record length %d for type %d", recLen, recType), nil)
+		}
+		end := offset + int(recLen)
+		visit(recType, buf[offset:end])
+		offset = end
 	}
+	if !isZeroPadding(buf[offset:limit]) {
+		return 0, newError(ErrInvalidMobi, "invalid EXTH padding", nil)
+	}
+	return limit, nil
+}
 
+func isZeroPadding(data []byte) bool {
+	return len(bytes.Trim(data, "\x00")) == 0
+}
+
+func parseEXTH(buf []byte, encoding uint32) (*EXTHData, error) {
 	out := &EXTHData{
 		Boundary:        noOffset,
 		CoverOffset:     noOffset,
 		ThumbnailOffset: noOffset,
 	}
 
-	offset := 12
-	for i := uint32(0); i < count; i++ {
-		if offset+8 > limit {
-			return nil, newError(ErrInvalidMobi, "EXTH record header is truncated", nil)
-		}
-		recType := binary.BigEndian.Uint32(buf[offset : offset+4])
-		recLen := binary.BigEndian.Uint32(buf[offset+4 : offset+8])
-		if recLen < 8 || uint64(offset)+uint64(recLen) > uint64(limit) {
-			return nil, newError(ErrInvalidMobi, fmt.Sprintf("invalid EXTH record length %d for type %d", recLen, recType), nil)
-		}
-		data := buf[offset+8 : offset+int(recLen)]
-		offset += int(recLen)
-
+	_, err := walkEXTH(buf, func(recType uint32, record []byte) {
+		data := record[8:]
 		switch recType {
-		case 100:
+		case exthAuthor:
 			out.Creators = append(out.Creators, decodeText(data, encoding))
-		case 101:
+		case exthPublisher:
 			out.Publisher = decodeText(data, encoding)
-		case 103:
+		case exthDescription:
 			out.Description = decodeText(data, encoding)
-		case 104:
+		case exthISBN:
 			out.ISBN = decodeText(data, encoding)
-		case 105:
+		case exthSubject:
 			out.Subjects = append(out.Subjects, decodeText(data, encoding))
-		case 106:
+		case exthPublished:
 			out.Date = decodeText(data, encoding)
 		case 108:
 			out.Contributors = append(out.Contributors, decodeText(data, encoding))
@@ -644,7 +659,7 @@ func parseEXTH(buf []byte, encoding uint32) (*EXTHData, error) {
 			out.Sources = append(out.Sources, decodeText(data, encoding))
 		case 113:
 			out.ASIN = decodeText(data, encoding)
-		case 121:
+		case exthBoundary:
 			if v, ok := decodeUint(data); ok {
 				out.Boundary = v
 			}
@@ -672,16 +687,15 @@ func parseEXTH(buf []byte, encoding uint32) (*EXTHData, error) {
 			if v, ok := decodeUint(data); ok {
 				out.ThumbnailOffset = v
 			}
-		case 503:
+		case exthTitle:
 			out.Title = decodeText(data, encoding)
-		case 524:
+		case exthLanguage:
 			out.Languages = append(out.Languages, decodeText(data, encoding))
 		case 527:
 			out.PageProgressionDirection = decodeText(data, encoding)
 		}
-	}
-
-	return out, nil
+	})
+	return out, err
 }
 
 func decodeUint(data []byte) (uint32, bool) {

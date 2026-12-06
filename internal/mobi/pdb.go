@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"unicode/utf8"
 )
 
 const (
@@ -82,4 +83,41 @@ func parsePDB(input []byte) (PDBHeader, []recordRange, error) {
 	}
 
 	return hdr, records, nil
+}
+
+// rebuildPDB keeps the PalmDB header and each record's attributes and ID.
+func (c *Container) rebuildPDB(name []byte, replacements map[uint32][]byte) ([]byte, error) {
+	size := len(c.data)
+	for index, replacement := range replacements {
+		record := c.records[index]
+		size += len(replacement) - int(record.End-record.Start)
+	}
+	if size > MaxFileSize {
+		return nil, newError(ErrFileTooLarge, "updating MOBI/AZW3 metadata would exceed the 100 MiB file limit", nil)
+	}
+
+	out := make([]byte, 0, size)
+	out = append(out, c.data[:c.records[0].Start]...)
+	clear(out[:32])
+	// Reserve the terminator without splitting a UTF-8 character.
+	if len(name) > 31 {
+		end := 31
+		if c.Record0.Mobi.Encoding == encodingUTF8 {
+			for !utf8.RuneStart(name[end]) {
+				end--
+			}
+		}
+		name = name[:end]
+	}
+	copy(out[:32], name)
+	for i, record := range c.records {
+		entry := pdbHeaderLen + i*8
+		binary.BigEndian.PutUint32(out[entry:entry+4], uint32(len(out)))
+		if replacement, ok := replacements[uint32(i)]; ok {
+			out = append(out, replacement...)
+		} else {
+			out = append(out, c.data[record.Start:record.End]...)
+		}
+	}
+	return out, nil
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
+	"github.com/lancewilhelm/delb/internal/mobi"
 	"github.com/lancewilhelm/delb/internal/pdf"
 	"github.com/lancewilhelm/delb/internal/storage"
 )
@@ -37,7 +38,7 @@ const (
 )
 
 // MetadataSyncFormatsSQL is used by book and health queries to select supported formats.
-const MetadataSyncFormatsSQL = "('epub', 'pdf')"
+const MetadataSyncFormatsSQL = "('epub', 'pdf', 'mobi', 'azw3')"
 
 type metadataFormat struct {
 	inspect func([]byte, epub.CatalogMetadata) ([]epub.MetadataFieldDiff, error)
@@ -61,6 +62,8 @@ var metadataFormats = map[string]metadataFormat{
 			return res.Data, nil
 		},
 	},
+	"mobi": {inspect: mobi.DiffMetadata, rewrite: mobi.SetMetadata},
+	"azw3": {inspect: mobi.DiffMetadata, rewrite: mobi.SetMetadata},
 	"pdf": {
 		inspect: pdf.DiffMetadata,
 		rewrite: func(raw []byte, catalog epub.CatalogMetadata) ([]byte, error) {
@@ -510,54 +513,52 @@ func (s *Service) executeSyncMetadataTask(ctx context.Context, task fileTaskReco
 			taskError = strings.Join(uniqByLower(failures), " ")
 		}
 
-		if len(updates) == 0 {
-			now := time.Now().UTC().Unix()
-			_, err := s.db.ExecContext(ctx, `
-				UPDATE book_file_tasks
-				SET status = ?, error = ?, finished_at = ?, updated_at = ?
-				WHERE id = ?
-			`, taskStatus, taskError, now, now, task.ID)
-			return err
+		if len(updates) > 0 {
+			targetDirAbs := filepath.Dir(updates[0].TargetPath)
+			err := storage.WriteBookAssetFiles(
+				ctx,
+				s.db,
+				s.libraryDir,
+				task.BookID,
+				targetDirAbs,
+				updates,
+				nil,
+				func(op string) error {
+					tx, err := s.db.BeginTx(ctx, nil)
+					if err != nil {
+						return err
+					}
+					defer func() { _ = tx.Rollback() }()
+
+					var bookExists int
+					if err := tx.QueryRowContext(ctx, `SELECT 1 FROM books WHERE id = ? LIMIT 1`, task.BookID).Scan(&bookExists); err != nil {
+						if errors.Is(err, sql.ErrNoRows) {
+							return &userFacingTaskError{message: "Book no longer exists."}
+						}
+						return err
+					}
+
+					now := time.Now().UTC().Unix()
+					if err := storage.RecordOperation(ctx, tx, op, task.BookID, "cover", now); err != nil {
+						return err
+					}
+					return tx.Commit()
+				},
+			)
+			if err != nil {
+				return err
+			}
 		}
 
-		targetDirAbs := filepath.Dir(updates[0].TargetPath)
-		return storage.WriteBookAssetFiles(
-			ctx,
-			s.db,
-			s.libraryDir,
-			task.BookID,
-			targetDirAbs,
-			updates,
-			nil,
-			func(op string) error {
-				tx, err := s.db.BeginTx(ctx, nil)
-				if err != nil {
-					return err
-				}
-				defer func() { _ = tx.Rollback() }()
-
-				var bookExists int
-				if err := tx.QueryRowContext(ctx, `SELECT 1 FROM books WHERE id = ? LIMIT 1`, task.BookID).Scan(&bookExists); err != nil {
-					if errors.Is(err, sql.ErrNoRows) {
-						return &userFacingTaskError{message: "Book no longer exists."}
-					}
-					return err
-				}
-
-				now := time.Now().UTC().Unix()
-				if err := storage.RecordOperation(ctx, tx, op, task.BookID, "cover", now); err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `
-					UPDATE book_file_tasks
-					SET status = ?, error = ?, finished_at = ?, updated_at = ?
-					WHERE id = ?
-				`, taskStatus, taskError, now, now, task.ID); err != nil {
-					return err
-				}
-				return tx.Commit()
-			},
-		)
+		// The journal decision commits before storage installs the new bytes.
+		// Publish the final status after readers can open the updated files.
+		now := time.Now().UTC().Unix()
+		_, err = s.db.ExecContext(ctx, `
+			UPDATE book_file_tasks
+			SET status = ?, error = ?, finished_at = ?, updated_at = ?
+			WHERE id = ?
+		`, taskStatus, taskError, now, now, task.ID)
+		return err
 	})
 }
 

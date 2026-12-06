@@ -59,7 +59,7 @@ func TestBulkEPUBConversion(t *testing.T) {
 	owner.attachFile(noSource, "book.pdf", []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"))
 
 	// Stored formats are case-insensitive, including when choosing between sources.
-	owner.attachFile(bothFormats, "book.azw3", buildTestAZW3(t, "Synthetic AZW3", "Author", "Example text", nil))
+	owner.attachFile(bothFormats, "book.azw3", testfixture.BuildAZW3("Synthetic AZW3", "Author", "Example text", nil))
 	var azw3ID string
 	if err := owner.db.QueryRow(`UPDATE book_files SET format = 'AZW3' WHERE book_id = ? AND format = 'azw3' RETURNING id`, bothFormats).Scan(&azw3ID); err != nil {
 		t.Fatal(err)
