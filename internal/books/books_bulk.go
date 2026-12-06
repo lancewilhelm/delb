@@ -2,6 +2,7 @@ package books
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -218,4 +219,66 @@ func (s *Service) handleBulkStatus(w http.ResponseWriter, r *http.Request) {
 			"status":            status,
 		},
 	})
+}
+
+type bulkBookSelection struct {
+	BookIDs []string `json:"bookIds"`
+}
+
+func (b *bulkBookSelection) validate() error {
+	if len(b.BookIDs) == 0 {
+		return httpapi.NewError(http.StatusBadRequest, "Select at least one book")
+	}
+	for i, id := range b.BookIDs {
+		b.BookIDs[i] = strings.TrimSpace(id)
+		if b.BookIDs[i] == "" {
+			return httpapi.NewError(http.StatusBadRequest, "Invalid book ID")
+		}
+	}
+	b.BookIDs = dedupeStrings(b.BookIDs)
+	return nil
+}
+
+type bulkDeleteResult struct {
+	Deleted int `json:"deleted"`
+	Skipped int `json:"skipped"`
+	Failed  int `json:"failed"`
+}
+
+func (s *Service) handleBulkDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.auth.ValidateCSRF(r); err != nil {
+		httpapi.WriteError(w, err.Status, err.Message)
+		return
+	}
+	ctx := r.Context()
+	userID := httpapi.SessionFromContext(ctx).User.ID
+	if err := library.RequireCatalogEditor(ctx, s.db, userID); err != nil {
+		s.writeErr(w, "bulk delete authorization failed", err)
+		return
+	}
+	var selection bulkBookSelection
+	if err := httpapi.DecodeJSON(r, &selection, httpapi.DefaultMaxBodyBytes, false); err != nil {
+		httpapi.WriteHTTPError(w, err)
+		return
+	}
+	if err := selection.validate(); err != nil {
+		httpapi.WriteHTTPError(w, err)
+		return
+	}
+
+	var result bulkDeleteResult
+	for _, bookID := range selection.BookIDs {
+		err := s.deleteBookByID(ctx, userID, bookID, true)
+		var accessErr *httpapi.HTTPError
+		switch {
+		case err == nil:
+			result.Deleted++
+		case errors.As(err, &accessErr) && (accessErr.Status == http.StatusNotFound || accessErr.Status == http.StatusForbidden):
+			result.Skipped++
+		default:
+			s.logger.WarnContext(ctx, "bulk delete failed", "bookId", bookID, "error", err)
+			result.Failed++
+		}
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": result})
 }
