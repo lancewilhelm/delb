@@ -32,6 +32,7 @@ import {
 import { RouterLink, useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
 import BookBulkEditModal from '~/components/Books/BookBulkEditModal.vue';
+import BookExportModal from '~/components/Books/BookExportModal.vue';
 import BookMergeModal from '~/components/Books/BookMergeModal.vue';
 import BooksInfiniteGrid from '~/components/Books/BooksInfiniteGrid.vue';
 import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
@@ -238,7 +239,8 @@ const canMergeSelection = computed(
       selectionStore.selectedBookIds.size >= 2),
 );
 
-const catalogAction = ref<'edit' | 'merge' | 'delete' | null>(null);
+type CatalogAction = 'edit' | 'merge' | 'delete' | 'export';
+const catalogAction = ref<CatalogAction | null>(null);
 const actionsTrigger = ref<HTMLButtonElement | null>(null);
 const catalogBookIds = ref<string[]>([]);
 const resolvingCatalogSelection = ref(false);
@@ -248,8 +250,12 @@ const catalogError = ref('');
 const queueingConversion = ref(false);
 const deleteError = ref('');
 
-async function openCatalogAction(action: 'edit' | 'merge' | 'delete') {
-  if (!canEditCatalog.value || resolvingCatalogSelection.value) return;
+async function openCatalogAction(action: CatalogAction) {
+  if (
+    resolvingCatalogSelection.value ||
+    (action !== 'export' && !canEditCatalog.value)
+  )
+    return;
   closeActionsDropdown();
   actionsTrigger.value?.focus();
   catalogNotice.value = '';
@@ -768,6 +774,15 @@ onMounted(() => {
                     >
                       <span class="truncate text-sm">Set status</span>
                     </button>
+                    <button
+                      class="ui-menu-item"
+                      role="menuitem"
+                      type="button"
+                      :disabled="resolvingCatalogSelection"
+                      @click="openCatalogAction('export')"
+                    >
+                      <span class="truncate text-sm">Export…</span>
+                    </button>
                     <template v-if="canEditCatalog">
                       <button
                         class="ui-menu-item"
@@ -1236,6 +1251,11 @@ onMounted(() => {
         >
           {{ catalogError }}
         </p>
+        <BookExportModal
+          v-if="catalogAction === 'export'"
+          :book-ids="catalogBookIds"
+          @close="closeCatalogAction"
+        />
         <BookMergeModal
           :open="catalogAction === 'merge'"
           :book-ids="catalogBookIds"

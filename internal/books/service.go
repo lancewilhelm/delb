@@ -137,6 +137,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	s.registerShareLinkRoutes(mux, reqSess)
 
 	// Bulk operations
+	mux.HandleFunc("POST /api/books/export", reqSess(s.handleExportBooks))
 	mux.HandleFunc("POST /api/books/convert-epub", reqSess(s.handleBulkConvertEPUB))
 	mux.HandleFunc("POST /api/books/bulk/copies", reqSess(s.handleBulkCopies))
 	mux.HandleFunc("POST /api/books/bulk/status", reqSess(s.handleBulkStatus))
