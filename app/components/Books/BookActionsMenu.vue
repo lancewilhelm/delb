@@ -69,6 +69,7 @@ const { canEditCatalog } = useAuth();
 const shareCard = useShareCardStore();
 const userSettingsStore = useUserSettingsStore();
 
+const backdropRef = ref<HTMLElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
 const isOpen = ref(false);
 const pointerOrigin = ref({ x: 0, y: 0 });
@@ -224,7 +225,7 @@ function closeMenu(restoreFocus = false) {
 
 useDismissibleLayer({
   open: isOpen,
-  containers: [panelRef],
+  containers: [panelRef, backdropRef],
   closeOnScroll: true,
   closeOnResize: true,
   onDismiss: (reason) => closeMenu(reason === 'escape'),
@@ -322,6 +323,16 @@ defineExpose({ openAt });
 
 <template>
   <Teleport to="body">
+    <div
+      v-if="isOpen"
+      ref="backdropRef"
+      class="fixed inset-0 z-89"
+      aria-hidden="true"
+      @pointerdown.stop
+      @pointerup.stop
+      @click.stop.prevent="closeMenu(false)"
+      @contextmenu.stop.prevent="closeMenu(false)"
+    />
     <div
       v-if="isOpen"
       ref="panelRef"
