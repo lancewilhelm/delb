@@ -130,7 +130,8 @@ func existsDir(absPath string) bool {
 
 // POST /api/settings/admin/health
 func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdminOrOwner(w, r); !ok {
+	swu, ok := s.requireAdminOrOwner(w, r)
+	if !ok {
 		return
 	}
 
@@ -268,6 +269,13 @@ func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, check)
 	}
+
+	conversionCheck, err := s.checkConversionCandidates(ctx, swu.User.ID, sampleLimit)
+	if err != nil {
+		s.writeErr(w, "POST /api/settings/admin/health conversion candidates failed", err)
+		return
+	}
+	results = append(results, conversionCheck)
 
 	if mode == "deep" {
 		deepChecks, err := s.runDeepHealthChecks(ctx, sampleLimit, maxFilesToStat, maxDirsToStat, maxBooksForFuzzy, maxFuzzyComparisons)

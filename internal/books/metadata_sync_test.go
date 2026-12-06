@@ -13,6 +13,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/storage"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 func buildMinimalTestEPUB(t *testing.T, title, author string, signed bool) []byte {
@@ -216,7 +217,7 @@ func TestMetadataSyncDistinguishesFormatsAndNoFiles(t *testing.T) {
 
 	// 2. Unsupported formats only (MOBI + PDF)
 	unsupportedID := owner.book("Legacy Formats")
-	mobiBytes := buildTestMOBI6(t, "Legacy Formats", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
+	mobiBytes := testfixture.BuildMOBI6("Legacy Formats", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
 	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n")
 	owner.attachFile(unsupportedID, "book.mobi", mobiBytes)
 	owner.attachFile(unsupportedID, "book.pdf", pdfBytes)
