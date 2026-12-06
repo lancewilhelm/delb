@@ -96,6 +96,9 @@ The softened Library art behind books in progress on the wide Reading view. The 
 **Hide from dashboard**:
 A reader's personal choice to omit a book from dashboard artwork and lists while keeping it in dashboard totals and in Books.
 
+**OPDS**:
+Open Publication Distribution System, a catalog format that e-reader apps use to browse and download ebooks. Delb serves an OPDS 1.2 catalog for each account through its [e-reader connections](docs/using/connect-an-ereader.md).
+
 **Kindle view**:
 The simpler, server-rendered version of Delb for the E Ink browser on Kindle e-readers, at `/kindle`. Kindle e-readers open it by default until the reader chooses the full app.
 

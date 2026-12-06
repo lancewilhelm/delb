@@ -26,7 +26,7 @@ func (s *Service) PublicOrigin(r *http.Request) string {
 	if origin := normalizeOrigin(s.baseURL); origin != "" {
 		return origin
 	}
-	return requestOrigin(r)
+	return RequestOrigin(r)
 }
 
 // ValidateCSRF mirrors Better Auth's originCheckMiddleware + formCsrfMiddleware:
@@ -70,7 +70,7 @@ func ValidateCSRF(r *http.Request, baseURL string, trustedOrigins []string) *API
 		originHeader = referer
 	}
 	if origin == "null" && secFetchSite == "same-origin" {
-		if reqOrigin := requestOrigin(r); reqOrigin != "" {
+		if reqOrigin := RequestOrigin(r); reqOrigin != "" {
 			originHeader = reqOrigin
 		}
 	}
@@ -112,7 +112,7 @@ func collectTrustedOrigins(r *http.Request, baseURL string, configured []string)
 		if o := normalizeOrigin(baseURL); o != "" {
 			out = append(out, o)
 		}
-	} else if reqO := requestOrigin(r); reqO != "" {
+	} else if reqO := RequestOrigin(r); reqO != "" {
 		out = append(out, reqO)
 	}
 	for _, entry := range configured {
@@ -124,7 +124,8 @@ func collectTrustedOrigins(r *http.Request, baseURL string, configured []string)
 	return out
 }
 
-func requestOrigin(r *http.Request) string {
+// RequestOrigin returns the origin of the current request, including forwarded headers.
+func RequestOrigin(r *http.Request) string {
 	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
 	if host == "" {
 		host = strings.TrimSpace(r.Host)

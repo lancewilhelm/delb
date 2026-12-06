@@ -37,7 +37,7 @@ type Service struct {
 	baseURL        string
 	trustedOrigins []string
 	logger         *slog.Logger
-	limiter        *rateLimiter
+	limiter        *RateLimiter
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -51,7 +51,7 @@ func NewService(opts ServiceOptions) *Service {
 		baseURL:        strings.TrimRight(opts.BaseURL, "/"),
 		trustedOrigins: opts.TrustedOrigins,
 		logger:         logger,
-		limiter:        newRateLimiter(opts.RateLimit),
+		limiter:        NewRateLimiter(opts.RateLimit),
 	}
 }
 
