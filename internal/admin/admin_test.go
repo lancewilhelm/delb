@@ -31,6 +31,7 @@ type testEnv struct {
 	tmpDir     string
 	libraryDir string
 	calibreDir string
+	booksSvc   *books.Service
 }
 
 func newAdminTestEnv(t *testing.T) *testEnv {
@@ -58,11 +59,12 @@ func newAdminTestEnv(t *testing.T) *testEnv {
 		Logger:      discard,
 	})
 	adminSvc := admin.NewService(admin.ServiceOptions{
-		DB:          opened.DB,
-		AuthService: authSvc,
-		LibraryDir:  libDir,
-		CalibreDir:  calDir,
-		Logger:      discard,
+		DB:           opened.DB,
+		AuthService:  authSvc,
+		BooksService: booksSvc,
+		LibraryDir:   libDir,
+		CalibreDir:   calDir,
+		Logger:       discard,
 	})
 	handler := httpapi.NewHandler(httpapi.RouterOptions{
 		DB:          opened.DB,
@@ -80,6 +82,7 @@ func newAdminTestEnv(t *testing.T) *testEnv {
 		tmpDir:     tmp,
 		libraryDir: libDir,
 		calibreDir: calDir,
+		booksSvc:   booksSvc,
 	}
 }
 
