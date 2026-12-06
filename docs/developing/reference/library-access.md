@@ -6,16 +6,16 @@ Delb has one shared library that the server owns. Server roles decide who can ch
 
 `users.role` holds one of four values.
 
-| Capability                                               | `owner` | `admin` | `editor` | `reader` |
-| -------------------------------------------------------- | ------- | ------- | -------- | -------- |
-| Read visible books and manage private reading data       | Yes     | Yes     | Yes      | Yes      |
-| Add books, edit metadata and tags, replace files, delete | Yes     | Yes     | Yes      | No       |
-| Rearrange the library bookshelf (without tag rules)      | Yes     | Yes     | Yes      | No       |
-| Create Goodreads, Calibre, or Dropbox catalog entries    | Yes     | Yes     | Yes¹     | No       |
-| Manage accounts, roles, tag rules, and server settings   | Yes     | Yes     | No       | No       |
-| Delete or merge tags and genres                          | Yes     | Yes     | No       | No       |
-| Subject to tag visibility rules                          | No      | No      | Yes      | Yes      |
-| Role can be changed, account can be deleted              | No      | Yes     | Yes      | Yes      |
+| Capability                                                      | `owner` | `admin` | `editor` | `reader` |
+| --------------------------------------------------------------- | ------- | ------- | -------- | -------- |
+| Read visible books and manage private reading data              | Yes     | Yes     | Yes      | Yes      |
+| Add books, edit metadata and tags, replace files, merge, delete | Yes     | Yes     | Yes      | No       |
+| Rearrange the library bookshelf (without tag rules)             | Yes     | Yes     | Yes      | No       |
+| Create Goodreads, Calibre, or Dropbox catalog entries           | Yes     | Yes     | Yes¹     | No       |
+| Manage accounts, roles, tag rules, and server settings          | Yes     | Yes     | No       | No       |
+| Delete or merge tags and genres                                 | Yes     | Yes     | No       | No       |
+| Subject to tag visibility rules                                 | No      | No      | Yes      | Yes      |
+| Role can be changed, account can be deleted                     | No      | Yes     | Yes      | Yes      |
 
 ¹ Calibre import runs from the Admin settings, so in practice an Admin starts it. The Dropbox importing user must be an Editor or Admin.
 
@@ -56,11 +56,18 @@ The shared Bookshelf view layout is stored in `bookshelf_layouts` with `scope_ki
 | `POST /api/auth/admin/set-role`                | Change a non-owner account's role                                 |
 | `GET /api/settings/admin/users/{id}/tag-rules` | An account's `allowTags` and `blockTags` (Admin only)             |
 | `PUT /api/settings/admin/users/{id}/tag-rules` | Replace an account's rules with `allowTagIds` and `blockTagIds`   |
+| `POST /api/books/merge`                        | Merge visible catalog entries into a primary book                 |
 | `GET /api/library/bookshelf`                   | The visible library bookshelf, its revision, token, and `canEdit` |
 | `PUT /api/library/bookshelf`                   | Save the library bookshelf (Editors and Admins without tag rules) |
 | `/api/bookshelf-pictures/library/main`         | Library bookshelf pictures                                        |
 
 `PUT .../tag-rules` returns 400 when a tag appears in both lists or does not exist, 403 for non-admins, 404 for an unknown account, and 409 for rules on an `owner` or `admin` account.
+
+## Book merges
+
+`POST /api/books/merge` takes a `primaryBookId` and a nonempty `secondaryBookIds` array. Delb checks the session, request origin, and edit access to every entry. It deduplicates secondary IDs and returns 400 for a self-merge.
+
+The response includes `primaryBookId`, `mergedBookIds`, `filesAdded`, and `readingRecordsMoved` in `data`. The reading record count includes rows moved for every reader and excludes temporary links. Existing temporary links follow the merged entry and still require visibility for the link creator. Delb queues metadata sync when the resulting book has an EPUB.
 
 ## Temporary links
 

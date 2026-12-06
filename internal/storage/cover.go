@@ -35,6 +35,8 @@ type coverUpdateJournal struct {
 type CoverUpdateFile struct {
 	TargetPath string
 	Data       []byte
+	// SourcePath stages a verified copy in place of Data for large stored assets.
+	SourcePath string
 }
 
 // CoverUpdateResult records any paths where rename fell back to verified copy.
@@ -401,7 +403,17 @@ func CommitCoverUpdate(ctx context.Context, opts CommitCoverUpdateOptions) (Cove
 		if err != nil {
 			return fail(err)
 		}
-		if err := WriteFileSyncExclusive(filepath.Join(prepDir, stagedName), file.Data); err != nil {
+		stagedPath := filepath.Join(prepDir, stagedName)
+		var stageErr error
+		if file.SourcePath != "" {
+			if !IsStrictlyInside(opts.AllowedRoot, file.SourcePath) {
+				return fail(fmt.Errorf("Path escapes the allowed root: %s", file.SourcePath))
+			}
+			stageErr = CopyVerifiedExclusive(file.SourcePath, stagedPath)
+		} else {
+			stageErr = WriteFileSyncExclusive(stagedPath, file.Data)
+		}
+		if err := stageErr; err != nil {
 			return fail(err)
 		}
 		preparedJournal.Entries = append(preparedJournal.Entries, coverJournalEntry{

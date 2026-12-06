@@ -14,10 +14,11 @@ import (
 )
 
 type deleteJournal struct {
-	Version int      `json:"version"`
-	ID      string   `json:"id"`
-	BookID  string   `json:"bookId"`
-	Sources []string `json:"sources"`
+	Version           int      `json:"version"`
+	ID                string   `json:"id"`
+	BookID            string   `json:"bookId"`
+	Sources           []string `json:"sources"`
+	PruneEmptyParents bool     `json:"pruneEmptyParents,omitempty"`
 }
 
 // DBDeleteDecision returns an OperationDecision backed by storage_operations for delete/replace ops.
@@ -97,6 +98,11 @@ func finishDeleteJournal(ctx context.Context, root, dir string, journal deleteJo
 				return err
 			}
 		}
+		if journal.PruneEmptyParents {
+			for _, source := range journal.Sources {
+				cleanupEmptyParents(filepath.Dir(source), root)
+			}
+		}
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return err
@@ -113,9 +119,35 @@ func DeleteStoredFiles(
 	decision OperationDecision,
 	commit func(operationID string) error,
 ) error {
-	absRoot, err := filepath.Abs(root)
+	pending, err := BeginStoredDelete(root, bookID, sources, false)
 	if err != nil {
 		return err
+	}
+	if err := commit(pending.ID()); err != nil {
+		return err
+	}
+	return pending.Finish(ctx, decision)
+}
+
+// StoredDelete holds verified backups until the caller's database transaction
+// records whether the delete committed.
+type StoredDelete struct {
+	root, dir string
+	journal   deleteJournal
+}
+
+func (d *StoredDelete) ID() string { return d.journal.ID }
+
+func (d *StoredDelete) Finish(ctx context.Context, decision OperationDecision) error {
+	return finishDeleteJournal(ctx, d.root, d.dir, d.journal, decision)
+}
+
+// BeginStoredDelete stages a delete while leaving the originals in place.
+// The caller must hold the book's storage lock through Finish.
+func BeginStoredDelete(root, bookID string, sources []string, pruneEmptyParents bool) (*StoredDelete, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
 	}
 	seen := make(map[string]struct{}, len(sources))
 	uniqueSources := make([]string, 0, len(sources))
@@ -128,32 +160,29 @@ func DeleteStoredFiles(
 	}
 
 	journal := deleteJournal{
-		Version: 1,
-		ID:      uuid.NewString(),
-		BookID:  bookID,
-		Sources: uniqueSources,
+		Version:           1,
+		ID:                uuid.NewString(),
+		BookID:            bookID,
+		Sources:           uniqueSources,
+		PruneEmptyParents: pruneEmptyParents,
 	}
 	if err := validateDeleteJournal(absRoot, journal); err != nil {
-		return err
+		return nil, err
 	}
 
 	dir := filepath.Join(absRoot, ".delb-delete-"+journal.ID)
 	preparing := filepath.Join(absRoot, ".delb-preparing-delete-"+journal.ID)
 	if err := publishStoredJournal(preparing, dir, journal); err != nil {
-		return err
+		return nil, err
 	}
 
 	for idx, src := range journal.Sources {
 		if err := CopyVerifiedExclusive(src, filepath.Join(dir, strconv.Itoa(idx))); err != nil {
-			return err
+			_ = os.RemoveAll(dir)
+			return nil, err
 		}
 	}
-
-	if err := commit(journal.ID); err != nil {
-		return err
-	}
-
-	return finishDeleteJournal(ctx, absRoot, dir, journal, decision)
+	return &StoredDelete{root: absRoot, dir: dir, journal: journal}, nil
 }
 
 // RecoverStoredDeletes mirrors server/utils/books/storage/delete-operation.ts recoverStoredDeletes.
