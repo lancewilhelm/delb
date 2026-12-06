@@ -131,6 +131,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/books/{id}/files", reqSess(s.handleListBookFiles))
 	mux.HandleFunc("GET /api/books/{id}/file-tasks", reqSess(s.handleListBookFileTasks))
 	mux.HandleFunc("POST /api/books/{id}/conversions", reqSess(s.handleCreateConversion))
+	mux.HandleFunc("GET /api/books/{id}/metadata-sync", reqSess(s.handleGetBookMetadataSync))
+	mux.HandleFunc("POST /api/books/{id}/metadata-sync", reqSess(s.handlePostBookMetadataSync))
 	s.registerShareLinkRoutes(mux, reqSess)
 
 	// Bulk operations

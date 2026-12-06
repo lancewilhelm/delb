@@ -211,11 +211,12 @@ func main() {
 	})
 
 	adminSvc := admin.NewService(admin.ServiceOptions{
-		DB:          opened.DB,
-		AuthService: authSvc,
-		LibraryDir:  cfg.LibraryDir,
-		LogManager:  logMgr,
-		Logger:      rootLogger.With("component", "admin"),
+		DB:           opened.DB,
+		AuthService:  authSvc,
+		BooksService: booksSvc,
+		LibraryDir:   cfg.LibraryDir,
+		LogManager:   logMgr,
+		Logger:       rootLogger.With("component", "admin"),
 	})
 
 	mcpSvc := mcp.NewService(mcp.ServiceOptions{
