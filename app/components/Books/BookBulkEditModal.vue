@@ -30,7 +30,7 @@ const emit = defineEmits<{
 const titleId = useId();
 const submitting = ref(false);
 const error = ref('');
-const syncEpubMetadata = ref(true);
+const syncFileMetadata = ref(true);
 
 function listField(label: string, endpoint: string) {
   const initial: {
@@ -125,7 +125,7 @@ async function submit() {
             name: normalizeName(publisher.value),
           },
           language: { mode: language.mode, value: language.value.trim() },
-          syncEpubMetadata: syncEpubMetadata.value,
+          syncEpubMetadata: syncFileMetadata.value,
         },
       },
     );
@@ -273,8 +273,8 @@ async function submit() {
 
           <div class="py-3">
             <UiCheckbox
-              v-model="syncEpubMetadata"
-              label="Sync updated metadata to EPUB files in the background"
+              v-model="syncFileMetadata"
+              label="Sync updated metadata to book files in the background"
             />
           </div>
         </fieldset>

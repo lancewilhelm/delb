@@ -7,7 +7,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 func makeAdminTestEPUB(t *testing.T, title, author string) []byte {
@@ -46,7 +49,7 @@ func makeAdminTestEPUB(t *testing.T, title, author string) []byte {
 	return buf.Bytes()
 }
 
-func attachEPUBFileOnDisk(t *testing.T, env *testEnv, fileID, bookID, relPath string, data []byte) {
+func attachMetadataFileOnDisk(t *testing.T, env *testEnv, fileID, bookID, relPath string, data []byte) {
 	t.Helper()
 	abs := filepath.Join(env.libraryDir, filepath.FromSlash(relPath))
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
@@ -57,13 +60,13 @@ func attachEPUBFileOnDisk(t *testing.T, env *testEnv, fileID, bookID, relPath st
 	}
 	if _, err := env.db.Exec(`
 		INSERT INTO book_files (id, book_id, format, relative_path, created_at)
-		VALUES (?, ?, 'epub', ?, 100)
-	`, fileID, bookID, "library/"+relPath); err != nil {
+		VALUES (?, ?, ?, ?, 100)
+	`, fileID, bookID, strings.TrimPrefix(filepath.Ext(relPath), "."), "library/"+relPath); err != nil {
 		t.Fatalf("insert book_files: %v", err)
 	}
 }
 
-func TestAdminHealthDeepEPUBSyncAndBulkBackfill(t *testing.T) {
+func TestAdminHealthDeepFileMetadataSyncAndBulkBackfill(t *testing.T) {
 	env := newAdminTestEnv(t)
 	owner := env.signUp("Owner", "owner-sync@example.invalid")
 	member := env.signUp("Member", "member-sync@example.invalid")
@@ -82,7 +85,7 @@ func TestAdminHealthDeepEPUBSyncAndBulkBackfill(t *testing.T) {
 		"authors": []string{"Author One"},
 	})
 	b1ID := b1Resp["data"].(map[string]any)["book"].(map[string]any)["id"].(string)
-	attachEPUBFileOnDisk(t, env, "f-sync-1", b1ID, "book1/in-sync.epub", makeAdminTestEPUB(t, "In Sync Book", "Author One"))
+	attachMetadataFileOnDisk(t, env, "f-sync-1", b1ID, "book1/in-sync.epub", makeAdminTestEPUB(t, "In Sync Book", "Author One"))
 
 	// Book 2: out of sync (stale title + author inside EPUB)
 	_, b2Resp := env.doJSON(&owner, http.MethodPost, "/api/books", map[string]any{
@@ -90,7 +93,7 @@ func TestAdminHealthDeepEPUBSyncAndBulkBackfill(t *testing.T) {
 		"authors": []string{"Author Two"},
 	})
 	b2ID := b2Resp["data"].(map[string]any)["book"].(map[string]any)["id"].(string)
-	attachEPUBFileOnDisk(t, env, "f-sync-2", b2ID, "book2/stale.epub", makeAdminTestEPUB(t, "Stale Title", "Old Author"))
+	attachMetadataFileOnDisk(t, env, "f-sync-2", b2ID, "book2/stale.epub", makeAdminTestEPUB(t, "Stale Title", "Old Author"))
 
 	// Book 3: out of sync as well (used to test optional bookIds filtering first)
 	_, b3Resp := env.doJSON(&owner, http.MethodPost, "/api/books", map[string]any{
@@ -98,7 +101,7 @@ func TestAdminHealthDeepEPUBSyncAndBulkBackfill(t *testing.T) {
 		"authors": []string{"Author Three"},
 	})
 	b3ID := b3Resp["data"].(map[string]any)["book"].(map[string]any)["id"].(string)
-	attachEPUBFileOnDisk(t, env, "f-sync-3", b3ID, "book3/stale.epub", makeAdminTestEPUB(t, "Old Three", "Author Three"))
+	attachMetadataFileOnDisk(t, env, "f-sync-3", b3ID, "book3/stale.pdf", testfixture.ClassicPDF("/Title (Old Three) /Author (Author Three)", "", ""))
 
 	// Deep health check should report 2 out-of-sync books with sample fields.
 	status, deepResp := env.doJSON(&owner, http.MethodPost, "/api/settings/admin/health", map[string]any{"mode": "deep"})

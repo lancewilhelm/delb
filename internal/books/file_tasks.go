@@ -15,6 +15,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/mobi"
+	"github.com/lancewilhelm/delb/internal/pdf"
 	"github.com/lancewilhelm/delb/internal/storage"
 )
 
@@ -240,6 +241,14 @@ func (s *Service) failFileTask(ctx context.Context, taskID, errMsg string) {
 	}
 }
 
+func pdfMetadataTaskError(err error) error {
+	var userErr *userFacingTaskError
+	if errors.As(err, &userErr) || errors.Is(err, pdf.ErrEncrypted) || errors.Is(err, pdf.ErrSigned) {
+		return err
+	}
+	return &userFacingTaskError{message: "This PDF could not be updated because it is invalid, damaged, or uses an unsupported structure."}
+}
+
 func classifyFileTaskError(ctx context.Context, kind string, err error) string {
 	var userErr *userFacingTaskError
 	if errors.As(err, &userErr) && strings.TrimSpace(userErr.message) != "" {
@@ -247,6 +256,9 @@ func classifyFileTaskError(ctx context.Context, kind string, err error) string {
 	}
 	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 		return interruptedFileTaskError
+	}
+	if errors.Is(err, pdf.ErrEncrypted) || errors.Is(err, pdf.ErrSigned) {
+		return err.Error()
 	}
 	var epubErr *epub.Error
 	if errors.As(err, &epubErr) {
@@ -277,7 +289,7 @@ func classifyFileTaskError(ctx context.Context, kind string, err error) string {
 		}
 	}
 	if kind == FileTaskKindSyncMetadata {
-		return "EPUB metadata update failed."
+		return "Book file metadata update failed."
 	}
 	return "EPUB conversion failed."
 }

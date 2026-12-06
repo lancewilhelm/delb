@@ -17,6 +17,7 @@ import (
 
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/storage"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 func makeTestPNGBytes(t *testing.T) []byte {
@@ -171,6 +172,13 @@ func TestReadUploadContentsDispatch(t *testing.T) {
 		}
 	}
 
+	pdf, err := books.ReadUploadContents("pdf", testfixture.ClassicPDF(
+		"/Title (File title) /Author (File author) /Subject (Overview) /Keywords (sample; PDF)", "", "",
+	), "Fallback", true)
+	if err != nil || pdf.Metadata.Title != "File title" || pdf.Metadata.Author != "File author" ||
+		pdf.Metadata.Description != "Overview" || !slices.Equal(pdf.Metadata.Subjects, []string{"sample", "PDF"}) {
+		t.Fatalf("unexpected embedded PDF metadata: %+v, %v", pdf, err)
+	}
 	pdfFallback, err := books.ReadUploadContents("pdf", []byte("%PDF-1.7"), "Manual", true)
 	if err != nil {
 		t.Fatalf("ReadUploadContents(pdf): %v", err)

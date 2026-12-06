@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"testing"
@@ -12,7 +13,9 @@ import (
 
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/epub"
+	"github.com/lancewilhelm/delb/internal/pdf"
 	"github.com/lancewilhelm/delb/internal/storage"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 func buildMinimalTestEPUB(t *testing.T, title, author string, signed bool) []byte {
@@ -214,19 +217,18 @@ func TestMetadataSyncDistinguishesFormatsAndNoFiles(t *testing.T) {
 		t.Fatalf("no files overallStatus = %q, want no_files", noFilesStatus.OverallStatus)
 	}
 
-	// 2. Unsupported formats only (MOBI + PDF)
+	// 2. Unsupported format (MOBI)
 	unsupportedID := owner.book("Legacy Formats")
 	mobiBytes := buildTestMOBI6(t, "Legacy Formats", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
-	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n")
+	pdfBytes := testfixture.ClassicPDF("/Title (Stale PDF Title)", "", "")
 	owner.attachFile(unsupportedID, "book.mobi", mobiBytes)
-	owner.attachFile(unsupportedID, "book.pdf", pdfBytes)
 
 	unsupportedStatus := getMetadataSyncStatus(t, owner, unsupportedID)
 	if unsupportedStatus.OverallStatus != books.MetadataSyncStatusUnsupportedOnly {
 		t.Fatalf("unsupported overallStatus = %q, want unsupported_only", unsupportedStatus.OverallStatus)
 	}
-	if len(unsupportedStatus.Files) != 2 {
-		t.Fatalf("expected 2 unsupported files, got %+v", unsupportedStatus.Files)
+	if len(unsupportedStatus.Files) != 1 {
+		t.Fatalf("expected 1 unsupported file, got %+v", unsupportedStatus.Files)
 	}
 	for _, f := range unsupportedStatus.Files {
 		if f.Status != books.FileMetadataStatusUnsupportedFormat {
@@ -234,7 +236,7 @@ func TestMetadataSyncDistinguishesFormatsAndNoFiles(t *testing.T) {
 		}
 	}
 
-	// 3. Mixed: out-of-sync EPUB + unsupported PDF
+	// 3. Mixed: out-of-sync EPUB + PDF
 	mixedID := owner.book("Catalog Title")
 	owner.attachFile(mixedID, "book.epub", buildMinimalTestEPUB(t, "Stale EPUB Title", "Test Author", false))
 	owner.attachFile(mixedID, "book.pdf", pdfBytes)
@@ -254,8 +256,114 @@ func TestMetadataSyncDistinguishesFormatsAndNoFiles(t *testing.T) {
 	if epubFile == nil || epubFile.Status != books.FileMetadataStatusOutOfSync || len(epubFile.Diffs) == 0 || epubFile.Diffs[0].Field != "title" {
 		t.Fatalf("unexpected epub file status: %+v", epubFile)
 	}
-	if pdfFile == nil || pdfFile.Status != books.FileMetadataStatusUnsupportedFormat {
+	if pdfFile == nil || pdfFile.Status != books.FileMetadataStatusOutOfSync || len(pdfFile.Diffs) == 0 || pdfFile.Diffs[0].Embedded != "Stale PDF Title" {
 		t.Fatalf("unexpected pdf file status: %+v", pdfFile)
+	}
+}
+
+func TestPDFMetadataSyncPreservesFileAndReaderIdentity(t *testing.T) {
+	owner := newReadingEnv(t)
+	reader := owner.newReader("PDF Reader", "pdf-position@example.invalid")
+	bookID := owner.book("Current PDF Title")
+	original := testfixture.ClassicPDF("/Title (Original title)", "", "")
+	owner.attachFile(bookID, "original.pdf", original)
+	owner.attachFile(bookID, "companion.epub", buildMinimalTestEPUB(t, "Old EPUB Title", "Test Author", false))
+
+	var pdfFile testBookFile
+	for _, file := range owner.listBookFiles(bookID) {
+		if file.Format == "pdf" {
+			pdfFile = file
+		}
+	}
+	ownerPosition := fmt.Sprintf("pdf:%s:1", pdfFile.ID)
+	readerPosition := fmt.Sprintf("pdf:%s:2", pdfFile.ID)
+	owner.setReadingPosition(bookID, ownerPosition, 25)
+	reader.setReadingPosition(bookID, readerPosition, 50)
+
+	resp, raw := owner.requestJSON(http.MethodPut, "/api/books/"+bookID, map[string]any{"title": "Updated PDF Title"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("catalog save = %d (%s)", resp.StatusCode, raw)
+	}
+	// Catalog renames may move the file. The background task must leave the
+	// resulting path and the reading position's file ID alone.
+	pending := getMetadataSyncStatus(t, owner, bookID)
+	for _, file := range pending.Files {
+		if file.Format == "pdf" {
+			if file.FileID != pdfFile.ID {
+				t.Fatalf("catalog rename changed file ID: %+v", file)
+			}
+			pdfFile.RelativePath = file.RelativePath
+		}
+	}
+	if err := owner.booksSvc.ProcessPendingFileTasks(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status := getMetadataSyncStatus(t, owner, bookID)
+	if status.OverallStatus != books.MetadataSyncStatusInSync || len(status.Files) != 2 {
+		t.Fatalf("metadata status = %+v", status)
+	}
+	for _, file := range status.Files {
+		if file.Format == "pdf" && (file.FileID != pdfFile.ID || file.RelativePath != pdfFile.RelativePath) {
+			t.Fatalf("metadata sync changed file identity: %+v", file)
+		}
+	}
+	path, err := storage.ResolveUnderLibrary(owner.lib, pdfFile.RelativePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(updated, original) || len(updated) <= len(original) {
+		t.Fatalf("metadata sync did not append to the original PDF: %v", err)
+	}
+	for _, check := range []struct {
+		user *readingEnv
+		want string
+	}{{owner, ownerPosition}, {reader, readerPosition}} {
+		if pos := check.user.getReadingPosition(bookID); pos == nil || *pos != check.want {
+			t.Fatalf("reading position changed: %v, want %q", pos, check.want)
+		}
+	}
+}
+
+func TestFailedPDFMetadataSyncPreservesCatalogAndOtherFiles(t *testing.T) {
+	owner := newReadingEnv(t)
+	bookID := owner.book("Protected PDF")
+	pdfBytes := testfixture.ClassicPDF("/Title (Protected PDF)", "", "/Encrypt 6 0 R", "<< /Filter /Standard >>")
+	owner.attachFile(bookID, "protected.pdf", pdfBytes)
+	owner.attachFile(bookID, "companion.epub", buildMinimalTestEPUB(t, "Stale EPUB Title", "Test Author", false))
+
+	resp, raw := owner.requestJSON(http.MethodPut, "/api/books/"+bookID, map[string]any{"title": "Catalog title saved"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("catalog save = %d (%s)", resp.StatusCode, raw)
+	}
+	if err := owner.booksSvc.ProcessPendingFileTasks(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status := getMetadataSyncStatus(t, owner, bookID)
+	if status.OverallStatus != books.MetadataSyncStatusFailed || status.LatestTask.Error == nil ||
+		*status.LatestTask.Error != pdf.ErrEncrypted.Error() {
+		t.Fatalf("expected retryable protected PDF error, got %+v", status)
+	}
+	for _, file := range status.Files {
+		switch file.Format {
+		case "epub":
+			if file.Status != books.FileMetadataStatusInSync {
+				t.Fatalf("PDF failure prevented EPUB sync: %+v", file)
+			}
+		case "pdf":
+			path, err := storage.ResolveUnderLibrary(owner.lib, file.RelativePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, pdfBytes) {
+				t.Fatalf("protected PDF bytes changed: %v", err)
+			}
+		}
+	}
+	catalog, err := owner.booksSvc.LoadBookCatalogMetadata(context.Background(), bookID)
+	if err != nil || catalog.Title != "Catalog title saved" {
+		t.Fatalf("catalog title = %q, err = %v", catalog.Title, err)
 	}
 }
 

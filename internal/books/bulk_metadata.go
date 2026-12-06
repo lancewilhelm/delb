@@ -34,7 +34,7 @@ type bulkMetadataRequest struct {
 	Series           bulkValueChange `json:"series"`
 	Publisher        bulkValueChange `json:"publisher"`
 	Language         bulkValueChange `json:"language"`
-	SyncEPUBMetadata *bool           `json:"syncEpubMetadata"`
+	SyncFileMetadata *bool           `json:"syncEpubMetadata"`
 }
 
 type bulkMetadataResult struct {
@@ -130,7 +130,7 @@ func (s *Service) handleBulkMetadata(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "bulk metadata update failed", err)
 		return
 	}
-	if body.SyncEPUBMetadata == nil || *body.SyncEPUBMetadata {
+	if body.SyncFileMetadata == nil || *body.SyncFileMetadata {
 		for _, id := range updatedIDs {
 			_, queued, err := s.EnqueueMetadataSync(ctx, id, userID)
 			if err != nil {

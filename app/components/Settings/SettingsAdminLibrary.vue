@@ -196,7 +196,7 @@ const metadataSyncBusy = ref(false);
 const metadataSyncMessage = ref<string | null>(null);
 const metadataSyncError = ref<string | null>(null);
 
-function epubOutOfSyncCount(check: HealthCheckResult): number {
+function metadataOutOfSyncCount(check: HealthCheckResult): number {
   if (check.id !== 'epub.metadata-out-of-sync') return 0;
   const raw = check.meta?.outOfSync;
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
@@ -264,7 +264,7 @@ async function runBulkMetadataSync() {
 
     const result = readOperationResponse(
       res,
-      'Failed to queue EPUB metadata sync',
+      'Failed to queue file metadata sync',
     );
     if ('error' in result) {
       metadataSyncError.value = result.error;
@@ -275,11 +275,11 @@ async function runBulkMetadataSync() {
     if (queued === 0) {
       metadataSyncMessage.value =
         unreadable > 0
-          ? `No syncable EPUBs were queued (${unreadable} unreadable).`
-          : 'All scanned EPUB files are already in sync.';
+          ? `No book files were queued (${unreadable} unreadable).`
+          : 'All scanned book files are already in sync.';
     } else {
       const noun = queued === 1 ? 'book' : 'books';
-      metadataSyncMessage.value = `Queued ${queued} ${noun} for background EPUB metadata sync.`;
+      metadataSyncMessage.value = `Queued ${queued} ${noun} for background file metadata sync.`;
     }
   } catch (err) {
     metadataSyncError.value = operationErrorMessage(err);
@@ -446,7 +446,7 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
               <div
                 v-if="
                   r.id === 'epub.metadata-out-of-sync' &&
-                  epubOutOfSyncCount(r) > 0
+                  metadataOutOfSyncCount(r) > 0
                 "
                 class="mt-3 flex flex-wrap items-center gap-3"
               >
@@ -459,7 +459,7 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
                   {{
                     metadataSyncBusy
                       ? 'Queueing sync…'
-                      : 'Sync out-of-sync EPUBs'
+                      : 'Sync out-of-sync book files'
                   }}
                 </button>
                 <span

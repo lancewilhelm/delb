@@ -62,18 +62,11 @@ const books = (await (await request('/api/books', owner)).json()).data.books;
 const book = books.find((book) => book.title === 'Simple PDF');
 assert.ok(book, JSON.stringify(books));
 const id = book.id;
-const tag = await tagBook(owner, id, 'Restricted PDF');
-await setTagRules(owner, viewer, { blockTagIds: [tag.id] });
 const files = (await (await request(`/api/books/${id}/files`, owner)).json())
   .data.files;
 assert.equal(files[0].format, 'pdf');
 const download = `/api/books/${id}/download?format=pdf&fileId=${files[0].id}`;
 assert.equal((await request(download)).status, 401);
-assert.equal((await request(download, viewer)).status, 404);
-assert.equal(
-  (await request(`/api/books/${id}/reading-position`, viewer)).status,
-  404,
-);
 assert.equal(
   (await request(`/api/books/${id}/download?format=epub`, owner)).status,
   404,
@@ -89,6 +82,35 @@ assert.equal(downloaded.headers.get('content-type'), 'application/pdf');
 assert.equal(downloaded.headers.get('cache-control'), 'private, no-store');
 assert.match(downloaded.headers.get('content-disposition'), /attachment/);
 assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), bytes);
+
+const tag = await tagBook(owner, id, 'Restricted PDF');
+await setTagRules(owner, viewer, { blockTagIds: [tag.id] });
+assert.equal((await request(download, viewer)).status, 404);
+assert.equal(
+  (await request(`/api/books/${id}/reading-position`, viewer)).status,
+  404,
+);
+
+let syncStatus;
+for (let attempt = 0; attempt < 100; attempt++) {
+  syncStatus = (
+    await (await request(`/api/books/${id}/metadata-sync`, owner)).json()
+  ).data;
+  if (
+    syncStatus.latestTask?.status === 'succeeded' ||
+    syncStatus.latestTask?.status === 'failed'
+  )
+    break;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+assert.equal(syncStatus.overallStatus, 'in_sync', JSON.stringify(syncStatus));
+assert.equal(syncStatus.files[0].fileId, files[0].id);
+assert.deepEqual(syncStatus.files[0].diffs, []);
+const editedDownload = await request(download, owner);
+assert.equal(editedDownload.status, 200);
+const withMetadata = Buffer.from(await editedDownload.arrayBuffer());
+assert.ok(withMetadata.length > bytes.length);
+assert.deepEqual(withMetadata.subarray(0, bytes.length), bytes);
 
 await setTagRules(owner, viewer);
 assert.equal((await request(download, viewer)).status, 200);
@@ -152,5 +174,5 @@ assert.equal(
   404,
 );
 console.log(
-  'PASS PDF upload/download bytes, MIME, auth, visibility, file selection, private ordered positions, opt-in progress sync, and revoked access',
+  'PASS PDF upload/download bytes, incremental catalog metadata sync, MIME, auth, visibility, file selection, private ordered positions, opt-in progress sync, and revoked access',
 );

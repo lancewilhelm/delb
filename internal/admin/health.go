@@ -820,9 +820,9 @@ func (s *Service) runDeepHealthChecks(
 		out = append(out, check)
 	}
 
-	// 8) EPUB files out of sync with catalog metadata
+	// 8) Book files out of sync with catalog metadata
 	if s.books != nil {
-		check, err := s.checkEPUBMetadataSync(ctx, sampleLimit, maxFilesToStat)
+		check, err := s.checkBookFileMetadataSync(ctx, sampleLimit, maxFilesToStat)
 		if err != nil {
 			return nil, err
 		}
@@ -832,18 +832,18 @@ func (s *Service) runDeepHealthChecks(
 	return out, nil
 }
 
-func (s *Service) checkEPUBMetadataSync(ctx context.Context, sampleLimit, maxBooksToScan int) (healthCheckResult, error) {
-	type epubBookRow struct {
+func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, maxBooksToScan int) (healthCheckResult, error) {
+	type bookRow struct {
 		id    string
 		title string
 	}
-	var epubBooks []epubBookRow
+	var booksToScan []bookRow
 	if maxBooksToScan > 0 {
 		rows, err := s.db.QueryContext(ctx, `
 			SELECT DISTINCT b.id, b.title
 			FROM books b
 			INNER JOIN book_files bf ON bf.book_id = b.id
-			WHERE lower(bf.format) = 'epub'
+			WHERE lower(trim(bf.format)) IN `+books.MetadataSyncFormatsSQL+`
 			ORDER BY b.id ASC
 			LIMIT ?
 		`, maxBooksToScan)
@@ -851,12 +851,12 @@ func (s *Service) checkEPUBMetadataSync(ctx context.Context, sampleLimit, maxBoo
 			return healthCheckResult{}, err
 		}
 		for rows.Next() {
-			var r epubBookRow
+			var r bookRow
 			if err := rows.Scan(&r.id, &r.title); err != nil {
 				_ = rows.Close()
 				return healthCheckResult{}, err
 			}
-			epubBooks = append(epubBooks, r)
+			booksToScan = append(booksToScan, r)
 		}
 		if err := rows.Close(); err != nil {
 			return healthCheckResult{}, err
@@ -871,7 +871,7 @@ func (s *Service) checkEPUBMetadataSync(ctx context.Context, sampleLimit, maxBoo
 	unreadable := 0
 	sample := make([]map[string]any, 0)
 
-	for _, b := range epubBooks {
+	for _, b := range booksToScan {
 		status, err := s.books.InspectBookMetadataSync(ctx, b.id)
 		if err != nil {
 			var httpErr *httpapi.HTTPError
@@ -888,7 +888,7 @@ func (s *Service) checkEPUBMetadataSync(ctx context.Context, sampleLimit, maxBoo
 		hasUnreadable := false
 
 		for _, f := range status.Files {
-			if !strings.EqualFold(strings.TrimSpace(f.Format), "epub") {
+			if f.Status == books.FileMetadataStatusUnsupportedFormat {
 				continue
 			}
 			switch f.Status {
@@ -930,9 +930,9 @@ func (s *Service) checkEPUBMetadataSync(ctx context.Context, sampleLimit, maxBoo
 
 	check := healthCheckResult{
 		ID:      "epub.metadata-out-of-sync",
-		Name:    "EPUB files out of sync with catalog metadata",
+		Name:    "Book files out of sync with catalog metadata",
 		Status:  healthOK,
-		Message: "All checked EPUB files match catalog metadata",
+		Message: "All checked book files match catalog metadata",
 		Meta: map[string]any{
 			"scanned":    scanned,
 			"outOfSync":  outOfSync,
@@ -944,13 +944,13 @@ func (s *Service) checkEPUBMetadataSync(ctx context.Context, sampleLimit, maxBoo
 		check.Status = healthWarn
 		switch {
 		case outOfSync > 0 && unreadable > 0:
-			check.Message = fmt.Sprintf("%d book(s) have EPUB metadata out of sync with the catalog and %d have unreadable EPUB files", outOfSync, unreadable)
+			check.Message = fmt.Sprintf("%d book(s) have file metadata out of sync with the catalog and %d have unreadable book files", outOfSync, unreadable)
 		case outOfSync > 0:
-			check.Message = fmt.Sprintf("%d book(s) have EPUB metadata out of sync with the catalog", outOfSync)
+			check.Message = fmt.Sprintf("%d book(s) have file metadata out of sync with the catalog", outOfSync)
 		default:
-			check.Message = fmt.Sprintf("%d book(s) have unreadable EPUB files", unreadable)
+			check.Message = fmt.Sprintf("%d book(s) have unreadable book files", unreadable)
 		}
-		check.HowToFix = "Use Sync out-of-sync EPUBs to queue background metadata updates, or open an affected book, select Edit, and check Files and copies."
+		check.HowToFix = "Use Sync out-of-sync book files to queue background metadata updates, or open an affected book, select Edit, and check Files and copies."
 	}
 	return check, nil
 }
@@ -997,7 +997,7 @@ func (s *Service) handleAdminMetadataSync(w http.ResponseWriter, r *http.Request
 		rows, err := s.db.QueryContext(ctx, `
 			SELECT DISTINCT book_id
 			FROM book_files
-			WHERE lower(format) = 'epub'
+			WHERE lower(trim(format)) IN `+books.MetadataSyncFormatsSQL+`
 			ORDER BY book_id ASC
 		`)
 		if err != nil {
@@ -1040,14 +1040,14 @@ func (s *Service) handleAdminMetadataSync(w http.ResponseWriter, r *http.Request
 			return
 		}
 
-		hasEPUB := false
+		hasSupportedFile := false
 		hasOutOfSync := false
 		hasUnreadable := false
 		for _, f := range status.Files {
-			if !strings.EqualFold(strings.TrimSpace(f.Format), "epub") {
+			if f.Status == books.FileMetadataStatusUnsupportedFormat {
 				continue
 			}
-			hasEPUB = true
+			hasSupportedFile = true
 			switch f.Status {
 			case books.FileMetadataStatusOutOfSync:
 				hasOutOfSync = true
@@ -1055,7 +1055,7 @@ func (s *Service) handleAdminMetadataSync(w http.ResponseWriter, r *http.Request
 				hasUnreadable = true
 			}
 		}
-		if !hasEPUB {
+		if !hasSupportedFile {
 			continue
 		}
 		scanned++

@@ -300,7 +300,7 @@ test('book detail page falls back to standalone cover when book has no spineRevi
   }
 });
 
-test('book detail mounts EPUB metadata sync only while editing', async (t) => {
+test('book detail mounts file metadata sync only while editing', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {} }));
 
   const view = mountBookDetail({

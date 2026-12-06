@@ -291,7 +291,7 @@ function onBulkMetadataSaved(result: {
   }
   if (result.syncQueued) {
     messages.push(
-      `Queued EPUB metadata sync for ${bookCount(result.syncQueued)}.`,
+      `Queued file metadata sync for ${bookCount(result.syncQueued)}.`,
     );
   }
   finishCatalogAction(messages.join(' '));
