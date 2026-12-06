@@ -2477,42 +2477,48 @@ progress::-moz-progress-bar {
   align-items: center;
   gap: 7px;
   padding: 8px 14px;
-  min-height: 42px;
-  border-radius: 7px;
-  font-size: 0.92rem;
-  font-weight: 600;
+  min-height: 40px;
+  border-radius: var(--ui-radius-ctl);
+  font-size: 0.9rem;
+  font-weight: 550;
   line-height: 1.2;
+  transition:
+    background-color 120ms var(--ui-ease),
+    border-color 120ms var(--ui-ease),
+    color 120ms var(--ui-ease),
+    box-shadow 120ms var(--ui-ease);
 }
 .book-detail .bd-btn.small {
-  min-height: 36px;
+  min-height: 34px;
   padding: 5px 11px;
-  font-size: 0.86rem;
+  font-size: 0.84375rem;
 }
 .book-detail .bd-btn.primary {
-  background: var(--main-color);
-  color: var(--contrast-inverse-color);
+  background: var(--ui-main);
+  color: var(--ui-on-main);
+  border: 1px solid transparent;
+  box-shadow: var(--ui-lift), var(--ui-lip);
 }
 .book-detail .bd-btn.line {
-  border: 1px solid var(--bd-line);
+  background: var(--ui-sheet);
+  border: 1px solid var(--ui-edge);
+  color: var(--ui-text);
+  box-shadow: var(--ui-lift);
 }
 .book-detail .bd-btn.quiet {
-  color: var(--bd-sub);
+  color: var(--ui-muted);
 }
 .book-detail .bd-btn.primary:hover:not(:disabled),
 .book-detail .bd-btn.primary:active:not(:disabled) {
-  background: color-mix(
-    in oklab,
-    var(--main-color) 86%,
-    var(--contrast-text-color)
-  );
+  background: color-mix(in oklab, var(--ui-main) 88%, var(--ui-text));
 }
 .book-detail .bd-btn:not(.primary):hover:not(:disabled),
 .book-detail .bd-btn:not(.primary):active:not(:disabled) {
-  background: var(--bd-well);
-  color: var(--contrast-text-color);
+  background: var(--ui-well);
+  color: var(--ui-text);
 }
 .book-detail .bd-btn.line:hover:not(:disabled) {
-  border-color: var(--bd-sub);
+  border-color: var(--ui-edge-strong);
 }
 .book-detail .bd-btn:disabled,
 .book-detail .bd-chip:disabled,
@@ -2545,11 +2551,19 @@ progress::-moz-progress-bar {
 .book-detail .bd-input,
 .book-detail .bd-select {
   max-width: 100%;
-  border: 1px solid var(--bd-line);
-  border-radius: 7px;
-  padding: 7px 10px;
-  background: var(--bg-color);
-  color: var(--contrast-text-color);
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius-ctl);
+  padding: 7px 11px;
+  background: var(--ui-well);
+  color: var(--ui-text);
+  box-shadow: var(--ui-well-shadow);
+  transition:
+    border-color 120ms var(--ui-ease),
+    box-shadow 120ms var(--ui-ease);
+}
+.book-detail .bd-input:focus-visible,
+.book-detail .bd-select:focus-visible {
+  border-color: var(--ui-main);
 }
 .book-detail .bd-chip {
   display: inline-flex;
