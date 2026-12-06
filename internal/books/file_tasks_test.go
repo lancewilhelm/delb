@@ -20,6 +20,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/storage"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 const tinyCoverPNGBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWLsAAAAASUVORK5CYII="
@@ -52,83 +53,6 @@ func makeDistinctPNG(t *testing.T, r, g, b uint8) []byte {
 type testEXTH struct {
 	typ  uint32
 	data []byte
-}
-
-func buildTestPDB(name string, records [][]byte) []byte {
-	hdr := make([]byte, 78)
-	copy(hdr[0:32], name)
-	copy(hdr[60:64], "BOOK")
-	copy(hdr[64:68], "MOBI")
-	binary.BigEndian.PutUint16(hdr[76:78], uint16(len(records)))
-
-	table := make([]byte, len(records)*8)
-	offset := uint32(78 + len(table) + 2)
-	for i, r := range records {
-		binary.BigEndian.PutUint32(table[i*8:i*8+4], offset)
-		offset += uint32(len(r))
-	}
-
-	var out bytes.Buffer
-	out.Write(hdr)
-	out.Write(table)
-	out.Write([]byte{0, 0})
-	for _, r := range records {
-		out.Write(r)
-	}
-	return out.Bytes()
-}
-
-func buildTestMOBI6(t *testing.T, title, author, bodyHTML string, encryption uint16, coverPNG []byte) []byte {
-	t.Helper()
-	headerLen := uint32(232)
-	rec := make([]byte, 16+headerLen)
-	binary.BigEndian.PutUint16(rec[0:2], 1) // uncompressed
-	binary.BigEndian.PutUint16(rec[8:10], 1)
-	binary.BigEndian.PutUint16(rec[10:12], 4096)
-	binary.BigEndian.PutUint16(rec[12:14], encryption)
-	copy(rec[16:20], "MOBI")
-	binary.BigEndian.PutUint32(rec[20:24], headerLen)
-	binary.BigEndian.PutUint32(rec[24:28], 2)
-	binary.BigEndian.PutUint32(rec[28:32], 65001)
-	binary.BigEndian.PutUint32(rec[36:40], 6)
-	rec[95] = 9 // English
-
-	exthRecs := []testEXTH{
-		{typ: 100, data: []byte(author)},
-		{typ: 503, data: []byte(title)},
-	}
-	extra := [][]byte{[]byte(bodyHTML)}
-	if len(coverPNG) > 0 {
-		binary.BigEndian.PutUint32(rec[108:112], 2)
-		coverOff := make([]byte, 4)
-		binary.BigEndian.PutUint32(coverOff, 0)
-		exthRecs = append(exthRecs, testEXTH{typ: 201, data: coverOff})
-		extra = append(extra, coverPNG)
-	} else {
-		binary.BigEndian.PutUint32(rec[108:112], 0xffffffff)
-	}
-
-	binary.BigEndian.PutUint32(rec[128:132], 0x40)
-	var body bytes.Buffer
-	for _, r := range exthRecs {
-		_ = binary.Write(&body, binary.BigEndian, r.typ)
-		_ = binary.Write(&body, binary.BigEndian, uint32(8+len(r.data)))
-		body.Write(r.data)
-	}
-	exth := make([]byte, 12+body.Len())
-	copy(exth[0:4], "EXTH")
-	binary.BigEndian.PutUint32(exth[4:8], uint32(len(exth)))
-	binary.BigEndian.PutUint32(exth[8:12], uint32(len(exthRecs)))
-	copy(exth[12:], body.Bytes())
-
-	rec0 := append(rec, exth...)
-	titleOff := uint32(len(rec0))
-	binary.BigEndian.PutUint32(rec0[84:88], titleOff)
-	binary.BigEndian.PutUint32(rec0[88:92], uint32(len(title)))
-	rec0 = append(rec0, []byte(title)...)
-
-	records := append([][]byte{rec0}, extra...)
-	return buildTestPDB("SyntheticM6", records)
 }
 
 func encodeTestVarLen(v uint32) []byte {
@@ -330,7 +254,7 @@ func buildTestAZW3(t *testing.T, title, author, paragraph string, coverPNG []byt
 	if len(coverPNG) > 0 {
 		records = append(records, coverPNG)
 	}
-	return buildTestPDB("SyntheticKF8", records)
+	return testfixture.BuildMOBIPDB("SyntheticKF8", records)
 }
 
 func (e *readingEnv) uploadBookMultipart(method, path, fieldName, filename string, data []byte) (*http.Response, []byte) {
@@ -439,8 +363,7 @@ func TestConvertMOBIAndAZW3ToEPUBEndToEnd(t *testing.T) {
 	// 1. MOBI6 conversion with catalog metadata + disk cover override.
 	embeddedCover := mustTinyPNG(t)
 	catalogCover := makeDistinctPNG(t, 20, 140, 220)
-	mobiBytes := buildTestMOBI6(
-		t,
+	mobiBytes := testfixture.BuildMOBI6(
 		"Original MOBI Title",
 		"Original MOBI Author",
 		"<html><body><h1>Chapter One</h1><p>Hello from MOBI6.</p></body></html>",
@@ -627,7 +550,7 @@ func TestConvertDRMProtectedMOBIFailsAndKeepsExistingEPUB(t *testing.T) {
 
 	bookID := env.book("Protected Book")
 	origEPUB := makeTestEPUBBytes(t, "Protected Book", "Author")
-	drmMOBI := buildTestMOBI6(t, "Protected Book", "Author", "<html><body>secret</body></html>", 2, nil)
+	drmMOBI := testfixture.BuildMOBI6("Protected Book", "Author", "<html><body>secret</body></html>", 2, nil)
 
 	env.attachFile(bookID, "existing.epub", origEPUB)
 	env.attachFile(bookID, "locked.mobi", drmMOBI)
@@ -685,7 +608,7 @@ func TestConvertReplaceExistingEPUBResetsReadingPositionsForAllReaders(t *testin
 
 	bookID := owner.book("Shared Replacement Book")
 	origEPUB := makeTestEPUBBytes(t, "Old Edition", "Author")
-	mobiBytes := buildTestMOBI6(t, "New Edition", "Author", "<html><body><p>Updated text.</p></body></html>", 0, nil)
+	mobiBytes := testfixture.BuildMOBI6("New Edition", "Author", "<html><body><p>Updated text.</p></body></html>", 0, nil)
 
 	owner.attachFile(bookID, "old.epub", origEPUB)
 	owner.attachFile(bookID, "source.mobi", mobiBytes)
@@ -823,7 +746,7 @@ func TestManualEPUBReplacementResetsReadingPositions(t *testing.T) {
 func TestFileTaskRunnerStartupRecoveryAndQueuedProcessing(t *testing.T) {
 	env := newReadingEnv(t)
 	bookID := env.book("Startup Recovery Book")
-	mobiBytes := buildTestMOBI6(t, "Startup Recovery Book", "Author", "<html><body><p>Recovered.</p></body></html>", 0, nil)
+	mobiBytes := testfixture.BuildMOBI6("Startup Recovery Book", "Author", "<html><body><p>Recovered.</p></body></html>", 0, nil)
 	env.attachFile(bookID, "book.mobi", mobiBytes)
 	mobiFile := env.listBookFiles(bookID)[0]
 
@@ -882,7 +805,7 @@ func TestFileTasksPermissionsAndVisibility(t *testing.T) {
 	}
 
 	bookID := owner.book("Permission Test Book")
-	mobiBytes := buildTestMOBI6(t, "Permission Test Book", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
+	mobiBytes := testfixture.BuildMOBI6("Permission Test Book", "Author", "<html><body><p>Hi</p></body></html>", 0, nil)
 	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n")
 	owner.attachFile(bookID, "book.mobi", mobiBytes)
 	owner.attachFile(bookID, "book.pdf", pdfBytes)

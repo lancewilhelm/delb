@@ -71,6 +71,7 @@ func NewService(opts ServiceOptions) *Service {
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings/admin/health", s.handleAdminHealth)
 	mux.HandleFunc("POST /api/settings/admin/metadata-sync", s.handleAdminMetadataSync)
+	mux.HandleFunc("POST /api/settings/admin/convert-epub", s.handleAdminConvertEPUB)
 	mux.HandleFunc("POST /api/settings/admin/calibre", s.handleAdminCalibre)
 	mux.HandleFunc("GET /api/settings/admin/logs", s.handleAdminLogs)
 	mux.HandleFunc("PUT /api/settings/admin/logs/level", s.handleAdminLogsLevel)

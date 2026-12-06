@@ -46,3 +46,11 @@ On open, the reader restores the saved CFI. With progress sync enabled, it also 
 - [Progress-sync handler](../../../internal/books/reading_state.go) and [status transitions](../../../internal/books/reading_state.go).
 - [Historical fullscreen investigation](../../archive/reader-fullscreen-fix.md).
 - [Documentation verification](../documentation-status.md) for exercised controls and evidence limits.
+
+## Bulk EPUB conversion
+
+Editors, Admins, and the Owner can call `POST /api/books/convert-epub` with a nonempty `bookIds` array. Delb deduplicates IDs and counts missing or hidden entries in `skippedNotVisible`. The response reports `queued`, `skippedAlreadyHasEpub`, `skippedNoSource`, `skippedAlreadyPending`, and `total` in `data`.
+
+The Admin or Owner can call `POST /api/settings/admin/convert-epub` with an empty body or JSON object to queue all books with a MOBI or AZW3 file and no EPUB. Its `total` counts only those candidates, including books that already have a conversion pending. Quick and deep health reports list the candidate count and a sample under `books.convertible-without-epub`.
+
+Both operations prefer AZW3 over MOBI and queue the same background task as a single-book conversion. Bulk tasks always keep the source and skip replacing EPUB files, including an EPUB that is added before the worker writes its output.

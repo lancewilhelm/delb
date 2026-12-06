@@ -143,13 +143,8 @@ func (s *Service) enqueueEPUBConversion(
 		return BookFileTaskDTO{}, httpapi.NewError(http.StatusBadRequest, "Only MOBI and AZW3 files can be converted to EPUB.")
 	}
 
-	var inProgress bool
-	if err := tx.QueryRowContext(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM book_file_tasks
-			WHERE book_id = ? AND kind = ? AND status IN (?, ?)
-		)
-	`, bookID, FileTaskKindConvertEPUB, FileTaskStatusQueued, FileTaskStatusRunning).Scan(&inProgress); err != nil {
+	inProgress, err := conversionPending(ctx, tx, bookID)
+	if err != nil {
 		return BookFileTaskDTO{}, err
 	}
 	if inProgress {
@@ -176,22 +171,8 @@ func (s *Service) enqueueEPUBConversion(
 		)
 	}
 
-	now := time.Now().UTC().Unix()
-	taskID := uuid.NewString()
-	replaceInt := 0
-	if input.ReplaceExisting {
-		replaceInt = 1
-	}
-	targetFormat := "epub"
-
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO book_file_tasks (
-			id, book_id, kind, source_file_id, target_format,
-			replace_existing, status, error, requested_by,
-			created_at, started_at, finished_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, ?)
-	`, taskID, bookID, FileTaskKindConvertEPUB, sourceFileID, targetFormat,
-		replaceInt, FileTaskStatusQueued, userID, now, now); err != nil {
+	taskID, now, err := insertEPUBConversion(ctx, tx, userID, bookID, sourceFileID, input.ReplaceExisting)
+	if err != nil {
 		return BookFileTaskDTO{}, err
 	}
 
@@ -200,7 +181,7 @@ func (s *Service) enqueueEPUBConversion(
 	}
 
 	srcCopy := sourceFileID
-	targetCopy := targetFormat
+	targetCopy := "epub"
 	userCopy := userID
 	nowISO := formatUnixSecISO(now)
 	return BookFileTaskDTO{
@@ -218,6 +199,30 @@ func (s *Service) enqueueEPUBConversion(
 		FinishedAt:      nil,
 		UpdatedAt:       nowISO,
 	}, nil
+}
+
+func conversionPending(ctx context.Context, tx *sql.Tx, bookID string) (bool, error) {
+	var pending bool
+	err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM book_file_tasks
+			WHERE book_id = ? AND kind = ? AND status IN (?, ?)
+		)
+	`, bookID, FileTaskKindConvertEPUB, FileTaskStatusQueued, FileTaskStatusRunning).Scan(&pending)
+	return pending, err
+}
+
+func insertEPUBConversion(ctx context.Context, tx *sql.Tx, userID, bookID, sourceFileID string, replaceExisting bool) (string, int64, error) {
+	now := time.Now().UTC().Unix()
+	taskID := uuid.NewString()
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO book_file_tasks (
+			id, book_id, kind, source_file_id, target_format,
+			replace_existing, status, requested_by, created_at, updated_at
+		) VALUES (?, ?, ?, ?, 'epub', ?, ?, ?, ?, ?)
+	`, taskID, bookID, FileTaskKindConvertEPUB, sourceFileID,
+		replaceExisting, FileTaskStatusQueued, userID, now, now)
+	return taskID, now, err
 }
 
 func (s *Service) listRecentBookFileTasks(ctx context.Context, bookID string, limit int) ([]BookFileTaskDTO, error) {
