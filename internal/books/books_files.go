@@ -655,7 +655,7 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 	sum := sha1.Sum([]byte(rawEtag))
 	etag := `"` + hex.EncodeToString(sum[:]) + `"`
 
-	w.Header().Set("Content-Type", coverContentTypeFromExt(filepath.Ext(chosenAbs)))
+	w.Header().Set("Content-Type", CoverContentType(filepath.Ext(chosenAbs)))
 	w.Header().Set("Cache-Control", cacheControl)
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Vary", "Cookie")
@@ -698,11 +698,7 @@ func ResolveBookCoverSourcePath(ctx context.Context, db *sql.DB, libraryDir, use
 }
 
 func findBookCoverSource(libraryDir, coverDirPosix string) (string, error) {
-	for _, cand := range coverSourceCandidates {
-		relPosix := cand
-		if coverDirPosix != "." && coverDirPosix != "" {
-			relPosix = coverDirPosix + "/" + cand
-		}
+	for _, relPosix := range CoverSourcePaths(coverDirPosix) {
 		abs, err := storage.ResolveUnderLibrary(libraryDir, relPosix)
 		if err != nil {
 			return "", err
@@ -714,7 +710,22 @@ func findBookCoverSource(libraryDir, coverDirPosix string) (string, error) {
 	return "", httpapi.NewError(http.StatusNotFound, "Not found")
 }
 
-func coverContentTypeFromExt(ext string) string {
+// CoverSourcePaths lists the managed source cover paths in preference order.
+func CoverSourcePaths(coverDir string) []string {
+	paths := make([]string, 0, len(coverSourceCandidates))
+	for _, candidate := range coverSourceCandidates {
+		paths = append(paths, path.Join(coverDir, candidate))
+	}
+	return paths
+}
+
+// DownloadMIMEType returns the media type for a supported ebook format.
+func DownloadMIMEType(format string) string {
+	return downloadMimeByFormat[format]
+}
+
+// CoverContentType returns the media type of a stored cover extension.
+func CoverContentType(ext string) string {
 	switch strings.ToLower(ext) {
 	case ".jpg", ".jpeg":
 		return "image/jpeg"

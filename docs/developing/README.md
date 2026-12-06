@@ -2,7 +2,7 @@
 
 Read the [architecture](architecture.md), [data model](data-model.md), and [core request flows](core-workflows.md) before changing a workflow. Use the [glossary](../../GLOSSARY.md) for product terminology.
 
-Use the [feature reference](reference/README.md) for contracts and the [UI component reference](ui/README.md) for presentation details. Past design discussions and investigations live in the [archive](../archive/README.md).
+Use the [feature reference](reference/README.md) for contracts and the [UI component reference](ui/README.md) for presentation details. See the [OPDS reference](reference/opds.md) for the e-reader catalog and credentials. Past design discussions and investigations live in the [archive](../archive/README.md).
 
 ## Set up a local checkout
 

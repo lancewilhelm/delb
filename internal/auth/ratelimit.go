@@ -24,7 +24,8 @@ type rateLimitBucket struct {
 	resetAt time.Time
 }
 
-type rateLimiter struct {
+// RateLimiter counts requests within a fixed window per key.
+type RateLimiter struct {
 	mu      sync.Mutex
 	window  time.Duration
 	maxReqs int
@@ -33,7 +34,8 @@ type rateLimiter struct {
 	ops     int
 }
 
-func newRateLimiter(cfg RateLimitConfig) *rateLimiter {
+// NewRateLimiter constructs a fixed-window rate limiter.
+func NewRateLimiter(cfg RateLimitConfig) *RateLimiter {
 	if cfg.Disabled {
 		return nil
 	}
@@ -45,7 +47,7 @@ func newRateLimiter(cfg RateLimitConfig) *rateLimiter {
 	if maxReqs <= 0 {
 		maxReqs = defaultRateLimitMax
 	}
-	return &rateLimiter{
+	return &RateLimiter{
 		window:  window,
 		maxReqs: maxReqs,
 		buckets: make(map[string]*rateLimitBucket),
@@ -55,9 +57,19 @@ func newRateLimiter(cfg RateLimitConfig) *rateLimiter {
 
 // Allow checks whether key may perform a request right now.
 // When denied, retryAfterSeconds is a positive integer bounded to >= 1.
-func (rl *rateLimiter) Allow(key string) (allowed bool, retryAfterSeconds int) {
+func (rl *RateLimiter) Allow(key string) (allowed bool, retryAfterSeconds int) {
+	retry := rl.check(key, true)
+	return retry == 0, retry
+}
+
+// RetryAfter checks the current limit without counting a request.
+func (rl *RateLimiter) RetryAfter(key string) int {
+	return rl.check(key, false)
+}
+
+func (rl *RateLimiter) check(key string, count bool) int {
 	if rl == nil {
-		return true, 0
+		return 0
 	}
 	now := rl.now()
 
@@ -75,11 +87,10 @@ func (rl *rateLimiter) Allow(key string) (allowed bool, retryAfterSeconds int) {
 
 	b, ok := rl.buckets[key]
 	if !ok || !now.Before(b.resetAt) {
-		rl.buckets[key] = &rateLimitBucket{
-			count:   1,
-			resetAt: now.Add(rl.window),
+		if count {
+			rl.buckets[key] = &rateLimitBucket{count: 1, resetAt: now.Add(rl.window)}
 		}
-		return true, 0
+		return 0
 	}
 
 	if b.count >= rl.maxReqs {
@@ -88,9 +99,11 @@ func (rl *rateLimiter) Allow(key string) (allowed bool, retryAfterSeconds int) {
 		if secs < 1 {
 			secs = 1
 		}
-		return false, secs
+		return secs
 	}
 
-	b.count++
-	return true, 0
+	if count {
+		b.count++
+	}
+	return 0
 }

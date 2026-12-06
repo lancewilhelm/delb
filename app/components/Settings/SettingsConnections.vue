@@ -2,6 +2,7 @@
 import { $fetch } from '~/utils/apiFetch';
 import { onMounted, ref } from 'vue';
 import { confirmDialog } from '~/composables/useConfirmDialog';
+import SettingsReaderConnections from '~/components/Settings/SettingsReaderConnections.vue';
 import SettingsKindle from '~/components/Settings/SettingsKindle.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
@@ -110,6 +111,7 @@ onMounted(() => {
 <template>
   <div class="w-full">
     <SettingsKindle />
+    <SettingsReaderConnections />
     <SettingsUIGroup title="MCP connections" icon="lucide:plug">
       <div class="flex flex-col gap-4 max-w-2xl">
         <p>

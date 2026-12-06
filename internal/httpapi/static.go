@@ -96,6 +96,11 @@ func NewSPAHandler(webFS fs.FS) http.Handler {
 			return
 		}
 
+		if strings.HasPrefix(r.URL.Path, "/opds/") || r.URL.Path == "/opds" {
+			http.NotFound(w, r)
+			return
+		}
+
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)

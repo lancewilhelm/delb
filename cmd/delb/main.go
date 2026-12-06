@@ -24,11 +24,13 @@ import (
 	"github.com/lancewilhelm/delb/internal/config"
 	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/dropbox"
+	"github.com/lancewilhelm/delb/internal/ereader"
 	"github.com/lancewilhelm/delb/internal/goodreads"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/kindle"
 	"github.com/lancewilhelm/delb/internal/logging"
 	"github.com/lancewilhelm/delb/internal/mcp"
+	"github.com/lancewilhelm/delb/internal/opds"
 	"github.com/lancewilhelm/delb/internal/proxy"
 	"github.com/lancewilhelm/delb/internal/settings"
 	"github.com/lancewilhelm/delb/internal/spines"
@@ -273,6 +275,11 @@ func main() {
 		logger.Info("serving embedded web SPA")
 	}
 
+	readerConnections := ereader.NewStore(opened.DB, rootLogger.With("component", "ereader"))
+	opdsServer := opds.NewServer(opds.Options{
+		DB: opened.DB, Connections: readerConnections,
+		LibraryDir: cfg.LibraryDir, Logger: rootLogger.With("component", "opds"),
+	})
 	handler := httpapi.NewHandler(httpapi.RouterOptions{
 		DB:          opened.DB,
 		Logger:      rootLogger.With("component", "httpapi"),
@@ -285,6 +292,8 @@ func main() {
 			spinesSvc,
 			adminSvc,
 			mcpSvc,
+			ereader.NewHTTPHandlers(readerConnections, authSvc),
+			opdsServer,
 			goodreadsSvc,
 			backup.NewHTTPHandlers(backupSvc, authSvc),
 		},

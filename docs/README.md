@@ -4,7 +4,7 @@ Delb manages a shared book library, access controls, ebook files, and each reade
 
 ## Use Delb
 
-Follow the core user guides:
+Browse the [user guide index](using/README.md) or start with a task below.
 
 1. [Create an account and find your library](using/get-started.md).
 2. [Add books](using/add-books.md) by uploading files, searching metadata, or entering details manually.
@@ -12,7 +12,8 @@ Follow the core user guides:
 4. [Share the library and control access](using/library-access.md).
 5. [Read books and track progress](using/reading.md).
 6. [Import from Goodreads](using/import-goodreads.md) to bring over statuses, ratings, reviews, notes, and shelves.
-7. [Connect an agent](using/connect-an-agent.md) to search your library and update reading data or metadata.
+7. [Connect an e-reader](using/connect-an-ereader.md) to browse and download from Delb in an OPDS app.
+8. [Connect an agent](using/connect-an-agent.md) to search your library and update reading data or metadata.
 
 See the [glossary](../GLOSSARY.md) for library, server role, tag visibility rule, book view, and reading-data terminology.
 
