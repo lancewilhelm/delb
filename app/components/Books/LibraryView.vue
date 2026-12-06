@@ -16,6 +16,7 @@ import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { clearDashboardCache } from '~/utils/dashboardCache';
 import { $fetch } from '~/utils/apiFetch';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 import {
   computed,
   nextTick,
@@ -27,6 +28,7 @@ import {
 import { RouterLink, useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
 import BookBulkEditModal from '~/components/Books/BookBulkEditModal.vue';
+import BookMergeModal from '~/components/Books/BookMergeModal.vue';
 import BooksInfiniteGrid from '~/components/Books/BooksInfiniteGrid.vue';
 import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
 import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
@@ -218,7 +220,14 @@ function closeActionsDropdown() {
   actionsOpen.value = false;
 }
 
-const catalogAction = ref<'edit' | 'delete' | null>(null);
+const canMergeSelection = computed(
+  () =>
+    canEditCatalog.value &&
+    (selectionStore.allSelectedInScope ||
+      selectionStore.selectedBookIds.size >= 2),
+);
+
+const catalogAction = ref<'edit' | 'merge' | 'delete' | null>(null);
 const actionsTrigger = ref<HTMLButtonElement | null>(null);
 const catalogBookIds = ref<string[]>([]);
 const resolvingCatalogSelection = ref(false);
@@ -227,7 +236,7 @@ const catalogNotice = ref('');
 const catalogError = ref('');
 const deleteError = ref('');
 
-async function openCatalogAction(action: 'edit' | 'delete') {
+async function openCatalogAction(action: 'edit' | 'merge' | 'delete') {
   if (!canEditCatalog.value || resolvingCatalogSelection.value) return;
   closeActionsDropdown();
   actionsTrigger.value?.focus();
@@ -238,17 +247,19 @@ async function openCatalogAction(action: 'edit' | 'delete') {
   try {
     const ids = [...new Set(await resolveSelectedBookIds())];
     if (!ids.length) throw new Error('No matching books are selected.');
+    if (action === 'merge' && ids.length < 2)
+      throw new Error('Select at least two books to merge.');
     catalogBookIds.value = ids;
     catalogAction.value = action;
   } catch (error) {
     catalogError.value =
-      error instanceof Error ? error.message : 'Could not load the selection.';
+      extractFetchErrorMessage(error) ?? 'Could not load the selection.';
   } finally {
     resolvingCatalogSelection.value = false;
   }
 }
 
-function closeCatalogEdit() {
+function closeCatalogAction() {
   catalogAction.value = null;
   void nextTick(() => actionsTrigger.value?.focus());
 }
@@ -728,6 +739,16 @@ onMounted(() => {
                         <span class="truncate text-sm">Edit metadata</span>
                       </button>
                       <button
+                        v-if="canMergeSelection"
+                        class="ui-menu-item"
+                        role="menuitem"
+                        type="button"
+                        :disabled="resolvingCatalogSelection"
+                        @click="openCatalogAction('merge')"
+                      >
+                        <span class="truncate text-sm">Merge books</span>
+                      </button>
+                      <button
                         class="ui-menu-item ui-menu-item--danger"
                         role="menuitem"
                         type="button"
@@ -1160,10 +1181,16 @@ onMounted(() => {
         >
           {{ catalogError }}
         </p>
+        <BookMergeModal
+          :open="catalogAction === 'merge'"
+          :book-ids="catalogBookIds"
+          @close="closeCatalogAction"
+          @merged="finishCatalogAction('Merged the selected books.')"
+        />
         <BookBulkEditModal
           v-if="catalogAction === 'edit'"
           :book-ids="catalogBookIds"
-          @close="closeCatalogEdit"
+          @close="closeCatalogAction"
           @saved="onBulkMetadataSaved"
         />
         <UiConfirmDialog

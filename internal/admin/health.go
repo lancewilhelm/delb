@@ -215,45 +215,43 @@ func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
 	// 3) Duplicate identifiers across books
 	{
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT type, value, COUNT(DISTINCT book_id) AS book_count
+			SELECT type, value, json_group_array(DISTINCT book_id ORDER BY book_id)
 			FROM book_identifiers
 			GROUP BY type, value
+			HAVING COUNT(DISTINCT book_id) > 1
+			ORDER BY type, value
 		`)
 		if err != nil {
 			s.writeErr(w, "POST /api/settings/admin/health identifiers.duplicates failed", err)
 			return
 		}
-		type dupRow struct {
-			typ       string
-			val       string
-			bookCount int
-		}
-		var dupRows []dupRow
+		var duplicateGroupCount int
+		sample := make([]map[string]any, 0)
 		for rows.Next() {
-			var r dupRow
-			if err := rows.Scan(&r.typ, &r.val, &r.bookCount); err != nil {
+			duplicateGroupCount++
+			if len(sample) == sampleLimit {
+				continue
+			}
+			var typ, value, idsJSON string
+			if err := rows.Scan(&typ, &value, &idsJSON); err != nil {
 				_ = rows.Close()
 				s.writeErr(w, "POST /api/settings/admin/health identifiers scan failed", err)
 				return
 			}
-			if r.bookCount > 1 {
-				dupRows = append(dupRows, r)
+			var ids []string
+			if err := json.Unmarshal([]byte(idsJSON), &ids); err != nil {
+				_ = rows.Close()
+				s.writeErr(w, "POST /api/settings/admin/health identifiers decode failed", err)
+				return
 			}
+			sample = append(sample, map[string]any{
+				"type": typ, "value": value, "bookCount": len(ids), "bookIds": ids,
+			})
 		}
 		_ = rows.Close()
-
-		duplicateGroupCount := len(dupRows)
-		sample := make([]map[string]any, 0)
-		limit := duplicateGroupCount
-		if limit > sampleLimit {
-			limit = sampleLimit
-		}
-		for i := 0; i < limit; i++ {
-			sample = append(sample, map[string]any{
-				"type":      dupRows[i].typ,
-				"value":     dupRows[i].val,
-				"bookCount": dupRows[i].bookCount,
-			})
+		if err := rows.Err(); err != nil {
+			s.writeErr(w, "POST /api/settings/admin/health identifiers iteration failed", err)
+			return
 		}
 		check := healthCheckResult{
 			ID:      "identifiers.duplicates",
@@ -266,7 +264,7 @@ func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
 		if duplicateGroupCount > 0 {
 			check.Status = healthWarn
 			check.Message = fmt.Sprintf("%d identifier value(s) are used by multiple books", duplicateGroupCount)
-			check.HowToFix = "Review the referenced books. Independent entries are valid; correct identifiers only when they are wrong."
+			check.HowToFix = "Review each group. Merge duplicates of the same book or correct an inaccurate identifier."
 		}
 		results = append(results, check)
 	}
@@ -470,7 +468,8 @@ func (s *Service) runDeepHealthChecks(
 						sampleIDSet[first.id] = struct{}{}
 						sampleIDSet[second.id] = struct{}{}
 						samplePairs = append(samplePairs, map[string]any{
-							"score": score,
+							"score":   score,
+							"bookIds": []string{first.id, second.id},
 							"a": map[string]any{
 								"id":             first.id,
 								"title":          first.title,
@@ -568,7 +567,7 @@ func (s *Service) runDeepHealthChecks(
 				suffix = " (incomplete scan)"
 			}
 			check.Message = fmt.Sprintf("%d possible duplicate pair(s) found by fuzzy match%s", foundPairs, suffix)
-			check.HowToFix = "Review each pair. Independent copies and different editions are valid; no automatic repair is performed."
+			check.HowToFix = "Compare each pair before merging. Keep separate entries for editions you want to track independently."
 		} else if incomplete {
 			check.Message = "No matches in the inspected subset. The fuzzy scan is incomplete."
 		}
