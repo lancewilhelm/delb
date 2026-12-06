@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useBookCardInteractions } from '~/composables/useBookCardInteractions';
+import { useLongPressContextMenu } from '~/composables/useLongPressContextMenu';
 import { computed, ref } from 'vue';
 import BookCover from '~/components/BookCover.vue';
 import BookActionsMenu from '~/components/Books/BookActionsMenu.vue';
@@ -72,11 +73,11 @@ const actionsEnabled = computed(
   () => !props.selectable && !props.measureMetadata && Boolean(props.book.id),
 );
 
-function onCoverContextMenu(event: MouseEvent) {
-  if (!actionsEnabled.value) return;
-  event.preventDefault();
-  actionsMenuRef.value?.openAt(event.clientX, event.clientY);
-}
+const contextMenuHandlers = useLongPressContextMenu({
+  disabled: () => !actionsEnabled.value,
+  onOpen: ({ x, y }, focusReturn) =>
+    actionsMenuRef.value?.openAt(x, y, focusReturn),
+});
 
 const visibleFields = computed(() =>
   props.fields.filter((field) => field.visible),
@@ -85,18 +86,24 @@ const visibleFields = computed(() =>
 
 <template>
   <div
-    :class="[
-      'w-full',
-      actionsEnabled ? 'book-card-actions-host' : '',
-      props.class,
-    ]"
+    :class="['w-full', props.class]"
     @pointerenter="onPrefetchIntent"
     @pointerleave="onCancelPrefetchIntent"
     @focusin="onPrefetchIntent"
     @focusout="onCancelPrefetchIntent"
+    @keydown="contextMenuHandlers.onKeydown"
   >
     <div class="flex flex-col gap-1">
-      <div class="relative">
+      <div
+        class="relative"
+        :class="actionsEnabled ? 'ui-long-press-target' : ''"
+        @pointerdown="contextMenuHandlers.onPointerDown"
+        @pointermove="contextMenuHandlers.onPointerMove"
+        @pointerup="contextMenuHandlers.onPointerUp"
+        @pointercancel="contextMenuHandlers.onPointerCancel"
+        @click.capture="contextMenuHandlers.onClickCapture"
+        @contextmenu="contextMenuHandlers.onContextMenu"
+      >
         <BookCover
           :src="coverSrc"
           :alt="`Cover for ${props.book.title}`"
@@ -104,28 +111,26 @@ const visibleFields = computed(() =>
           class="cursor-pointer"
           :class="lockAspectRatio ? 'aspect-2/3' : ''"
           @click="onOpenBook"
-          @contextmenu="onCoverContextMenu"
         />
         <BooksBookCopyBadges
           :physical="props.book.hasPhysicalCopy"
           :audiobook="props.book.hasAudiobookCopy"
         />
-        <div v-if="!props.selectable" class="book-card-corner">
-          <BooksBookStatusBadge :status="props.book.status" inline />
-          <div v-if="actionsEnabled" class="book-card-corner-actions">
-            <BookActionsMenu
-              ref="actionsMenuRef"
-              :book-id="props.book.id"
-              :book-title="props.book.title"
-              :book-authors="authorSummary"
-              :initial-status="props.book.status"
-              trigger-variant="overlay"
-              @status-change="(change) => emit('status-change', change)"
-              @shelves-change="emit('shelves-change')"
-              @deleted="(id) => emit('deleted', id)"
-            />
-          </div>
-        </div>
+        <BooksBookStatusBadge
+          v-if="!props.selectable"
+          :status="props.book.status"
+        />
+        <BookActionsMenu
+          v-if="actionsEnabled"
+          ref="actionsMenuRef"
+          :book-id="props.book.id"
+          :book-title="props.book.title"
+          :book-authors="authorSummary"
+          :initial-status="props.book.status"
+          @status-change="(change) => emit('status-change', change)"
+          @shelves-change="emit('shelves-change')"
+          @deleted="(id) => emit('deleted', id)"
+        />
 
         <!-- Selection overlay -->
         <div

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useResizeObserver } from '@vueuse/core';
 import { useBookCardInteractions } from '~/composables/useBookCardInteractions';
+import { useLongPressContextMenu } from '~/composables/useLongPressContextMenu';
 import { computed, ref } from 'vue';
 import BookCover from '~/components/BookCover.vue';
 import BookActionsMenu from '~/components/Books/BookActionsMenu.vue';
@@ -86,11 +87,15 @@ const {
   onCancelPrefetchIntent,
 } = useBookCardInteractions(props, emit);
 
-function onRowContextMenu(event: MouseEvent) {
-  if (props.selectable || !props.book.id) return;
-  event.preventDefault();
-  actionsMenuRef.value?.openAt(event.clientX, event.clientY);
-}
+const actionsEnabled = computed(
+  () => !props.selectable && Boolean(props.book.id),
+);
+
+const contextMenuHandlers = useLongPressContextMenu({
+  disabled: () => !actionsEnabled.value,
+  onOpen: ({ x, y }, focusReturn) =>
+    actionsMenuRef.value?.openAt(x, y, focusReturn),
+});
 </script>
 
 <template>
@@ -100,13 +105,20 @@ function onRowContextMenu(event: MouseEvent) {
     :class="[
       props.selectable ? 'cursor-pointer hover:bg-(--sub-color)/10' : '',
       props.selected ? 'bg-(--sub-color)/15' : '',
+      actionsEnabled ? 'ui-long-press-target' : '',
     ]"
     :style="rowStyle"
     @pointerenter="onPrefetchIntent"
     @pointerleave="onCancelPrefetchIntent"
     @focusin="onPrefetchIntent"
     @focusout="onCancelPrefetchIntent"
-    @contextmenu="onRowContextMenu"
+    @pointerdown="contextMenuHandlers.onPointerDown"
+    @pointermove="contextMenuHandlers.onPointerMove"
+    @pointerup="contextMenuHandlers.onPointerUp"
+    @pointercancel="contextMenuHandlers.onPointerCancel"
+    @click.capture="contextMenuHandlers.onClickCapture"
+    @contextmenu="contextMenuHandlers.onContextMenu"
+    @keydown="contextMenuHandlers.onKeydown"
   >
     <div class="flex items-center gap-4 w-full min-w-0">
       <div class="shrink-0 relative" :style="coverStyle">
@@ -154,20 +166,17 @@ function onRowContextMenu(event: MouseEvent) {
         />
       </div>
 
-      <div class="ml-auto shrink-0 w-8 flex justify-end">
-        <BookActionsMenu
-          v-if="!props.selectable && props.book.id"
-          ref="actionsMenuRef"
-          :book-id="props.book.id"
-          :book-title="props.book.title"
-          :book-authors="authorSummary"
-          :initial-status="props.book.status"
-          trigger-variant="row"
-          @status-change="(change) => emit('status-change', change)"
-          @shelves-change="emit('shelves-change')"
-          @deleted="(id) => emit('deleted', id)"
-        />
-      </div>
+      <BookActionsMenu
+        v-if="actionsEnabled"
+        ref="actionsMenuRef"
+        :book-id="props.book.id"
+        :book-title="props.book.title"
+        :book-authors="authorSummary"
+        :initial-status="props.book.status"
+        @status-change="(change) => emit('status-change', change)"
+        @shelves-change="emit('shelves-change')"
+        @deleted="(id) => emit('deleted', id)"
+      />
     </div>
   </div>
 </template>
