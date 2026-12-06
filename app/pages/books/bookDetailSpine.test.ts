@@ -110,6 +110,7 @@ function mountBookDetail(opts: {
     '~/components/Books/BookProgressLog.vue': stubModule('book-progress-log'),
     '~/components/Books/BookConvertEpub.vue': stubModule('book-convert-epub'),
     '~/components/Books/BookFileUpload.vue': stubModule('book-file-upload'),
+    '~/components/Books/BookMetadataSync.vue': stubModule('book-metadata-sync'),
     '~/components/Books/BookEditor.vue': stubModule('book-editor'),
     '~/components/AppHeader.vue': stubModule('app-header'),
     '~/components/BookCover.vue': stubModule('book-cover'),

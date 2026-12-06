@@ -34,6 +34,14 @@ type HealthReport = {
   results: HealthCheckResult[];
 };
 
+type BulkMetadataSyncSummary = {
+  scanned: number;
+  outOfSync: number;
+  queued: number;
+  inSync: number;
+  unreadable: number;
+};
+
 type ImportSummary = {
   action: 'import';
   dryRun: boolean;
@@ -131,6 +139,16 @@ const healthBusy = ref(false);
 const healthReport = ref<HealthReport | null>(null);
 const healthErrorMessage = ref<string | null>(null);
 
+const metadataSyncBusy = ref(false);
+const metadataSyncMessage = ref<string | null>(null);
+const metadataSyncError = ref<string | null>(null);
+
+function epubOutOfSyncCount(check: HealthCheckResult): number {
+  if (check.id !== 'epub.metadata-out-of-sync') return 0;
+  const raw = check.meta?.outOfSync;
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+}
+
 function formatNumber(n: unknown): string {
   return typeof n === 'number' ? n.toLocaleString() : '—';
 }
@@ -148,6 +166,8 @@ async function runHealthChecks(mode: HealthMode) {
 
   healthBusy.value = true;
   healthErrorMessage.value = null;
+  metadataSyncMessage.value = null;
+  metadataSyncError.value = null;
 
   try {
     const res = await $fetch<OperationResponse<HealthReport>>(
@@ -169,6 +189,48 @@ async function runHealthChecks(mode: HealthMode) {
     healthErrorMessage.value = operationErrorMessage(err);
   } finally {
     healthBusy.value = false;
+  }
+}
+
+async function runBulkMetadataSync() {
+  if (metadataSyncBusy.value) return;
+
+  metadataSyncBusy.value = true;
+  metadataSyncMessage.value = null;
+  metadataSyncError.value = null;
+
+  try {
+    const res = await $fetch<OperationResponse<BulkMetadataSyncSummary>>(
+      '/api/settings/admin/metadata-sync',
+      {
+        method: 'POST',
+        body: {},
+      },
+    );
+
+    const result = readOperationResponse(
+      res,
+      'Failed to queue EPUB metadata sync',
+    );
+    if ('error' in result) {
+      metadataSyncError.value = result.error;
+      return;
+    }
+
+    const { queued, unreadable } = result.data;
+    if (queued === 0) {
+      metadataSyncMessage.value =
+        unreadable > 0
+          ? `No syncable EPUBs were queued (${unreadable} unreadable).`
+          : 'All scanned EPUB files are already in sync.';
+    } else {
+      const noun = queued === 1 ? 'book' : 'books';
+      metadataSyncMessage.value = `Queued ${queued} ${noun} for background EPUB metadata sync.`;
+    }
+  } catch (err) {
+    metadataSyncError.value = operationErrorMessage(err);
+  } finally {
+    metadataSyncBusy.value = false;
   }
 }
 
@@ -325,6 +387,42 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
               <div class="text-sm opacity-90 mt-1">{{ r.message }}</div>
               <div v-if="r.howToFix" class="text-xs opacity-70 mt-2">
                 {{ r.howToFix }}
+              </div>
+
+              <div
+                v-if="
+                  r.id === 'epub.metadata-out-of-sync' &&
+                  epubOutOfSyncCount(r) > 0
+                "
+                class="mt-3 flex flex-wrap items-center gap-3"
+              >
+                <button
+                  type="button"
+                  class="px-3 py-1.5 text-sm bg-(--sub-color)/15 disabled:opacity-50"
+                  :disabled="metadataSyncBusy"
+                  @click="runBulkMetadataSync()"
+                >
+                  {{
+                    metadataSyncBusy
+                      ? 'Queueing sync…'
+                      : 'Sync out-of-sync EPUBs'
+                  }}
+                </button>
+                <span
+                  v-if="metadataSyncMessage"
+                  class="text-xs opacity-90"
+                  role="status"
+                  aria-live="polite"
+                >
+                  {{ metadataSyncMessage }}
+                </span>
+                <span
+                  v-if="metadataSyncError"
+                  class="text-xs text-(--contrast-error-color)"
+                  role="alert"
+                >
+                  {{ metadataSyncError }}
+                </span>
               </div>
 
               <details
