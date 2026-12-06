@@ -555,9 +555,23 @@ async function confirmDeleteBook() {
             type="radio"
             name="quick-delete-mode"
             value="db_only"
-            class="mt-0.5 accent-(--ui-main)"
+            class="peer sr-only"
             :disabled="deleting"
           />
+          <span
+            aria-hidden="true"
+            class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--ui-main)"
+            :class="
+              deleteMode === 'db_only'
+                ? 'border-(--ui-main) bg-(--ui-well)'
+                : 'border-(--ui-edge-strong) bg-(--ui-well)'
+            "
+          >
+            <span
+              v-if="deleteMode === 'db_only'"
+              class="h-2 w-2 rounded-full bg-(--ui-main)"
+            />
+          </span>
           <span class="min-w-0">
             <span class="block font-medium text-(--ui-text)">
               Database only
@@ -582,9 +596,23 @@ async function confirmDeleteBook() {
             type="radio"
             name="quick-delete-mode"
             value="everything"
-            class="mt-0.5 accent-(--ui-error)"
+            class="peer sr-only"
             :disabled="deleting"
           />
+          <span
+            aria-hidden="true"
+            class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--ui-main)"
+            :class="
+              deleteMode === 'everything'
+                ? 'border-(--ui-error) bg-(--ui-well)'
+                : 'border-(--ui-edge-strong) bg-(--ui-well)'
+            "
+          >
+            <span
+              v-if="deleteMode === 'everything'"
+              class="h-2 w-2 rounded-full bg-(--ui-error)"
+            />
+          </span>
           <span class="min-w-0">
             <span class="block font-medium text-(--ui-error-ink)">
               Everything (remove folder)
