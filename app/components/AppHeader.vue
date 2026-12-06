@@ -47,12 +47,10 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
         v-if="canEditCatalog"
         type="button"
         aria-label="Add book"
+        class="header-action header-icon"
         @click="openAddBook"
       >
-        <Icon
-          name="lucide:book-plus"
-          class="text-(--contrast-main-color) cursor-pointer text-xl header-icon"
-        />
+        <Icon name="lucide:book-plus" />
       </button>
     </div>
 
@@ -63,7 +61,7 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
         v-tooltip="'Open global search'"
         type="button"
         aria-label="Open global search"
-        class="text-(--contrast-main-color) cursor-pointer text-xl header-icon"
+        class="header-action header-icon"
         @click="uiStore.setGlobalSearchVisible(!uiStore.globalSearchVisible)"
       >
         <Icon name="lucide:search" />
@@ -72,7 +70,7 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
         v-tooltip="'Open command palette'"
         type="button"
         aria-label="Open command palette"
-        class="text-(--contrast-main-color) cursor-pointer text-xl header-icon"
+        class="header-action header-icon"
         @click="
           uiStore.setCommandPaletteVisible(!uiStore.commandPaletteVisible)
         "
@@ -82,7 +80,7 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
       <RouterLink
         v-tooltip="'Open Settings'"
         aria-label="Open Settings"
-        class="text-(--contrast-main-color) cursor-pointer text-xl header-icon"
+        class="header-action header-icon"
         to="/settings"
       >
         <Icon name="lucide:settings" />
@@ -108,6 +106,23 @@ const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
 </template>
 
 <style scoped>
+.header-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--contrast-main-color);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  background: transparent;
+  border-radius: 6px;
+}
+
+.header-action:hover,
+.header-action:active {
+  background: transparent;
+}
+
 .app-header :is(a, button):focus-visible {
   outline: 2px solid var(--contrast-main-color);
   outline-offset: 2px;
