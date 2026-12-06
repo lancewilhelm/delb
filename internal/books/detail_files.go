@@ -120,6 +120,11 @@ func (s *Service) handleBookFileUpload(w http.ResponseWriter, r *http.Request) {
 				if n != 1 {
 					return httpapi.NewError(409, "The selected file has changed.")
 				}
+				if format == "epub" {
+					if _, err := tx.ExecContext(ctx, "DELETE FROM user_book_reading_position WHERE book_id=?", bookID); err != nil {
+						return err
+					}
+				}
 			}
 			now := time.Now().Unix()
 			if _, err = tx.ExecContext(ctx, "INSERT INTO book_files (id, book_id, format, relative_path, created_at) VALUES (?,?,?,?,?)", newID, bookID, format, rel, now); err != nil {

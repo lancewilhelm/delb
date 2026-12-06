@@ -24,11 +24,12 @@ import (
 )
 
 type readingEnv struct {
-	t      *testing.T
-	srv    *httptest.Server
-	client *http.Client
-	db     *sql.DB
-	lib    string
+	t        *testing.T
+	srv      *httptest.Server
+	client   *http.Client
+	db       *sql.DB
+	lib      string
+	booksSvc *books.Service
 }
 
 func newBooksTestEnv(t *testing.T, databaseName, authSecret string) *readingEnv {
@@ -53,7 +54,7 @@ func newBooksTestEnv(t *testing.T, databaseName, authSecret string) *readingEnv 
 	}))
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
-	return &readingEnv{t: t, srv: srv, client: &http.Client{Jar: jar}, db: opened.DB, lib: libDir}
+	return &readingEnv{t: t, srv: srv, client: &http.Client{Jar: jar}, db: opened.DB, lib: libDir, booksSvc: booksSvc}
 }
 
 func newReadingEnv(t *testing.T) *readingEnv {
