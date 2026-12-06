@@ -1,6 +1,6 @@
 # Keep ebook conversion and metadata editing independent of Calibre and Python
 
-Delb's planned ebook format conversion and metadata editing will use independent JavaScript and TypeScript implementations. These features must never require Calibre or Python. This constraint takes precedence over matching Calibre's format coverage.
+Delb's planned ebook format conversion and metadata editing will use independent pure-Go implementations (`CGO_ENABLED=0`) inside Delb. These features must never require Calibre or Python. This constraint takes precedence over matching Calibre's format coverage.
 
 The first version operates on one selected book at a time. It includes metadata editing and format conversion, with conversion a major goal. Editing the book's text, chapter structure, and styling is outside this scope.
 
@@ -12,4 +12,4 @@ Converted EPUBs must preserve complete text, chapter order, images, links, and t
 
 Replacing an existing EPUB requires explicit confirmation. Delb retains the existing file until the new conversion succeeds, so a failed conversion leaves the existing EPUB usable.
 
-The [conversion feasibility check](../../review/book-conversion/README.md) records the initial JavaScript-only experiment and its limits. Its output is not an implementation of these Delb workflows.
+The [conversion feasibility check](../../review/book-conversion/README.md) records the earlier JavaScript feasibility experiment and its limits. Its output is not an implementation of these Delb workflows. It remains the EPUBCheck reference oracle during the Go port.
