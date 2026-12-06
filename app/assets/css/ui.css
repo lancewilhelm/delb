@@ -499,6 +499,7 @@
     padding: 2px;
     display: inline-flex;
     align-items: center;
+    justify-content: flex-start;
     transition:
       background-color 160ms var(--ui-ease),
       border-color 160ms var(--ui-ease);
@@ -510,6 +511,7 @@
   }
 
   .ui-switch-thumb {
+    flex: none;
     width: 14px;
     height: 14px;
     border-radius: 999px;
