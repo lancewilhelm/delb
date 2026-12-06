@@ -43,6 +43,16 @@ Clear applied filters when a book seems to be missing. Empty results can mean th
 
 The sidebar's shelf, tag multi-select, and rating controls marked **coming soon** are disabled placeholders. They are not active filters.
 
+## Edit or delete selected books
+
+In **Books**, choose **Select**, pick the books, and open **Actions**. If you use **Select all**, Delb includes the books that match the current filters, including books that have yet to load. Deselect any books that you want to exclude.
+
+Editors, Admins, and the Owner can change the catalog:
+
+- Choose **Edit metadata** to change tags, genres, authors, series, publisher, or language. Each field starts at **Leave unchanged**. For tags, genres, and authors, choose **Add or remove** or **Replace all**. Type a name and press Enter or select the plus button to add it to the list. When you remove authors, Delb keeps at least one on each book. Setting a series keeps each book's series number. Clearing a series also clears its number.
+- Delb queues updates to the metadata inside EPUB files by default. To skip queuing EPUB updates for this edit, clear **Sync updated metadata to EPUB files in the background** before saving.
+- Choose **Delete selected** and check the count in the confirmation. Deleting removes the book entries, their files in the library, and everyone's reading history for those books. You cannot undo this action.
+
 ## Arrange your bookshelf
 
 Select **Bookshelf View** in the Books view switcher. The library has one shared bookshelf. Book filters dim nonmatching books without moving them.

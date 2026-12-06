@@ -46,7 +46,11 @@ The Sidebar component contains disabled shelf, tag multi-select, and rating plac
 
 ## Selection
 
-Books selection supports explicit IDs and all-in-scope with exclusions. Bulk actions on shared catalog data, such as copy marks, require the Editor or Admin role. Bulk status changes affect only the reader's own data.
+Books selection supports explicit IDs and all-in-scope with exclusions. The client resolves the selection to explicit IDs before opening the metadata or delete dialog. Bulk actions on shared catalog data require the Editor, Admin, or Owner role. Bulk status changes affect only the reader's own data.
+
+`POST /api/books/bulk/metadata` requires a session and a trusted origin. It applies the requested changes to visible books in one transaction. The result counts modified books, skipped books that were hidden or missing, books queued for EPUB sync, and books on which a removal preserved the last author. Changes to the catalog commit before Delb attempts to queue EPUB sync. The request can disable that step with `syncEpubMetadata: false`.
+
+`POST /api/books/bulk/delete` requires a session and a trusted origin. It checks that the editor can see each book and uses the same storage lock and delete journal as single-book deletion. It counts deleted, skipped, and failed books separately. Each book has its own transaction, so one failed deletion does not roll back successful deletions.
 
 ## Browse card art
 
