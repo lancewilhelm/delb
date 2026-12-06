@@ -880,7 +880,6 @@ watch(
   (next, previous) => {
     if (previous === '1' && next !== '1') {
       invalidateBookDetail(bookId.value);
-      metadataSyncRevision.value += 1;
       void loadBook();
     }
   },
@@ -1489,9 +1488,9 @@ const { copy } = useClipboard();
               @converted="refreshFiles"
             />
             <BookMetadataSync
+              v-if="editing"
               :book-id="book.id"
               :files="book.files ?? []"
-              :can-edit="canEditBook"
               :revision="metadataSyncRevision"
             />
             <div class="copies">

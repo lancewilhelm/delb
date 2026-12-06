@@ -1654,20 +1654,6 @@ func (s *Service) UpdateBookMetadata(
 ) (bool, error) {
 	var storageWarning bool
 	err := storage.WithBookStorageLock(ctx, s.libraryDir, bookID, func() error {
-		var prevPublisherID, prevSeriesID sql.NullString
-		err := s.db.QueryRowContext(ctx, `
-			SELECT b.publisher_id, b.series_id
-			FROM books b
-			INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-			WHERE b.id = ?
-			LIMIT 1
-		`, userID, bookID).Scan(&prevPublisherID, &prevSeriesID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return httpapi.NewError(http.StatusNotFound, "Book not found")
-		}
-		if err != nil {
-			return err
-		}
 		if err := library.AssertBookEditor(ctx, s.db, userID, bookID); err != nil {
 			return err
 		}
@@ -1780,7 +1766,11 @@ func (s *Service) UpdateBookMetadata(
 			}
 		}
 
-		// Capture previous author & tag IDs for orphan cleanup.
+		var prevPublisherID, prevSeriesID sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT publisher_id, series_id FROM books WHERE id = ?`, bookID).Scan(&prevPublisherID, &prevSeriesID); err != nil {
+			return err
+		}
+		// Capture previous link IDs for orphan cleanup.
 		prevAuthorIDs, err := queryStringColumn(ctx, tx, `SELECT author_id FROM book_authors WHERE book_id = ?`, bookID)
 		if err != nil {
 			return err
@@ -2044,32 +2034,47 @@ func (s *Service) handleDeleteBook(w http.ResponseWriter, r *http.Request) {
 		mode = "everything"
 	}
 
-	err := storage.WithBookStorageLock(r.Context(), s.libraryDir, bookID, func() error {
-		var coverImagePath sql.NullString
-		err := s.db.QueryRowContext(r.Context(), `SELECT cover_image_path FROM books WHERE id = ? LIMIT 1`, bookID).Scan(&coverImagePath)
-		if errors.Is(err, sql.ErrNoRows) {
-			return httpapi.NewError(http.StatusNotFound, "Book not found")
-		}
-		if err != nil {
+	err := s.deleteBookByID(r.Context(), userID, bookID, mode == "everything")
+	if err != nil {
+		s.writeErrWithFallback(w, "DELETE /api/books/{id} failed", "Internal server error", err)
+		return
+	}
+
+	s.logger.InfoContext(r.Context(), "book deleted",
+		"bookId", bookID,
+		"userId", userID,
+		"mode", mode,
+	)
+
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]string{"mode": mode},
+	})
+}
+
+func (s *Service) deleteBookByID(ctx context.Context, userID, bookID string, deleteFiles bool) error {
+	return storage.WithBookStorageLock(ctx, s.libraryDir, bookID, func() error {
+		if err := library.AssertBookEditor(ctx, s.db, userID, bookID); err != nil {
 			return err
 		}
-		if err := library.AssertBookEditor(r.Context(), s.db, userID, bookID); err != nil {
+		var coverImagePath sql.NullString
+		if err := s.db.QueryRowContext(ctx, `SELECT cover_image_path FROM books WHERE id = ?`, bookID).Scan(&coverImagePath); err != nil {
 			return err
 		}
 
-		filePaths, err := queryStringColumn(r.Context(), s.db, `SELECT relative_path FROM book_files WHERE book_id = ?`, bookID)
+		filePaths, err := queryStringColumn(ctx, s.db, `SELECT relative_path FROM book_files WHERE book_id = ?`, bookID)
 		if err != nil {
 			return err
 		}
 
 		var sources []string
-		if mode == "everything" {
+		if deleteFiles {
 			candidates := append([]string(nil), filePaths...)
 			if coverImagePath.Valid && coverImagePath.String != "" {
 				candidates = append(candidates, coverImagePath.String)
 			}
 			var spineImg, spineOrig string
-			if serr := s.db.QueryRowContext(r.Context(), `SELECT image_path, original_path FROM book_spines WHERE book_id = ? LIMIT 1`, bookID).Scan(&spineImg, &spineOrig); serr == nil {
+			if serr := s.db.QueryRowContext(ctx, `SELECT image_path, original_path FROM book_spines WHERE book_id = ? LIMIT 1`, bookID).Scan(&spineImg, &spineOrig); serr == nil {
 				if spineImg != "" {
 					candidates = append(candidates, spineImg)
 				}
@@ -2078,7 +2083,7 @@ func (s *Service) handleDeleteBook(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			var miniImg, miniSrc string
-			if merr := s.db.QueryRowContext(r.Context(), `SELECT spine_image_path, spine_source_path FROM book_mini_covers WHERE book_id = ? LIMIT 1`, bookID).Scan(&miniImg, &miniSrc); merr == nil {
+			if merr := s.db.QueryRowContext(ctx, `SELECT spine_image_path, spine_source_path FROM book_mini_covers WHERE book_id = ? LIMIT 1`, bookID).Scan(&miniImg, &miniSrc); merr == nil {
 				if miniImg != "" {
 					candidates = append(candidates, miniImg)
 				}
@@ -2090,13 +2095,21 @@ func (s *Service) handleDeleteBook(w http.ResponseWriter, r *http.Request) {
 				if stored == "" {
 					continue
 				}
-				var dummy string
-				err1 := s.db.QueryRowContext(r.Context(), `SELECT id FROM book_files WHERE relative_path = ? AND book_id != ? LIMIT 1`, stored, bookID).Scan(&dummy)
-				if err1 == nil {
-					continue
+				var shared bool
+				if err := s.db.QueryRowContext(ctx, `
+					SELECT EXISTS (
+						SELECT 1 FROM book_files WHERE relative_path = ? AND book_id != ?
+						UNION ALL
+						SELECT 1 FROM books WHERE cover_image_path = ? AND id != ?
+						UNION ALL
+						SELECT 1 FROM book_spines WHERE (image_path = ? OR original_path = ?) AND book_id != ?
+						UNION ALL
+						SELECT 1 FROM book_mini_covers WHERE (spine_image_path = ? OR spine_source_path = ?) AND book_id != ?
+					)
+				`, stored, bookID, stored, bookID, stored, stored, bookID, stored, stored, bookID).Scan(&shared); err != nil {
+					return err
 				}
-				err2 := s.db.QueryRowContext(r.Context(), `SELECT id FROM books WHERE cover_image_path = ? AND id != ? LIMIT 1`, stored, bookID).Scan(&dummy)
-				if err2 == nil {
+				if shared {
 					continue
 				}
 				absFile, rerr := storage.ResolveUnderLibrary(s.libraryDir, stored)
@@ -2112,19 +2125,40 @@ func (s *Service) handleDeleteBook(w http.ResponseWriter, r *http.Request) {
 		}
 
 		commitDB := func(operationID string) error {
-			tx, err := s.db.BeginTx(r.Context(), nil)
+			tx, err := s.db.BeginTx(ctx, nil)
 			if err != nil {
 				return err
 			}
 			defer func() { _ = tx.Rollback() }()
-			if err := library.AssertBookEditor(r.Context(), tx, userID, bookID); err != nil {
+			if err := library.AssertBookEditor(ctx, tx, userID, bookID); err != nil {
 				return err
 			}
 			if operationID != "" {
-				if err := storage.RecordOperation(r.Context(), tx, operationID, bookID, "delete", time.Now().UTC().Unix()); err != nil {
+				if err := storage.RecordOperation(ctx, tx, operationID, bookID, "delete", time.Now().UTC().Unix()); err != nil {
 					return err
 				}
 			}
+			var publisherID, seriesID sql.NullString
+			if err := tx.QueryRowContext(ctx, `SELECT publisher_id, series_id FROM books WHERE id = ?`, bookID).Scan(&publisherID, &seriesID); err != nil {
+				return err
+			}
+			var orphans []catalogOrphan
+			for _, relation := range catalogLinks {
+				ids, err := queryStringColumn(ctx, tx, `SELECT `+relation.column+` FROM `+relation.table+` WHERE book_id = ?`, bookID)
+				if err != nil {
+					return err
+				}
+				for _, id := range ids {
+					orphans = append(orphans, catalogOrphan{id, relation.deleteOrphan})
+				}
+			}
+			if publisherID.Valid {
+				orphans = append(orphans, catalogOrphan{publisherID.String, deletePublisherIfUnreferenced})
+			}
+			if seriesID.Valid {
+				orphans = append(orphans, catalogOrphan{seriesID.String, deleteSeriesIfUnreferenced})
+			}
+
 			deleteQueries := []string{
 				`DELETE FROM book_mini_covers WHERE book_id = ?`,
 				`DELETE FROM book_spines WHERE book_id = ?`,
@@ -2143,34 +2177,24 @@ func (s *Service) handleDeleteBook(w http.ResponseWriter, r *http.Request) {
 				`DELETE FROM books WHERE id = ?`,
 			}
 			for _, q := range deleteQueries {
-				if _, err := tx.ExecContext(r.Context(), q, bookID); err != nil {
+				if _, err := tx.ExecContext(ctx, q, bookID); err != nil {
+					return err
+				}
+			}
+			for _, orphan := range orphans {
+				if err := orphan.remove(ctx, tx, orphan.id); err != nil {
 					return err
 				}
 			}
 			return tx.Commit()
 		}
 
-		if mode == "everything" {
+		if deleteFiles {
 			if err := os.MkdirAll(s.libraryDir, 0o755); err != nil {
 				return err
 			}
-			return storage.DeleteStoredFiles(r.Context(), s.libraryDir, bookID, sources, storage.DBDeleteDecision(s.db), commitDB)
+			return storage.DeleteStoredBookFiles(ctx, s.libraryDir, bookID, sources, storage.DBDeleteDecision(s.db), commitDB)
 		}
 		return commitDB("")
-	})
-	if err != nil {
-		s.writeErrWithFallback(w, "DELETE /api/books/{id} failed", "Internal server error", err)
-		return
-	}
-
-	s.logger.InfoContext(r.Context(), "book deleted",
-		"bookId", bookID,
-		"userId", userID,
-		"mode", mode,
-	)
-
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data":    map[string]string{"mode": mode},
 	})
 }

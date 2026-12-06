@@ -14,11 +14,13 @@ import (
 )
 
 type deleteJournal struct {
-	Version           int      `json:"version"`
-	ID                string   `json:"id"`
-	BookID            string   `json:"bookId"`
-	Sources           []string `json:"sources"`
-	PruneEmptyParents bool     `json:"pruneEmptyParents,omitempty"`
+	Version        int      `json:"version"`
+	ID             string   `json:"id"`
+	BookID         string   `json:"bookId"`
+	Sources        []string `json:"sources"`
+	PruneEmptyDirs bool     `json:"pruneEmptyDirs,omitempty"`
+	// Older duplicate-merge journals used this name for the same cleanup.
+	PruneEmptyParents bool `json:"pruneEmptyParents,omitempty"`
 }
 
 // DBDeleteDecision returns an OperationDecision backed by storage_operations for delete/replace ops.
@@ -98,9 +100,16 @@ func finishDeleteJournal(ctx context.Context, root, dir string, journal deleteJo
 				return err
 			}
 		}
-		if journal.PruneEmptyParents {
+		if journal.PruneEmptyDirs || journal.PruneEmptyParents {
 			for _, source := range journal.Sources {
-				cleanupEmptyParents(filepath.Dir(source), root)
+				parent := filepath.Dir(source)
+				// Avoid pruning through a directory symlink.
+				realRoot, rootErr := filepath.EvalSymlinks(root)
+				realParent, parentErr := filepath.EvalSymlinks(parent)
+				rel, relErr := filepath.Rel(root, parent)
+				if rootErr == nil && parentErr == nil && relErr == nil && realParent == filepath.Join(realRoot, rel) {
+					cleanupEmptyParents(parent, root)
+				}
 			}
 		}
 	}
@@ -119,7 +128,31 @@ func DeleteStoredFiles(
 	decision OperationDecision,
 	commit func(operationID string) error,
 ) error {
-	pending, err := BeginStoredDelete(root, bookID, sources, false)
+	return deleteStoredFiles(ctx, root, bookID, sources, decision, commit, false)
+}
+
+// DeleteStoredBookFiles deletes the files of a removed book and prunes empty directories.
+func DeleteStoredBookFiles(
+	ctx context.Context,
+	root string,
+	bookID string,
+	sources []string,
+	decision OperationDecision,
+	commit func(operationID string) error,
+) error {
+	return deleteStoredFiles(ctx, root, bookID, sources, decision, commit, true)
+}
+
+func deleteStoredFiles(
+	ctx context.Context,
+	root string,
+	bookID string,
+	sources []string,
+	decision OperationDecision,
+	commit func(operationID string) error,
+	pruneEmptyDirs bool,
+) error {
+	pending, err := BeginStoredDelete(root, bookID, sources, pruneEmptyDirs)
 	if err != nil {
 		return err
 	}
@@ -144,7 +177,7 @@ func (d *StoredDelete) Finish(ctx context.Context, decision OperationDecision) e
 
 // BeginStoredDelete stages a delete while leaving the originals in place.
 // The caller must hold the book's storage lock through Finish.
-func BeginStoredDelete(root, bookID string, sources []string, pruneEmptyParents bool) (*StoredDelete, error) {
+func BeginStoredDelete(root, bookID string, sources []string, pruneEmptyDirs bool) (*StoredDelete, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -160,11 +193,11 @@ func BeginStoredDelete(root, bookID string, sources []string, pruneEmptyParents 
 	}
 
 	journal := deleteJournal{
-		Version:           1,
-		ID:                uuid.NewString(),
-		BookID:            bookID,
-		Sources:           uniqueSources,
-		PruneEmptyParents: pruneEmptyParents,
+		Version:        1,
+		ID:             uuid.NewString(),
+		BookID:         bookID,
+		Sources:        uniqueSources,
+		PruneEmptyDirs: pruneEmptyDirs,
 	}
 	if err := validateDeleteJournal(absRoot, journal); err != nil {
 		return nil, err

@@ -950,7 +950,7 @@ func (s *Service) checkEPUBMetadataSync(ctx context.Context, sampleLimit, maxBoo
 		default:
 			check.Message = fmt.Sprintf("%d book(s) have unreadable EPUB files", unreadable)
 		}
-		check.HowToFix = "Use Sync out-of-sync EPUBs to queue background metadata updates, or inspect affected books on their detail pages."
+		check.HowToFix = "Use Sync out-of-sync EPUBs to queue background metadata updates, or open an affected book, select Edit, and check Files and copies."
 	}
 	return check, nil
 }

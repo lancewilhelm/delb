@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { FetchError } from 'ofetch';
+import UiConfirmDialog from '~/components/ui/UiConfirmDialog.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import UiPopover from '~/components/ui/UiPopover.vue';
@@ -12,11 +14,20 @@ import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
 import { useAuth } from '~/composables/useAuth';
 import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
+import { clearDashboardCache } from '~/utils/dashboardCache';
 import { $fetch } from '~/utils/apiFetch';
 import { extractFetchErrorMessage } from '~/utils/responseError';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
+import BookBulkEditModal from '~/components/Books/BookBulkEditModal.vue';
 import BookMergeModal from '~/components/Books/BookMergeModal.vue';
 import BooksInfiniteGrid from '~/components/Books/BooksInfiniteGrid.vue';
 import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
@@ -209,9 +220,6 @@ function closeActionsDropdown() {
   actionsOpen.value = false;
 }
 
-const mergeBookIds = ref<string[]>([]);
-const mergeSelectionBusy = ref(false);
-const mergeSelectionError = ref('');
 const canMergeSelection = computed(
   () =>
     canEditCatalog.value &&
@@ -219,27 +227,99 @@ const canMergeSelection = computed(
       selectionStore.selectedBookIds.size >= 2),
 );
 
-async function openMergeModal() {
-  if (!canMergeSelection.value || mergeSelectionBusy.value) return;
-  mergeSelectionBusy.value = true;
-  mergeSelectionError.value = '';
+const catalogAction = ref<'edit' | 'merge' | 'delete' | null>(null);
+const actionsTrigger = ref<HTMLButtonElement | null>(null);
+const catalogBookIds = ref<string[]>([]);
+const resolvingCatalogSelection = ref(false);
+const deletingSelected = ref(false);
+const catalogNotice = ref('');
+const catalogError = ref('');
+const deleteError = ref('');
+
+async function openCatalogAction(action: 'edit' | 'merge' | 'delete') {
+  if (!canEditCatalog.value || resolvingCatalogSelection.value) return;
   closeActionsDropdown();
+  actionsTrigger.value?.focus();
+  catalogNotice.value = '';
+  catalogError.value = '';
+  deleteError.value = '';
+  resolvingCatalogSelection.value = true;
   try {
-    const ids = await resolveSelectedBookIds();
-    if (ids.length < 2) throw new Error('Select at least two books to merge.');
-    mergeBookIds.value = ids;
+    const ids = [...new Set(await resolveSelectedBookIds())];
+    if (!ids.length) throw new Error('No matching books are selected.');
+    if (action === 'merge' && ids.length < 2)
+      throw new Error('Select at least two books to merge.');
+    catalogBookIds.value = ids;
+    catalogAction.value = action;
   } catch (error) {
-    mergeSelectionError.value =
-      extractFetchErrorMessage(error) ?? 'Could not load the selected books.';
+    catalogError.value =
+      extractFetchErrorMessage(error) ?? 'Could not load the selection.';
   } finally {
-    mergeSelectionBusy.value = false;
+    resolvingCatalogSelection.value = false;
   }
 }
 
-function finishMerge() {
-  mergeBookIds.value = [];
+function closeCatalogAction() {
+  catalogAction.value = null;
+  void nextTick(() => actionsTrigger.value?.focus());
+}
+
+function finishCatalogAction(message: string) {
+  catalogNotice.value = message;
+  catalogAction.value = null;
   selectionStore.setMode({ enabled: false });
+  clearDashboardCache();
   refreshBooksGrid();
+}
+
+function bookCount(count: number) {
+  return `${count} ${count === 1 ? 'book' : 'books'}`;
+}
+
+function onBulkMetadataSaved(result: {
+  updated: number;
+  skipped: number;
+  syncQueued: number;
+  preservedLastAuthorCount: number;
+}) {
+  const messages = [`Updated ${bookCount(result.updated)}.`];
+  if (result.skipped) messages.push(`Skipped ${bookCount(result.skipped)}.`);
+  if (result.preservedLastAuthorCount) {
+    messages.push(
+      `Kept the last author on ${bookCount(result.preservedLastAuthorCount)}.`,
+    );
+  }
+  if (result.syncQueued) {
+    messages.push(
+      `Queued EPUB metadata sync for ${bookCount(result.syncQueued)}.`,
+    );
+  }
+  finishCatalogAction(messages.join(' '));
+}
+
+async function deleteSelectedBooks() {
+  if (deletingSelected.value || !canEditCatalog.value) return;
+  deletingSelected.value = true;
+  deleteError.value = '';
+  try {
+    const { data } = await $fetch<{
+      data: { deleted: number; skipped: number; failed: number };
+    }>('/api/books/bulk/delete', {
+      method: 'POST',
+      body: { bookIds: catalogBookIds.value },
+    });
+    const messages = [`Deleted ${bookCount(data.deleted)}.`];
+    if (data.skipped) messages.push(`Skipped ${bookCount(data.skipped)}.`);
+    if (data.failed)
+      messages.push(`Could not finish deleting ${bookCount(data.failed)}.`);
+    finishCatalogAction(messages.join(' '));
+  } catch (error) {
+    deleteError.value =
+      (error instanceof FetchError && error.data?.message) ||
+      'Could not delete the selected books. Try again.';
+  } finally {
+    deletingSelected.value = false;
+  }
 }
 
 type CopyChange = 'keep' | 'mark' | 'clear';
@@ -596,8 +676,10 @@ onMounted(() => {
                 >
                   <template #trigger="{ open, toggle, panelId }">
                     <button
+                      ref="actionsTrigger"
                       class="p-1 flex items-center gap-2 h-full"
                       type="button"
+                      aria-label="Actions"
                       aria-haspopup="menu"
                       :aria-expanded="open"
                       :aria-controls="open ? panelId : undefined"
@@ -646,16 +728,36 @@ onMounted(() => {
                     >
                       <span class="truncate text-sm">Set status</span>
                     </button>
-                    <button
-                      v-if="canMergeSelection"
-                      class="ui-menu-item"
-                      role="menuitem"
-                      type="button"
-                      :disabled="mergeSelectionBusy"
-                      @click="openMergeModal"
-                    >
-                      <span class="truncate text-sm">Merge books</span>
-                    </button>
+                    <template v-if="canEditCatalog">
+                      <button
+                        class="ui-menu-item"
+                        role="menuitem"
+                        type="button"
+                        :disabled="resolvingCatalogSelection"
+                        @click="openCatalogAction('edit')"
+                      >
+                        <span class="truncate text-sm">Edit metadata</span>
+                      </button>
+                      <button
+                        v-if="canMergeSelection"
+                        class="ui-menu-item"
+                        role="menuitem"
+                        type="button"
+                        :disabled="resolvingCatalogSelection"
+                        @click="openCatalogAction('merge')"
+                      >
+                        <span class="truncate text-sm">Merge books</span>
+                      </button>
+                      <button
+                        class="ui-menu-item ui-menu-item--danger"
+                        role="menuitem"
+                        type="button"
+                        :disabled="resolvingCatalogSelection"
+                        @click="openCatalogAction('delete')"
+                      >
+                        <span class="truncate text-sm">Delete selected</span>
+                      </button>
+                    </template>
                   </div>
                 </UiDropdownMenu>
 
@@ -1061,24 +1163,47 @@ onMounted(() => {
 
         <slot name="scope" />
 
-        <p v-if="mergeSelectionBusy" role="status" class="px-3 py-1">
+        <!-- Body -->
+        <p
+          v-if="resolvingCatalogSelection"
+          role="status"
+          class="px-3 py-1 text-sm"
+        >
           Loading selected books…
         </p>
+        <p v-if="catalogNotice" role="status" class="px-3 py-1 text-sm">
+          {{ catalogNotice }}
+        </p>
         <p
-          v-if="mergeSelectionError"
+          v-if="catalogError"
           role="alert"
-          class="px-3 py-1 text-(--contrast-error-color)"
+          class="px-3 py-1 text-sm text-(--contrast-error-color)"
         >
-          {{ mergeSelectionError }}
+          {{ catalogError }}
         </p>
         <BookMergeModal
-          :open="mergeBookIds.length >= 2"
-          :book-ids="mergeBookIds"
-          @close="mergeBookIds = []"
-          @merged="finishMerge"
+          :open="catalogAction === 'merge'"
+          :book-ids="catalogBookIds"
+          @close="closeCatalogAction"
+          @merged="finishCatalogAction('Merged the selected books.')"
         />
-
-        <!-- Body -->
+        <BookBulkEditModal
+          v-if="catalogAction === 'edit'"
+          :book-ids="catalogBookIds"
+          @close="closeCatalogAction"
+          @saved="onBulkMetadataSaved"
+        />
+        <UiConfirmDialog
+          :open="catalogAction === 'delete'"
+          :title="`Delete ${catalogBookIds.length} selected ${catalogBookIds.length === 1 ? 'book' : 'books'}?`"
+          message="Delb will permanently remove these books, their library files, and everyone’s reading history for them."
+          confirm-label="Delete selected"
+          tone="danger"
+          :busy="deletingSelected"
+          :error="deleteError"
+          @cancel="catalogAction = null"
+          @confirm="deleteSelectedBooks"
+        />
         <p v-if="addToShelfResult" role="status" class="px-3 py-1">
           {{ addToShelfResult }}
         </p>

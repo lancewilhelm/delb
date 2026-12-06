@@ -28,17 +28,18 @@ export function createSuggestionSearch(
   const open = ref(false);
   const searching = ref(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let controller: AbortController | undefined;
 
-  async function search(query: string) {
-    searching.value = true;
+  async function search(query: string, signal: AbortSignal) {
     try {
       const response = await fetch(
         `${endpoint}?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(String(limit))}`,
-        { method: 'GET', headers: { Accept: 'application/json' } },
+        { method: 'GET', headers: { Accept: 'application/json' }, signal },
       );
       const json = response.ok
         ? ((await response.json()) as NameSearchResponse)
         : null;
+      if (signal.aborted) return;
       const results = (json?.data?.results ?? []).slice(0, limit);
       const chips = selectedChips?.();
       suggestions.value = chips
@@ -51,24 +52,26 @@ export function createSuggestionSearch(
             );
           })
         : results;
-      open.value = true;
+    } catch {
+      if (!signal.aborted) suggestions.value = [];
     } finally {
-      searching.value = false;
+      if (!signal.aborted) searching.value = false;
     }
   }
 
   function schedule(input: string) {
     clearTimeout(timer);
+    controller?.abort();
+    suggestions.value = [];
     const query = normalizeName(input);
-    if (!query) {
-      suggestions.value = [];
-      open.value = false;
-      return;
-    }
-    timer = setTimeout(() => void search(query), 250);
+    open.value = searching.value = Boolean(query);
+    if (!query) return;
+    controller = new AbortController();
+    const { signal } = controller;
+    timer = setTimeout(() => void search(query, signal), 250);
   }
 
-  onBeforeUnmount(() => clearTimeout(timer));
+  onBeforeUnmount(() => schedule(''));
   return { suggestions, open, searching, schedule };
 }
 
@@ -82,8 +85,7 @@ export function createNameSuggestionField(endpoint: string) {
   });
 
   function clear() {
-    search.suggestions.value = [];
-    search.open.value = false;
+    search.schedule('');
   }
 
   return reactive({

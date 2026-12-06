@@ -36,7 +36,7 @@ DRM-protected MOBI and AZW3 files cannot be converted and show a clear error mes
 
 When an editor saves catalog changes on a book that has an EPUB file, Delb automatically queues a background update that writes the catalog title, authors, description, publisher, publication date, language, genres and tags, series, and ISBN into the EPUB file. Catalog saves finish immediately and do not fail or revert if the file update cannot complete, such as when an EPUB is digitally signed or damaged. Metadata-only updates preserve exact saved reading positions for all readers.
 
-Under **Files and copies**, Delb checks each EPUB against the catalog and reports whether the file matches, differs, is updating in the background, or failed to update:
+Open the book and select **Edit**. Under **Files and copies**, Delb checks each EPUB against the catalog and reports whether the file matches, differs, is updating in the background, or failed to update:
 
 - When fields differ, expand **Catalog vs. File** to inspect the exact differences. Editors and Admins can select **Sync metadata to EPUB** to write the catalog values into the file.
 - When an EPUB already matches, Editors and Admins can select **Check metadata** to run a fresh comparison.
