@@ -102,6 +102,9 @@ export function useCommandPalette() {
       },
     });
   }
+  const settingToggle = (path: string) => ({
+    model: userSettingsStore.settingRef<boolean>(path),
+  });
   const coverGloss =
     userSettingsStore.settingRef<CoverGloss>('coverStyle.gloss');
 
@@ -244,38 +247,22 @@ export function useCommandPalette() {
         {
           label: 'spine gloss',
           icon: 'lucide:sparkles',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.detailSpineGloss',
-            ),
-          },
+          toggle: settingToggle('coverStyle.detailSpineGloss'),
         },
         {
           label: 'show spine on book details',
           icon: 'lucide:panel-left',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.showDetailSpine',
-            ),
-          },
+          toggle: settingToggle('coverStyle.showDetailSpine'),
         },
         {
           label: 'reading status badges',
           icon: 'lucide:badge-check',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.showReadingStatus',
-            ),
-          },
+          toggle: settingToggle('coverStyle.showReadingStatus'),
         },
         {
           label: 'copy indicators',
           icon: 'lucide:copy',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.showCopyIndicators',
-            ),
-          },
+          toggle: settingToggle('coverStyle.showCopyIndicators'),
         },
         ...(['authors', 'series', 'publishers', 'tags'] as const).map(
           (name) => ({
@@ -292,20 +279,12 @@ export function useCommandPalette() {
         {
           label: 'rounded right corners',
           icon: 'lucide:log-in',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.roundedRight',
-            ),
-          },
+          toggle: settingToggle('coverStyle.roundedRight'),
         },
         {
           label: 'grayscale filter',
           icon: 'lucide:palette',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.grayscale',
-            ),
-          },
+          toggle: settingToggle('coverStyle.grayscale'),
         },
       ],
     },
@@ -316,11 +295,7 @@ export function useCommandPalette() {
         {
           label: 'dynamic cover size',
           icon: 'lucide:arrow-left-right',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'bookGrid.dynamicCoverSizing',
-            ),
-          },
+          toggle: settingToggle('bookGrid.dynamicCoverSizing'),
         },
         {
           label: 'min cover size',
