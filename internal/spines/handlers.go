@@ -19,6 +19,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
@@ -43,6 +44,21 @@ func assertAdminDB(ctx context.Context, q library.Queryable, userID string) erro
 		return httpapi.NewError(http.StatusForbidden, "Administrator access required")
 	}
 	return err
+}
+
+// authenticate returns the request's session. Without one it writes a 500
+// (lookup error) or a 401 with the unauthorized message and returns nil.
+func (s *Service) authenticate(w http.ResponseWriter, r *http.Request, route, unauthorized string) *auth.SessionWithUser {
+	swu, err := s.auth.Authenticate(w, r)
+	if err != nil {
+		s.logger.Error(route+" auth failed", "error", err)
+		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
+		return nil
+	}
+	if swu == nil {
+		httpapi.WriteError(w, http.StatusUnauthorized, unauthorized)
+	}
+	return swu
 }
 
 func accountHeadersFromJWT(token string) map[string]string {
@@ -438,14 +454,8 @@ func (s *Service) handleAdminChatGPTImage(w http.ResponseWriter, r *http.Request
 	if r.Method != http.MethodGet && httpapi.RejectCrossSite(w, r) {
 		return
 	}
-	swu, err := s.auth.Authenticate(w, r)
-	if err != nil {
-		s.logger.Error("/api/settings/admin/chatgpt-image auth failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
-	}
+	swu := s.authenticate(w, r, "/api/settings/admin/chatgpt-image", "Sign in to Delb first.")
 	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Sign in to Delb first.")
 		return
 	}
 	if err := assertAdminDB(r.Context(), s.db, swu.User.ID); err != nil {
@@ -537,14 +547,8 @@ func (s *Service) handleSpineGenerateConnection(w http.ResponseWriter, r *http.R
 		httpapi.WriteError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 		return
 	}
-	swu, err := s.auth.Authenticate(w, r)
-	if err != nil {
-		s.logger.Error("GET /api/books/{id}/spine-generate/connection auth failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
-	}
+	swu := s.authenticate(w, r, "GET /api/books/{id}/spine-generate/connection", "Unauthorized")
 	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 	bookID := r.PathValue("id")
@@ -585,14 +589,8 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 	if httpapi.RejectCrossSite(w, r) {
 		return
 	}
-	swu, err := s.auth.Authenticate(w, r)
-	if err != nil {
-		s.logger.Error("POST /api/books/{id}/spine-generate auth failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
-	}
+	swu := s.authenticate(w, r, "POST /api/books/{id}/spine-generate", "Sign in to Delb first.")
 	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Sign in to Delb first.")
 		return
 	}
 	bookID := r.PathValue("id")
