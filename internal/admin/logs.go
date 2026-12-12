@@ -82,9 +82,6 @@ func parseQueryTimestamp(raw string) (time.Time, error) {
 
 // GET /api/settings/admin/logs
 func (s *Service) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdminOrOwner(w, r); !ok {
-		return
-	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Vary", "Cookie")
 
@@ -112,18 +109,21 @@ func (s *Service) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// rejectCrossSite refuses cross-site and same-site requests before next runs.
+func rejectCrossSite(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		secFetchSite := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
+		if secFetchSite == "cross-site" || secFetchSite == "same-site" {
+			httpapi.WriteError(w, http.StatusForbidden, "Cross-site requests are not allowed.")
+			return
+		}
+		next(w, r)
+	}
+}
+
 // PUT /api/settings/admin/logs/level
 func (s *Service) handleAdminLogsLevel(w http.ResponseWriter, r *http.Request) {
-	secFetchSite := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
-	if secFetchSite == "cross-site" || secFetchSite == "same-site" {
-		httpapi.WriteError(w, http.StatusForbidden, "Cross-site requests are not allowed.")
-		return
-	}
-
-	swu, ok := s.requireAdminOrOwner(w, r)
-	if !ok {
-		return
-	}
+	swu := httpapi.SessionFromContext(r.Context())
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Vary", "Cookie")
 
@@ -178,10 +178,7 @@ func (s *Service) handleAdminLogsLevel(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/settings/admin/logs/download
 func (s *Service) handleAdminLogsDownload(w http.ResponseWriter, r *http.Request) {
-	swu, ok := s.requireAdminOrOwner(w, r)
-	if !ok {
-		return
-	}
+	swu := httpapi.SessionFromContext(r.Context())
 
 	if s.logs == nil {
 		httpapi.WriteError(w, http.StatusServiceUnavailable, "Log manager is not configured")

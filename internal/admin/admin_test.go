@@ -457,8 +457,8 @@ func TestAdminRoutesRejectNonAdmins(t *testing.T) {
 		if status, body := env.doJSON(nil, route.method, route.path, nil); status != http.StatusUnauthorized || body["message"] != "Unauthorized" {
 			t.Fatalf("unauth %s %s = (%d, %v), want 401 Unauthorized", route.method, route.path, status, body)
 		}
-		if status, body := env.doJSON(&reader, route.method, route.path, nil); status != http.StatusForbidden || body["message"] != "Forbidden" {
-			t.Fatalf("reader %s %s = (%d, %v), want 403 Forbidden", route.method, route.path, status, body)
+		if status, body := env.doJSON(&reader, route.method, route.path, nil); status != http.StatusForbidden || body["message"] != "Administrator access required" {
+			t.Fatalf("reader %s %s = (%d, %v), want 403 Administrator access required", route.method, route.path, status, body)
 		}
 	}
 

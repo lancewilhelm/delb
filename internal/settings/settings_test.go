@@ -135,8 +135,8 @@ func TestAdminSettingsRoutesRejectNonAdmins(t *testing.T) {
 		if code, body, _ := env.req(http.MethodPut, path, "", map[string]any{}, nil); code != http.StatusUnauthorized || body["message"] != "Unauthorized" {
 			t.Fatalf("unauth PUT %s = (%d, %v), want 401 Unauthorized", path, code, body)
 		}
-		if code, body, _ := env.req(http.MethodPut, path, readerCookie, map[string]any{}, nil); code != http.StatusForbidden || body["message"] != "Forbidden" {
-			t.Fatalf("reader PUT %s = (%d, %v), want 403 Forbidden", path, code, body)
+		if code, body, _ := env.req(http.MethodPut, path, readerCookie, map[string]any{}, nil); code != http.StatusForbidden || body["message"] != "Administrator access required" {
+			t.Fatalf("reader PUT %s = (%d, %v), want 403 Administrator access required", path, code, body)
 		}
 	}
 }

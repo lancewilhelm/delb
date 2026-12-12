@@ -156,10 +156,7 @@ func copyFileIfMissing(srcAbs, destAbs string) (bool, error) {
 
 // POST /api/settings/admin/calibre
 func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
-	swu, ok := s.requireAdminOrOwner(w, r)
-	if !ok {
-		return
-	}
+	swu := httpapi.SessionFromContext(r.Context())
 	userID := swu.User.ID
 
 	var body struct {
