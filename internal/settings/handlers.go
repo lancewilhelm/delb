@@ -647,17 +647,14 @@ func parseExtendedISO8601Millis(s string) (int64, bool) {
 func formatMillis(ms int64) string {
 	t := time.UnixMilli(ms).UTC()
 	y := t.Year()
-	milli := t.Nanosecond() / 1_000_000
-	if y >= 0 && y <= 9999 {
-		return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-			y, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), milli)
-	}
+	year := fmt.Sprintf("%04d", y)
 	if y < 0 {
-		return fmt.Sprintf("-%06d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-			-y, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), milli)
+		year = fmt.Sprintf("-%06d", -y)
+	} else if y > 9999 {
+		year = fmt.Sprintf("+%06d", y)
 	}
-	return fmt.Sprintf("+%06d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-		y, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), milli)
+	return fmt.Sprintf("%s-%02d-%02dT%02d:%02d:%02d.%03dZ",
+		year, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond()/1_000_000)
 }
 
 func formatUnixAuto(ts int64) string {
