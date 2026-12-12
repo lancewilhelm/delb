@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -313,32 +312,14 @@ func RecoverStoredMoves(
 	withLock func(bookID string, work func() error) error,
 ) ([]MoveRecoveryWarning, error) {
 	var warnings []MoveRecoveryWarning
-	err := walkStoredJournals(root, ".delb-move-", func(absRoot, dir string, raw []byte) error {
-		var journal moveJournal
-		if err := json.Unmarshal(raw, &journal); err != nil {
-			return err
-		}
-		if err := validateMoveJournal(absRoot, journal); err != nil {
-			return err
-		}
-		if filepath.Base(dir) != ".delb-move-"+journal.ID {
-			return errors.New("Invalid move journal identity")
-		}
-		return withLock(journal.BookID, func() error {
-			ok, err := pathExists(dir)
-			if err != nil || !ok {
-				return err
-			}
+	err := recoverStoredJournals(root, ".delb-move-", "move", validateMoveJournal, withLock,
+		func(absRoot, dir string, journal moveJournal) error {
 			w, err := finishMoveJournal(ctx, absRoot, dir, journal, decision)
-			if err != nil {
-				return err
-			}
 			if w != nil {
 				warnings = append(warnings, *w)
 			}
-			return nil
+			return err
 		})
-	})
 	if err != nil {
 		return nil, err
 	}

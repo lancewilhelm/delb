@@ -149,6 +149,44 @@ func publishStoredJournal(preparing, dir string, journal any) error {
 	return os.Rename(preparing, dir)
 }
 
+type storedJournal interface {
+	identity() (id, bookID string)
+}
+
+func (j createJournal) identity() (string, string) { return j.ID, j.BookID }
+func (j deleteJournal) identity() (string, string) { return j.ID, j.BookID }
+func (j moveJournal) identity() (string, string)   { return j.ID, j.BookID }
+
+// recoverStoredJournals validates each journal under prefix and finishes it
+// under its book's storage lock unless another recovery already finished it.
+func recoverStoredJournals[J storedJournal](
+	root, prefix, label string,
+	validate func(root string, journal J) error,
+	withLock func(bookID string, work func() error) error,
+	finish func(root, dir string, journal J) error,
+) error {
+	return walkStoredJournals(root, prefix, func(absRoot, dir string, raw []byte) error {
+		var journal J
+		if err := json.Unmarshal(raw, &journal); err != nil {
+			return err
+		}
+		if err := validate(absRoot, journal); err != nil {
+			return err
+		}
+		id, bookID := journal.identity()
+		if filepath.Base(dir) != prefix+id {
+			return errors.New("Invalid " + label + " journal identity")
+		}
+		return withLock(bookID, func() error {
+			ok, err := pathExists(dir)
+			if err != nil || !ok {
+				return err
+			}
+			return finish(absRoot, dir, journal)
+		})
+	})
+}
+
 // walkStoredJournals reads and replays one journal at a time in directory order.
 func walkStoredJournals(root, prefix string, visit func(root, dir string, raw []byte) error) error {
 	absRoot, err := filepath.Abs(root)

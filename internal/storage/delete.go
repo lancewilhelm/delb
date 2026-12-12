@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -205,23 +204,8 @@ func RecoverStoredDeletes(
 	decision OperationDecision,
 	withLock func(bookID string, work func() error) error,
 ) error {
-	return walkStoredJournals(root, ".delb-delete-", func(absRoot, dir string, raw []byte) error {
-		var journal deleteJournal
-		if err := json.Unmarshal(raw, &journal); err != nil {
-			return err
-		}
-		if err := validateDeleteJournal(absRoot, journal); err != nil {
-			return err
-		}
-		if filepath.Base(dir) != ".delb-delete-"+journal.ID {
-			return errors.New("Invalid delete journal identity")
-		}
-		return withLock(journal.BookID, func() error {
-			ok, err := pathExists(dir)
-			if err != nil || !ok {
-				return err
-			}
+	return recoverStoredJournals(root, ".delb-delete-", "delete", validateDeleteJournal, withLock,
+		func(absRoot, dir string, journal deleteJournal) error {
 			return finishDeleteJournal(ctx, absRoot, dir, journal, decision)
 		})
-	})
 }

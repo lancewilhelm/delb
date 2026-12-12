@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -158,23 +157,8 @@ func RecoverStoredCreates(
 	decision OperationDecision,
 	withLock func(bookID string, work func() error) error,
 ) error {
-	return walkStoredJournals(root, ".delb-create-", func(absRoot, dir string, raw []byte) error {
-		var journal createJournal
-		if err := json.Unmarshal(raw, &journal); err != nil {
-			return err
-		}
-		if err := validateCreateJournal(absRoot, journal); err != nil {
-			return err
-		}
-		if filepath.Base(dir) != ".delb-create-"+journal.ID {
-			return errors.New("Invalid creation journal identity")
-		}
-		return withLock(journal.BookID, func() error {
-			ok, err := pathExists(dir)
-			if err != nil || !ok {
-				return err
-			}
+	return recoverStoredJournals(root, ".delb-create-", "creation", validateCreateJournal, withLock,
+		func(absRoot, dir string, journal createJournal) error {
 			return finishCreateJournal(ctx, absRoot, dir, journal, decision)
 		})
-	})
 }
