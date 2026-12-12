@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -631,12 +630,9 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var rawSeriesRefs any
-	if err := json.Unmarshal([]byte(seriesRefsRaw), &rawSeriesRefs); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid series references.")
-		return
-	}
+	err = json.Unmarshal([]byte(seriesRefsRaw), &rawSeriesRefs)
 	selectedSeriesSpines, ok := ParseSelectedSeriesSpines(rawSeriesRefs)
-	if !ok {
+	if err != nil || !ok {
 		httpapi.WriteError(w, http.StatusBadRequest, "Invalid series references.")
 		return
 	}
@@ -656,18 +652,15 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	coverBytes, err := storage.ReadRegularFile(coverAbs, SpineMaxBytes)
+	var normCover []byte
+	if err == nil {
+		normCover, err = NormalizeReferenceImage(coverBytes)
+	}
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, "The cover or preview must be a static image under 10 MB and 24 megapixels.")
 		return
 	}
 	coverSum := sha256.Sum256(coverBytes)
-	coverHash := hex.EncodeToString(coverSum[:])
-
-	normCover, err := NormalizeReferenceImage(coverBytes)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "The cover or preview must be a static image under 10 MB and 24 megapixels.")
-		return
-	}
 	images := [][]byte{normCover}
 	if hasPrevious {
 		normPrev, perr := NormalizeReferenceImage(previous)
@@ -714,13 +707,11 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, sp := range seriesSpines {
-		decoded, derr := s.readStoredSpineBytes(sp.ImagePath, sp.ImageBase64)
-		if derr != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "A selected series spine could not be used. Reload the references and try again.")
-			return
+		normSpine, err := s.readStoredSpineBytes(sp.ImagePath, sp.ImageBase64)
+		if err == nil {
+			normSpine, err = NormalizeReferenceImage(normSpine)
 		}
-		normSpine, nerr := NormalizeReferenceImage(decoded)
-		if nerr != nil {
+		if err != nil {
 			httpapi.WriteError(w, http.StatusBadRequest, "A selected series spine could not be used. Reload the references and try again.")
 			return
 		}
@@ -908,12 +899,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	curCoverBytes, err := storage.ReadRegularFile(curCoverAbs, SpineMaxBytes)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusConflict, "The cover changed while generating. Generate again using the new cover.")
-		return
-	}
-	curSum := sha256.Sum256(curCoverBytes)
-	if hex.EncodeToString(curSum[:]) != coverHash {
+	if err != nil || sha256.Sum256(curCoverBytes) != coverSum {
 		httpapi.WriteError(w, http.StatusConflict, "The cover changed while generating. Generate again using the new cover.")
 		return
 	}
