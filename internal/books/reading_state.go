@@ -470,30 +470,7 @@ func applyBookStatusChanges(
 			}
 		}
 		if st == "finished" && finishedAt != nil {
-			var existingLogID string
-			err := tx.QueryRowContext(ctx, `
-				SELECT id FROM user_book_progress_log
-				WHERE user_id = ? AND book_id = ? AND source = 'status-finished'
-				LIMIT 1
-			`, userID, bookID).Scan(&existingLogID)
-			pagesVal := visiblePages[bookID]
-			if err == nil {
-				if _, uerr := tx.ExecContext(ctx, `
-					UPDATE user_book_progress_log
-					SET progress_percent = 100, page_number = ?, occurred_at = ?
-					WHERE id = ?
-				`, pagesVal, *finishedAt, existingLogID); uerr != nil {
-					return StatusTransitionResult{}, uerr
-				}
-			} else if errors.Is(err, sql.ErrNoRows) {
-				if _, ierr := tx.ExecContext(ctx, `
-					INSERT INTO user_book_progress_log (
-						id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
-					) VALUES (?, ?, ?, 100, ?, NULL, 'status-finished', ?, ?)
-				`, uuid.NewString(), userID, bookID, pagesVal, *finishedAt, nowSec); ierr != nil {
-					return StatusTransitionResult{}, ierr
-				}
-			} else {
+			if err := upsertFinishedProgressLog(ctx, tx, userID, bookID, visiblePages[bookID], *finishedAt, nowSec); err != nil {
 				return StatusTransitionResult{}, err
 			}
 		}
