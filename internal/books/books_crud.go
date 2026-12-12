@@ -339,7 +339,13 @@ func loadBookStringValues(ctx context.Context, db *sql.DB, query string, args []
 	return values, rows.Close()
 }
 
-func enrichBookViewPage(ctx context.Context, db *sql.DB, items []bookListItemJSON, userID string) ([]enrichedBookListItemJSON, error) {
+// enrichBookViewPage adds named relations and the reader's own data to a page
+// of books.
+func enrichBookViewPage(ctx context.Context, db *sql.DB, page []bookRow, userID string) ([]enrichedBookListItemJSON, error) {
+	items, err := attachBookListRelations(ctx, db, page)
+	if err != nil {
+		return nil, err
+	}
 	if len(items) == 0 {
 		return make([]enrichedBookListItemJSON, 0), nil
 	}
@@ -637,8 +643,7 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 	hasStatusFilter := includeNone || len(statuses) > 0
 	var joins strings.Builder
 	joins.WriteString(" INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ? ")
-	args := make([]any, 0, 12)
-	args = append(args, userID)
+	args := []any{userID}
 
 	if hasStatusFilter {
 		joins.WriteString(" LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ? ")
@@ -650,11 +655,7 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 		args = append(args, userID)
 	}
 
-	where := make([]string, 0, 12)
-	if ordering.WhereSQL != "" {
-		where = append(where, ordering.WhereSQL)
-		args = append(args, ordering.WhereArgs...)
-	}
+	var where []string
 	if physicalFilter != nil {
 		where = append(where, "b.has_physical_copy = ?")
 		args = append(args, *physicalFilter)
@@ -722,46 +723,10 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	args = append(args, limit+1)
-	whereSQL := ""
-	if len(where) > 0 {
-		whereSQL = ` WHERE ` + strings.Join(where, " AND ")
-	}
-	sqlQuery := `SELECT ` + bookSelectColumns + ` FROM books b ` + joins.String() +
-		whereSQL +
-		` GROUP BY b.id ORDER BY ` + ordering.OrderSQL + ` LIMIT ?`
-
-	rows, err := s.db.QueryContext(r.Context(), sqlQuery, args...)
+	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, joins.String(), where, args)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books query failed", "Failed to fetch books", err)
 		return
-	}
-	var found []bookRow
-	for rows.Next() {
-		b, err := scanBookRow(rows)
-		if err != nil {
-			_ = rows.Close()
-			s.writeErrWithFallback(w, "GET /api/books scan failed", "Failed to fetch books", err)
-			return
-		}
-		found = append(found, b)
-	}
-	if err := rows.Close(); err != nil {
-		s.writeErrWithFallback(w, "GET /api/books close failed", "Failed to fetch books", err)
-		return
-	}
-
-	hasMore := len(found) > limit
-	page := found
-	if hasMore {
-		page = found[:limit]
-	}
-
-	var nextCursor *string
-	if hasMore && len(page) > 0 {
-		last := page[len(page)-1]
-		nextCursor = NextBookCursor(sortKey, true, last.ID, last.CreatedAt, last.SortTitle, sqlutil.NullInt64Ptr(last.PublishedAt), sqlutil.NullInt64Ptr(last.Pages),
-			finishedAtForCursor(r.Context(), s.db, sortKey, userID, last.ID))
 	}
 
 	if idsOnly {
@@ -779,20 +744,7 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(page) == 0 {
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data":    map[string]any{"books": []any{}, "nextCursor": nil},
-		})
-		return
-	}
-
-	withRel, err := attachBookListRelations(r.Context(), s.db, page)
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/books relations failed", "Failed to fetch books", err)
-		return
-	}
-	enriched, err := enrichBookViewPage(r.Context(), s.db, withRel, userID)
+	enriched, err := enrichBookViewPage(r.Context(), s.db, page, userID)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books enrich failed", "Failed to fetch books", err)
 		return
@@ -805,6 +757,44 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 			"nextCursor": nextCursor,
 		},
 	})
+}
+
+// queryBookPage loads up to limit books b that match joins and where, in the
+// order and after the cursor of ordering, and returns the cursor of the next
+// page. Callers put their visibility check in joins or where.
+func (s *Service) queryBookPage(ctx context.Context, userID string, sortKey SortKey, ordering BookSortClause, limit int, joins string, where []string, args []any) ([]bookRow, *string, error) {
+	if ordering.WhereSQL != "" {
+		where = append(where, ordering.WhereSQL)
+		args = append(args, ordering.WhereArgs...)
+	}
+	whereSQL := ""
+	if len(where) > 0 {
+		whereSQL = ` WHERE ` + strings.Join(where, " AND ")
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+bookSelectColumns+` FROM books b `+joins+whereSQL+
+		` GROUP BY b.id ORDER BY `+ordering.OrderSQL+` LIMIT ?`, append(args, limit+1)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	var page []bookRow
+	for rows.Next() {
+		b, err := scanBookRow(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, nil, err
+		}
+		page = append(page, b)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, nil, err
+	}
+	if len(page) <= limit {
+		return page, nil, nil
+	}
+	page = page[:limit]
+	last := page[limit-1]
+	return page, NextBookCursor(sortKey, true, last.ID, last.CreatedAt, last.SortTitle, sqlutil.NullInt64Ptr(last.PublishedAt), sqlutil.NullInt64Ptr(last.Pages),
+		finishedAtForCursor(ctx, s.db, sortKey, userID, last.ID)), nil
 }
 
 // Field parsing helpers matching POST /api/books and PUT /api/books/:id.
