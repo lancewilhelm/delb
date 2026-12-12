@@ -78,6 +78,13 @@ const include = reactive<ImportInclude>({
   notes: true,
   shelves: true,
 });
+const includeOptions: { key: keyof ImportInclude; label: string }[] = [
+  { key: 'statuses', label: 'Reading statuses and dates' },
+  { key: 'ratings', label: 'Ratings' },
+  { key: 'reviews', label: 'Reviews' },
+  { key: 'notes', label: 'Private notes' },
+  { key: 'shelves', label: 'Shelves' },
+];
 const selectedShelves = ref<Record<string, boolean>>({});
 // Readers cannot add books, so only editors and admins can create entries.
 const unmatchedMode = ref<UnmatchedMode>(
@@ -423,25 +430,12 @@ function startOver() {
         <section class="flex flex-col gap-2">
           <h3 class="font-semibold">What to import</h3>
           <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            <label class="flex gap-2 items-center"
-              ><input v-model="include.statuses" type="checkbox" /> Reading
-              statuses and dates</label
-            >
-            <label class="flex gap-2 items-center"
-              ><input v-model="include.ratings" type="checkbox" />
-              Ratings</label
-            >
-            <label class="flex gap-2 items-center"
-              ><input v-model="include.reviews" type="checkbox" />
-              Reviews</label
-            >
-            <label class="flex gap-2 items-center"
-              ><input v-model="include.notes" type="checkbox" /> Private
-              notes</label
-            >
-            <label class="flex gap-2 items-center"
-              ><input v-model="include.shelves" type="checkbox" />
-              Shelves</label
+            <label
+              v-for="option in includeOptions"
+              :key="option.key"
+              class="flex gap-2 items-center"
+              ><input v-model="include[option.key]" type="checkbox" />
+              {{ option.label }}</label
             >
           </div>
           <p class="text-xs opacity-70">
