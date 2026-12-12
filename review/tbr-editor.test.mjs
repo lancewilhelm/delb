@@ -171,7 +171,6 @@ test('a delayed reorder refresh cannot replace a rationale saved while it was in
       globals: {
         definePageMeta() {},
         useHead() {},
-        useUiStore: () => ({ setLibraryView() {} }),
       },
     },
   );
