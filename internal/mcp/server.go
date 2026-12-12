@@ -83,7 +83,12 @@ func parseBookID(raw json.RawMessage) (string, error) {
 	return id, nil
 }
 
-func parseStrictISODateLocal(s string) (int64, bool) {
+// parseISODateArg reads a JSON string in YYYY-MM-DD form as local midnight.
+func parseISODateArg(raw json.RawMessage) (int64, bool) {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return 0, false
+	}
 	m := isoDateRe.FindStringSubmatch(s)
 	if m == nil {
 		return 0, false
@@ -346,11 +351,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 
 		var when *books.ManualProgressTime
 		if raw, ok := args["occurredAt"]; ok {
-			var sDate string
-			if json.Unmarshal(raw, &sDate) != nil {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
-			}
-			sec, valid := parseStrictISODateLocal(sDate)
+			sec, valid := parseISODateArg(raw)
 			if !valid {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
 			}
@@ -439,11 +440,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if strings.TrimSpace(string(raw)) == "null" {
 				return true, nil, nil
 			}
-			var sDate string
-			if json.Unmarshal(raw, &sDate) != nil {
-				return false, nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+key+" date.")
-			}
-			sec, valid := parseStrictISODateLocal(sDate)
+			sec, valid := parseISODateArg(raw)
 			if !valid {
 				return false, nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+key+" date.")
 			}
