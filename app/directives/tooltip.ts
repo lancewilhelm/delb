@@ -51,7 +51,7 @@ type TooltipState = {
   binding?: TooltipBindingValue;
 
   tooltipEl: HTMLDivElement | null;
-  contentEl: HTMLDivElement | null;
+  textEl: HTMLSpanElement | null;
 
   /**
    * The last tooltip text we rendered (used for cleanup logic).
@@ -63,18 +63,14 @@ type TooltipState = {
   showTimer: number | null;
   hideTimer: number | null;
 
-  onEnter: ((ev: Event) => void) | null;
-  onLeave: ((ev: Event) => void) | null;
-  onFocus: ((ev: Event) => void) | null;
-  onBlur: ((ev: Event) => void) | null;
-  onPointerDown: ((ev: Event) => void) | null;
+  /** Whether resize and scroll listeners currently reposition the tooltip. */
+  repositioning: boolean;
 
-  onReposition: (() => void) | null;
-
+  /** Removes every listener the directive added for this element. */
   cleanupFns: Array<() => void>;
 };
 
-const TOOLTIP_STATE = Symbol('tooltip');
+const states = new WeakMap<HTMLElement, TooltipState>();
 
 const DEFAULTS = {
   side: 'top' as TooltipSide,
@@ -90,32 +86,9 @@ function isBrowser(): boolean {
   return typeof window !== 'undefined' && typeof document !== 'undefined';
 }
 
-function normalizeBinding(value: TooltipBindingValue | undefined | null): {
-  text: string;
-  side: TooltipSide;
-  offset: number;
-  viewportPadding: number;
-  showDelay: number;
-  hideDelay: number;
-  maxWidth?: string;
-  interactive: boolean;
-  autoFlip: boolean;
-} {
-  if (typeof value === 'string') {
-    return {
-      text: value,
-      side: DEFAULTS.side,
-      offset: DEFAULTS.offset,
-      viewportPadding: DEFAULTS.viewportPadding,
-      showDelay: DEFAULTS.showDelay,
-      hideDelay: DEFAULTS.hideDelay,
-      maxWidth: undefined,
-      autoFlip: DEFAULTS.autoFlip,
-      interactive: DEFAULTS.interactive,
-    };
-  }
-
-  const v = value ?? { text: '' };
+function normalizeBinding(value: TooltipBindingValue | undefined | null) {
+  const v =
+    typeof value === 'string' ? { text: value } : (value ?? { text: '' });
   return {
     text: v.text ?? '',
     side: v.side ?? DEFAULTS.side,
@@ -123,7 +96,7 @@ function normalizeBinding(value: TooltipBindingValue | undefined | null): {
     viewportPadding: v.viewportPadding ?? DEFAULTS.viewportPadding,
     showDelay: v.showDelay ?? DEFAULTS.showDelay,
     hideDelay: v.hideDelay ?? DEFAULTS.hideDelay,
-    maxWidth: v.maxWidth ?? undefined,
+    maxWidth: v.maxWidth,
     autoFlip: v.autoFlip ?? DEFAULTS.autoFlip,
     interactive: v.interactive ?? DEFAULTS.interactive,
   };
@@ -141,21 +114,15 @@ function clearTimer(timer: number | null): void {
   if (timer != null) window.clearTimeout(timer);
 }
 
-function getScrollParents(el: Element): Array<Element | Window> {
-  const parents: Array<Element | Window> = [];
+function getScrollParents(el: Element): EventTarget[] {
+  const parents: EventTarget[] = [];
   let cur: Element | null = el.parentElement;
 
   while (cur) {
-    const style = window.getComputedStyle(cur);
-    const overflowY = style.overflowY;
-    const overflowX = style.overflowX;
-    const overflow = style.overflow;
-
-    const isScrollable = /(auto|scroll|overlay)/.test(
-      overflow + overflowX + overflowY,
-    );
-
-    if (isScrollable) parents.push(cur);
+    const { overflow, overflowX, overflowY } = window.getComputedStyle(cur);
+    if (/(auto|scroll|overlay)/.test(overflow + overflowX + overflowY)) {
+      parents.push(cur);
+    }
     cur = cur.parentElement;
   }
 
@@ -263,7 +230,6 @@ function computePosition(args: {
 }
 
 function ensureTooltipEl(state: TooltipState): void {
-  if (!isBrowser()) return;
   if (state.tooltipEl) return;
 
   const el = document.createElement('div');
@@ -277,7 +243,6 @@ function ensureTooltipEl(state: TooltipState): void {
   content.className = 'tooltip-content';
 
   const text = document.createElement('span');
-  text.textContent = '';
 
   content.appendChild(text);
   el.appendChild(content);
@@ -285,7 +250,7 @@ function ensureTooltipEl(state: TooltipState): void {
   document.body.appendChild(el);
 
   state.tooltipEl = el;
-  state.contentEl = content;
+  state.textEl = text;
 }
 
 function setOpen(state: TooltipState, open: boolean): void {
@@ -303,7 +268,7 @@ function updateTooltipContentAndOptions(
   ensureTooltipEl(state);
   if (!state.tooltipEl) return;
 
-  const nextText = options.text ?? '';
+  const nextText = options.text;
   const hasText = nextText.trim().length > 0;
 
   // aria-describedby / aria-label
@@ -345,8 +310,7 @@ function updateTooltipContentAndOptions(
   }
 
   // content
-  const textNode = state.contentEl?.querySelector('span');
-  if (textNode) textNode.textContent = nextText;
+  if (state.textEl) state.textEl.textContent = nextText;
   state.lastText = nextText;
 
   // maxWidth
@@ -383,19 +347,18 @@ function reposition(el: HTMLElement, state: TooltipState): void {
   // Tooltip may wrap based on content/maxWidth; allow layout
   const tooltipRect = state.tooltipEl.getBoundingClientRect();
 
-  let sideToUse: TooltipSide = options.side;
-  if (options.autoFlip) {
-    sideToUse = chooseBestSide({
-      preferred: options.side,
-      targetRect,
-      tooltipRect,
-      viewportPadding: options.viewportPadding,
-    });
-  }
+  const side = options.autoFlip
+    ? chooseBestSide({
+        preferred: options.side,
+        targetRect,
+        tooltipRect,
+        viewportPadding: options.viewportPadding,
+      })
+    : options.side;
 
   // After changing side, size might not change, but position does
   const { x, y } = computePosition({
-    side: sideToUse,
+    side,
     offset: options.offset,
     viewportPadding: options.viewportPadding,
     targetRect,
@@ -412,40 +375,20 @@ function reposition(el: HTMLElement, state: TooltipState): void {
 }
 
 function attachRepositionListeners(el: HTMLElement, state: TooltipState): void {
-  if (!isBrowser()) return;
-  if (state.onReposition) return;
+  if (state.repositioning) return;
+  state.repositioning = true;
 
   const cb = () => {
     if (!state.open) return;
     reposition(el, state);
   };
 
-  state.onReposition = cb;
-
-  const parents = getScrollParents(el);
-  const onResize = cb;
-  const onScroll = cb;
-
-  window.addEventListener('resize', onResize, { passive: true });
-
-  for (const p of parents) {
-    if (p === window) {
-      window.addEventListener('scroll', onScroll, { passive: true });
-    } else {
-      (p as Element).addEventListener('scroll', onScroll, { passive: true });
-      state.cleanupFns.push(() =>
-        (p as Element).removeEventListener('scroll', onScroll),
-      );
-    }
+  window.addEventListener('resize', cb, { passive: true });
+  state.cleanupFns.push(() => window.removeEventListener('resize', cb));
+  for (const p of getScrollParents(el)) {
+    p.addEventListener('scroll', cb, { passive: true });
+    state.cleanupFns.push(() => p.removeEventListener('scroll', cb));
   }
-
-  state.cleanupFns.push(() => window.removeEventListener('resize', onResize));
-  state.cleanupFns.push(() => window.removeEventListener('scroll', onScroll));
-}
-
-function detachRepositionListeners(state: TooltipState): void {
-  state.onReposition = null;
-  // scroll parent listeners are removed via cleanupFns on unmount; for hide/show we just guard by open flag
 }
 
 function show(el: HTMLElement, state: TooltipState): void {
@@ -456,11 +399,7 @@ function show(el: HTMLElement, state: TooltipState): void {
 
   clearTimer(state.showTimer);
   state.showTimer = window.setTimeout(() => {
-    ensureTooltipEl(state);
     updateTooltipContentAndOptions(el, state, options);
-
-    if (!state.tooltipEl) return;
-
     reposition(el, state);
     setOpen(state, true);
     attachRepositionListeners(el, state);
@@ -483,30 +422,18 @@ function hide(state: TooltipState): void {
   clearTimer(state.hideTimer);
   state.hideTimer = window.setTimeout(() => {
     setOpen(state, false);
-    detachRepositionListeners(state);
+    // Scroll and resize listeners stay until unmount; the open flag guards them.
+    state.repositioning = false;
   }, options.hideDelay);
 }
 
-function cleanup(state: TooltipState, el?: HTMLElement): void {
-  if (!isBrowser()) return;
-
+function cleanup(state: TooltipState, el: HTMLElement): void {
   clearTimer(state.showTimer);
   clearTimer(state.hideTimer);
   state.showTimer = null;
   state.hideTimer = null;
 
-  if (el) el.removeAttribute('aria-describedby');
-
-  // remove listeners
-  if (state.onEnter && el)
-    el.removeEventListener('pointerenter', state.onEnter);
-  if (state.onLeave && el)
-    el.removeEventListener('pointerleave', state.onLeave);
-  if (state.onFocus && el) el.removeEventListener('focus', state.onFocus);
-  if (state.onBlur && el) el.removeEventListener('blur', state.onBlur);
-  if (state.onPointerDown) {
-    document.removeEventListener('pointerdown', state.onPointerDown, true);
-  }
+  el.removeAttribute('aria-describedby');
 
   for (const fn of state.cleanupFns) fn();
   state.cleanupFns = [];
@@ -515,64 +442,36 @@ function cleanup(state: TooltipState, el?: HTMLElement): void {
   if (state.tooltipEl?.parentNode) {
     state.tooltipEl.parentNode.removeChild(state.tooltipEl);
   }
-
   state.tooltipEl = null;
-  state.contentEl = null;
-
-  state.onEnter = null;
-  state.onLeave = null;
-  state.onFocus = null;
-  state.onBlur = null;
-  state.onPointerDown = null;
-
+  state.textEl = null;
   state.open = false;
 }
 
 function getOrCreateState(el: HTMLElement): TooltipState {
-  const existing = (el as unknown as Record<symbol, TooltipState>)[
-    TOOLTIP_STATE
-  ];
-  if (existing) return existing;
+  let state = states.get(el);
+  if (state) return state;
 
-  const state: TooltipState = {
+  state = {
     id: nextId(),
-    binding: undefined,
-
     tooltipEl: null,
-    contentEl: null,
-
+    textEl: null,
     lastText: '',
-
     open: false,
-
     showTimer: null,
     hideTimer: null,
-
-    onEnter: null,
-    onLeave: null,
-    onFocus: null,
-    onBlur: null,
-    onPointerDown: null,
-
-    onReposition: null,
-
+    repositioning: false,
     cleanupFns: [],
   };
-
-  (el as unknown as Record<symbol, TooltipState>)[TOOLTIP_STATE] = state;
+  states.set(el, state);
   return state;
 }
 
 function bindEvents(el: HTMLElement, state: TooltipState): void {
-  if (state.onEnter) return;
-
-  state.onEnter = () => show(el, state);
-  state.onLeave = () => hide(state);
-  state.onFocus = () => show(el, state);
-  state.onBlur = () => hide(state);
+  const onShow = () => show(el, state);
+  const onHide = () => hide(state);
 
   // Close if you click/tap elsewhere
-  state.onPointerDown = (ev: Event) => {
+  const onPointerDown = (ev: Event) => {
     if (!state.open) return;
 
     const t = ev.target as Node | null;
@@ -590,19 +489,19 @@ function bindEvents(el: HTMLElement, state: TooltipState): void {
     hide(state);
   };
 
-  el.addEventListener('pointerenter', state.onEnter);
-  el.addEventListener('pointerleave', state.onLeave);
-
-  // Support keyboard users
-  el.addEventListener('focus', state.onFocus);
-  el.addEventListener('blur', state.onBlur);
-
-  document.addEventListener('pointerdown', state.onPointerDown, true);
+  // Hover, plus focus and blur for keyboard users
+  const events = [
+    ['pointerenter', onShow],
+    ['pointerleave', onHide],
+    ['focus', onShow],
+    ['blur', onHide],
+  ] as const;
+  for (const [type, fn] of events) el.addEventListener(type, fn);
+  document.addEventListener('pointerdown', onPointerDown, true);
 
   state.cleanupFns.push(() => {
-    if (state.onPointerDown) {
-      document.removeEventListener('pointerdown', state.onPointerDown, true);
-    }
+    for (const [type, fn] of events) el.removeEventListener(type, fn);
+    document.removeEventListener('pointerdown', onPointerDown, true);
   });
 }
 
@@ -675,15 +574,11 @@ const tooltipDirective: Directive<HTMLElement, TooltipBindingValue> = {
   beforeUnmount(el) {
     if (!isBrowser()) return;
 
-    const state = (el as unknown as Record<symbol, TooltipState>)[
-      TOOLTIP_STATE
-    ];
+    const state = states.get(el);
     if (!state) return;
 
     cleanup(state, el);
-    // Avoid deleting dynamically computed keys due to lint rules; just clear it.
-    (el as unknown as Record<symbol, TooltipState>)[TOOLTIP_STATE] =
-      undefined as unknown as TooltipState;
+    states.delete(el);
   },
 };
 
