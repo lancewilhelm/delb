@@ -371,19 +371,13 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
       <div class="mt-4 space-y-3">
         <div class="flex flex-wrap gap-2">
           <button
+            v-for="mode in ['quick', 'deep'] as const"
+            :key="mode"
             class="px-3 py-2 bg-(--sub-color)/15 disabled:opacity-50"
             :disabled="healthBusy"
-            @click="runHealthChecks('quick')"
+            @click="runHealthChecks(mode)"
           >
-            {{ healthBusy ? 'Running...' : 'Run quick checks' }}
-          </button>
-
-          <button
-            class="px-3 py-2 bg-(--sub-color)/15 disabled:opacity-50"
-            :disabled="healthBusy"
-            @click="runHealthChecks('deep')"
-          >
-            {{ healthBusy ? 'Running...' : 'Run deep checks' }}
+            {{ healthBusy ? 'Running...' : `Run ${mode} checks` }}
           </button>
         </div>
 
@@ -426,10 +420,7 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
               </div>
 
               <div
-                v-if="
-                  r.id === 'epub.metadata-out-of-sync' &&
-                  metadataOutOfSyncCount(r) > 0
-                "
+                v-if="metadataOutOfSyncCount(r) > 0"
                 class="mt-3 flex flex-wrap items-center gap-3"
               >
                 <button
