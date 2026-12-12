@@ -187,34 +187,37 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		byID[it.id] = it
 	}
 
+	coverFrom := func(it manifestItem) *CoverImage {
+		if data := files[it.path]; isImageItem(&it) && len(data) > 0 {
+			return &CoverImage{Data: data, MediaType: it.mediaType}
+		}
+		return nil
+	}
+
 	// 1. EPUB 3 cover-image property
 	for _, it := range items {
-		if hasProp(it.properties, "cover-image") && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
-			if data, exists := files[it.path]; exists && len(data) > 0 {
-				return &CoverImage{Data: data, MediaType: it.mediaType}
+		if hasProp(it.properties, "cover-image") {
+			if cover := coverFrom(it); cover != nil {
+				return cover
 			}
 		}
 	}
 	// 2. EPUB 2 <meta name="cover" content="..."/>
-	if metaElem != nil {
-		for _, m := range findAllByLocalName(metaElem, "meta") {
-			if m.SelectAttrValue("name", "") != "cover" {
-				continue
-			}
-			ref := strings.TrimSpace(m.SelectAttrValue("content", ""))
-			if ref == "" {
-				continue
-			}
-			if it, found := byID[ref]; found && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
-				if data, exists := files[it.path]; exists && len(data) > 0 {
-					return &CoverImage{Data: data, MediaType: it.mediaType}
-				}
-			}
-			for _, it := range items {
-				if it.href == ref && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
-					if data, exists := files[it.path]; exists && len(data) > 0 {
-						return &CoverImage{Data: data, MediaType: it.mediaType}
-					}
+	for _, m := range findAllByLocalName(metaElem, "meta") {
+		if m.SelectAttrValue("name", "") != "cover" {
+			continue
+		}
+		ref := strings.TrimSpace(m.SelectAttrValue("content", ""))
+		if ref == "" {
+			continue
+		}
+		if cover := coverFrom(byID[ref]); cover != nil {
+			return cover
+		}
+		for _, it := range items {
+			if it.href == ref {
+				if cover := coverFrom(it); cover != nil {
+					return cover
 				}
 			}
 		}
@@ -230,32 +233,25 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		if !strings.HasPrefix(mt, "image/") {
 			continue
 		}
-		score := 0
 		idL := strings.ToLower(it.id)
 		hrefL := strings.ToLower(it.href)
-		if strings.Contains(idL, "cover") {
-			score += 5
-		}
-		if strings.Contains(hrefL, "cover") {
-			score += 5
-		}
-		if strings.Contains(hrefL, "front") {
-			score += 2
-		}
-		if strings.Contains(hrefL, "thumbnail") {
-			score -= 2
-		}
-		if strings.Contains(mt, "jpeg") || strings.Contains(mt, "jpg") {
-			score += 2
-		}
-		if strings.Contains(mt, "png") {
-			score += 1
-		}
-		if strings.Contains(mt, "svg") {
-			score -= 3
-		}
-		if strings.Contains(mt, "gif") {
-			score -= 2
+		score := 0
+		for _, hint := range []struct {
+			matches bool
+			points  int
+		}{
+			{strings.Contains(idL, "cover"), 5},
+			{strings.Contains(hrefL, "cover"), 5},
+			{strings.Contains(hrefL, "front"), 2},
+			{strings.Contains(hrefL, "thumbnail"), -2},
+			{strings.Contains(mt, "jpeg") || strings.Contains(mt, "jpg"), 2},
+			{strings.Contains(mt, "png"), 1},
+			{strings.Contains(mt, "svg"), -3},
+			{strings.Contains(mt, "gif"), -2},
+		} {
+			if hint.matches {
+				score += hint.points
+			}
 		}
 		if score > 0 {
 			cands = append(cands, scored{item: it, score: score})
@@ -265,8 +261,8 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		return cands[i].score > cands[j].score
 	})
 	for _, c := range cands {
-		if data, exists := files[c.item.path]; exists && len(data) > 0 {
-			return &CoverImage{Data: data, MediaType: c.item.mediaType}
+		if cover := coverFrom(c.item); cover != nil {
+			return cover
 		}
 	}
 	return nil
