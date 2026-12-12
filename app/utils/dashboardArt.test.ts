@@ -11,7 +11,6 @@ import {
   pourTimeScale,
   pileLayout,
   resolveCardArt,
-  statusSegments,
   wallBookIndex,
   wallDriftPxPerSecond,
   wallSlots,
@@ -234,33 +233,6 @@ test('pile pour mode preserves the saved speed and defaults to no pour', () => {
   assert.equal(
     normalizeDashboardSettings({ pilePourMode: 'invalid' }).pilePourMode,
     'none',
-  );
-});
-
-test('status segments skip empty statuses', () => {
-  const segments = statusSegments({
-    total: 4,
-    reading: 1,
-    to_be_read: 3,
-    finished: 0,
-    dnf: 0,
-    none: 0,
-  });
-  assert.deepEqual(
-    segments.map((s) => s.key),
-    ['reading', 'to_be_read'],
-  );
-  assert.equal(segments[1]!.percent, 75);
-  assert.deepEqual(
-    statusSegments({
-      total: 0,
-      reading: 0,
-      to_be_read: 0,
-      finished: 0,
-      dnf: 0,
-      none: 0,
-    }),
-    [],
   );
 });
 

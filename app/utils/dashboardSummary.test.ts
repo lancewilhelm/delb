@@ -2,12 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   libraryFactParts,
-  partsText,
   relativeDay,
   relativeDayLabel,
-  yearInReadingLine,
   yearInReadingRuns,
+  type SummaryPart,
 } from './dashboardSummary';
+
+const partsText = (parts: SummaryPart[]) =>
+  parts.map((p) => `${p.value} ${p.label}`).join(' · ');
+const yearInReadingLine = (year: Parameters<typeof yearInReadingRuns>[0]) =>
+  yearInReadingRuns(year)
+    .map((run) => run.text)
+    .join('');
 
 test('library facts show only nonzero authors and series', () => {
   assert.deepEqual(libraryFactParts(undefined), []);

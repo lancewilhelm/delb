@@ -102,6 +102,9 @@ export function useCommandPalette() {
       },
     });
   }
+  const settingToggle = (path: string) => ({
+    model: userSettingsStore.settingRef<boolean>(path),
+  });
   const coverGloss =
     userSettingsStore.settingRef<CoverGloss>('coverStyle.gloss');
 
@@ -244,38 +247,22 @@ export function useCommandPalette() {
         {
           label: 'spine gloss',
           icon: 'lucide:sparkles',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.detailSpineGloss',
-            ),
-          },
+          toggle: settingToggle('coverStyle.detailSpineGloss'),
         },
         {
           label: 'show spine on book details',
           icon: 'lucide:panel-left',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.showDetailSpine',
-            ),
-          },
+          toggle: settingToggle('coverStyle.showDetailSpine'),
         },
         {
           label: 'reading status badges',
           icon: 'lucide:badge-check',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.showReadingStatus',
-            ),
-          },
+          toggle: settingToggle('coverStyle.showReadingStatus'),
         },
         {
           label: 'copy indicators',
           icon: 'lucide:copy',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.showCopyIndicators',
-            ),
-          },
+          toggle: settingToggle('coverStyle.showCopyIndicators'),
         },
         ...(['authors', 'series', 'publishers', 'tags'] as const).map(
           (name) => ({
@@ -292,20 +279,12 @@ export function useCommandPalette() {
         {
           label: 'rounded right corners',
           icon: 'lucide:log-in',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.roundedRight',
-            ),
-          },
+          toggle: settingToggle('coverStyle.roundedRight'),
         },
         {
           label: 'grayscale filter',
           icon: 'lucide:palette',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'coverStyle.grayscale',
-            ),
-          },
+          toggle: settingToggle('coverStyle.grayscale'),
         },
       ],
     },
@@ -316,11 +295,7 @@ export function useCommandPalette() {
         {
           label: 'dynamic cover size',
           icon: 'lucide:arrow-left-right',
-          toggle: {
-            model: userSettingsStore.settingRef<boolean>(
-              'bookGrid.dynamicCoverSizing',
-            ),
-          },
+          toggle: settingToggle('bookGrid.dynamicCoverSizing'),
         },
         {
           label: 'min cover size',
@@ -481,26 +456,17 @@ export function useCommandPalette() {
     return fuzzysort.go(query.value, themes, { key: 'name' }).map((r) => r.obj);
   });
 
-  function togglePalette() {
-    const uiStore = useUiStore();
-    uiStore.setCommandPaletteVisible(!uiStore.commandPaletteVisible);
-    if (uiStore.commandPaletteVisible) {
-      nextTick(() => {
-        inputRef.value?.focus();
-        scrollToCurrentThemeIfOpen();
-      });
-    } else {
-      closePalette();
-    }
-  }
-
-  function closePalette() {
-    useUiStore().setCommandPaletteVisible(false);
+  function resetPalette() {
     selectedOption.value = undefined;
     navigation.value = [];
     query.value = '';
     highlightedIndex.value = 0;
     previewTheme();
+  }
+
+  function closePalette() {
+    useUiStore().setCommandPaletteVisible(false);
+    resetPalette();
   }
 
   function goBack() {
@@ -516,7 +482,6 @@ export function useCommandPalette() {
 
     if (option.action) {
       option.action();
-      // closePalette();
     } else if (option.toggle) {
       option.toggle.model = !option.toggle.model;
     } else if (
@@ -545,13 +510,8 @@ export function useCommandPalette() {
   let previewGeneration = 0;
   function previewTheme(theme?: string) {
     previewGeneration++;
-    if (!theme) {
-      hoveredTheme.value = null;
-      appearance.preview.value = null;
-    } else {
-      hoveredTheme.value = theme;
-      appearance.preview.value = theme;
-    }
+    hoveredTheme.value = theme || null;
+    appearance.preview.value = theme || null;
   }
   const queuePreview = debounce(
     (theme: string | undefined, generation: number) => {
@@ -577,57 +537,28 @@ export function useCommandPalette() {
       else closePalette();
       return;
     }
-    if (themePickerOpen.value) {
-      // This branch is for Theme selection
-      const themes = filteredThemes.value;
-      if (themes.length === 0) return;
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        highlightedIndex.value = (highlightedIndex.value + 1) % themes.length;
-        debouncedPreviewTheme(themes[highlightedIndex.value]?.name);
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        highlightedIndex.value =
-          (highlightedIndex.value - 1 + themes.length) % themes.length;
-        debouncedPreviewTheme(themes[highlightedIndex.value]?.name);
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        if (
-          highlightedIndex.value >= 0 &&
-          highlightedIndex.value < themes.length
-        ) {
-          selectTheme(themes[highlightedIndex.value]); // type: Theme
-        }
-      } else if (event.key === 'Delete') {
-        if (selectedOption.value?.themePicker === 'favorites') {
-          userSettingsStore.updateSettings({
-            favoriteThemes:
-              userSettingsStore.activeSettings.favoriteThemes.filter(
-                (t: string) => t !== themes[highlightedIndex.value]?.name,
-              ),
-          });
-        }
-      }
-    } else {
-      // This branch is for Option selection
-      const opts = filteredOptions.value;
-      if (opts.length === 0) return;
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        highlightedIndex.value = (highlightedIndex.value + 1) % opts.length;
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        highlightedIndex.value =
-          (highlightedIndex.value - 1 + opts.length) % opts.length;
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        if (
-          highlightedIndex.value >= 0 &&
-          highlightedIndex.value < opts.length
-        ) {
-          selectOption(opts[highlightedIndex.value]?.option);
-        }
-      }
+    const themes = themePickerOpen.value ? filteredThemes.value : null;
+    const count = themes ? themes.length : filteredOptions.value.length;
+    if (count === 0) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : count - 1;
+      highlightedIndex.value = (highlightedIndex.value + step) % count;
+      if (themes) debouncedPreviewTheme(themes[highlightedIndex.value]?.name);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (themes) selectTheme(themes[highlightedIndex.value]);
+      else selectOption(filteredOptions.value[highlightedIndex.value]?.option);
+    } else if (
+      event.key === 'Delete' &&
+      themes &&
+      selectedOption.value?.themePicker === 'favorites'
+    ) {
+      userSettingsStore.updateSettings({
+        favoriteThemes: userSettingsStore.activeSettings.favoriteThemes.filter(
+          (t: string) => t !== themes[highlightedIndex.value]?.name,
+        ),
+      });
     }
   }
 
@@ -670,13 +601,7 @@ export function useCommandPalette() {
   watch(
     () => uiStore.commandPaletteVisible,
     (open) => {
-      if (!open) {
-        selectedOption.value = undefined;
-        navigation.value = [];
-        query.value = '';
-        highlightedIndex.value = 0;
-        previewTheme();
-      }
+      if (!open) resetPalette();
     },
   );
 
@@ -709,21 +634,16 @@ export function useCommandPalette() {
     themePickerOpen,
     goBack,
     highlightedIndex,
-    rowRefs,
     inputRef,
     optionsRef,
-    options,
     filteredOptions,
     filteredThemes,
     hoveredTheme,
-    togglePalette,
     closePalette,
     selectOption,
     selectTheme,
     handleInputKeydown,
     setOptionRef,
-    scrollToHighlighted,
-    scrollToCurrentThemeIfOpen,
     debouncedPreviewTheme,
   };
 }

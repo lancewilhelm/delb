@@ -1,10 +1,3 @@
-export type RectLike = {
-  left: number;
-  right: number;
-  top: number;
-  bottom?: number;
-};
-
 export function clampFixedPosition(args: {
   x: number;
   y: number;
@@ -27,31 +20,6 @@ export function clampFixedPosition(args: {
     x: Math.min(Math.max(padding, args.x), maxX),
     y: Math.min(Math.max(padding, args.y), maxY),
   };
-}
-
-export function computeSubmenuPosition(args: {
-  anchorRect: RectLike;
-  panelWidth: number;
-  panelHeight: number;
-  viewportWidth: number;
-  viewportHeight: number;
-  padding?: number;
-}): { x: number; y: number } {
-  const padding = args.padding ?? 8;
-  const opensRightOverflow =
-    args.anchorRect.right + args.panelWidth + padding > args.viewportWidth;
-  const desiredX = opensRightOverflow
-    ? args.anchorRect.left - args.panelWidth
-    : args.anchorRect.right;
-  return clampFixedPosition({
-    x: desiredX,
-    y: args.anchorRect.top,
-    panelWidth: args.panelWidth,
-    panelHeight: args.panelHeight,
-    viewportWidth: args.viewportWidth,
-    viewportHeight: args.viewportHeight,
-    padding,
-  });
 }
 
 export type MenuNavigationKey = 'ArrowDown' | 'ArrowUp' | 'Home' | 'End';

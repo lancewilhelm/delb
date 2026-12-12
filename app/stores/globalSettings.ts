@@ -78,7 +78,6 @@ export const useGlobalSettingsStore = defineStore(
   'globalSettings',
   () => {
     const settings = ref<GlobalSettings>(getDefaultSettings());
-    const updatedAt = ref<Date>(new Date(0));
 
     /**
      * Metadata provider capabilities returned by the server.
@@ -91,26 +90,6 @@ export const useGlobalSettingsStore = defineStore(
       hardcoverAvailable: false,
       googleBooksApiKeyConfigured: false,
     });
-
-    /**
-     * Apply settings coming from the server WITHOUT triggering a push.
-     * This avoids “pull triggers push” loops.
-     */
-    function applyRemoteSettings(remote: unknown, remoteUpdatedAt?: unknown) {
-      settings.value = {
-        ...getDefaultSettings(),
-        ...(remote as Partial<GlobalSettings>),
-      };
-
-      const d =
-        remoteUpdatedAt instanceof Date
-          ? remoteUpdatedAt
-          : typeof remoteUpdatedAt === 'string' ||
-              typeof remoteUpdatedAt === 'number'
-            ? new Date(remoteUpdatedAt)
-            : new Date();
-      updatedAt.value = Number.isNaN(d.getTime()) ? new Date() : d;
-    }
 
     /**
      * Pull the latest global settings (requires being logged in).
@@ -136,7 +115,11 @@ export const useGlobalSettingsStore = defineStore(
       const remote = res.data?.globalSettings;
       if (!remote) return;
 
-      applyRemoteSettings(remote.settings, remote.updatedAt);
+      // Apply server settings without pushing, which avoids pull-push loops.
+      settings.value = {
+        ...getDefaultSettings(),
+        ...(remote.settings as Partial<GlobalSettings>),
+      };
     }
 
     /**
@@ -147,7 +130,6 @@ export const useGlobalSettingsStore = defineStore(
       if (Object.keys(updated).length === 0) return;
 
       settings.value = { ...settings.value, ...updated };
-      updatedAt.value = new Date();
 
       // Convenience: avoid pushing if not admin on the client (server still enforces)
       const { isAdmin } = useAuth();
@@ -163,7 +145,6 @@ export const useGlobalSettingsStore = defineStore(
 
     function $reset() {
       settings.value = getDefaultSettings();
-      updatedAt.value = new Date(0);
       capabilities.value = {
         hardcoverAvailable: false,
         googleBooksApiKeyConfigured: false,
@@ -172,9 +153,7 @@ export const useGlobalSettingsStore = defineStore(
 
     return {
       settings,
-      updatedAt,
       capabilities,
-      applyRemoteSettings,
       pullLatest,
       updateSettings,
       $reset,

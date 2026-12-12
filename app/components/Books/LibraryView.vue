@@ -88,7 +88,7 @@ function toggleSelectMode() {
     return;
   }
 
-  selectionStore.setMode({ enabled: true, scope: { kind: 'all' } });
+  selectionStore.setMode({ enabled: true });
 }
 
 function toggleSelectAllInScope() {

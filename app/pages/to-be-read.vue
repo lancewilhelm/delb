@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useHead } from '~/composables/useHead';
-import { useUiStore } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
@@ -12,7 +11,6 @@ import type { TbrBook } from '~/types/tbr';
 import { primeBookPreviews } from '~/utils/bookPreviewCache';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
 useHead({ title: 'To be read' });
-const ui = useUiStore();
 const books = ref<TbrBook[]>([]);
 const loading = ref(true);
 const busy = ref(false);
@@ -183,7 +181,6 @@ function drop(event: PointerEvent) {
 }
 
 onMounted(() => {
-  ui.setLibraryView('to-be-read');
   void load();
 });
 onBeforeUnmount(() => {

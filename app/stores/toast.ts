@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { useTimedToast } from '~/composables/useTimedToast';
 
 export type ToastTone = 'default' | 'success' | 'error';
 
@@ -13,22 +13,17 @@ export type ToastItem = {
 export const DEFAULT_TOAST_MS = 4500;
 
 export const useToastStore = defineStore('toast', () => {
-  const active = ref<ToastItem | null>(null);
+  const {
+    toast: active,
+    hold,
+    hideAfter,
+    dismiss,
+  } = useTimedToast<ToastItem>();
   let nextId = 1;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-
-  function clearTimer() {
-    if (timer) clearTimeout(timer);
-    timer = null;
-  }
 
   function scheduleDismiss(ms: number) {
-    clearTimer();
-    if (ms <= 0) return;
-    timer = setTimeout(() => {
-      active.value = null;
-      timer = null;
-    }, ms);
+    if (ms > 0) hideAfter(ms);
+    else hold();
   }
 
   function show(
@@ -45,15 +40,6 @@ export const useToastStore = defineStore('toast', () => {
       durationMs,
     };
     scheduleDismiss(durationMs);
-  }
-
-  function dismiss() {
-    clearTimer();
-    active.value = null;
-  }
-
-  function hold() {
-    clearTimer();
   }
 
   function release() {

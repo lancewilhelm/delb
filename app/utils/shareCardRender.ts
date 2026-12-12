@@ -522,18 +522,100 @@ function renderCoverPalette(
       width: area.x + area.width - x,
       height: area.height,
     };
-    drawCoverPaletteText(
-      ctx,
-      model,
-      opts,
-      textArea,
-      u,
-      stats,
-      caption,
-      'left',
+    const titleFit = fitText(
+      model.title,
+      textArea.width,
+      (s) => font(500, s, SERIF),
       measure,
-      markSize,
+      {
+        maxSize: 7.5 * u,
+        minSize: 4.6 * u,
+        maxLines: 3,
+      },
     );
+    const items: StackItem[] = [
+      { height: 2.6 * u },
+      { height: titleFit.lines.length * titleFit.size * 1.16, gap: 4 * u },
+      { height: model.authors ? 3.8 * u : 0, gap: model.authors ? 1.8 * u : 0 },
+      {
+        height: model.stars != null ? 4 * u : 0,
+        gap: model.stars != null ? 4 * u : 0,
+      },
+      { height: stats.length ? 9.5 * u : 0, gap: stats.length ? 6 * u : 0 },
+      { height: caption ? 2.6 * u : 0, gap: caption ? 4 * u : 0 },
+    ];
+    const pos = stackLayout(items, { y: textArea.y, height: textArea.height });
+    ctx.textAlign = 'left';
+    ctx.fillStyle = withAlpha(p.onDeep, 0.62);
+    drawTracked(
+      ctx,
+      model.eyebrow.toUpperCase(),
+      textArea.x,
+      pos[0]!.y + 2.4 * u,
+      font(600, 2.6 * u, SANS),
+      0.7 * u,
+    );
+    ctx.fillStyle = p.onDeep;
+    ctx.font = font(500, titleFit.size, SERIF);
+    titleFit.lines.forEach((line, i) =>
+      ctx.fillText(
+        line,
+        textArea.x,
+        pos[1]!.y + titleFit.size * (0.92 + i * 1.16),
+      ),
+    );
+    if (model.authors) {
+      const af = font(400, 3.8 * u, SERIF, true);
+      ctx.font = af;
+      ctx.fillStyle = withAlpha(p.onDeep, 0.7);
+      ctx.fillText(
+        truncate(model.authors, textArea.width, af, measure),
+        textArea.x,
+        pos[2]!.y + 3.1 * u,
+      );
+    }
+    if (model.stars != null)
+      drawStars(ctx, textArea.x, pos[3]!.y, 4 * u, model.stars, p.accent, 0.28);
+    if (stats.length) {
+      let x = textArea.x;
+      const numFont = font(500, 6.2 * u, SERIF);
+      const labelFont = font(600, 2.3 * u, SANS);
+      stats.forEach((s) => {
+        ctx.fillStyle = p.onDeep;
+        ctx.font = numFont;
+        ctx.fillText(s.value, x, pos[4]!.y + 5.6 * u);
+        ctx.fillStyle = withAlpha(p.onDeep, 0.55);
+        const lw = drawTracked(
+          ctx,
+          s.label.toUpperCase(),
+          x,
+          pos[4]!.y + 9.2 * u,
+          labelFont,
+          0.5 * u,
+        );
+        ctx.font = numFont;
+        x += Math.max(ctx.measureText(s.value).width, lw) + 8 * u;
+      });
+    }
+    if (caption) {
+      const cf = font(500, 2.6 * u, SANS);
+      ctx.font = cf;
+      ctx.fillStyle = withAlpha(p.onDeep, 0.55);
+      ctx.fillText(
+        truncate(caption, textArea.width, cf, measure),
+        textArea.x,
+        pos[5]!.y + 2.2 * u,
+      );
+    }
+    if (model.showLogo) {
+      drawMark(
+        ctx,
+        W - safeInsets(opts.format).right - markSize,
+        H - safeInsets(opts.format).bottom - markSize,
+        markSize,
+        p.accent,
+      );
+    }
     return;
   }
 
@@ -697,112 +779,6 @@ function drawCenteredStats(
     }
     x += w + gap;
   });
-}
-
-function drawCoverPaletteText(
-  ctx: Ctx,
-  model: ShareCardModel,
-  opts: ShareCardRenderOptions,
-  area: Rect,
-  u: number,
-  stats: ShareCardStat[],
-  caption: string,
-  _align: 'left',
-  measure: MeasureText,
-  markSize: number,
-) {
-  const p = opts.palette;
-  const titleFit = fitText(
-    model.title,
-    area.width,
-    (s) => font(500, s, SERIF),
-    measure,
-    {
-      maxSize: 7.5 * u,
-      minSize: 4.6 * u,
-      maxLines: 3,
-    },
-  );
-  const items: StackItem[] = [
-    { height: 2.6 * u },
-    { height: titleFit.lines.length * titleFit.size * 1.16, gap: 4 * u },
-    { height: model.authors ? 3.8 * u : 0, gap: model.authors ? 1.8 * u : 0 },
-    {
-      height: model.stars != null ? 4 * u : 0,
-      gap: model.stars != null ? 4 * u : 0,
-    },
-    { height: stats.length ? 9.5 * u : 0, gap: stats.length ? 6 * u : 0 },
-    { height: caption ? 2.6 * u : 0, gap: caption ? 4 * u : 0 },
-  ];
-  const pos = stackLayout(items, { y: area.y, height: area.height });
-  ctx.textAlign = 'left';
-  ctx.fillStyle = withAlpha(p.onDeep, 0.62);
-  drawTracked(
-    ctx,
-    model.eyebrow.toUpperCase(),
-    area.x,
-    pos[0]!.y + 2.4 * u,
-    font(600, 2.6 * u, SANS),
-    0.7 * u,
-  );
-  ctx.fillStyle = p.onDeep;
-  ctx.font = font(500, titleFit.size, SERIF);
-  titleFit.lines.forEach((line, i) =>
-    ctx.fillText(line, area.x, pos[1]!.y + titleFit.size * (0.92 + i * 1.16)),
-  );
-  if (model.authors) {
-    const af = font(400, 3.8 * u, SERIF, true);
-    ctx.font = af;
-    ctx.fillStyle = withAlpha(p.onDeep, 0.7);
-    ctx.fillText(
-      truncate(model.authors, area.width, af, measure),
-      area.x,
-      pos[2]!.y + 3.1 * u,
-    );
-  }
-  if (model.stars != null)
-    drawStars(ctx, area.x, pos[3]!.y, 4 * u, model.stars, p.accent, 0.28);
-  if (stats.length) {
-    let x = area.x;
-    const numFont = font(500, 6.2 * u, SERIF);
-    const labelFont = font(600, 2.3 * u, SANS);
-    stats.forEach((s) => {
-      ctx.fillStyle = p.onDeep;
-      ctx.font = numFont;
-      ctx.fillText(s.value, x, pos[4]!.y + 5.6 * u);
-      ctx.fillStyle = withAlpha(p.onDeep, 0.55);
-      const lw = drawTracked(
-        ctx,
-        s.label.toUpperCase(),
-        x,
-        pos[4]!.y + 9.2 * u,
-        labelFont,
-        0.5 * u,
-      );
-      ctx.font = numFont;
-      x += Math.max(ctx.measureText(s.value).width, lw) + 8 * u;
-    });
-  }
-  if (caption) {
-    const cf = font(500, 2.6 * u, SANS);
-    ctx.font = cf;
-    ctx.fillStyle = withAlpha(p.onDeep, 0.55);
-    ctx.fillText(
-      truncate(caption, area.width, cf, measure),
-      area.x,
-      pos[5]!.y + 2.2 * u,
-    );
-  }
-  if (model.showLogo) {
-    const { width: W, height: H } = formatSize(opts.format);
-    drawMark(
-      ctx,
-      W - safeInsets(opts.format).right - markSize,
-      H - safeInsets(opts.format).bottom - markSize,
-      markSize,
-      p.accent,
-    );
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1234,9 +1210,7 @@ function renderSwissGrid(
         };
     drawSwissMat(ctx, model, opts, mat, u);
     const textX = landscape ? body.x + matW + 5 * u : body.x;
-    const textW = landscape
-      ? body.width - matW - 5 * u
-      : body.width - matW - 5 * u;
+    const textW = body.width - matW - 5 * u;
     const titleFit = fitText(model.title, textW, titleFont, measure, {
       maxSize: 8 * u,
       minSize: 4.2 * u,

@@ -259,10 +259,6 @@ function pickAccent(swatches: PaletteSwatch[]): Oklab {
   return best?.color ?? pickDominant(swatches);
 }
 
-function clampC(C: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, C));
-}
-
 /**
  * Builds the card palette from a dominant and an accent color. Lightness is
  * fixed per role so text stays readable however light or dark the cover is.
@@ -275,66 +271,25 @@ export function buildCardPalette(dominant: Oklab, accent: Oklab): CardPalette {
   const accentHue = a.C < 0.02 ? baseHue : a.h;
   const baseC = d.C < 0.02 ? Math.min(a.C, 0.03) : d.C;
   const accentC = Math.max(a.C, 0.04);
+  /** A hex tone with its chroma clamped to `min..max`. */
+  const tone = (L: number, C: number, min: number, max: number, h: number) =>
+    oklchToHex({ L, C: Math.min(max, Math.max(min, C)), h });
 
   return {
-    deeper: oklchToHex({
-      L: 0.17,
-      C: clampC(baseC * 0.55, 0.008, 0.05),
-      h: baseHue,
-    }),
-    deep: oklchToHex({
-      L: 0.27,
-      C: clampC(baseC * 0.8, 0.012, 0.075),
-      h: baseHue,
-    }),
-    glow: oklchToHex({ L: 0.42, C: clampC(baseC, 0.02, 0.09), h: baseHue }),
-    accent: oklchToHex({
-      L: 0.72,
-      C: clampC(accentC, 0.05, 0.14),
-      h: accentHue,
-    }),
+    deeper: tone(0.17, baseC * 0.55, 0.008, 0.05, baseHue),
+    deep: tone(0.27, baseC * 0.8, 0.012, 0.075, baseHue),
+    glow: tone(0.42, baseC, 0.02, 0.09, baseHue),
+    accent: tone(0.72, accentC, 0.05, 0.14, accentHue),
     onDeep: oklchToHex({ L: 0.94, C: 0.025, h: accentHue }),
     onDeepMuted: oklchToHex({ L: 0.8, C: 0.03, h: accentHue }),
-    paper: oklchToHex({
-      L: 0.94,
-      C: clampC(baseC * 0.25, 0.008, 0.022),
-      h: baseHue,
-    }),
-    mat: oklchToHex({
-      L: 0.8,
-      C: clampC(baseC * 0.45, 0.012, 0.04),
-      h: baseHue,
-    }),
-    ink: oklchToHex({
-      L: 0.24,
-      C: clampC(baseC * 0.5, 0.01, 0.045),
-      h: baseHue,
-    }),
-    inkMuted: oklchToHex({
-      L: 0.47,
-      C: clampC(baseC * 0.4, 0.008, 0.035),
-      h: baseHue,
-    }),
-    duo: oklchToHex({
-      L: 0.78,
-      C: clampC(accentC * 1.2, 0.07, 0.15),
-      h: accentHue,
-    }),
-    duoShade: oklchToHex({
-      L: 0.62,
-      C: clampC(accentC * 1.1, 0.06, 0.13),
-      h: accentHue,
-    }),
-    duoLight: oklchToHex({
-      L: 0.84,
-      C: clampC(accentC, 0.05, 0.13),
-      h: accentHue,
-    }),
-    duoInk: oklchToHex({
-      L: 0.24,
-      C: clampC(accentC * 0.4, 0.02, 0.05),
-      h: accentHue,
-    }),
+    paper: tone(0.94, baseC * 0.25, 0.008, 0.022, baseHue),
+    mat: tone(0.8, baseC * 0.45, 0.012, 0.04, baseHue),
+    ink: tone(0.24, baseC * 0.5, 0.01, 0.045, baseHue),
+    inkMuted: tone(0.47, baseC * 0.4, 0.008, 0.035, baseHue),
+    duo: tone(0.78, accentC * 1.2, 0.07, 0.15, accentHue),
+    duoShade: tone(0.62, accentC * 1.1, 0.06, 0.13, accentHue),
+    duoLight: tone(0.84, accentC, 0.05, 0.13, accentHue),
+    duoInk: tone(0.24, accentC * 0.4, 0.02, 0.05, accentHue),
   };
 }
 

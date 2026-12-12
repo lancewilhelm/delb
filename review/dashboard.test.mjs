@@ -78,6 +78,13 @@ function evaluate(source, globals = {}, linkCapture = null) {
           readShelvesCache: () => null,
           writeShelvesCache: () => undefined,
         };
+      if (name === '#shared/reading-status')
+        return evaluate(
+          readFileSync(
+            new URL('../shared/reading-status.ts', import.meta.url),
+            'utf8',
+          ),
+        );
       if (name === '~/utils/dashboardArt') return dashboardArt;
       if (name === '~/utils/dashboardSummary') return dashboardSummary;
       if (name === '~/composables/useAuth') return { useAuth: globals.useAuth };

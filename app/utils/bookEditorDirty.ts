@@ -175,64 +175,56 @@ export function hasBookEditorUnsavedChanges(
   if (input.spineChanged || input.spineGenerating) return true;
 
   if (
-    input.authorInput.trim().length > 0 ||
-    input.tagInput.trim().length > 0 ||
-    (input.genreInput ?? '').trim().length > 0 ||
-    input.identifierTypeInput.trim().length > 0 ||
-    input.identifierValueInput.trim().length > 0
+    [
+      input.authorInput,
+      input.tagInput,
+      input.genreInput ?? '',
+      input.identifierTypeInput,
+      input.identifierValueInput,
+    ].some((text) => text.trim().length > 0)
   ) {
     return true;
   }
 
-  if (input.form.title.trim() !== (baseline.title ?? '').trim()) return true;
-  if (input.form.description.trim() !== (baseline.description ?? '').trim()) {
-    return true;
-  }
+  const { form } = input;
+  const differs = (value: string, saved: string | null | undefined) =>
+    value.trim() !== (saved ?? '').trim();
   if (
-    formatDateOnly(input.form.published) !==
-    formatDateOnly(baseline.published ?? '')
-  ) {
-    return true;
-  }
-  if (input.form.language.trim() !== (baseline.language ?? '').trim()) {
-    return true;
-  }
-  if (input.form.pages.trim() !== normalizeOptionalNumber(baseline.pages)) {
-    return true;
-  }
-  if (input.form.publisher.trim() !== (baseline.publisher?.name ?? '').trim()) {
-    return true;
-  }
-  if (input.form.series.trim() !== (baseline.series?.name ?? '').trim()) {
-    return true;
-  }
-  if (
-    input.form.seriesIndex.trim() !==
-    normalizeOptionalNumber(baseline.series?.index)
+    differs(form.title, baseline.title) ||
+    differs(form.description, baseline.description) ||
+    formatDateOnly(form.published) !==
+      formatDateOnly(baseline.published ?? '') ||
+    differs(form.language, baseline.language) ||
+    form.pages.trim() !== normalizeOptionalNumber(baseline.pages) ||
+    differs(form.publisher, baseline.publisher?.name) ||
+    differs(form.series, baseline.series?.name) ||
+    form.seriesIndex.trim() !== normalizeOptionalNumber(baseline.series?.index)
   ) {
     return true;
   }
 
-  const currentIdentifiers = normalizeIdentifierList(input.form.identifiers);
+  const currentIdentifiers = normalizeIdentifierList(form.identifiers);
   const baselineIdentifiers = normalizeIdentifierList(
     serializeIdentifierRows(baseline.identifiers ?? []),
   );
   if (currentIdentifiers !== baselineIdentifiers) return true;
 
-  const currentAuthors = input.authorChips.map((chip) => chip.name);
-  const baselineAuthors = sortBaselineAuthors(baseline.authors).map(
-    (author) => author.name,
-  );
-  if (!nameListsEqual(currentAuthors, baselineAuthors)) return true;
-
-  const currentTags = input.tagChips.map((chip) => chip.name);
-  const baselineTags = (baseline.tags ?? []).map((tag) => tag.name);
-  if (!nameListsEqual(currentTags, baselineTags)) return true;
-
-  if (input.genreChips !== undefined) {
-    const currentGenres = input.genreChips.map((chip) => chip.name);
-    const baselineGenres = (baseline.genres ?? []).map((genre) => genre.name);
-    if (!nameListsEqual(currentGenres, baselineGenres)) return true;
+  const names = (items: { name: string }[] | null | undefined) =>
+    (items ?? []).map((item) => item.name);
+  if (
+    !nameListsEqual(
+      names(input.authorChips),
+      names(sortBaselineAuthors(baseline.authors)),
+    ) ||
+    !nameListsEqual(names(input.tagChips), names(baseline.tags))
+  ) {
+    return true;
+  }
+  if (
+    input.genreChips !== undefined &&
+    !nameListsEqual(names(input.genreChips), names(baseline.genres))
+  ) {
+    return true;
   }
 
   return false;

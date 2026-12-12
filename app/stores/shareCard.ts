@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { useTimedToast } from '~/composables/useTimedToast';
 import { useUserSettingsStore } from '~/stores/userSettings';
 
 export type FinishedToast = {
@@ -16,14 +17,13 @@ const TOAST_MS = 9000;
  */
 export const useShareCardStore = defineStore('shareCard', () => {
   const openBookId = ref<string | null>(null);
-  const toast = ref<FinishedToast | null>(null);
+  const {
+    toast,
+    hideAfter,
+    dismiss: dismissToast,
+    hold: holdToast,
+  } = useTimedToast<FinishedToast>();
   let nextId = 1;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-
-  function clearTimer() {
-    if (timer) clearTimeout(timer);
-    timer = null;
-  }
 
   function open(bookId: string) {
     dismissToast();
@@ -34,35 +34,16 @@ export const useShareCardStore = defineStore('shareCard', () => {
     openBookId.value = null;
   }
 
-  function dismissToast() {
-    clearTimer();
-    toast.value = null;
-  }
-
   /** Offers a share card unless the reader turned the offer off. */
   function notifyFinished(book: { id: string; title: string }) {
     const settings = useUserSettingsStore();
     if (settings.activeSettings.shareCard?.promptOnFinish === false) return;
-    clearTimer();
     toast.value = { id: nextId++, bookId: book.id, title: book.title };
-    timer = setTimeout(() => {
-      toast.value = null;
-      timer = null;
-    }, TOAST_MS);
-  }
-
-  /** Keeps the toast up while the pointer or focus is on it. */
-  function holdToast() {
-    clearTimer();
+    hideAfter(TOAST_MS);
   }
 
   function releaseToast() {
-    if (!toast.value) return;
-    clearTimer();
-    timer = setTimeout(() => {
-      toast.value = null;
-      timer = null;
-    }, TOAST_MS / 2);
+    if (toast.value) hideAfter(TOAST_MS / 2);
   }
 
   function stopAsking() {

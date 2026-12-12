@@ -121,52 +121,36 @@ export function createDelbAuthClient(fetcher: AuthFetcher) {
     }
   }
 
+  const post = <T>(path: string, body: Record<string, unknown>) =>
+    request<T>(path, { method: 'POST', body });
+
   return {
     getSession: () => request<SessionPayload | null>('/get-session'),
 
     signIn: {
       email: (body: { email: string; password: string }) =>
-        request<SessionPayload>('/sign-in/email', {
-          method: 'POST',
-          body,
-        }),
+        post<SessionPayload>('/sign-in/email', body),
     },
 
     signUp: {
       email: (body: { email: string; password: string; name: string }) =>
-        request<SessionPayload>('/sign-up/email', {
-          method: 'POST',
-          body,
-        }),
+        post<SessionPayload>('/sign-up/email', body),
     },
 
-    signOut: () =>
-      request<{ success: boolean }>('/sign-out', {
-        method: 'POST',
-        body: {},
-      }),
+    signOut: () => post<{ success: boolean }>('/sign-out', {}),
 
     changePassword: (body: {
       currentPassword: string;
       newPassword: string;
       revokeOtherSessions?: boolean;
     }) =>
-      request<{ token?: string | null; user?: User }>('/change-password', {
-        method: 'POST',
-        body,
-      }),
+      post<{ token?: string | null; user?: User }>('/change-password', body),
 
     changeEmail: (body: { newEmail: string; callbackURL?: string }) =>
-      request<{ status: boolean; user?: User }>('/change-email', {
-        method: 'POST',
-        body,
-      }),
+      post<{ status: boolean; user?: User }>('/change-email', body),
 
     updateUser: (body: { name?: string; image?: string | null }) =>
-      request<{ status: boolean }>('/update-user', {
-        method: 'POST',
-        body,
-      }),
+      post<{ status: boolean }>('/update-user', body),
 
     admin: {
       listUsers: (options?: {
@@ -186,45 +170,25 @@ export function createDelbAuthClient(fetcher: AuthFetcher) {
         password: string;
         name: string;
         role?: string;
-      }) =>
-        request<{ user: User }>('/admin/create-user', {
-          method: 'POST',
-          body,
-        }),
+      }) => post<{ user: User }>('/admin/create-user', body),
 
       removeUser: (body: { userId: string }) =>
-        request<{ success: boolean }>('/admin/remove-user', {
-          method: 'POST',
-          body,
-        }),
+        post<{ success: boolean }>('/admin/remove-user', body),
 
       banUser: (body: {
         userId: string;
         banReason?: string;
         banExpiresIn?: number;
-      }) =>
-        request<{ user: User }>('/admin/ban-user', {
-          method: 'POST',
-          body,
-        }),
+      }) => post<{ user: User }>('/admin/ban-user', body),
 
       unbanUser: (body: { userId: string }) =>
-        request<{ user: User }>('/admin/unban-user', {
-          method: 'POST',
-          body,
-        }),
+        post<{ user: User }>('/admin/unban-user', body),
 
       updateUser: (body: { userId: string; data: Record<string, unknown> }) =>
-        request<User>('/admin/update-user', {
-          method: 'POST',
-          body,
-        }),
+        post<User>('/admin/update-user', body),
 
       setUserPassword: (body: { userId: string; newPassword: string }) =>
-        request<{ status: boolean }>('/admin/set-user-password', {
-          method: 'POST',
-          body,
-        }),
+        post<{ status: boolean }>('/admin/set-user-password', body),
     },
   };
 }

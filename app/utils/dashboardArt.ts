@@ -1,7 +1,4 @@
-import type {
-  DashboardCounts,
-  DashboardListKey,
-} from '#shared/types/dashboard';
+import type { DashboardListKey } from '#shared/types/dashboard';
 
 /** Card art styles a dashboard tile can use. */
 export const CARD_ART_STYLES = [
@@ -412,15 +409,3 @@ export const STATUS_LABELS: Record<DashboardListKey, string> = {
   dnf: 'DNF',
   none: 'No status',
 };
-
-/** Non-empty status segments for the library status bar, as percentages. */
-export function statusSegments(
-  counts: DashboardCounts,
-): { key: DashboardListKey; count: number; percent: number }[] {
-  if (!counts.total) return [];
-  return STATUS_ORDER.filter((key) => counts[key] > 0).map((key) => ({
-    key,
-    count: counts[key],
-    percent: (counts[key] / counts.total) * 100,
-  }));
-}
