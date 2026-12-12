@@ -946,7 +946,7 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 				return err
 			}
 			for i, name := range authorNames {
-				aid, err := findOrCreateAuthorByName(r.Context(), tx, name)
+				aid, err := findOrCreateEntityByName(r.Context(), tx, entityAuthors, name)
 				if err != nil {
 					return err
 				}
