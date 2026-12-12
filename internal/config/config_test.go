@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/lancewilhelm/delb/internal/config"
+	"github.com/lancewilhelm/delb/internal/logging"
 )
 
 func TestConfigLoadDefaultsAndValidation(t *testing.T) {
@@ -85,5 +86,49 @@ func TestConfigLoadDefaultsAndValidation(t *testing.T) {
 	t.Setenv("DELB_TEST_GOOGLE_URL", "google.example")
 	if _, err := config.Load(); err == nil {
 		t.Fatal("expected error for a DELB_TEST_GOOGLE_URL without a scheme")
+	}
+}
+
+func TestConfigURLErrorsAutoMigrateAndLogLimits(t *testing.T) {
+	t.Setenv("NODE_ENV", "development")
+	t.Setenv("BETTER_AUTH_SECRET", "")
+	t.Setenv("AUTH_SECRET", "")
+	t.Setenv("DELB_UPSTREAM_URL", "")
+	t.Setenv("DELB_CODEX_AUTH_URL", "")
+	t.Setenv("DELB_CODEX_API_URL", "")
+	t.Setenv("DELB_TEST_GOOGLE_URL", "")
+
+	// The first invalid URL in load order is reported.
+	t.Setenv("DELB_CODEX_AUTH_URL", "mailto:x@example.invalid")
+	t.Setenv("DELB_TEST_GOOGLE_URL", "google.example")
+	if _, err := config.Load(); err == nil || err.Error() != `invalid DELB_CODEX_AUTH_URL "mailto:x@example.invalid"` {
+		t.Fatalf("codex auth URL error = %v", err)
+	}
+	t.Setenv("DELB_UPSTREAM_URL", "http:///")
+	if _, err := config.Load(); err == nil || err.Error() != `invalid DELB_UPSTREAM_URL "http:"` {
+		t.Fatalf("upstream URL error = %v", err)
+	}
+	t.Setenv("DELB_UPSTREAM_URL", "")
+	t.Setenv("DELB_CODEX_AUTH_URL", "")
+	t.Setenv("DELB_TEST_GOOGLE_URL", "")
+
+	for raw, want := range map[string]bool{"": true, "No": false, " FALSE ": false, "0": false, "off": true, "yes": true} {
+		t.Setenv("DELB_AUTO_MIGRATE", raw)
+		if cfg, err := config.Load(); err != nil || cfg.AutoMigrate != want {
+			t.Errorf("DELB_AUTO_MIGRATE=%q AutoMigrate = %v, %v; want %v", raw, cfg.AutoMigrate, err, want)
+		}
+	}
+
+	t.Setenv("DELB_LOG_MAX_FILE_BYTES", " 4096 ")
+	t.Setenv("DELB_LOG_MAX_FILES", "-2")
+	t.Setenv("DELB_LOG_MAX_TOTAL_BYTES", "lots")
+	cfg, err := config.Load()
+	if err != nil || cfg.LogMaxFileBytes != 4096 || cfg.LogMaxFiles != logging.DefaultMaxFiles || cfg.LogMaxTotalBytes != logging.DefaultMaxTotalBytes {
+		t.Fatalf("log limits = %d/%d/%d, %v", cfg.LogMaxFileBytes, cfg.LogMaxFiles, cfg.LogMaxTotalBytes, err)
+	}
+	t.Setenv("DELB_LOG_MAX_FILES", "7")
+	t.Setenv("DELB_LOG_MAX_FILE_BYTES", "0")
+	if cfg, err = config.Load(); err != nil || cfg.LogMaxFiles != 7 || cfg.LogMaxFileBytes != logging.DefaultMaxFileBytes {
+		t.Fatalf("log limits = %d/%d, %v", cfg.LogMaxFiles, cfg.LogMaxFileBytes, err)
 	}
 }
