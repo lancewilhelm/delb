@@ -257,3 +257,24 @@ test('create sends ordered authors and pending chip input', async () => {
   assert.equal(body.title, 'A Book');
   view.app.unmount();
 });
+
+test('text fields show a reset control only while changed', async () => {
+  const view = await mountCreateEditor();
+  const resets = () =>
+    view.find(
+      (n) => n.type === 'icon' && n.props.name === 'ri:reset-left-line',
+    );
+  const input = (placeholder: string) =>
+    view.one((n) => n.type === 'input' && n.props.placeholder === placeholder);
+
+  await view.emit(input('Title'), 'onUpdate:modelValue', 'Draft');
+  await view.emit(input('e.g. en'), 'onUpdate:modelValue', 'en');
+  await view.emit(input('e.g. 465'), 'onInput', { target: { value: '12a3' } });
+  assert.equal(input('e.g. 465').props.value, '123');
+  assert.equal(resets().length, 3);
+
+  for (const reset of resets()) await view.emit(reset, 'onClick');
+  assert.equal(resets().length, 0);
+  assert.equal(input('e.g. 465').props.value, '');
+  view.app.unmount();
+});
