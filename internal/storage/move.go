@@ -328,12 +328,8 @@ func RecoverStoredMoves(
 
 // MoveBookStorageResult reports the outcome of MoveBookStorageToCanonical.
 type MoveBookStorageResult struct {
-	Moved            bool
-	Reason           string
-	FromDir          string
-	ToDir            string
-	UpdatedFileCount int
-	MovedCover       bool
+	Moved  bool
+	Reason string
 }
 
 // MoveBookStorageToCanonical mirrors server/utils/books/storage/move/move-book-storage.ts.
@@ -424,12 +420,7 @@ func MoveBookStorageToCanonical(
 
 	if NormalizePosix(currentDirPosix) == NormalizePosix(targetDirPosix) {
 		cleanupEmptyLibraryDirs(absRoot)
-		return MoveBookStorageResult{
-			Moved:   false,
-			Reason:  "already-canonical",
-			FromDir: currentDirPosix,
-			ToDir:   targetDirPosix,
-		}, nil
+		return MoveBookStorageResult{Moved: false, Reason: "already-canonical"}, nil
 	}
 
 	targetDirAbs, err := ResolveUnderLibrary(absRoot, targetDirPosix)
@@ -651,14 +642,7 @@ func MoveBookStorageToCanonical(
 	_ = os.Remove(currentDirAbs)
 	cleanupEmptyParents(filepath.Dir(currentDirAbs), absRoot)
 
-	return MoveBookStorageResult{
-		Moved:            true,
-		Reason:           "moved",
-		FromDir:          currentDirPosix,
-		ToDir:            targetDirPosix,
-		UpdatedFileCount: len(updates),
-		MovedCover:       newCoverPath != "",
-	}, nil
+	return MoveBookStorageResult{Moved: true, Reason: "moved"}, nil
 }
 
 func dirnamePosix(posixPath string) string {
