@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { effectScope, nextTick, ref } from 'vue';
-import { useHead } from '~/composables/useHead';
+import { headElement, useHead } from '~/composables/useHead';
 
-globalThis.document = { title: '' } as Document;
-
-// app.vue installs the title template once, before any page sets a title.
-useHead({
-  titleTemplate: (title: string | undefined) =>
-    title ? `${title} | Delb` : 'Delb',
-});
+type FakeElement = { tagName: string; id: string };
+const headChildren: FakeElement[] = [];
+globalThis.document = {
+  title: '',
+  head: { appendChild: (el: FakeElement) => headChildren.push(el) },
+  getElementById: (id: string) =>
+    headChildren.find((el) => el.id === id) ?? null,
+  createElement: (tagName: string) => ({ tagName, id: '' }),
+} as unknown as Document;
 
 test('a static title is shown with the Delb suffix', () => {
   useHead({ title: 'Login' });
@@ -48,4 +50,16 @@ test('a ref title follows the ref', async () => {
   await nextTick();
   assert.equal(document.title, 'Delb');
   scope.stop();
+});
+
+test('headElement reuses an element that the boot script added', () => {
+  const boot = { tagName: 'style', id: 'currentFontFamilyStyle' };
+  headChildren.push(boot);
+  assert.equal(headElement('style', 'currentFontFamilyStyle'), boot);
+  assert.equal(headChildren.length, 1);
+
+  const favicon = headElement('link', 'favicon');
+  assert.deepEqual(favicon, { tagName: 'link', id: 'favicon' });
+  assert.equal(headElement('link', 'favicon'), favicon);
+  assert.equal(headChildren.length, 2);
 });
