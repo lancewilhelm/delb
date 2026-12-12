@@ -73,20 +73,6 @@ const props = withDefaults(
   },
 );
 
-function extractIsbnsFromGoogle(item: GoogleBookItem): {
-  isbn10?: string;
-  isbn13?: string;
-} {
-  const ids = item.volumeInfo.industryIdentifiers ?? [];
-  const isbn13 = ids.find((x) => x.type === 'ISBN_13')?.identifier;
-  const isbn10 = ids.find((x) => x.type === 'ISBN_10')?.identifier;
-
-  return {
-    isbn10: isbn10 ? normalizeIdentifierValue(isbn10) : undefined,
-    isbn13: isbn13 ? normalizeIdentifierValue(isbn13) : undefined,
-  };
-}
-
 function uniqByLower(values: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -101,26 +87,11 @@ function uniqByLower(values: string[]): string[] {
   return out;
 }
 
-function normalizeGooglePublishedDateToDateOnlyOrRaw(
-  input: string | undefined,
-): string | null {
-  const v = (input ?? '').trim();
-  if (!v) return null;
-
-  // Google Books can return:
-  // - "YYYY"
-  // - "YYYY-MM"
-  // - "YYYY-MM-DD"
-  const mDay = v.match(/^(\d{4}-\d{2}-\d{2})$/);
-  if (mDay?.[1]) return mDay[1];
-
-  const mMonth = v.match(/^(\d{4})-(\d{2})$/);
-  if (mMonth?.[1] && mMonth?.[2]) return `${mMonth[1]}-${mMonth[2]}-01`;
-
-  const mYear = v.match(/^(\d{4})$/);
-  if (mYear?.[1]) return `${mYear[1]}-01-01`;
-
-  return v;
+function expandPartialPublishedDate(input: string): string {
+  // Google Books can return "YYYY", "YYYY-MM", or "YYYY-MM-DD".
+  const v = input.trim();
+  if (/^\d{4}-\d{2}$/.test(v)) return `${v}-01`;
+  return /^\d{4}$/.test(v) ? `${v}-01-01` : v;
 }
 
 function getGoogleCoverUrl(item: GoogleBookItem): string | null {
@@ -172,17 +143,15 @@ const router = useRouter();
 const userSettingsStore = useUserSettingsStore();
 
 const isCreateMode = computed(() => props.mode === 'create');
-const currentBookId = ref((props.bookId ?? '').toString());
+const activeBookId = ref((props.bookId ?? '').toString());
 
 watch(
   () => props.bookId,
   (next) => {
     if (isCreateMode.value) return;
-    currentBookId.value = (next ?? '').toString();
+    activeBookId.value = (next ?? '').toString();
   },
 );
-
-const activeBookId = computed(() => currentBookId.value);
 
 const loading = ref(false);
 const saving = ref(false);
@@ -246,32 +215,19 @@ const coverUrlInput = ref('');
 const coverUrlLoading = ref(false);
 let lastCoverUrlAbort: AbortController | null = null;
 
-function pickCoverFile() {
-  coverFileInput.value?.click();
-}
-
-function revokeCoverPreviewUrl() {
-  if (coverPreviewUrl.value) {
-    URL.revokeObjectURL(coverPreviewUrl.value);
-    coverPreviewUrl.value = null;
-  }
+function setCoverFile(file: File | null) {
+  selectedCoverFile.value = file;
+  if (coverPreviewUrl.value) URL.revokeObjectURL(coverPreviewUrl.value);
+  coverPreviewUrl.value = file ? URL.createObjectURL(file) : null;
 }
 
 function onCoverFileChange(e: Event) {
   const input = e.target as HTMLInputElement | null;
-  const file = input?.files?.[0] ?? null;
-
-  selectedCoverFile.value = file;
-
-  revokeCoverPreviewUrl();
-  coverPreviewUrl.value = file ? URL.createObjectURL(file) : null;
+  setCoverFile(input?.files?.[0] ?? null);
 }
 
 function clearSelectedCover() {
-  selectedCoverFile.value = null;
-
-  revokeCoverPreviewUrl();
-
+  setCoverFile(null);
   if (coverFileInput.value) {
     coverFileInput.value.value = '';
   }
@@ -279,15 +235,7 @@ function clearSelectedCover() {
 
 async function previewCoverFromUrl() {
   const url = coverUrlInput.value.trim();
-  if (!url) return;
-
-  if (coverUrlLoading.value) return;
-
-  // Cancel any in-flight fetch
-  if (lastCoverUrlAbort) {
-    lastCoverUrlAbort.abort();
-    lastCoverUrlAbort = null;
-  }
+  if (!url || coverUrlLoading.value) return;
 
   const controller = new AbortController();
   lastCoverUrlAbort = controller;
@@ -324,14 +272,11 @@ async function previewCoverFromUrl() {
       }
     })();
 
-    const file = new File([blob], filenameFromUrl, {
-      type: contentType || blob.type || 'image/*',
-    });
-
-    selectedCoverFile.value = file;
-
-    revokeCoverPreviewUrl();
-    coverPreviewUrl.value = URL.createObjectURL(file);
+    setCoverFile(
+      new File([blob], filenameFromUrl, {
+        type: contentType || blob.type || 'image/*',
+      }),
+    );
 
     setSuccess('Preview loaded. Click Save to apply.');
   } catch (e: unknown) {
@@ -456,15 +401,6 @@ async function uploadPendingCoverIfAny() {
     coverUploading.value = false;
   }
 }
-
-onBeforeUnmount(() => {
-  if (lastCoverUrlAbort) {
-    lastCoverUrlAbort.abort();
-    lastCoverUrlAbort = null;
-  }
-
-  revokeCoverPreviewUrl();
-});
 
 const form = reactive({
   title: '',
@@ -664,15 +600,7 @@ function bookToForm(b: Book) {
   genreField.restore(b.genres ?? []);
 
   // Identifiers (lean v1): render as newline list
-  const ids = (b.identifiers ?? [])
-    .map((i) => ({ type: i.type, value: i.value }))
-    .filter(
-      (i) =>
-        (i.type ?? '').toString().trim().length > 0 &&
-        (i.value ?? '').toString().trim().length > 0,
-    );
-
-  form.identifiers = serializeIdentifierRows(ids);
+  form.identifiers = serializeIdentifierRows(b.identifiers ?? []);
   identifierTypeInput.value = '';
   identifierValueInput.value = '';
 
@@ -754,28 +682,12 @@ function normalizeSeriesIndex(input: string): number | null {
   return n;
 }
 
-function normalizeDateOnlyOrNull(input: string): string | null {
-  const v = formatDateOnly(input);
-  if (!v) return null;
-
-  // Enforce date-only display/saves as YYYY-MM-DD when it looks like a date.
-  // If it doesn't match, still allow raw (lean v1), but we won't preserve timestamps.
-  const m = v.match(/^(\d{4}-\d{2}-\d{2})$/);
-  const dateOnly = m?.[1] ?? null;
-  return dateOnly ?? v;
-}
-
 function normalizePagesOrNull(input: string): number | null {
-  const raw = (input ?? '').toString().trim();
-  if (!raw) return null;
-
   // Accept only non-negative integers
-  if (!/^\d+$/.test(raw)) return null;
-
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 0) return null;
-
-  return n;
+  const raw = input.trim();
+  return /^\d+$/.test(raw) && Number.isInteger(Number(raw))
+    ? Number(raw)
+    : null;
 }
 
 function addIdentifier() {
@@ -816,7 +728,7 @@ function buildPayload() {
     genres: genreField.chips.map((c) => c.name),
 
     description: normalizeStringOrNullFromOptional(form.description),
-    published: normalizeDateOnlyOrNull(form.published),
+    published: formatDateOnly(form.published) || null,
     language: normalizeStringOrNullFromOptional(form.language),
 
     pages: normalizePagesOrNull(form.pages),
@@ -899,7 +811,7 @@ async function createBook(options?: {
       return false;
     }
 
-    currentBookId.value = createdId;
+    activeBookId.value = createdId;
     book.value = {
       ...makeEmptyBook(),
       id: createdId,
@@ -1002,7 +914,6 @@ function resetForm() {
   if (!book.value) return;
 
   // Global reset should revert ALL pending changes in the edit UI, including cover changes.
-  coverResetPending.value = false;
   resetCoverPreview();
   spineEditor.value?.reset();
 
@@ -1181,14 +1092,6 @@ const metadataSearchQuery = computed(() => {
  */
 const autoFetchingMetadata = ref(false);
 
-function openMetadataSearch() {
-  metadataSearchOpen.value = true;
-}
-
-function closeMetadataSearch() {
-  metadataSearchOpen.value = false;
-}
-
 const globalSettingsStore = useGlobalSettingsStore();
 
 const metadataMenuOpen = ref(false);
@@ -1201,7 +1104,7 @@ const metadataProviderLabel = computed(() => {
 });
 function chooseMetadataSearch() {
   metadataMenuOpen.value = false;
-  openMetadataSearch();
+  metadataSearchOpen.value = true;
 }
 function chooseAutoFetch() {
   metadataMenuOpen.value = false;
@@ -1228,7 +1131,7 @@ async function handleAutoFetchMetadata() {
       throw new Error('No title available to search.');
     }
 
-    let item: GoogleBookItem | null = null;
+    let item: GoogleBookItem | undefined;
 
     if (provider === 'hardcover') {
       const resp = await $fetch<HardcoverSearchResponse>(
@@ -1240,21 +1143,14 @@ async function handleAutoFetchMetadata() {
       );
 
       const top = resp?.data?.results?.[0];
-      if (!top) {
-        throw new Error('No results found.');
-      }
-
-      item = mapHardcoverResult(top, (value) =>
-        normalizeIdentifierValue(value ?? '', 'hardcover'),
-      );
+      item =
+        top &&
+        mapHardcoverResult(top, (value) =>
+          normalizeIdentifierValue(value ?? '', 'hardcover'),
+        );
     } else {
       // Default: Google Books
-      const items = await fetchGoogleBooksItems(q);
-      if (!items.length) {
-        throw new Error('No results found.');
-      }
-
-      item = items[0] ?? null;
+      item = (await fetchGoogleBooksItems(q))[0];
     }
 
     if (!item) {
@@ -1328,10 +1224,9 @@ async function handleMetadataSelect(
 
     // Published (normalize to date-only when possible)
     if (fields.published && item.volumeInfo.publishedDate) {
-      const normalized = normalizeGooglePublishedDateToDateOnlyOrRaw(
+      form.published = expandPartialPublishedDate(
         item.volumeInfo.publishedDate,
       );
-      form.published = normalized ?? '';
     }
 
     // Language
@@ -1350,31 +1245,24 @@ async function handleMetadataSelect(
       genreField.restore(genresFromCategories.map((name) => ({ name })));
     }
 
-    // Identifiers (supports ISBN + non-ISBN identifiers like Hardcover id)
+    // Identifiers (supports ISBN + non-ISBN identifiers like Hardcover id).
+    // serializeIdentifierRows normalizes each value and drops empty ones.
     if (fields.identifiers) {
-      const existing = parseIdentifierRows(form.identifiers);
-      const next = [...existing];
-
-      // Google Books ISBNs (when present)
-      const { isbn10, isbn13 } = extractIsbnsFromGoogle(item);
-      if (isbn13) next.push({ type: 'isbn13', value: isbn13 });
-      if (isbn10) next.push({ type: 'isbn10', value: isbn10 });
-
-      // Non-ISBN identifiers:
-      // The metadata modal maps provider-specific IDs into `industryIdentifiers` too.
-      // For Hardcover, it uses type "HARDCOVER" with the Hardcover book id as the identifier.
       const ids = item.volumeInfo.industryIdentifiers ?? [];
-      for (const id of ids) {
-        const tRaw = (id?.type ?? '').toString().trim().toLowerCase();
-        const vRaw = (id?.identifier ?? '').toString().trim();
-        if (!tRaw || !vRaw) continue;
-
-        if (tRaw === 'hardcover') {
-          next.push({ type: 'hardcover', value: vRaw });
-        }
-      }
-
-      form.identifiers = serializeIdentifierRows(next);
+      const isbn = (type: string) =>
+        ids.find((id) => id.type === type)?.identifier ?? '';
+      form.identifiers = serializeIdentifierRows([
+        ...parseIdentifierRows(form.identifiers),
+        { type: 'isbn13', value: isbn('ISBN_13') },
+        { type: 'isbn10', value: isbn('ISBN_10') },
+        // The metadata modal maps Hardcover book ids to type "HARDCOVER".
+        ...ids
+          .filter(
+            (id) =>
+              (id?.type ?? '').toString().trim().toLowerCase() === 'hardcover',
+          )
+          .map((id) => ({ type: 'hardcover', value: id.identifier ?? '' })),
+      ]);
     }
 
     // Cover (preview only — do NOT upload automatically)
@@ -1387,9 +1275,6 @@ async function handleMetadataSelect(
 
       // Reuse the existing URL preview flow, but stop short of uploading.
       // This will populate `selectedCoverFile` + `coverPreviewUrl` and show the preview.
-      errorMessage.value = null;
-      successMessage.value = null;
-
       const proxied = `/api/books/metadata/cover?url=${encodeURIComponent(coverUrl)}`;
       coverUrlInput.value = proxied;
 
@@ -1400,7 +1285,7 @@ async function handleMetadataSelect(
   } catch (e: unknown) {
     setError(e instanceof Error ? e.message : 'Failed to import metadata.');
   } finally {
-    closeMetadataSearch();
+    metadataSearchOpen.value = false;
   }
 }
 
@@ -1435,18 +1320,12 @@ function editorShortcut(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', editorShortcut);
   window.addEventListener('beforeunload', unloadWarning);
-
-  if (isCreateMode.value) {
-    const blank = makeEmptyBook();
-    book.value = blank;
-    bookToForm(blank);
-    return;
-  }
-
   loadBook();
 });
 
 onBeforeUnmount(() => {
+  lastCoverUrlAbort?.abort();
+  setCoverFile(null);
   window.removeEventListener('keydown', editorShortcut);
   window.removeEventListener('beforeunload', unloadWarning);
   if (pendingLeaveResolve) {
@@ -1741,7 +1620,7 @@ watch(
                   class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                   type="button"
                   :disabled="saving || coverUrlLoading"
-                  @click="pickCoverFile"
+                  @click="coverFileInput?.click()"
                 >
                   <Icon name="lucide:image-up" class="scale-135" />
                   Upload
@@ -2362,7 +2241,7 @@ watch(
                   v-if="!inline"
                   type="button"
                   class="w-full border border-(--contrast-border-color) p-2 gap-2"
-                  @click="openMetadataSearch"
+                  @click="metadataSearchOpen = true"
                 >
                   <Icon name="lucide:search" class="text-xl" />
                   <span>Search for Metadata</span>
@@ -2398,7 +2277,7 @@ watch(
     <BookMetadataSearchModal
       :open="metadataSearchOpen"
       :initial-query="metadataSearchQuery"
-      @close="closeMetadataSearch()"
+      @close="metadataSearchOpen = false"
       @select="handleMetadataSelect"
     />
 
