@@ -205,17 +205,14 @@ let statusBeforeEdit: UserBookStatus | null | undefined;
 const selectedStatusValue = computed<string>({
   get() {
     // v-model on <select> works best with strings; use empty string for null
-    const s = book.value?.userStatus ?? null;
-    return s ?? '';
+    return book.value?.userStatus ?? '';
   },
   set(v) {
     // local optimistic update; commit happens via saveStatus()
     if (!book.value) return;
     chosenView.value ??= view.value;
     statusBeforeEdit = book.value.userStatus ?? null;
-    book.value.userStatus = (
-      v ? (v as UserBookStatus) : null
-    ) as UserBookStatus | null;
+    book.value.userStatus = (v || null) as UserBookStatus | null;
   },
 });
 
@@ -496,10 +493,6 @@ function onRatingMouseMove(e: MouseEvent, starIndex: number) {
   ratingHoverValue.value = v;
 }
 
-function onRatingMouseLeave() {
-  ratingHoverValue.value = null;
-}
-
 async function setRating(newRating: number | null) {
   if (!bookId.value || ratingSaving.value) return;
 
@@ -640,14 +633,6 @@ const downloading = ref(false);
 
 const downloadDropdownOpen = ref(false);
 
-function closeDownloadDropdown() {
-  downloadDropdownOpen.value = false;
-}
-
-function toggleDownloadDropdown() {
-  downloadDropdownOpen.value = !downloadDropdownOpen.value;
-}
-
 type BookFile = NonNullable<Book['files']>[number];
 
 const downloadChoices = computed(() =>
@@ -670,7 +655,7 @@ async function downloadBookFile(file?: BookFile | null) {
   if (!book.value || !downloadUrl.value || downloading.value) return;
 
   downloading.value = true;
-  closeDownloadDropdown();
+  downloadDropdownOpen.value = false;
 
   try {
     const { blob, filename } = await fetchBookDownload({
@@ -697,7 +682,7 @@ function onDownloadClick() {
     return;
   }
 
-  toggleDownloadDropdown();
+  downloadDropdownOpen.value = !downloadDropdownOpen.value;
 }
 
 const userSettingsStore = useUserSettingsStore();
@@ -1363,7 +1348,6 @@ const { copy } = useClipboard();
             <div v-if="editing" id="edit-tools" class="fields"></div>
             <div v-if="canEditBook && !editing">
               <button
-                v-if="canEditBook"
                 v-tooltip="'Delete book'"
                 class="bd-btn quiet small edition-delete"
                 type="button"
@@ -1596,7 +1580,7 @@ const { copy } = useClipboard();
                     class="flex gap-0.125 select-none"
                     role="group"
                     aria-label="Your rating"
-                    @mouseleave="onRatingMouseLeave"
+                    @mouseleave="ratingHoverValue = null"
                   >
                     <button
                       v-for="starIndex in 5"
