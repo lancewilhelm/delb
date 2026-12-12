@@ -27,18 +27,64 @@ import {
   type ReaderSource,
 } from '~/utils/readerFile';
 import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 
 useHead({
   title: 'Reader',
 });
 
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
+type ReaderDisplayMode = 'scroll' | 'pages';
+
+const DISPLAY_MODES: Record<ReaderDisplayMode, string> = {
+  pages: 'Pages',
+  scroll: 'Scroll',
 };
 
-type ReaderDisplayMode = 'scroll' | 'pages';
+type ReaderThemeStyle = {
+  label: string;
+  /** Classes for the theme's option in the settings menu. */
+  swatch: string;
+  /** Classes for the page surface and the page buttons. */
+  surface: string;
+  hover: string;
+  /** Colors for the EPUB content. `null` reads them from the app theme. */
+  tokens: { bg: string; text: string; link: string } | null;
+};
+
+const READER_THEMES: Record<
+  Exclude<ReaderTheme, 'system'>,
+  ReaderThemeStyle
+> = {
+  light: {
+    label: 'Light',
+    swatch: 'bg-white text-[#111] border-white',
+    surface: 'bg-[#fff] text-[#111]',
+    hover: 'hover:bg-[#eee]',
+    tokens: { bg: '#ffffff', text: '#111111', link: '#2563eb' },
+  },
+  gray: {
+    label: 'Gray',
+    swatch: 'bg-[#1b1b1b] text-[#ddd] border-[#1b1b1b]',
+    surface: 'bg-[#1b1b1b] text-[#ddd]',
+    hover: 'hover:bg-[#222]',
+    tokens: { bg: '#1b1b1b', text: '#dddddd', link: '#93c5fd' },
+  },
+  shadow: {
+    label: 'Shadow',
+    swatch: 'bg-black text-[#eee] border-black',
+    surface: 'bg-black text-[#eee]',
+    hover: 'hover:bg-[#111]',
+    tokens: { bg: '#000000', text: '#eeeeee', link: '#eeeeee' },
+  },
+  app: {
+    label: 'Delb',
+    swatch:
+      'bg-(--bg-color) text-(--contrast-text-color) border-(--contrast-border-color)',
+    surface: '',
+    hover: 'hover:bg-(--sub-color)/5',
+    tokens: null,
+  },
+};
 
 type TocItem = {
   label: string;
@@ -92,12 +138,8 @@ const positionQueue = createReadingPositionQueue({
       }
       saveErrorMessage.value = null;
     } catch (err) {
-      const e = err as FetchErrorLike;
       saveErrorMessage.value =
-        e?.data?.message ||
-        e?.statusMessage ||
-        e?.message ||
-        'Could not save reading position';
+        extractFetchErrorMessage(err) ?? 'Could not save reading position';
     }
   },
 });
@@ -114,6 +156,11 @@ const readerFontSize = userSettingsStore.settingRef<number>('reader.fontSize');
 const readerLineHeight =
   userSettingsStore.settingRef<number>('reader.lineHeight');
 const readerTheme = userSettingsStore.settingRef<ReaderTheme>('reader.theme');
+const readerThemeStyle = computed(
+  () =>
+    READER_THEMES[readerTheme.value as Exclude<ReaderTheme, 'system'>] ??
+    READER_THEMES.app,
+);
 const readerDisplayMode =
   userSettingsStore.settingRef<ReaderDisplayMode>('reader.displayMode');
 
@@ -170,14 +217,7 @@ function isMeaningfullyNonZero(pct: number | null) {
  * @returns The progress percentage or null if extraction fails.
  */
 function extractProgress(cfi: string | null) {
-  // if (!bookInstance || !cfi || !bookInstance.locations?.length()) return null;
-  if (!bookInstance) {
-    return null;
-  } else if (!cfi) {
-    return null;
-  } else if (!bookInstance.locations?.length()) {
-    return null;
-  }
+  if (!bookInstance || !cfi || !bookInstance.locations?.length()) return null;
 
   const pct = bookInstance.locations.percentageFromCfi(cfi);
   if (!Number.isFinite(pct)) return null;
@@ -214,22 +254,15 @@ function goNext() {
  * @returns The theme tokens object.
  */
 function getThemeTokens() {
-  // Grab theme colors from the DOM (for "app" theme)
+  const tokens = readerThemeStyle.value.tokens;
+  if (tokens) return tokens;
   const rootStyles = getComputedStyle(document.documentElement);
-  const delbBg = rootStyles.getPropertyValue('--bg-color').trim();
-  const delbText = rootStyles.getPropertyValue('--text-color').trim();
-  const delbMain = rootStyles.getPropertyValue('--main-color').trim();
-
-  switch (readerTheme.value) {
-    case 'light':
-      return { bg: '#ffffff', text: '#111111', link: '#2563eb' };
-    case 'gray':
-      return { bg: '#1b1b1b', text: '#dddddd', link: '#93c5fd' };
-    case 'shadow':
-      return { bg: '#000000', text: '#eeeeee', link: '#eeeeee' };
-    default:
-      return { bg: delbBg, text: delbText, link: delbMain };
-  }
+  const read = (name: string) => rootStyles.getPropertyValue(name).trim();
+  return {
+    bg: read('--bg-color'),
+    text: read('--text-color'),
+    link: read('--main-color'),
+  };
 }
 
 /**
@@ -523,31 +556,6 @@ async function recreateRendition({
 }
 
 /**
- * Gets tailwind classes for object styling in the settings menu
- * @param hover Whether the element is being hovered over
- * @returns The tailwind classes for the element
- */
-function getThemeClass(hover?: boolean) {
-  const theme = readerTheme.value ?? 'app';
-
-  const base =
-    theme === 'gray'
-      ? 'bg-[#1b1b1b] text-[#ddd]'
-      : theme === 'shadow'
-        ? 'bg-black text-[#eee]'
-        : theme === 'light'
-          ? 'bg-[#fff] text-[#111]'
-          : '';
-
-  if (!hover) return base;
-
-  if (theme === 'gray') return base + ' hover:bg-[#222]';
-  if (theme === 'shadow') return base + ' hover:bg-[#111]';
-  if (theme === 'light') return base + ' hover:bg-[#eee]';
-  return base + ' hover:bg-(--sub-color)/5';
-}
-
-/**
  * Fetches the reading position from the backend db
  * @returns The reading position data
  */
@@ -724,10 +732,6 @@ async function loadEpub() {
         ? syncedProgress
         : null;
 
-    // Always kick off location generation in the background. It can be slow,
-    // but it should not block the initial render or cached progress display.
-    const shouldGenerateLocations = true;
-
     await recreateRendition({ displayCfi: savedLocation });
     void loadToc();
 
@@ -745,68 +749,59 @@ async function loadEpub() {
 
     if (initialProgress != null) {
       currentProgress.value = initialProgress;
-      isAwaitingLocations.value = true;
     }
 
-    if (shouldGenerateLocations) {
-      isAwaitingLocations.value = true;
+    // Always kick off location generation in the background. It can be slow,
+    // but it should not block the initial render or cached progress display.
+    isAwaitingLocations.value = true;
+    const generationNavigationVersion = navigationVersion;
+    setTimeout(() => {
+      bookInstance?.locations
+        .generate(400)
+        .then(() => {
+          if (!readerActive) return;
+          const navigated = navigationVersion !== generationNavigationVersion;
+          const fallbackLocation =
+            renditionRef.value?.location?.start?.cfi ?? savedLocation;
+          let targetLocation = fallbackLocation;
 
-      const generationNavigationVersion = navigationVersion;
-      setTimeout(() => {
-        bookInstance?.locations
-          .generate(400)
-          .then(() => {
-            if (!readerActive) return;
-            const navigated = navigationVersion !== generationNavigationVersion;
-            const fallbackLocation =
-              renditionRef.value?.location?.start?.cfi ?? savedLocation;
-            let targetLocation = fallbackLocation;
-
-            if (
-              !navigated &&
-              progressSyncEnabled.value &&
-              syncedProgressPercent.value != null &&
-              bookInstance?.locations?.cfiFromPercentage
-            ) {
-              const pct = Math.max(
-                0,
-                Math.min(100, syncedProgressPercent.value),
-              );
-              const syncedLocation = bookInstance.locations.cfiFromPercentage(
-                pct / 100,
-              );
-              if (syncedLocation) {
-                targetLocation = syncedLocation;
-                if (syncedLocation !== fallbackLocation) {
-                  void rendition.display(syncedLocation).catch(() => null);
-                }
+          if (
+            !navigated &&
+            progressSyncEnabled.value &&
+            syncedProgressPercent.value != null &&
+            bookInstance?.locations?.cfiFromPercentage
+          ) {
+            const pct = Math.max(0, Math.min(100, syncedProgressPercent.value));
+            const syncedLocation = bookInstance.locations.cfiFromPercentage(
+              pct / 100,
+            );
+            if (syncedLocation) {
+              targetLocation = syncedLocation;
+              if (syncedLocation !== fallbackLocation) {
+                void rendition.display(syncedLocation).catch(() => null);
               }
             }
+          }
 
-            const progress = extractProgress(targetLocation);
+          const progress = extractProgress(targetLocation);
 
-            // Only update UI and persist if we computed progress from
-            // `percentageFromCfi` (i.e., not null).
-            if (progress != null) {
-              isAwaitingLocations.value = false;
-              currentProgress.value = progress;
-              if (targetLocation) {
-                scheduleSave(targetLocation, progress);
-              }
+          // Only update UI and persist if we computed progress from
+          // `percentageFromCfi` (i.e., not null).
+          if (progress != null) {
+            isAwaitingLocations.value = false;
+            currentProgress.value = progress;
+            if (targetLocation) {
+              scheduleSave(targetLocation, progress);
             }
-          })
-          .catch(() => null);
-      }, 0);
-    }
+          }
+        })
+        .catch(() => null);
+    }, 0);
 
     showFullscreenTemporarily();
   } catch (err) {
-    const e = err as FetchErrorLike;
     errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to load reader';
+      extractFetchErrorMessage(err) ?? 'Failed to load reader';
   } finally {
     loading.value = false;
   }
@@ -863,10 +858,6 @@ function showFullscreenTemporarily() {
   fullscreenHideTimeout = setTimeout(() => {
     fullscreenVisible.value = false;
   }, 2000);
-}
-
-function handleContentTap() {
-  showFullscreenTemporarily();
 }
 
 const onRenditionClick = () => {
@@ -951,7 +942,7 @@ watch(
           />
         </button>
         <div class="relative">
-          <div ref="settingsButtonRef" class="flex">
+          <div class="flex">
             <button
               type="button"
               aria-label="Reader settings"
@@ -968,7 +959,6 @@ watch(
           <!-- Settings menu -->
           <div
             v-if="isSettingsOpen"
-            ref="settingsMenuRef"
             class="absolute right-0 mt-2 w-72 rounded-md border border-(--contrast-border-color) bg-(--bg-color) p-3 shadow-lg"
             @click.stop
           >
@@ -989,56 +979,22 @@ watch(
               <div class="space-y-2">
                 <div class="text-sm">Theme</div>
                 <div class="grid grid-cols-4 gap-2">
-                  <label class="cursor-pointer">
+                  <label
+                    v-for="(theme, value) in READER_THEMES"
+                    :key="value"
+                    class="cursor-pointer"
+                  >
                     <input
                       v-model="readerTheme"
                       type="radio"
-                      value="light"
+                      :value="value"
                       class="sr-only peer"
                     />
                     <span
-                      class="flex items-center justify-center rounded-md px-2 py-1 text-center text-xs font-medium bg-white text-[#111] border-white peer-checked:border-(--main-color) border-2"
+                      class="flex items-center justify-center rounded-md px-2 py-1 text-center text-xs font-medium peer-checked:border-(--main-color) border-2"
+                      :class="theme.swatch"
                     >
-                      Light
-                    </span>
-                  </label>
-                  <label class="cursor-pointer">
-                    <input
-                      v-model="readerTheme"
-                      type="radio"
-                      value="gray"
-                      class="sr-only peer"
-                    />
-                    <span
-                      class="flex items-center justify-center rounded-md px-2 py-1 text-center text-xs font-medium bg-[#1b1b1b] text-[#ddd] border-[#1b1b1b] peer-checked:border-(--main-color) border-2"
-                    >
-                      Gray
-                    </span>
-                  </label>
-                  <label class="cursor-pointer">
-                    <input
-                      v-model="readerTheme"
-                      type="radio"
-                      value="shadow"
-                      class="sr-only peer"
-                    />
-                    <span
-                      class="flex items-center justify-center rounded-md px-2 py-1 text-center text-xs font-medium bg-black text-[#eee] border-black peer-checked:border-(--main-color) border-2"
-                    >
-                      Shadow
-                    </span>
-                  </label>
-                  <label class="cursor-pointer">
-                    <input
-                      v-model="readerTheme"
-                      type="radio"
-                      value="app"
-                      class="sr-only peer"
-                    />
-                    <span
-                      class="flex items-center justify-center rounded-md px-2 py-1 text-center text-xs font-medium bg-(--bg-color) text-(--contrast-text-color) border-(--contrast-border-color) peer-checked:border-(--main-color) border-2"
-                    >
-                      Delb
+                      {{ theme.label }}
                     </span>
                   </label>
                 </div>
@@ -1047,30 +1003,21 @@ watch(
               <div class="space-y-2">
                 <div class="text-sm">Display Mode</div>
                 <div class="grid grid-cols-2 gap-2">
-                  <label class="cursor-pointer">
+                  <label
+                    v-for="(label, value) in DISPLAY_MODES"
+                    :key="value"
+                    class="cursor-pointer"
+                  >
                     <input
                       v-model="readerDisplayMode"
                       type="radio"
-                      value="pages"
+                      :value="value"
                       class="sr-only peer"
                     />
                     <span
                       class="block rounded-md px-2 py-1 text-center text-xs font-medium bg-(--sub-alt-color) text-(--contrast-text-color) peer-checked:bg-(--main-color) peer-checked:text-(--contrast-inverse-color)"
                     >
-                      Pages
-                    </span>
-                  </label>
-                  <label class="cursor-pointer">
-                    <input
-                      v-model="readerDisplayMode"
-                      type="radio"
-                      value="scroll"
-                      class="sr-only peer"
-                    />
-                    <span
-                      class="block rounded-md px-2 py-1 text-center text-xs font-medium bg-(--sub-alt-color) text-(--contrast-text-color) peer-checked:bg-(--main-color) peer-checked:text-(--contrast-inverse-color)"
-                    >
-                      Scroll
+                      {{ label }}
                     </span>
                   </label>
                 </div>
@@ -1101,8 +1048,7 @@ watch(
     <div
       ref="readerAreaRef"
       class="relative flex h-full w-full overflow-hidden"
-      :class="{ '': isMobileDevice && readerDisplayMode === 'pages' }"
-      @click="handleContentTap"
+      @click="showFullscreenTemporarily"
     >
       <!-- Table of contents -->
       <div
@@ -1176,14 +1122,14 @@ watch(
         type="button"
         aria-label="Previous page"
         class="flex items-center p-2 cursor-pointer shrink-0"
-        :class="getThemeClass(true)"
+        :class="[readerThemeStyle.surface, readerThemeStyle.hover]"
         @click.stop="goPrev"
       >
         <Icon name="lucide:arrow-left" class="text-2xl opacity-80" />
       </button>
 
       <!-- Page content -->
-      <div class="h-full flex-1 min-w-0" :class="getThemeClass()">
+      <div class="h-full flex-1 min-w-0" :class="readerThemeStyle.surface">
         <div ref="readerContainer" class="w-full h-full" />
 
         <div
@@ -1209,7 +1155,7 @@ watch(
         type="button"
         aria-label="Next page"
         class="flex items-center p-2 hover:bg-(--sub-color)/5 cursor-pointer shrink-0"
-        :class="getThemeClass(true)"
+        :class="[readerThemeStyle.surface, readerThemeStyle.hover]"
         @click.stop="goNext"
       >
         <Icon name="lucide:arrow-right" class="text-2xl opacity-80" />
