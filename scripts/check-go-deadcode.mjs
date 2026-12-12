@@ -5,7 +5,7 @@ const allowed = ['internal/testfixture/', 'internal/kindle/googletest/'];
 
 const result = spawnSync(
   'go',
-  ['run', 'golang.org/x/tools/cmd/deadcode@v0.38.0', './...'],
+  ['run', 'golang.org/x/tools/cmd/deadcode@v0.54.0', './...'],
   {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
