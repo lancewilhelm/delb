@@ -40,7 +40,7 @@ func TestSPAHandler(t *testing.T) {
 	})
 
 	t.Run("client-side routes fall back to index.html", func(t *testing.T) {
-		for _, p := range []string{"/books", "/books/abc-123/read", "/settings/admin/library", "/login"} {
+		for _, p := range []string{"/books", "/books/abc-123/read", "/settings/admin/library", "/login", "/old-page.html"} {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
 			if rec.Code != http.StatusOK {
@@ -89,7 +89,7 @@ func TestSPAHandler(t *testing.T) {
 	})
 
 	t.Run("missing static assets and hidden files return 404", func(t *testing.T) {
-		for _, p := range []string{"/assets/missing.js", "/pdfjs/wasm/missing.wasm", "/css/themes/missing.css", "/missing.png", "/.gitkeep"} {
+		for _, p := range []string{"/assets/missing.js", "/pdfjs/wasm/missing.wasm", "/css/themes/missing.css", "/missing.png", "/missing.js.map", "/.gitkeep"} {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
 			if rec.Code != http.StatusNotFound {
