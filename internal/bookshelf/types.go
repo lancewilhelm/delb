@@ -324,22 +324,12 @@ func parseIntRange(v any, minVal, maxVal int) (int, bool) {
 }
 
 func parseSafeNonNegInt(raw json.RawMessage) (int, bool) {
-	if len(raw) == 0 {
-		return 0, false
-	}
 	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return 0, false
-	}
-	f, ok := v.(float64)
-	if !ok || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+	if json.Unmarshal(raw, &v) != nil {
 		return 0, false
 	}
 	// JavaScript Number.MAX_SAFE_INTEGER = 2^53 - 1
-	if f < 0 || f > 9007199254740991 {
-		return 0, false
-	}
-	return int(f), true
+	return parseIntRange(v, 0, 9007199254740991)
 }
 
 func parseID(v any) (string, bool) {
@@ -353,19 +343,12 @@ func parseID(v any) (string, bool) {
 // RawHasVersion2 inspects a raw JSON value (before ParseBookshelf normalization)
 // to see if it is an object with `"version": 2`.
 func RawHasVersion2(raw []byte) bool {
-	if len(raw) == 0 {
-		return false
-	}
 	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+	if json.Unmarshal(raw, &obj) != nil {
 		return false
 	}
-	v, ok := obj["version"]
-	if !ok {
-		return false
-	}
-	n, ok := parseIntRange(v, 2, 2)
-	return ok && n == 2
+	_, ok := parseIntRange(obj["version"], 2, 2)
+	return ok
 }
 
 // ParseBookshelfJSON validates a JSON-encoded bookshelf arrangement and normalizes
