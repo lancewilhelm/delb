@@ -51,7 +51,7 @@ export function useBookPaging({
   debugLog,
 }: BookPagingOptions) {
   const selectionStore = useBookSelectionStore();
-  if (props.selectionEnabled) selectionStore.resetForScope({ kind: 'all' });
+  if (props.selectionEnabled) selectionStore.clearSelection();
 
   const books = ref<BookViewBook[]>([]);
   const nextCursor = ref<string | null>(null);
@@ -104,9 +104,6 @@ export function useBookPaging({
       change,
       endpoint: props.endpoint,
     });
-    if (props.selectionEnabled) {
-      selectionStore.setKnownBookIdsInScope(books.value.map((book) => book.id));
-    }
     if (!books.value.length && hasMore.value) void loadNextPage();
   }
 
@@ -114,9 +111,6 @@ export function useBookPaging({
     const index = books.value.findIndex((book) => book.id === bookId);
     if (index === -1) return;
     books.value.splice(index, 1);
-    if (props.selectionEnabled) {
-      selectionStore.setKnownBookIdsInScope(books.value.map((book) => book.id));
-    }
     if (!books.value.length && hasMore.value) void loadNextPage();
   }
 
@@ -139,9 +133,8 @@ export function useBookPaging({
     resetRangeAnchor();
     resetView();
 
-    if (props.selectionEnabled) {
-      if (!preserveSelection) selectionStore.clearSelection();
-      selectionStore.setKnownBookIdsInScope([]);
+    if (props.selectionEnabled && !preserveSelection) {
+      selectionStore.clearSelection();
     }
   }
 
@@ -185,10 +178,6 @@ export function useBookPaging({
         }
       } else {
         books.value = page;
-      }
-
-      if (props.selectionEnabled) {
-        selectionStore.addKnownBookIdsInScope(page.map((b) => b.id));
       }
 
       nextCursor.value = followingCursor;
