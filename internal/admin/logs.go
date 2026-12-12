@@ -33,19 +33,17 @@ func parseLogQueryFromRequest(r *http.Request) (logging.QueryOptions, error) {
 			return opts, httpapi.NewError(http.StatusBadRequest, "Invalid minLevel filter")
 		}
 	}
-	if rawSince := strings.TrimSpace(q.Get("since")); rawSince != "" {
-		t, err := parseQueryTimestamp(rawSince)
-		if err != nil {
-			return opts, httpapi.NewError(http.StatusBadRequest, "Invalid since timestamp")
+	for _, bound := range []struct {
+		param string
+		dst   *time.Time
+	}{{"since", &opts.Since}, {"until", &opts.Until}} {
+		if raw := strings.TrimSpace(q.Get(bound.param)); raw != "" {
+			t, err := parseQueryTimestamp(raw)
+			if err != nil {
+				return opts, httpapi.NewError(http.StatusBadRequest, "Invalid "+bound.param+" timestamp")
+			}
+			*bound.dst = t
 		}
-		opts.Since = t
-	}
-	if rawUntil := strings.TrimSpace(q.Get("until")); rawUntil != "" {
-		t, err := parseQueryTimestamp(rawUntil)
-		if err != nil {
-			return opts, httpapi.NewError(http.StatusBadRequest, "Invalid until timestamp")
-		}
-		opts.Until = t
 	}
 	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
 		n, err := strconv.Atoi(rawLimit)
@@ -151,20 +149,19 @@ func (s *Service) handleAdminLogsLevel(w http.ResponseWriter, r *http.Request) {
 
 	// Log at INFO/WARN before raising verbosity threshold or after lowering it so
 	// the runtime level change is always recorded in the audit log.
-	if nextLevel > prevLevel {
+	logChange := func() {
 		s.logger.InfoContext(r.Context(), "runtime log level updated",
 			"actorUserId", swu.User.ID,
 			"previousLevel", prevStr,
 			"level", nextStr,
 		)
+	}
+	if nextLevel > prevLevel {
+		logChange()
 		s.logs.SetLevel(nextLevel)
 	} else {
 		s.logs.SetLevel(nextLevel)
-		s.logger.InfoContext(r.Context(), "runtime log level updated",
-			"actorUserId", swu.User.ID,
-			"previousLevel", prevStr,
-			"level", nextStr,
-		)
+		logChange()
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
