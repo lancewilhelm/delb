@@ -114,7 +114,7 @@ func inspectSeriesMetadata(metaElem *etree.Element) (string, *float64) {
 	if chosen != nil {
 		var idx *float64
 		if id := strings.TrimSpace(chosen.SelectAttrValue("id", "")); id != "" {
-			idx = parseSeriesIndex(findRefiningMetaText(metas, id, "group-position"))
+			idx = ParseSeriesIndex(findRefiningMetaText(metas, id, "group-position"))
 		}
 		return strings.TrimSpace(chosen.Text()), idx
 	}
@@ -131,7 +131,7 @@ func inspectSeriesMetadata(metaElem *etree.Element) (string, *float64) {
 		}
 		if calibreIdx == nil {
 			if v, ok := calibreMetaValue(m, "calibre:series_index"); ok {
-				calibreIdx = parseSeriesIndex(v)
+				calibreIdx = ParseSeriesIndex(v)
 			}
 		}
 	}
@@ -161,7 +161,7 @@ func collectionType(metas []*etree.Element, collection *etree.Element) string {
 	return strings.ToLower(strings.TrimSpace(findRefiningMetaText(metas, id, "collection-type")))
 }
 
-func parseSeriesIndex(raw string) *float64 {
+func ParseSeriesIndex(raw string) *float64 {
 	f, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 		return nil
@@ -169,8 +169,8 @@ func parseSeriesIndex(raw string) *float64 {
 	return &f
 }
 
-// formatSeriesIndex returns "" when the index is missing or not finite.
-func formatSeriesIndex(index *float64) string {
+// FormatSeriesIndex returns "" when the index is missing or not finite.
+func FormatSeriesIndex(index *float64) string {
 	if index == nil || math.IsNaN(*index) || math.IsInf(*index, 0) {
 		return ""
 	}
@@ -289,7 +289,7 @@ func formatSeriesForCompare(name string, index *float64) string {
 	if trimmed == "" {
 		return ""
 	}
-	if formatted := formatSeriesIndex(index); formatted != "" {
+	if formatted := FormatSeriesIndex(index); formatted != "" {
 		return trimmed + " #" + formatted
 	}
 	return trimmed
@@ -540,7 +540,7 @@ func updateSeriesMetadata(doc *epubDocument, seriesName string, seriesIndex *flo
 		return
 	}
 
-	formattedIdx := formatSeriesIndex(seriesIndex)
+	formattedIdx := FormatSeriesIndex(seriesIndex)
 	hasIndex := formattedIdx != ""
 
 	if doc.version == 3 {
