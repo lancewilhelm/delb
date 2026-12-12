@@ -8,35 +8,86 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 )
 
-type libraryCatalogRow struct {
-	ID            string
-	Title         string
-	Pages         *int
-	SpineRevision *string
-	Dimensions    *BookDimensions
-	AuthorNames   []string
+// shelfBookRow holds the book columns that both bookshelf catalogs read. Its
+// JSON form is the book entry that both bookshelf responses send.
+type shelfBookRow struct {
+	ID            string          `json:"id"`
+	Title         string          `json:"title"`
+	Pages         *int            `json:"pages"`
+	SpineRevision *string         `json:"spineRevision"`
+	AuthorNames   []string        `json:"authorNames"`
+	Dimensions    *BookDimensions `json:"-"`
 }
 
-type libraryBookDTO struct {
-	ID            string   `json:"id"`
-	Title         string   `json:"title"`
-	Pages         *int     `json:"pages"`
-	SpineRevision *string  `json:"spineRevision"`
-	AuthorNames   []string `json:"authorNames"`
+// shelfBookColumns selects, from books b and book_shelf_dimensions bsd, the
+// columns that scanShelfBook reads.
+const shelfBookColumns = `
+	b.id,
+	b.title,
+	b.pages,
+	(SELECT revision FROM book_spines INDEXED BY book_spines_book_revision_idx WHERE book_id = b.id),
+	COALESCE(
+		(SELECT json_group_array(name) FROM (
+			SELECT a.name AS name
+			FROM book_authors ba
+			JOIN authors a ON a.id = ba.author_id
+			WHERE ba.book_id = b.id
+			ORDER BY COALESCE(ba.position, 10000), a.id
+		)),
+		'[]'
+	),
+	bsd.width,
+	bsd.height,
+	bsd.manual_width,
+	bsd.manual_height,
+	bsd.source_pages`
+
+// scanShelfBook scans the shelfBookColumns of the current row, followed by extra.
+func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
+	var (
+		r           shelfBookRow
+		pages       sql.NullInt64
+		spineRev    sql.NullString
+		authorJSON  string
+		dimW        sql.NullInt64
+		dimH        sql.NullInt64
+		dimManualW  sql.NullInt64
+		dimManualH  sql.NullInt64
+		dimSrcPages sql.NullInt64
+	)
+	targets := append([]any{
+		&r.ID, &r.Title, &pages, &spineRev, &authorJSON,
+		&dimW, &dimH, &dimManualW, &dimManualH, &dimSrcPages,
+	}, extra...)
+	if err := rows.Scan(targets...); err != nil {
+		return r, err
+	}
+	if pages.Valid {
+		v := int(pages.Int64)
+		r.Pages = &v
+	}
+	r.SpineRevision = sqlutil.NullStringPtr(spineRev)
+	if err := json.Unmarshal([]byte(authorJSON), &r.AuthorNames); err != nil || r.AuthorNames == nil {
+		r.AuthorNames = []string{}
+	}
+	r.Dimensions = dimensionsFromColumns(dimW, dimH, dimManualW, dimManualH, dimSrcPages)
+	return r, nil
 }
 
 // readLibraryCatalog returns the books for the shared library bookshelf. When
 // userID is empty it returns every book; otherwise it returns only the books
 // that userID can see.
-func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string) ([]libraryCatalogRow, error) {
+func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string) ([]shelfBookRow, error) {
 	filter := ""
 	args := []any{}
 	if userID != "" {
@@ -45,26 +96,7 @@ func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string)
 	}
 	args = append(args, BookshelfMaxBooks+1)
 	rows, err := q.QueryContext(ctx, `
-		SELECT
-			b.id,
-			b.title,
-			b.pages,
-			(SELECT revision FROM book_spines INDEXED BY book_spines_book_revision_idx WHERE book_id = b.id),
-			bsd.width,
-			bsd.height,
-			bsd.manual_width,
-			bsd.manual_height,
-			bsd.source_pages,
-			COALESCE(
-				(SELECT json_group_array(name) FROM (
-					SELECT a.name AS name
-					FROM book_authors ba
-					JOIN authors a ON a.id = ba.author_id
-					WHERE ba.book_id = b.id
-					ORDER BY COALESCE(ba.position, 10000), a.id
-				)),
-				'[]'
-			)
+		SELECT `+shelfBookColumns+`
 		FROM books b
 		LEFT JOIN book_shelf_dimensions bsd ON bsd.book_id = b.id
 		`+filter+`
@@ -76,40 +108,12 @@ func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string)
 	}
 	defer func() { _ = rows.Close() }()
 
-	out := make([]libraryCatalogRow, 0)
+	out := make([]shelfBookRow, 0)
 	for rows.Next() {
-		var (
-			r           libraryCatalogRow
-			pages       sql.NullInt64
-			spineRev    sql.NullString
-			dimW        sql.NullInt64
-			dimH        sql.NullInt64
-			dimManualW  sql.NullInt64
-			dimManualH  sql.NullInt64
-			dimSrcPages sql.NullInt64
-			authorJSON  string
-		)
-		if err := rows.Scan(
-			&r.ID, &r.Title, &pages, &spineRev,
-			&dimW, &dimH, &dimManualW, &dimManualH, &dimSrcPages,
-			&authorJSON,
-		); err != nil {
+		r, err := scanShelfBook(rows)
+		if err != nil {
 			return nil, err
 		}
-		if pages.Valid {
-			v := int(pages.Int64)
-			r.Pages = &v
-		}
-		if spineRev.Valid {
-			v := spineRev.String
-			r.SpineRevision = &v
-		}
-		r.Dimensions = dimensionsFromColumns(dimW, dimH, dimManualW, dimManualH, dimSrcPages)
-		var names []string
-		if err := json.Unmarshal([]byte(authorJSON), &names); err != nil || names == nil {
-			names = []string{}
-		}
-		r.AuthorNames = names
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -121,7 +125,7 @@ func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string)
 	return out, nil
 }
 
-func computeLibraryCatalogToken(catalog []libraryCatalogRow) string {
+func computeLibraryCatalogToken(catalog []shelfBookRow) string {
 	type entry struct {
 		ID         string          `json:"id"`
 		Pages      *int            `json:"pages"`
@@ -141,12 +145,7 @@ func computeLibraryCatalogToken(catalog []libraryCatalogRow) string {
 }
 
 func upsertBookShelfDimensions(ctx context.Context, q library.Queryable, books []ShelfBook) error {
-	for i := 0; i < len(books); i += 100 {
-		end := i + 100
-		if end > len(books) {
-			end = len(books)
-		}
-		batch := books[i:end]
+	for batch := range slices.Chunk(books, 100) {
 		values := make([]string, len(batch))
 		args := make([]any, 0, len(batch)*6)
 		for j, b := range batch {
@@ -159,11 +158,8 @@ func upsertBookShelfDimensions(ctx context.Context, q library.Queryable, books [
 			if b.ManualHeight {
 				mh = 1
 			}
-			var sp any
-			if b.SourcePages != nil {
-				sp = *b.SourcePages
-			}
-			args = append(args, b.ID, b.Width, b.Height, mw, mh, sp)
+			// database/sql binds a nil pointer as NULL.
+			args = append(args, b.ID, b.Width, b.Height, mw, mh, b.SourcePages)
 		}
 		_, err := q.ExecContext(ctx, `
 			INSERT INTO book_shelf_dimensions (book_id, width, height, manual_width, manual_height, source_pages)
@@ -288,11 +284,7 @@ func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 						bk.SourcePages = NormalizedPages(storedDim.SourcePages)
 					}
 					if _, ok := visible[bk.ID]; ok {
-						ox := 0
-						if bk.OffsetX != nil {
-							ox = *bk.OffsetX
-						}
-						bx := it.X + ox
+						bx := it.X + offsetX(*bk)
 						placements = append(placements, BookLayoutEntry{
 							Book: cloneShelfBook(*bk),
 							Placement: &BookPlacementAnchor{
@@ -341,27 +333,12 @@ func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 
 	adjSet := make(map[string]struct{}, len(repairedAdj)+len(needsAdjustment))
 	adjustments := make([]string, 0, len(repairedAdj)+len(needsAdjustment))
-	for _, id := range repairedAdj {
-		if _, ok := adjSet[id]; !ok {
-			adjSet[id] = struct{}{}
-			adjustments = append(adjustments, id)
-		}
-	}
-	for _, id := range needsAdjustment {
-		if _, ok := adjSet[id]; !ok {
-			adjSet[id] = struct{}{}
-			adjustments = append(adjustments, id)
-		}
-	}
-
-	booksDTO := make([]libraryBookDTO, len(catalog))
-	for i, c := range catalog {
-		booksDTO[i] = libraryBookDTO{
-			ID:            c.ID,
-			Title:         c.Title,
-			Pages:         c.Pages,
-			SpineRevision: c.SpineRevision,
-			AuthorNames:   c.AuthorNames,
+	for _, ids := range [][]string{repairedAdj, needsAdjustment} {
+		for _, id := range ids {
+			if _, ok := adjSet[id]; !ok {
+				adjSet[id] = struct{}{}
+				adjustments = append(adjustments, id)
+			}
 		}
 	}
 
@@ -371,7 +348,7 @@ func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		"token":       computeLibraryCatalogToken(catalog),
 		"arrangement": reconciled,
 		"adjustments": adjustments,
-		"books":       booksDTO,
+		"books":       catalog,
 		"canEdit":     canEdit,
 	})
 }
@@ -436,15 +413,7 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	var placed []ShelfBook
-	for _, bc := range arrangement.Bookcases {
-		for _, sh := range bc.Shelves {
-			for _, it := range sh.Items {
-				placed = append(placed, it.Books...)
-			}
-		}
-	}
-
+	placed := placedBooks(arrangement)
 	currentIDs := make(map[string]*BookDimensions, len(catalog))
 	for _, c := range catalog {
 		currentIDs[c.ID] = c.Dimensions

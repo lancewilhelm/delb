@@ -108,17 +108,19 @@ func EmptyShelf() Shelf {
 	}
 }
 
+func emptyBookcase() Bookcase {
+	return Bookcase{
+		ID:      uuid.NewString(),
+		Width:   ShelfWidth,
+		Shelves: []Shelf{EmptyShelf(), EmptyShelf(), EmptyShelf()},
+	}
+}
+
 func EmptyBookshelf() *Bookshelf {
 	return &Bookshelf{
-		Version:  2,
-		Pictures: []ShelfPicture{},
-		Bookcases: []Bookcase{
-			{
-				ID:      uuid.NewString(),
-				Width:   ShelfWidth,
-				Shelves: []Shelf{EmptyShelf(), EmptyShelf(), EmptyShelf()},
-			},
-		},
+		Version:   2,
+		Pictures:  []ShelfPicture{},
+		Bookcases: []Bookcase{emptyBookcase()},
 	}
 }
 
@@ -126,41 +128,29 @@ func CloneBookshelf(b *Bookshelf) *Bookshelf {
 	if b == nil {
 		return nil
 	}
-	pics := make([]ShelfPicture, len(b.Pictures))
-	copy(pics, b.Pictures)
-	cases := make([]Bookcase, len(b.Bookcases))
-	for i, c := range b.Bookcases {
-		shelves := make([]Shelf, len(c.Shelves))
-		for j, s := range c.Shelves {
-			items := make([]ShelfItem, len(s.Items))
-			for k, it := range s.Items {
+	// Copy into made slices so that empty slices stay non-nil and encode as [].
+	out := &Bookshelf{
+		Bookcases: append(make([]Bookcase, 0, len(b.Bookcases)), b.Bookcases...),
+		Version:   b.Version,
+		Pictures:  append(make([]ShelfPicture, 0, len(b.Pictures)), b.Pictures...),
+	}
+	for i := range out.Bookcases {
+		c := &out.Bookcases[i]
+		c.Shelves = append(make([]Shelf, 0, len(c.Shelves)), c.Shelves...)
+		for j := range c.Shelves {
+			s := &c.Shelves[j]
+			s.Items = append(make([]ShelfItem, 0, len(s.Items)), s.Items...)
+			for k := range s.Items {
+				it := &s.Items[k]
 				books := make([]ShelfBook, len(it.Books))
 				for l, bk := range it.Books {
 					books[l] = cloneShelfBook(bk)
 				}
-				items[k] = ShelfItem{
-					X:          it.X,
-					Horizontal: it.Horizontal,
-					Books:      books,
-				}
-			}
-			shelves[j] = Shelf{
-				ID:     s.ID,
-				Height: s.Height,
-				Items:  items,
+				it.Books = books
 			}
 		}
-		cases[i] = Bookcase{
-			ID:      c.ID,
-			Width:   c.Width,
-			Shelves: shelves,
-		}
 	}
-	return &Bookshelf{
-		Bookcases: cases,
-		Version:   b.Version,
-		Pictures:  pics,
-	}
+	return out
 }
 
 func cloneShelfBook(b ShelfBook) ShelfBook {
@@ -207,17 +197,56 @@ func ItemWidth(item ShelfItem) int {
 	for _, b := range item.Books {
 		w := b.Width
 		if item.Horizontal {
-			ox := 0
-			if b.OffsetX != nil {
-				ox = *b.OffsetX
-			}
-			w = ox + b.Height
+			w = offsetX(b) + b.Height
 		}
 		if w > maxW {
 			maxW = w
 		}
 	}
 	return maxW
+}
+
+// offsetX returns b's offset within its stack, or 0 when it has none.
+func offsetX(b ShelfBook) int {
+	if b.OffsetX != nil {
+		return *b.OffsetX
+	}
+	return 0
+}
+
+// placedBooks lists every book in layout in bookcase, shelf, and item order.
+func placedBooks(layout *Bookshelf) []ShelfBook {
+	var placed []ShelfBook
+	for _, bc := range layout.Bookcases {
+		for _, sh := range bc.Shelves {
+			for _, it := range sh.Items {
+				placed = append(placed, it.Books...)
+			}
+		}
+	}
+	return placed
+}
+
+// shelfBookFor returns a book sized from its stored dimensions, or estimated
+// from its page count when it has none.
+func shelfBookFor(id string, pages *int, dims *BookDimensions) ShelfBook {
+	if dims != nil {
+		return ShelfBook{
+			ID:           id,
+			Width:        dims.Width,
+			Height:       dims.Height,
+			ManualWidth:  dims.ManualWidth,
+			ManualHeight: dims.ManualHeight,
+			SourcePages:  NormalizedPages(dims.SourcePages),
+		}
+	}
+	pages = NormalizedPages(pages)
+	return ShelfBook{
+		ID:          id,
+		Width:       EstimatedWidth(pages),
+		Height:      StableHeight(id),
+		SourcePages: pages,
+	}
 }
 
 func ItemHeight(item ShelfItem) int {
@@ -741,27 +770,7 @@ func ReconcileBookshelf(value *Bookshelf, catalog []ShelfCatalogBook) (bookshelf
 		if _, ok := found[cat.ID]; ok {
 			continue
 		}
-		var newBook ShelfBook
-		if cat.Dimensions != nil {
-			newBook = ShelfBook{
-				ID:           cat.ID,
-				Width:        cat.Dimensions.Width,
-				Height:       cat.Dimensions.Height,
-				ManualWidth:  cat.Dimensions.ManualWidth,
-				ManualHeight: cat.Dimensions.ManualHeight,
-				SourcePages:  NormalizedPages(cat.Dimensions.SourcePages),
-			}
-		} else {
-			pages := NormalizedPages(cat.Pages)
-			newBook = ShelfBook{
-				ID:           cat.ID,
-				Width:        EstimatedWidth(pages),
-				Height:       StableHeight(cat.ID),
-				ManualWidth:  false,
-				ManualHeight: false,
-				SourcePages:  pages,
-			}
-		}
+		newBook := shelfBookFor(cat.ID, cat.Pages, cat.Dimensions)
 		pages := NormalizedPages(cat.Pages)
 		if !newBook.ManualWidth && !equalIntPtr(newBook.SourcePages, pages) {
 			newBook.Width = EstimatedWidth(pages)
@@ -775,11 +784,7 @@ func ReconcileBookshelf(value *Bookshelf, catalog []ShelfCatalogBook) (bookshelf
 
 		for {
 			if appendIndex >= len(shelves) {
-				nextCase := Bookcase{
-					ID:      uuid.NewString(),
-					Width:   ShelfWidth,
-					Shelves: []Shelf{EmptyShelf(), EmptyShelf(), EmptyShelf()},
-				}
+				nextCase := emptyBookcase()
 				ci := len(bs.Bookcases)
 				bs.Bookcases = append(bs.Bookcases, nextCase)
 				for si := range nextCase.Shelves {

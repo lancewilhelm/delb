@@ -38,25 +38,16 @@ type personalShelfRow struct {
 }
 
 type personalShelfVisibleRow struct {
-	ID            string
-	Title         string
-	Pages         *int
-	SpineRevision *string
-	AuthorNames   []string
-	Dimensions    *BookDimensions
-	Placement     sql.NullString
+	shelfBookRow
+	Placement sql.NullString
 	// Role is "editor" when the reader can change shared spine dimensions
 	// and "viewer" otherwise.
 	Role string
 }
 
 type personalShelfBookDTO struct {
-	ID            string   `json:"id"`
-	Title         string   `json:"title"`
-	Pages         *int     `json:"pages"`
-	SpineRevision *string  `json:"spineRevision"`
-	AuthorNames   []string `json:"authorNames"`
-	CanResize     bool     `json:"canResize"`
+	shelfBookRow
+	CanResize bool `json:"canResize"`
 }
 
 type personalShelfSnapshot struct {
@@ -105,26 +96,7 @@ func ownedPersonalShelf(ctx context.Context, q library.Queryable, userID, shelfI
 
 func visiblePersonalShelfBooks(ctx context.Context, q library.Queryable, userID, shelfID string) ([]personalShelfVisibleRow, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT
-			b.id,
-			b.title,
-			b.pages,
-			(SELECT revision FROM book_spines INDEXED BY book_spines_book_revision_idx WHERE book_id = b.id),
-			COALESCE(
-				(SELECT json_group_array(name) FROM (
-					SELECT a.name AS name
-					FROM book_authors ba
-					JOIN authors a ON a.id = ba.author_id
-					WHERE ba.book_id = b.id
-					ORDER BY COALESCE(ba.position, 10000), a.id
-				)),
-				'[]'
-			),
-			bsd.width,
-			bsd.height,
-			bsd.manual_width,
-			bsd.manual_height,
-			bsd.source_pages,
+		SELECT `+shelfBookColumns+`,
 			psb.placement,
 			(SELECT CASE WHEN u.role IN ('owner', 'admin', 'editor') THEN 'editor' ELSE 'viewer' END
 			 FROM users u WHERE u.id = vb.user_id)
@@ -143,60 +115,15 @@ func visiblePersonalShelfBooks(ctx context.Context, q library.Queryable, userID,
 
 	out := make([]personalShelfVisibleRow, 0)
 	for rows.Next() {
-		var (
-			r           personalShelfVisibleRow
-			pages       sql.NullInt64
-			spineRev    sql.NullString
-			authorJSON  string
-			dimW        sql.NullInt64
-			dimH        sql.NullInt64
-			dimManualW  sql.NullInt64
-			dimManualH  sql.NullInt64
-			dimSrcPages sql.NullInt64
-		)
-		if err := rows.Scan(
-			&r.ID, &r.Title, &pages, &spineRev, &authorJSON,
-			&dimW, &dimH, &dimManualW, &dimManualH, &dimSrcPages,
-			&r.Placement, &r.Role,
-		); err != nil {
+		var r personalShelfVisibleRow
+		book, err := scanShelfBook(rows, &r.Placement, &r.Role)
+		if err != nil {
 			return nil, err
 		}
-		if pages.Valid {
-			v := int(pages.Int64)
-			r.Pages = &v
-		}
-		r.SpineRevision = sqlutil.NullStringPtr(spineRev)
-		var names []string
-		if err := json.Unmarshal([]byte(authorJSON), &names); err != nil || names == nil {
-			names = []string{}
-		}
-		r.AuthorNames = names
-		r.Dimensions = dimensionsFromColumns(dimW, dimH, dimManualW, dimManualH, dimSrcPages)
+		r.shelfBookRow = book
 		out = append(out, r)
 	}
 	return out, rows.Err()
-}
-
-func resolvedShelfBookDimensions(row personalShelfVisibleRow) ShelfBook {
-	if row.Dimensions != nil {
-		return ShelfBook{
-			ID:           row.ID,
-			Width:        row.Dimensions.Width,
-			Height:       row.Dimensions.Height,
-			ManualWidth:  row.Dimensions.ManualWidth,
-			ManualHeight: row.Dimensions.ManualHeight,
-			SourcePages:  NormalizedPages(row.Dimensions.SourcePages),
-		}
-	}
-	pages := NormalizedPages(row.Pages)
-	return ShelfBook{
-		ID:           row.ID,
-		Width:        EstimatedWidth(pages),
-		Height:       StableHeight(row.ID),
-		ManualWidth:  false,
-		ManualHeight: false,
-		SourcePages:  pages,
-	}
 }
 
 func (s *Service) personalShelfToken(shelfID string, rows []personalShelfVisibleRow) string {
@@ -230,7 +157,7 @@ func (s *Service) personalShelfSnapshot(ctx context.Context, q library.Queryable
 			pl = ParsePlacement([]byte(r.Placement.String))
 		}
 		members[i] = BookLayoutEntry{
-			Book:      resolvedShelfBookDimensions(r),
+			Book:      shelfBookFor(r.ID, r.Pages, r.Dimensions),
 			Placement: pl,
 		}
 	}
@@ -243,12 +170,8 @@ func (s *Service) personalShelfSnapshot(ctx context.Context, q library.Queryable
 	booksDTO := make([]personalShelfBookDTO, len(rows))
 	for i, r := range rows {
 		booksDTO[i] = personalShelfBookDTO{
-			ID:            r.ID,
-			Title:         r.Title,
-			Pages:         r.Pages,
-			SpineRevision: r.SpineRevision,
-			AuthorNames:   r.AuthorNames,
-			CanResize:     r.Role == "owner" || r.Role == "editor",
+			shelfBookRow: r.shelfBookRow,
+			CanResize:    r.Role == "owner" || r.Role == "editor",
 		}
 	}
 
@@ -280,12 +203,6 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 	}
 	var writes []placementWrite
 	dormantFalse := false
-	bookX := func(it ShelfItem, bk ShelfBook) int {
-		if bk.OffsetX != nil {
-			return it.X + *bk.OffsetX
-		}
-		return it.X
-	}
 
 	for _, bc := range layout.Bookcases {
 		for _, sh := range bc.Shelves {
@@ -302,7 +219,7 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 							p.StackID != first.StackID ||
 							p.CaseID != bc.ID ||
 							p.ShelfID != sh.ID ||
-							placementBookX(p) != bookX(it, it.Books[idx]) ||
+							placementBookX(p) != it.X+offsetX(it.Books[idx]) ||
 							p.Horizontal != it.Horizontal ||
 							(idx > 0 && p.Order <= anchors[idx-1].Order) {
 							preserveStack = false
@@ -315,7 +232,7 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 					stackID = first.StackID
 				}
 				for order, bk := range it.Books {
-					bx := bookX(it, bk)
+					bx := it.X + offsetX(bk)
 					ord := order
 					if preserveStack {
 						ord = anchors[order].Order
@@ -819,15 +736,7 @@ func (s *Service) handlePutShelf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var placed []ShelfBook
-	for _, bc := range layout.Bookcases {
-		for _, sh := range bc.Shelves {
-			for _, it := range sh.Items {
-				placed = append(placed, it.Books...)
-			}
-		}
-	}
-
+	placed := placedBooks(layout)
 	rowMap := make(map[string]personalShelfVisibleRow, len(rows))
 	for _, row := range rows {
 		rowMap[row.ID] = row
@@ -846,7 +755,7 @@ func (s *Service) handlePutShelf(w http.ResponseWriter, r *http.Request) {
 	var updates []ShelfBook
 	for _, bk := range placed {
 		row := rowMap[bk.ID]
-		old := resolvedShelfBookDimensions(row)
+		old := shelfBookFor(row.ID, row.Pages, row.Dimensions)
 		if bk.Width != old.Width ||
 			bk.Height != old.Height ||
 			bk.ManualWidth != old.ManualWidth ||
