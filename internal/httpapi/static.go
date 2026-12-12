@@ -10,61 +10,39 @@ import (
 	"time"
 )
 
-func init() {
-	// Register explicit MIME types so FROM scratch containers (which lack
-	// /etc/mime.types) still serve accurate Content-Type headers for all SPA
-	// assets, fonts, PDF.js resources, and manifests.
-	for ext, typ := range map[string]string{
-		".html":        "text/html; charset=utf-8",
-		".js":          "text/javascript; charset=utf-8",
-		".mjs":         "text/javascript; charset=utf-8",
-		".css":         "text/css; charset=utf-8",
-		".json":        "application/json; charset=utf-8",
-		".svg":         "image/svg+xml",
-		".png":         "image/png",
-		".jpg":         "image/jpeg",
-		".jpeg":        "image/jpeg",
-		".webp":        "image/webp",
-		".gif":         "image/gif",
-		".ico":         "image/x-icon",
-		".woff":        "font/woff",
-		".woff2":       "font/woff2",
-		".ttf":         "font/ttf",
-		".otf":         "font/otf",
-		".wasm":        "application/wasm",
-		".webmanifest": "application/manifest+json",
-		".bcmap":       "application/octet-stream",
-		".pfb":         "application/octet-stream",
-		".txt":         "text/plain; charset=utf-8",
-		".xml":         "application/xml; charset=utf-8",
-	} {
-		_ = mime.AddExtensionType(ext, typ)
-	}
+// staticMIMETypes are registered at init so FROM scratch containers (which lack
+// /etc/mime.types) still serve accurate Content-Type headers for all SPA
+// assets, fonts, PDF.js resources, and manifests. Every extension except .html
+// also marks a static asset path.
+var staticMIMETypes = map[string]string{
+	".html":        "text/html; charset=utf-8",
+	".js":          "text/javascript; charset=utf-8",
+	".mjs":         "text/javascript; charset=utf-8",
+	".css":         "text/css; charset=utf-8",
+	".json":        "application/json; charset=utf-8",
+	".svg":         "image/svg+xml",
+	".png":         "image/png",
+	".jpg":         "image/jpeg",
+	".jpeg":        "image/jpeg",
+	".webp":        "image/webp",
+	".gif":         "image/gif",
+	".ico":         "image/x-icon",
+	".woff":        "font/woff",
+	".woff2":       "font/woff2",
+	".ttf":         "font/ttf",
+	".otf":         "font/otf",
+	".wasm":        "application/wasm",
+	".webmanifest": "application/manifest+json",
+	".bcmap":       "application/octet-stream",
+	".pfb":         "application/octet-stream",
+	".txt":         "text/plain; charset=utf-8",
+	".xml":         "application/xml; charset=utf-8",
 }
 
-var staticAssetExtensions = map[string]bool{
-	".js":          true,
-	".mjs":         true,
-	".css":         true,
-	".map":         true,
-	".json":        true,
-	".svg":         true,
-	".png":         true,
-	".jpg":         true,
-	".jpeg":        true,
-	".webp":        true,
-	".gif":         true,
-	".ico":         true,
-	".woff":        true,
-	".woff2":       true,
-	".ttf":         true,
-	".otf":         true,
-	".wasm":        true,
-	".webmanifest": true,
-	".bcmap":       true,
-	".pfb":         true,
-	".txt":         true,
-	".xml":         true,
+func init() {
+	for ext, typ := range staticMIMETypes {
+		_ = mime.AddExtensionType(ext, typ)
+	}
 }
 
 func isStaticAssetPath(cleanPath string) bool {
@@ -74,7 +52,8 @@ func isStaticAssetPath(cleanPath string) bool {
 		return true
 	}
 	ext := strings.ToLower(path.Ext(cleanPath))
-	return staticAssetExtensions[ext]
+	_, known := staticMIMETypes[ext]
+	return (known && ext != ".html") || ext == ".map"
 }
 
 func hasHiddenSegment(cleanPath string) bool {
