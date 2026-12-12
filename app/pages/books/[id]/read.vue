@@ -548,11 +548,7 @@ async function recreateRendition({
   applyReaderSettings();
 
   // Display the requested location (or default)
-  if (displayCfi) {
-    await rendition.display(displayCfi);
-  } else {
-    await rendition.display();
-  }
+  await rendition.display(displayCfi || undefined);
 }
 
 /**
