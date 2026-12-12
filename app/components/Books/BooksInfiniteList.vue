@@ -7,6 +7,8 @@ import BooksListRow from '~/components/Books/BooksListRow.vue';
 import { bookColumnStyle, bookFieldDefinition } from '~/utils/bookFields';
 import { bookListOffsets, bookListWindow } from '~/utils/bookListLayout';
 import {
+  clampInt,
+  createDebugLog,
   infiniteBookViewDefaults,
   type InfiniteBookViewProps,
 } from './infiniteBookViewProps';
@@ -25,16 +27,9 @@ const emit = defineEmits<{
 }>();
 
 const selectionStore = useBookSelectionStore();
+const debugLog = createDebugLog('BooksInfiniteList', props);
 
 const userSettingsStore = useUserSettingsStore();
-
-function clampInt(
-  n: number,
-  opts: { min: number; max: number; fallback: number },
-) {
-  if (!Number.isFinite(n)) return opts.fallback;
-  return Math.max(opts.min, Math.min(opts.max, Math.trunc(n)));
-}
 
 const listRowHeightPx = computed<number>(() => {
   const raw = userSettingsStore.activeSettings.bookList?.rowHeightPx;
@@ -135,15 +130,6 @@ const {
   onError: (message) => emit('error', message),
   debugLog,
 });
-
-function debugLog(message: string, data?: Record<string, unknown>) {
-  if (!props.debug) return;
-  if (data) {
-    console.debug('[BooksInfiniteList]', message, data);
-    return;
-  }
-  console.debug('[BooksInfiniteList]', message);
-}
 
 watch(
   () => books.value.length,
