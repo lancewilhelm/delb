@@ -64,19 +64,9 @@ type EXTHData struct {
 	ISBN                     string
 	Subjects                 []string
 	Date                     string
-	Contributors             []string
-	Rights                   string
-	SubjectCodes             []string
-	Sources                  []string
 	ASIN                     string
 	Boundary                 uint32
 	FixedLayout              string
-	NumResources             uint32
-	OriginalResolution       string
-	ZeroGutter               string
-	ZeroMargin               string
-	CoverURI                 string
-	RegionMagnification      string
 	CoverOffset              uint32
 	ThumbnailOffset          uint32
 	Title                    string
@@ -92,20 +82,18 @@ type Headers struct {
 }
 
 type Metadata struct {
-	Title        string
-	Author       string
-	Authors      []string
-	Description  string
-	Language     string
-	Identifier   string
-	Publisher    string
-	Published    string
-	Subject      string
-	Subjects     []string
-	ISBN         string
-	ASIN         string
-	Rights       string
-	Contributors []string
+	Title       string
+	Author      string
+	Authors     []string
+	Description string
+	Language    string
+	Identifier  string
+	Publisher   string
+	Published   string
+	Subject     string
+	Subjects    []string
+	ISBN        string
+	ASIN        string
 }
 
 type CoverImage struct {
@@ -368,7 +356,6 @@ func (c *Container) Metadata() Metadata {
 		out.Published = cleanText(exth.Date)
 		out.ISBN = cleanText(exth.ISBN)
 		out.ASIN = cleanText(exth.ASIN)
-		out.Rights = cleanText(exth.Rights)
 
 		for _, creator := range exth.Creators {
 			if cleaned := cleanText(creator); cleaned != "" {
@@ -377,12 +364,6 @@ func (c *Container) Metadata() Metadata {
 		}
 		if len(out.Authors) > 0 {
 			out.Author = out.Authors[0]
-		}
-
-		for _, contrib := range exth.Contributors {
-			if cleaned := cleanText(contrib); cleaned != "" {
-				out.Contributors = append(out.Contributors, cleaned)
-			}
 		}
 
 		seenSubj := make(map[string]struct{})
@@ -649,14 +630,6 @@ func parseEXTH(buf []byte, encoding uint32) (*EXTHData, error) {
 			out.Subjects = append(out.Subjects, decodeText(data, encoding))
 		case exthPublished:
 			out.Date = decodeText(data, encoding)
-		case 108:
-			out.Contributors = append(out.Contributors, decodeText(data, encoding))
-		case 109:
-			out.Rights = decodeText(data, encoding)
-		case 110:
-			out.SubjectCodes = append(out.SubjectCodes, decodeText(data, encoding))
-		case 112:
-			out.Sources = append(out.Sources, decodeText(data, encoding))
 		case 113:
 			out.ASIN = decodeText(data, encoding)
 		case exthBoundary:
@@ -665,20 +638,6 @@ func parseEXTH(buf []byte, encoding uint32) (*EXTHData, error) {
 			}
 		case 122:
 			out.FixedLayout = decodeText(data, encoding)
-		case 125:
-			if v, ok := decodeUint(data); ok {
-				out.NumResources = v
-			}
-		case 126:
-			out.OriginalResolution = decodeText(data, encoding)
-		case 127:
-			out.ZeroGutter = decodeText(data, encoding)
-		case 128:
-			out.ZeroMargin = decodeText(data, encoding)
-		case 129:
-			out.CoverURI = decodeText(data, encoding)
-		case 132:
-			out.RegionMagnification = decodeText(data, encoding)
 		case 201:
 			if v, ok := decodeUint(data); ok {
 				out.CoverOffset = v
