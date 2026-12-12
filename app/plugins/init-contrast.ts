@@ -1,5 +1,6 @@
+import { watchEffect } from 'vue';
 import themes from '~/assets/json/themes.json';
-import { useHead } from '~/composables/useHead';
+import { headElement } from '~/composables/useHead';
 import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import {
@@ -21,21 +22,20 @@ export function initContrast() {
     return `:root{--appearance-contrast-target:${appearanceContrastTarget(palette.bgColor)};--appearance-contrast-inverse-target:${appearanceContrastTarget(palette.mainColor)};--appearance-contrast-error-inverse-target:${appearanceContrastTarget(palette.errorColor)}}`;
   }
 
-  useHead(() => {
+  watchEffect(() => {
     const settings = store.activeSettings;
     const preference = settings.themePreference;
     const preview = appearance.preview.value;
-    const targetCss =
+    for (const [name, value] of Object.entries(
+      appearanceContrastVariables(settings.appearanceContrast),
+    )) {
+      document.documentElement.style.setProperty(name, value);
+    }
+    headElement('style', 'appearanceContrastTarget').textContent =
       preview !== null
         ? targetRule(preview)
         : preference.mode === 'system'
           ? `${targetRule(resolveTheme(preference, false))}@media(prefers-color-scheme:dark){${targetRule(resolveTheme(preference, true))}}`
           : targetRule(resolveTheme(preference, false));
-    return {
-      htmlAttrs: {
-        style: appearanceContrastVariables(settings.appearanceContrast),
-      },
-      style: [{ id: 'appearanceContrastTarget', textContent: targetCss }],
-    };
   });
 }

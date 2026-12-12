@@ -1,5 +1,5 @@
 import { watch } from 'vue';
-import { useHead } from '~/composables/useHead';
+import { headElement } from '~/composables/useHead';
 import { useUserSettingsStore } from '~/stores/userSettings';
 
 export function initFont() {
@@ -7,18 +7,8 @@ export function initFont() {
   watch(
     () => userSettings.activeSettings.fontFamily,
     (family) => {
-      useHead({
-        style: [
-          {
-            innerHTML: `
-              body, html {
-                font-family: ${family || 'Nunito, sans-serif'} !important;
-              }
-            `,
-            id: 'currentFontFamilyStyle',
-          },
-        ],
-      });
+      headElement('style', 'currentFontFamilyStyle').textContent =
+        `body, html { font-family: ${family || 'Nunito, sans-serif'} !important; }`;
     },
     { immediate: true },
   );
