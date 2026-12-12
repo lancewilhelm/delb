@@ -76,25 +76,16 @@ type metadataSyncFile struct {
 }
 
 func (s *Service) metadataSyncFiles(ctx context.Context, bookID string) ([]metadataSyncFile, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	return queryList(ctx, s.db, `
 		SELECT id, format, relative_path
 		FROM book_files
 		WHERE book_id = ?
 		ORDER BY created_at ASC, id ASC
-	`, bookID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var files []metadataSyncFile
-	for rows.Next() {
+	`, []any{bookID}, func(rows rowScanner) (metadataSyncFile, error) {
 		var file metadataSyncFile
-		if err := rows.Scan(&file.id, &file.format, &file.relativePath); err != nil {
-			return nil, err
-		}
-		files = append(files, file)
-	}
-	return files, rows.Err()
+		err := rows.Scan(&file.id, &file.format, &file.relativePath)
+		return file, err
+	})
 }
 
 func (s *Service) readMetadataSyncFile(f metadataSyncFile) (string, []byte, error) {

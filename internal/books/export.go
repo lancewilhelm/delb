@@ -201,24 +201,10 @@ func (s *Service) loadExportBooks(ctx context.Context, userID string, request bo
 		query += " LIMIT ?"
 		args = append(args, maxExportZIPBooks+1)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var records []exportBookRecord
-	for rows.Next() {
-		record, err := scanExportBook(rows)
-		if err != nil {
-			return nil, err
-		}
-		records = append(records, record)
-	}
-	return records, rows.Err()
+	return queryList(ctx, s.db, query, args, scanExportBook)
 }
 
-func scanExportBook(rows *sql.Rows) (exportBookRecord, error) {
+func scanExportBook(rows rowScanner) (exportBookRecord, error) {
 	var record exportBookRecord
 	var authors, genres, tags, identifiers, files []byte
 	var rating, posUpdated, logEvent sql.NullInt64

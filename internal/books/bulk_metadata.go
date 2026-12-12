@@ -311,23 +311,14 @@ func loadBulkLinks(ctx context.Context, tx *sql.Tx, bookID string, kind entityKi
 	if kind == entityAuthors {
 		position, order = "COALESCE(rel.position, 0)", "rel.position, e.name, e.id"
 	}
-	rows, err := tx.QueryContext(ctx, `
+	return queryList(ctx, tx, `
 		SELECT e.id, e.name, `+position+`
 		FROM `+cfg.link+` rel JOIN `+cfg.table+` e ON e.id = rel.`+cfg.column+`
-		WHERE rel.book_id = ? ORDER BY `+order, bookID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var current []bulkLinkedName
-	for rows.Next() {
+		WHERE rel.book_id = ? ORDER BY `+order, []any{bookID}, func(rows rowScanner) (bulkLinkedName, error) {
 		var item bulkLinkedName
-		if err := rows.Scan(&item.id, &item.name, &item.position); err != nil {
-			return nil, err
-		}
-		current = append(current, item)
-	}
-	return current, rows.Err()
+		err := rows.Scan(&item.id, &item.name, &item.position)
+		return item, err
+	})
 }
 
 func nextBulkLinks(current []bulkLinkedName, change bulkListChange, authors bool) ([]bulkLinkedName, bool) {
