@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/lancewilhelm/delb/internal/db/sqlutil"
@@ -89,17 +88,7 @@ func boundedIntStrict(raw string, fallback, minVal, maxVal int) int {
 	if !intStrRe.MatchString(raw) {
 		return fallback
 	}
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		return fallback
-	}
-	if n < minVal {
-		return minVal
-	}
-	if n > maxVal {
-		return maxVal
-	}
-	return n
+	return clampIntQuery(raw, minVal, maxVal, fallback)
 }
 
 // GET /api/authors, /api/publishers, /api/series, /api/tags, /api/genres
@@ -194,18 +183,12 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 		ORDER BY s.name, s.id, r.position
 	`
 
-	rows, err := s.db.QueryContext(ctx, sqlQuery,
-		userID, TitleFilterGlob(query.Search),
-		limit+1, query.Offset, limit, artPreviews,
-		artPreviews, previewLimit, previewLimit, artPreviews, artPreviews,
-	)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { _ = rows.Close() }()
-
 	out := make([]entitySummary, 0)
-	for rows.Next() {
+	err := queryEach(ctx, s.db, sqlQuery, []any{
+		userID, TitleFilterGlob(query.Search),
+		limit + 1, query.Offset, limit, artPreviews,
+		artPreviews, previewLimit, previewLimit, artPreviews, artPreviews,
+	}, func(rows rowScanner) error {
 		var (
 			id, name    string
 			bookCount   int
@@ -220,7 +203,7 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 			shelfHeight sql.NullInt64
 		)
 		if err := rows.Scan(&id, &name, &bookCount, &bookID, &title, &cover, &updatedAt, &seriesIndex, &pages, &spine, &shelfWidth, &shelfHeight); err != nil {
-			return nil, false, err
+			return err
 		}
 		if len(out) == 0 || out[len(out)-1].ID != id {
 			out = append(out, entitySummary{
@@ -231,7 +214,7 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 			})
 		}
 		if !bookID.Valid || bookID.String == "" {
-			continue
+			return nil
 		}
 		preview := entityPreview{
 			ID:            bookID.String,
@@ -256,8 +239,9 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 		}
 		ent := &out[len(out)-1]
 		ent.Books = append(ent.Books, preview)
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, false, err
 	}
 
@@ -346,62 +330,54 @@ func (s *Service) handleAdminEntitySearch(w http.ResponseWriter, r *http.Request
 		return
 	}
 	cfg := entityConfigs[kind]
-	table := cfg.table
 	defaultLimit := 5
 	if cfg.term {
 		defaultLimit = 8
 	}
 	take := clampIntQuery(r.URL.Query().Get("limit"), 1, 20, defaultLimit)
-	containsLimit := take * 5
-	if containsLimit < 25 {
-		containsLimit = 25
-	}
-
-	vis := visibleEntitySQL(kind)
-	var prefixQ, containsQ string
-	var prefixArgs, containsArgs []any
-	if cfg.term {
-		prefixQ = `SELECT id, name FROM ` + table + ` WHERE instr(lower(name), lower(?)) = 1 AND ` + vis + ` LIMIT ?`
-		containsQ = `SELECT id, name FROM ` + table + ` WHERE instr(lower(name), lower(?)) > 0 AND ` + vis + ` LIMIT ?`
-		prefixArgs = []any{raw, swu.User.ID, take}
-		containsArgs = []any{raw, swu.User.ID, containsLimit}
-	} else {
-		needle := EscapeLike(raw)
-		prefixQ = `SELECT id, name FROM ` + table + ` WHERE name LIKE ? ESCAPE '\' AND ` + vis + ` LIMIT ?`
-		containsQ = `SELECT id, name FROM ` + table + ` WHERE name LIKE ? ESCAPE '\' AND ` + vis + ` LIMIT ?`
-		prefixArgs = []any{needle + "%", swu.User.ID, take}
-		containsArgs = []any{"%" + needle + "%", swu.User.ID, containsLimit}
-	}
-
-	merged := make([]namedRef, 0, take+containsLimit)
-	for _, pair := range []struct {
-		q    string
-		args []any
-	}{
-		{prefixQ, prefixArgs},
-		{containsQ, containsArgs},
-	} {
-		rows, err := s.db.QueryContext(r.Context(), pair.q, pair.args...)
-		if err != nil {
-			s.writeErrWithFallback(w, "GET /api/"+table+"/search failed", "Failed to search "+table, err)
-			return
-		}
-		for rows.Next() {
-			var ref namedRef
-			if err := rows.Scan(&ref.ID, &ref.Name); err != nil {
-				_ = rows.Close()
-				s.writeErrWithFallback(w, "GET /api/"+table+"/search scan failed", "Failed to search "+table, err)
-				return
-			}
-			merged = append(merged, ref)
-		}
-		_ = rows.Close()
+	results, err := s.searchEntities(r.Context(), swu.User.ID, kind, raw, take, cfg.term)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/"+cfg.table+"/search failed", "Failed to search "+cfg.table, err)
+		return
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data":    map[string]any{"results": rankNamedRefs(merged, raw, take)},
+		"data":    map[string]any{"results": results},
 	})
+}
+
+// searchEntities returns up to take entities of kind that the user can see
+// and whose names start with or contain raw, best match first. byTerm matches
+// with instr instead of LIKE.
+func (s *Service) searchEntities(ctx context.Context, userID string, kind entityKind, raw string, take int, byTerm bool) ([]namedRef, error) {
+	containsLimit := max(take*5, 25)
+	needle := EscapeLike(raw)
+	searches := []struct {
+		where string
+		arg   string
+		limit int
+	}{
+		{`name LIKE ? ESCAPE '\'`, needle + "%", take},
+		{`name LIKE ? ESCAPE '\'`, "%" + needle + "%", containsLimit},
+	}
+	if byTerm {
+		searches[0].where, searches[0].arg = "instr(lower(name), lower(?)) = 1", raw
+		searches[1].where, searches[1].arg = "instr(lower(name), lower(?)) > 0", raw
+	}
+	vis := visibleEntitySQL(kind)
+	merged := make([]namedRef, 0, take+containsLimit)
+	for _, search := range searches {
+		query := `SELECT id, name FROM ` + entityConfigs[kind].table + ` WHERE ` + search.where + ` AND ` + vis + ` LIMIT ?`
+		if err := queryEach(ctx, s.db, query, []any{search.arg, userID, search.limit}, func(rows rowScanner) error {
+			ref, err := scanNamedRef(rows)
+			merged = append(merged, ref)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return rankNamedRefs(merged, raw, take), nil
 }
 
 // GET /api/{authors,publishers,tags,genres}/{id}/books
@@ -532,29 +508,18 @@ func (s *Service) handleListSeriesBooks(w http.ResponseWriter, r *http.Request) 
 	}
 	args = append(args, limit+1)
 
-	rows, err := s.db.QueryContext(r.Context(), `
+	found, err := queryList(r.Context(), s.db, `
 		SELECT `+bookSelectColumns+`
 		FROM books b
 		WHERE `+strings.Join(where, " AND ")+`
 		GROUP BY b.id
 		ORDER BY b.created_at DESC, b.id DESC
 		LIMIT ?
-	`, args...)
+	`, args, scanBookRow)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/series/{id}/books query failed", "Failed to fetch series books", err)
 		return
 	}
-	var found []bookRow
-	for rows.Next() {
-		b, err := scanBookRow(rows)
-		if err != nil {
-			_ = rows.Close()
-			s.writeErrWithFallback(w, "GET /api/series/{id}/books scan failed", "Failed to fetch series books", err)
-			return
-		}
-		found = append(found, b)
-	}
-	_ = rows.Close()
 
 	if len(found) == 0 {
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -799,12 +764,7 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 		var merged []searchBookRow
 		appendBookQuery := func(query string, extraArgs []any, matchKind string, hasMatchedVal bool) error {
 			args := append(append([]any(nil), colArgs...), extraArgs...)
-			rows, err := s.db.QueryContext(r.Context(), query, args...)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
+			return queryEach(r.Context(), s.db, query, args, func(rows rowScanner) error {
 				var r searchBookRow
 				r.matchKind = matchKind
 				if hasMatchedVal {
@@ -819,18 +779,12 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				merged = append(merged, r)
-			}
-			return rows.Err()
+				return nil
+			})
 		}
 
-		limPrefix := perBucketLimit * 8
-		if limPrefix < 80 {
-			limPrefix = 80
-		}
-		limContains := perBucketLimit * 12
-		if limContains < 120 {
-			limContains = 120
-		}
+		limPrefix := max(perBucketLimit*8, 80)
+		limContains := max(perBucketLimit*12, 120)
 
 		const titleQuery = `
 			SELECT b.id, b.title, b.published, b.created_at, b.updated_at, b.cover_image_path
@@ -860,10 +814,7 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if isProbIdent && len(normIdent) >= 4 {
-			limIdent := perBucketLimit * 20
-			if limIdent < 200 {
-				limIdent = 200
-			}
+			limIdent := max(perBucketLimit*20, 200)
 			if err := appendBookQuery(`
 				SELECT b.id, b.title, b.published, b.created_at, b.updated_at, b.cover_image_path, bi.value
 				FROM books b
@@ -943,47 +894,39 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 				pos  sql.NullInt64
 			}
 			authorsByBook := make(map[string][]aPos)
-			aRows, err := s.db.QueryContext(r.Context(), `
+			if err := queryEach(r.Context(), s.db, `
 				SELECT ba.book_id, a.name, ba.position
 				FROM book_authors ba
 				INNER JOIN authors a ON a.id = ba.author_id
 				WHERE ba.book_id IN (`+bPh+`)
-			`, bIDs...)
-			if err != nil {
+			`, bIDs, func(rows rowScanner) error {
+				var bid string
+				var ap aPos
+				if err := rows.Scan(&bid, &ap.name, &ap.pos); err != nil {
+					return err
+				}
+				authorsByBook[bid] = append(authorsByBook[bid], ap)
+				return nil
+			}); err != nil {
 				s.writeErrWithFallback(w, "GET /api/search book authors failed", "Failed to search", err)
 				return
 			}
-			for aRows.Next() {
-				var bid string
-				var ap aPos
-				if err := aRows.Scan(&bid, &ap.name, &ap.pos); err != nil {
-					_ = aRows.Close()
-					s.writeErrWithFallback(w, "GET /api/search book author scan failed", "Failed to search", err)
-					return
-				}
-				authorsByBook[bid] = append(authorsByBook[bid], ap)
-			}
-			_ = aRows.Close()
 
 			identsByBook := make(map[string][]IdentifierInput)
-			iRows, err := s.db.QueryContext(r.Context(), `
+			if err := queryEach(r.Context(), s.db, `
 				SELECT book_id, type, value FROM book_identifiers WHERE book_id IN (`+bPh+`)
-			`, bIDs...)
-			if err != nil {
+			`, bIDs, func(rows rowScanner) error {
+				var bid string
+				var ident IdentifierInput
+				if err := rows.Scan(&bid, &ident.Type, &ident.Value); err != nil {
+					return err
+				}
+				identsByBook[bid] = append(identsByBook[bid], ident)
+				return nil
+			}); err != nil {
 				s.writeErrWithFallback(w, "GET /api/search book idents failed", "Failed to search", err)
 				return
 			}
-			for iRows.Next() {
-				var bid string
-				var ident IdentifierInput
-				if err := iRows.Scan(&bid, &ident.Type, &ident.Value); err != nil {
-					_ = iRows.Close()
-					s.writeErrWithFallback(w, "GET /api/search book ident scan failed", "Failed to search", err)
-					return
-				}
-				identsByBook[bid] = append(identsByBook[bid], ident)
-			}
-			_ = iRows.Close()
 
 			for _, sb := range scoredList {
 				b := sb.row
@@ -1054,44 +997,9 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// ---- Entity buckets
-	searchEntityBucket := func(kind entityKind) ([]namedRef, error) {
-		containsLimit := perBucketLimit * 5
-		if containsLimit < 25 {
-			containsLimit = 25
-		}
-		vis := visibleEntitySQL(kind)
-		var rowsAll []namedRef
-		for _, pair := range []struct {
-			pat string
-			lim int
-		}{
-			{prefix, perBucketLimit},
-			{contains, containsLimit},
-		} {
-			rows, err := s.db.QueryContext(r.Context(), `
-				SELECT id, name FROM `+entityConfigs[kind].table+`
-				WHERE name LIKE ? ESCAPE '\' AND `+vis+`
-				LIMIT ?
-			`, pair.pat, userID, pair.lim)
-			if err != nil {
-				return nil, err
-			}
-			for rows.Next() {
-				var ref namedRef
-				if err := rows.Scan(&ref.ID, &ref.Name); err != nil {
-					_ = rows.Close()
-					return nil, err
-				}
-				rowsAll = append(rowsAll, ref)
-			}
-			_ = rows.Close()
-		}
-		return rankNamedRefs(rowsAll, raw, perBucketLimit), nil
-	}
-
 	buckets := map[string]any{"books": booksBucket}
 	for _, kind := range []entityKind{entityAuthors, entitySeries, entityPublishers, entityGenres, entityTags} {
-		bucket, err := searchEntityBucket(kind)
+		bucket, err := s.searchEntities(r.Context(), userID, kind, raw, perBucketLimit, false)
 		if err != nil {
 			s.writeErrWithFallback(w, "GET /api/search "+string(kind)+" failed", "Failed to search", err)
 			return
