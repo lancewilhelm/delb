@@ -461,6 +461,29 @@ const saveLabel = computed(() => (isCreateMode.value ? 'Create' : 'Save'));
 const backTooltip = computed(() =>
   isCreateMode.value ? 'Back to library' : 'Back to book',
 );
+// Saved values of the plain text fields, as the form shows them.
+const savedText = computed(() => {
+  const b = book.value;
+  return {
+    title: (b?.title ?? '').trim(),
+    description: (b?.description ?? '').trim(),
+    seriesIndex: String(b?.series?.index ?? '').trim(),
+    published: formatDateOnly(b?.published ?? '').trim(),
+    identifiers: serializeIdentifierRows(b?.identifiers ?? []).trim(),
+    pages: String(b?.pages ?? '').trim(),
+    language: (b?.language ?? '').trim(),
+  };
+});
+type TextField = keyof typeof savedText.value;
+const textChanged = (field: TextField) =>
+  form[field].trim() !== savedText.value[field];
+function resetText(field: TextField) {
+  form[field] = savedText.value[field];
+}
+// Keep pages as a digit-only string; v-model on number inputs can miss updates.
+function onPagesInput(event: Event) {
+  form.pages = (event.target as HTMLInputElement).value.replace(/[^\d]/g, '');
+}
 const displayTitle = computed(() => {
   const t = form.title.trim();
   if (t) return t;
@@ -1763,8 +1786,7 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      titleMissing ||
-                      form.title.trim() !== (book.title ?? '').trim()
+                      titleMissing || textChanged('title')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
@@ -1777,11 +1799,11 @@ watch(
                     Required
                   </span>
                   <Icon
-                    v-if="form.title.trim() !== (book.title ?? '').trim()"
+                    v-if="textChanged('title')"
                     v-tooltip="'Reset title'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="form.title = (book.title ?? '').trim()"
+                    @click="resetText('title')"
                   />
                 </div>
                 <input
@@ -1875,22 +1897,18 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.description.trim() !==
-                      (book.description ?? '').trim()
+                      textChanged('description')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
                     >Description</label
                   >
                   <Icon
-                    v-if="
-                      form.description.trim() !==
-                      (book.description ?? '').trim()
-                    "
+                    v-if="textChanged('description')"
                     v-tooltip="'Reset description'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="form.description = (book.description ?? '').trim()"
+                    @click="resetText('description')"
                   />
                 </div>
                 <BookDescriptionEditor
@@ -1923,8 +1941,7 @@ watch(
                     <label
                       class="text-sm opacity-70"
                       :class="
-                        form.seriesIndex.trim() !==
-                        ((book.series?.index ?? '') + '').trim()
+                        textChanged('seriesIndex')
                           ? 'text-(--contrast-error-color)'
                           : ''
                       "
@@ -1933,18 +1950,11 @@ watch(
                       <span class="opacity-60">(number)</span>
                     </label>
                     <Icon
-                      v-if="
-                        form.seriesIndex.trim() !==
-                        ((book.series?.index ?? '') + '').trim()
-                      "
+                      v-if="textChanged('seriesIndex')"
                       v-tooltip="'Reset series index'"
                       name="ri:reset-left-line"
                       class="text-(--contrast-error-color) cursor-pointer text-sm"
-                      @click="
-                        form.seriesIndex = (
-                          (book.series?.index ?? '') + ''
-                        ).trim()
-                      "
+                      @click="resetText('seriesIndex')"
                     />
                   </div>
                   <input
@@ -2031,26 +2041,18 @@ watch(
                     <label
                       class="text-sm opacity-70"
                       :class="
-                        form.published.trim() !==
-                        (formatDateOnly(book.published ?? '') || '').trim()
+                        textChanged('published')
                           ? 'text-(--contrast-error-color)'
                           : ''
                       "
                       >Published</label
                     >
                     <Icon
-                      v-if="
-                        form.published.trim() !==
-                        (formatDateOnly(book.published ?? '') || '').trim()
-                      "
+                      v-if="textChanged('published')"
                       v-tooltip="'Reset published date'"
                       name="ri:reset-left-line"
                       class="text-(--contrast-error-color) cursor-pointer text-sm"
-                      @click="
-                        form.published = (
-                          formatDateOnly(book.published ?? '') || ''
-                        ).trim()
-                      "
+                      @click="resetText('published')"
                     />
                   </div>
                   <input
@@ -2068,29 +2070,19 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.identifiers.trim() !==
-                      (
-                        serializeIdentifierRows(book.identifiers ?? []) || ''
-                      ).trim()
+                      textChanged('identifiers')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
                     >Identifiers</label
                   >
                   <Icon
-                    v-if="
-                      form.identifiers.trim() !==
-                      (
-                        serializeIdentifierRows(book.identifiers ?? []) || ''
-                      ).trim()
-                    "
+                    v-if="textChanged('identifiers')"
                     v-tooltip="'Reset identifiers'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
                     @click="
-                      form.identifiers = (
-                        serializeIdentifierRows(book.identifiers ?? []) || ''
-                      ).trim();
+                      resetText('identifiers');
                       identifierTypeInput = '';
                       identifierValueInput = '';
                     "
@@ -2121,11 +2113,11 @@ watch(
                       class="px-2 py-1 rounded border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-xs"
                       title="Remove"
                       @click="
-                        (() => {
-                          const rows = parseIdentifierRows(form.identifiers);
-                          rows.splice(idx, 1);
-                          form.identifiers = serializeIdentifierRows(rows);
-                        })()
+                        form.identifiers = serializeIdentifierRows(
+                          parseIdentifierRows(form.identifiers).filter(
+                            (_, i) => i !== idx,
+                          ),
+                        )
                       "
                     >
                       <Icon name="lucide:x" class="scale-110" />
@@ -2163,20 +2155,18 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.pages.trim() !== ((book.pages ?? '') + '').trim()
+                      textChanged('pages')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
                     >Pages</label
                   >
                   <Icon
-                    v-if="
-                      form.pages.trim() !== ((book.pages ?? '') + '').trim()
-                    "
+                    v-if="textChanged('pages')"
                     v-tooltip="'Reset pages'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="form.pages = ((book.pages ?? '') + '').trim()"
+                    @click="resetText('pages')"
                   />
                 </div>
                 <input
@@ -2187,17 +2177,7 @@ watch(
                   step="1"
                   inputmode="numeric"
                   placeholder="e.g. 465"
-                  @input="
-                    (() => {
-                      const el = $event.target as HTMLInputElement | null;
-                      if (!el) return;
-
-                      // Keep pages as a string in `form`, but only allow digits.
-                      // This avoids Vue/DOM number-input quirks where v-model may not update as expected.
-                      const next = (el.value ?? '').replace(/[^\d]/g, '');
-                      form.pages = next;
-                    })()
-                  "
+                  @input="onPagesInput"
                 />
               </div>
 
@@ -2207,18 +2187,18 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.language.trim() !== (book.language ?? '').trim()
+                      textChanged('language')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
                     >Language</label
                   >
                   <Icon
-                    v-if="form.language.trim() !== (book.language ?? '').trim()"
+                    v-if="textChanged('language')"
                     v-tooltip="'Reset language'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="form.language = (book.language ?? '').trim()"
+                    @click="resetText('language')"
                   />
                 </div>
                 <input
