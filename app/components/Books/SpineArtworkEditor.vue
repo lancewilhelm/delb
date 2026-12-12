@@ -821,8 +821,8 @@ defineExpose({
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   border-radius: 11px;
   color: var(--contrast-main-color);
   background: color-mix(in srgb, var(--main-color) 12%, var(--bg-color));
@@ -860,10 +860,6 @@ defineExpose({
   max-width: 210px;
   font-size: 12px;
   opacity: 0.75;
-}
-.empty-icon {
-  width: 42px;
-  height: 42px;
 }
 .preview-viewport {
   display: flex;

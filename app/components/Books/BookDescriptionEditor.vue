@@ -2,7 +2,7 @@
 import { nextTick, ref, watch } from 'vue';
 import Link from '@tiptap/extension-link';
 import StarterKit from '@tiptap/starter-kit';
-import { EditorContent, useEditor } from '@tiptap/vue-3';
+import { EditorContent, useEditor, type ChainedCommands } from '@tiptap/vue-3';
 
 const props = withDefaults(
   defineProps<{
@@ -86,21 +86,7 @@ const editor = useEditor({
   },
 });
 
-watch(
-  () => props.modelValue,
-  (value) => {
-    const instance = editor.value;
-    if (!instance) return;
-
-    const next = normalizeModelValue(value);
-    if (getEditorHtml(instance) === next) return;
-
-    instance.commands.setContent(next, { emitUpdate: false });
-  },
-);
-
-watch(mode, (nextMode) => {
-  if (nextMode !== 'rich') return;
+function showModelInEditor() {
   const instance = editor.value;
   if (!instance) return;
 
@@ -108,47 +94,13 @@ watch(mode, (nextMode) => {
   if (getEditorHtml(instance) === next) return;
 
   instance.commands.setContent(next, { emitUpdate: false });
+}
+
+watch(() => props.modelValue, showModelInEditor);
+
+watch(mode, (nextMode) => {
+  if (nextMode === 'rich') showModelInEditor();
 });
-
-function setMode(nextMode: EditorMode) {
-  mode.value = nextMode;
-}
-
-function isActive(name: string, attrs?: Record<string, unknown>) {
-  return editor.value?.isActive(name, attrs) ?? false;
-}
-
-function focusEditor() {
-  editor.value?.chain().focus().run();
-}
-
-function toggleParagraph() {
-  editor.value?.chain().focus().setParagraph().run();
-}
-
-function toggleHeading(level: 2 | 3) {
-  editor.value?.chain().focus().toggleHeading({ level }).run();
-}
-
-function toggleBold() {
-  editor.value?.chain().focus().toggleBold().run();
-}
-
-function toggleItalic() {
-  editor.value?.chain().focus().toggleItalic().run();
-}
-
-function toggleBulletList() {
-  editor.value?.chain().focus().toggleBulletList().run();
-}
-
-function toggleOrderedList() {
-  editor.value?.chain().focus().toggleOrderedList().run();
-}
-
-function toggleBlockquote() {
-  editor.value?.chain().focus().toggleBlockquote().run();
-}
 
 const linkEditorOpen = ref(false);
 const linkUrlDraft = ref('');
@@ -169,9 +121,13 @@ function editLink() {
   });
 }
 
-function closeLinkEditor() {
+function hideLinkEditor() {
   linkEditorOpen.value = false;
   linkUrlError.value = '';
+}
+
+function closeLinkEditor() {
+  hideLinkEditor();
   editor.value?.commands.focus();
 }
 
@@ -182,8 +138,7 @@ function applyLink() {
   const raw = linkUrlDraft.value;
   if (!raw.trim()) {
     instance.chain().focus().extendMarkRange('link').unsetLink().run();
-    linkEditorOpen.value = false;
-    linkUrlError.value = '';
+    hideLinkEditor();
     return;
   }
 
@@ -195,19 +150,109 @@ function applyLink() {
   }
 
   instance.chain().focus().extendMarkRange('link').setLink({ href }).run();
-  linkEditorOpen.value = false;
-  linkUrlError.value = '';
+  hideLinkEditor();
 }
 
 function removeLink() {
-  linkEditorOpen.value = false;
-  linkUrlError.value = '';
+  hideLinkEditor();
   editor.value?.chain().focus().extendMarkRange('link').unsetLink().run();
 }
-
-function clearFormatting() {
-  editor.value?.chain().focus().unsetAllMarks().clearNodes().run();
+function isActive(name: string, attrs?: Record<string, unknown>) {
+  return editor.value?.isActive(name, attrs) ?? false;
 }
+
+function focusEditor() {
+  editor.value?.chain().focus().run();
+}
+
+function runCommand(apply: (chain: ChainedCommands) => ChainedCommands) {
+  const chain = editor.value?.chain().focus();
+  if (chain) apply(chain).run();
+}
+
+type ToolButton = {
+  label: string;
+  icon: string;
+  run: () => void;
+  active?: () => boolean;
+};
+
+const toolbarGroups: { label: string; buttons: ToolButton[] }[] = [
+  {
+    label: 'Text style',
+    buttons: [
+      {
+        label: 'Paragraph',
+        icon: 'lucide:pilcrow',
+        active: () => isActive('paragraph'),
+        run: () => runCommand((chain) => chain.setParagraph()),
+      },
+      ...([2, 3] as const).map((level) => ({
+        label: `Heading ${level}`,
+        icon: `lucide:heading-${level}`,
+        active: () => isActive('heading', { level }),
+        run: () => runCommand((chain) => chain.toggleHeading({ level })),
+      })),
+    ],
+  },
+  {
+    label: 'Formatting',
+    buttons: [
+      {
+        label: 'Bold',
+        icon: 'lucide:bold',
+        active: () => isActive('bold'),
+        run: () => runCommand((chain) => chain.toggleBold()),
+      },
+      {
+        label: 'Italic',
+        icon: 'lucide:italic',
+        active: () => isActive('italic'),
+        run: () => runCommand((chain) => chain.toggleItalic()),
+      },
+    ],
+  },
+  {
+    label: 'Lists and quote',
+    buttons: [
+      {
+        label: 'Bullet list',
+        icon: 'lucide:list',
+        active: () => isActive('bulletList'),
+        run: () => runCommand((chain) => chain.toggleBulletList()),
+      },
+      {
+        label: 'Numbered list',
+        icon: 'lucide:list-ordered',
+        active: () => isActive('orderedList'),
+        run: () => runCommand((chain) => chain.toggleOrderedList()),
+      },
+      {
+        label: 'Blockquote',
+        icon: 'lucide:quote',
+        active: () => isActive('blockquote'),
+        run: () => runCommand((chain) => chain.toggleBlockquote()),
+      },
+    ],
+  },
+  {
+    label: 'Links and reset',
+    buttons: [
+      {
+        label: 'Add or edit link',
+        icon: 'lucide:link',
+        active: () => isActive('link') || linkEditorOpen.value,
+        run: editLink,
+      },
+      { label: 'Remove link', icon: 'lucide:unlink', run: removeLink },
+      {
+        label: 'Clear formatting',
+        icon: 'lucide:remove-formatting',
+        run: () => runCommand((chain) => chain.unsetAllMarks().clearNodes()),
+      },
+    ],
+  },
+];
 </script>
 
 <template>
@@ -218,169 +263,31 @@ function clearFormatting() {
       aria-label="Description formatting"
     >
       <div v-if="mode === 'rich'" class="desc-toolbar-groups">
-        <div class="desc-toolbar-group" role="group" aria-label="Text style">
-          <button
-            v-tooltip="'Paragraph'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('paragraph') }"
-            title="Paragraph"
-            aria-label="Paragraph"
-            :aria-pressed="isActive('paragraph') ? 'true' : 'false'"
-            @mousedown.prevent="toggleParagraph"
+        <template v-for="(group, index) in toolbarGroups" :key="group.label">
+          <span v-if="index" class="desc-sep" aria-hidden="true" />
+          <div
+            class="desc-toolbar-group"
+            role="group"
+            :aria-label="group.label"
           >
-            <Icon name="lucide:pilcrow" class="text-sm" aria-hidden="true" />
-          </button>
-          <button
-            v-tooltip="'Heading 2'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('heading', { level: 2 }) }"
-            title="Heading 2"
-            aria-label="Heading 2"
-            :aria-pressed="isActive('heading', { level: 2 }) ? 'true' : 'false'"
-            @mousedown.prevent="toggleHeading(2)"
-          >
-            <Icon name="lucide:heading-2" class="text-sm" aria-hidden="true" />
-          </button>
-          <button
-            v-tooltip="'Heading 3'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('heading', { level: 3 }) }"
-            title="Heading 3"
-            aria-label="Heading 3"
-            :aria-pressed="isActive('heading', { level: 3 }) ? 'true' : 'false'"
-            @mousedown.prevent="toggleHeading(3)"
-          >
-            <Icon name="lucide:heading-3" class="text-sm" aria-hidden="true" />
-          </button>
-        </div>
-
-        <span class="desc-sep" aria-hidden="true" />
-
-        <div class="desc-toolbar-group" role="group" aria-label="Formatting">
-          <button
-            v-tooltip="'Bold'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('bold') }"
-            title="Bold"
-            aria-label="Bold"
-            :aria-pressed="isActive('bold') ? 'true' : 'false'"
-            @mousedown.prevent="toggleBold"
-          >
-            <Icon name="lucide:bold" class="text-sm" aria-hidden="true" />
-          </button>
-          <button
-            v-tooltip="'Italic'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('italic') }"
-            title="Italic"
-            aria-label="Italic"
-            :aria-pressed="isActive('italic') ? 'true' : 'false'"
-            @mousedown.prevent="toggleItalic"
-          >
-            <Icon name="lucide:italic" class="text-sm" aria-hidden="true" />
-          </button>
-        </div>
-
-        <span class="desc-sep" aria-hidden="true" />
-
-        <div
-          class="desc-toolbar-group"
-          role="group"
-          aria-label="Lists and quote"
-        >
-          <button
-            v-tooltip="'Bullet list'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('bulletList') }"
-            title="Bullet list"
-            aria-label="Bullet list"
-            :aria-pressed="isActive('bulletList') ? 'true' : 'false'"
-            @mousedown.prevent="toggleBulletList"
-          >
-            <Icon name="lucide:list" class="text-sm" aria-hidden="true" />
-          </button>
-          <button
-            v-tooltip="'Numbered list'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('orderedList') }"
-            title="Numbered list"
-            aria-label="Numbered list"
-            :aria-pressed="isActive('orderedList') ? 'true' : 'false'"
-            @mousedown.prevent="toggleOrderedList"
-          >
-            <Icon
-              name="lucide:list-ordered"
-              class="text-sm"
-              aria-hidden="true"
-            />
-          </button>
-          <button
-            v-tooltip="'Blockquote'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('blockquote') }"
-            title="Blockquote"
-            aria-label="Blockquote"
-            :aria-pressed="isActive('blockquote') ? 'true' : 'false'"
-            @mousedown.prevent="toggleBlockquote"
-          >
-            <Icon name="lucide:quote" class="text-sm" aria-hidden="true" />
-          </button>
-        </div>
-
-        <span class="desc-sep" aria-hidden="true" />
-
-        <div
-          class="desc-toolbar-group"
-          role="group"
-          aria-label="Links and reset"
-        >
-          <button
-            v-tooltip="'Add or edit link'"
-            type="button"
-            class="desc-tool-btn"
-            :class="{ 'is-active': isActive('link') || linkEditorOpen }"
-            title="Add or edit link"
-            aria-label="Add or edit link"
-            :aria-pressed="
-              isActive('link') || linkEditorOpen ? 'true' : 'false'
-            "
-            @mousedown.prevent="editLink"
-          >
-            <Icon name="lucide:link" class="text-sm" aria-hidden="true" />
-          </button>
-          <button
-            v-tooltip="'Remove link'"
-            type="button"
-            class="desc-tool-btn"
-            title="Remove link"
-            aria-label="Remove link"
-            @mousedown.prevent="removeLink"
-          >
-            <Icon name="lucide:unlink" class="text-sm" aria-hidden="true" />
-          </button>
-          <button
-            v-tooltip="'Clear formatting'"
-            type="button"
-            class="desc-tool-btn"
-            title="Clear formatting"
-            aria-label="Clear formatting"
-            @mousedown.prevent="clearFormatting"
-          >
-            <Icon
-              name="lucide:remove-formatting"
-              class="text-sm"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
+            <button
+              v-for="button in group.buttons"
+              :key="button.label"
+              v-tooltip="button.label"
+              type="button"
+              class="desc-tool-btn"
+              :class="{ 'is-active': button.active?.() }"
+              :title="button.label"
+              :aria-label="button.label"
+              :aria-pressed="
+                button.active && (button.active() ? 'true' : 'false')
+              "
+              @mousedown.prevent="button.run"
+            >
+              <Icon :name="button.icon" class="text-sm" aria-hidden="true" />
+            </button>
+          </div>
+        </template>
       </div>
 
       <span v-else class="text-xs text-(--ui-muted) px-1.5">
@@ -397,7 +304,7 @@ function clearFormatting() {
           class="desc-mode-btn"
           :class="{ 'is-active': mode === 'rich' }"
           :aria-pressed="mode === 'rich' ? 'true' : 'false'"
-          @click="setMode('rich')"
+          @click="mode = 'rich'"
         >
           Rich text
         </button>
@@ -406,7 +313,7 @@ function clearFormatting() {
           class="desc-mode-btn"
           :class="{ 'is-active': mode === 'html' }"
           :aria-pressed="mode === 'html' ? 'true' : 'false'"
-          @click="setMode('html')"
+          @click="mode = 'html'"
         >
           HTML
         </button>

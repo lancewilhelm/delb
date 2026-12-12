@@ -80,33 +80,24 @@ type PossibleDuplicatePayload = {
   metadata?: { provider?: MetadataProviderKey; item?: unknown };
 };
 
+// Reads an unknown JSON value as a record so optional fields can be probed.
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
 function extractPossibleDuplicatePayload(
   err: unknown,
 ): PossibleDuplicatePayload | null {
-  const data = (err as { data?: unknown } | null)?.data;
-  if (!data) return null;
-
-  // Common shape: error.data is the payload set in `createError({ data: ... })`
-  if (
-    typeof data === 'object' &&
-    data !== null &&
-    'code' in data &&
-    (data as { code?: unknown }).code === 'possible_duplicate'
-  ) {
-    return data as PossibleDuplicatePayload;
+  const data = asRecord(asRecord(err).data);
+  // error.data is the payload set in `createError({ data: ... })`, or an
+  // envelope with `.data` containing it.
+  for (const payload of [data, asRecord(data.data)]) {
+    if (payload.code === 'possible_duplicate') {
+      return payload as PossibleDuplicatePayload;
+    }
   }
-
-  // Alternate shape: error.data is an envelope with `.data` containing our payload.
-  if (
-    typeof data === 'object' &&
-    data !== null &&
-    'data' in data &&
-    typeof (data as { data?: unknown }).data === 'object' &&
-    (data as { data: { code?: unknown } }).data.code === 'possible_duplicate'
-  ) {
-    return (data as { data: PossibleDuplicatePayload }).data;
-  }
-
   return null;
 }
 
@@ -125,8 +116,7 @@ function resetPerOpen() {
 
   // Upload state
   uploading.value = false;
-  files.value = [];
-  if (uploadInputRef.value) uploadInputRef.value.value = '';
+  clearFiles();
 
   // Metadata state
   creating.value = false;
@@ -154,20 +144,10 @@ watch(
 );
 
 // -------------------- Upload flow --------------------
-const ALLOWED_EBOOK_EXTENSIONS = ['epub', 'pdf', 'mobi', 'azw3'] as const;
-type AllowedEbookExtension = (typeof ALLOWED_EBOOK_EXTENSIONS)[number];
-
-function getExtensionFromFilename(filename: string): string {
-  const m = (filename || '').toLowerCase().match(/\.([a-z0-9]+)$/);
-  return m?.[1] ?? '';
-}
-
 // Some browsers omit or misreport `type` for these formats; accept by extension.
 function toAllowedUploadFiles(list: FileList | File[]): File[] {
   return Array.from(list).filter((f) =>
-    ALLOWED_EBOOK_EXTENSIONS.includes(
-      getExtensionFromFilename(f.name) as AllowedEbookExtension,
-    ),
+    /\.(epub|pdf|mobi|azw3)$/i.test(f.name),
   );
 }
 
@@ -183,10 +163,6 @@ function clearFiles() {
 
 function removeFile(file: File) {
   files.value = files.value.filter((f) => f !== file);
-}
-
-function browseUpload() {
-  uploadInputRef.value?.click();
 }
 
 useDropZone(dropZoneRef, {
@@ -347,21 +323,13 @@ function incomingIdentifiers(): string[] {
       .slice(0, 6);
   }
 
-  const details = duplicateReview.value?.details;
-  if (!details || typeof details !== 'object') return [];
-  if (!('incoming' in details)) return [];
-  const incoming = (details as { incoming?: unknown }).incoming;
-  if (!incoming || typeof incoming !== 'object') return [];
-  const raw = (incoming as { identifiers?: unknown }).identifiers;
+  const raw = parseIncoming(duplicateReview.value?.details).identifiers;
   if (!Array.isArray(raw)) return [];
 
   return raw
     .map((x) => {
-      if (!x || typeof x !== 'object') return '';
-      const t = 'type' in x ? String((x as { type?: unknown }).type ?? '') : '';
-      const v =
-        'value' in x ? String((x as { value?: unknown }).value ?? '') : '';
-      const out = `${t}:${v}`.trim();
+      const { type, value } = asRecord(x);
+      const out = `${String(type ?? '')}:${String(value ?? '')}`.trim();
       return out === ':' ? '' : out;
     })
     .filter(Boolean)
@@ -369,24 +337,16 @@ function incomingIdentifiers(): string[] {
 }
 
 function parseDuplicateCandidates(details: unknown): DuplicateCandidate[] {
-  if (!details || typeof details !== 'object') return [];
-  if (!('candidates' in details)) return [];
-  const raw = (details as { candidates?: unknown }).candidates;
+  const raw = asRecord(details).candidates;
   return Array.isArray(raw) ? (raw as DuplicateCandidate[]) : [];
 }
 
-function parseIncoming(details: unknown): { title: string; author: string } {
-  if (!details || typeof details !== 'object') return { title: '', author: '' };
-  const incoming = (details as { incoming?: unknown }).incoming;
-  if (!incoming || typeof incoming !== 'object')
-    return { title: '', author: '' };
+function parseIncoming(details: unknown) {
+  const incoming = asRecord(asRecord(details).incoming);
   return {
-    title: (incoming as { title?: unknown }).title
-      ? String((incoming as { title?: unknown }).title)
-      : '',
-    author: (incoming as { author?: unknown }).author
-      ? String((incoming as { author?: unknown }).author)
-      : '',
+    title: incoming.title ? String(incoming.title) : '',
+    author: incoming.author ? String(incoming.author) : '',
+    identifiers: incoming.identifiers,
   };
 }
 
@@ -457,27 +417,21 @@ function cancelDuplicate() {
   const review = duplicateReview.value;
   if (!review) return;
 
-  if (review.kind === 'upload') {
-    // "Skip upload": drop this file and continue with remaining queue.
-    const file = review.file;
-    if (file) files.value = files.value.filter((f) => f !== file);
-  }
-
   clearDuplicateReview();
   if (review.kind === 'metadata') {
     pendingMetadataImport.value = null;
+    return;
   }
 
-  if (review.kind === 'upload') {
-    // Keep the modal's errors scoped; allow the next upload to proceed.
-    errorMessage.value = null;
-    successMessage.value = null;
-
-    if (!files.value.length) {
-      close();
-    } else {
-      void uploadBooks();
-    }
+  // "Skip upload": drop this file and continue with remaining queue.
+  if (review.file) files.value = files.value.filter((f) => f !== review.file);
+  // Keep the modal's errors scoped; allow the next upload to proceed.
+  errorMessage.value = null;
+  successMessage.value = null;
+  if (!files.value.length) {
+    close();
+  } else {
+    void uploadBooks();
   }
 }
 
@@ -650,24 +604,15 @@ function createFromMetadata() {
   );
 }
 
-function onMetadataEnter(e: KeyboardEvent) {
-  if (e.key !== 'Enter') return;
-  e.preventDefault();
-  createFromMetadata();
-}
+watch(mode, (next) => {
+  // switch UX nicety
+  errorMessage.value = null;
+  successMessage.value = null;
 
-watch(
-  () => mode.value,
-  (next) => {
-    // switch UX nicety
-    errorMessage.value = null;
-    successMessage.value = null;
-
-    if (next === 'metadata') {
-      focusMetadataInputSoon();
-    }
-  },
-);
+  if (next === 'metadata') {
+    focusMetadataInputSoon();
+  }
+});
 
 const actionDisabled = computed(() => {
   if (mode.value === 'upload') {
@@ -975,7 +920,7 @@ function startManualEntry() {
         <div
           ref="dropZoneRef"
           class="border border-dashed rounded-md p-6 flex flex-col items-center justify-center gap-3 cursor-pointer"
-          @click="browseUpload"
+          @click="uploadInputRef?.click()"
         >
           <div class="text-md opacity-80 text-center">
             Drag & drop ebook files here
@@ -990,11 +935,11 @@ function startManualEntry() {
             multiple
             accept=".epub,.pdf,.mobi,.azw3,application/epub+zip,application/pdf"
             @change="
-              (e: Event) => {
-                const picked =
-                  (e.target as HTMLInputElement).files ?? undefined;
-                if (picked) addFiles(toAllowedUploadFiles(picked));
-              }
+              addFiles(
+                toAllowedUploadFiles(
+                  ($event.target as HTMLInputElement).files ?? [],
+                ),
+              )
             "
           />
         </div>
@@ -1058,7 +1003,7 @@ function startManualEntry() {
             class="w-full p-2 border border-(--contrast-border-color) rounded-lg"
             placeholder="e.g. Dungeon Crawler Carl, 9780593820247"
             :disabled="creating"
-            @keydown="onMetadataEnter"
+            @keydown.enter.prevent="createFromMetadata()"
           />
           <div class="text-xs opacity-70">
             This will auto-fetch the top result from the default provider and

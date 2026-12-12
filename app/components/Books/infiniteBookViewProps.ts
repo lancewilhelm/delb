@@ -20,3 +20,20 @@ export const infiniteBookViewDefaults = {
   debug: false,
   selectionEnabled: true,
 } satisfies Required<Omit<InfiniteBookViewProps, 'bufferRows'>>;
+
+export function clampInt(
+  n: number,
+  opts: { min: number; max: number; fallback: number },
+) {
+  if (!Number.isFinite(n)) return opts.fallback;
+  return Math.max(opts.min, Math.min(opts.max, Math.trunc(n)));
+}
+
+/** Logs paging diagnostics to the console while the `debug` prop is set. */
+export function createDebugLog(view: string, props: { debug?: boolean }) {
+  return (message: string, data?: Record<string, unknown>) => {
+    if (!props.debug) return;
+    if (data) console.debug(`[${view}]`, message, data);
+    else console.debug(`[${view}]`, message);
+  };
+}
