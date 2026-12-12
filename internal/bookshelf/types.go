@@ -923,19 +923,9 @@ func ComposeBookshelfLayout(rawGeometry []byte, members []BookLayoutEntry, shelf
 
 	isDisplaced := func(m BookLayoutEntry) bool {
 		p := m.Placement
-		if p == nil {
-			return false
-		}
-		if p.Dormant != nil && *p.Dormant {
-			return true
-		}
-		if p.Width != nil && *p.Width != m.Book.Width {
-			return true
-		}
-		if p.Height != nil && *p.Height != m.Book.Height {
-			return true
-		}
-		return false
+		return p != nil && ((p.Dormant != nil && *p.Dormant) ||
+			(p.Width != nil && *p.Width != m.Book.Width) ||
+			(p.Height != nil && *p.Height != m.Book.Height))
 	}
 
 	orderedGroups := make([][]BookLayoutEntry, 0, len(groupOrder))
