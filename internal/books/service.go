@@ -306,6 +306,18 @@ func findOrCreateEntityByName(ctx context.Context, q library.Queryable, kind ent
 	return id, nil
 }
 
+// FindOrCreateAuthor returns the id of the author with this exact name,
+// creating the author when none exists.
+func FindOrCreateAuthor(ctx context.Context, q library.Queryable, name string) (string, error) {
+	return findOrCreateEntityByName(ctx, q, entityAuthors, name)
+}
+
+// FindOrCreateGenre returns the id of the genre with this exact name,
+// creating the genre when none exists.
+func FindOrCreateGenre(ctx context.Context, q library.Queryable, name string) (string, error) {
+	return findOrCreateEntityByName(ctx, q, entityGenres, name)
+}
+
 // linkBookNames finds or creates each named entity and links it to the book.
 // Authors take positions 1, 2, and so on in name order. A name that resolves
 // to an entity the book already links is skipped. It returns the linked ids.

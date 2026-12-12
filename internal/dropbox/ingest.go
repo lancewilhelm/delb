@@ -39,26 +39,6 @@ func ensureSupportedBookFormat(filename string) (string, error) {
 	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3")
 }
 
-func findOrCreateAuthorByName(ctx context.Context, q library.Queryable, name string) (string, error) {
-	var id string
-	err := q.QueryRowContext(ctx, `SELECT id FROM authors WHERE name = ? LIMIT 1`, name).Scan(&id)
-	if err == nil && id != "" {
-		return id, nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	id = uuid.NewString()
-	nowSec := time.Now().UTC().Unix()
-	if _, err := q.ExecContext(ctx, `
-		INSERT INTO authors (id, name, sort_name, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?)
-	`, id, name, books.MakeAuthorSortKey(name), nowSec, nowSec); err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
 func ingestDropboxFile(
 	ctx context.Context,
 	db *sql.DB,
@@ -185,7 +165,7 @@ func ingestDropboxFile(
 		return nil, fmt.Errorf("insert dropbox book: %w", err)
 	}
 
-	authorID, err := findOrCreateAuthorByName(ctx, tx, metadata.Author)
+	authorID, err := books.FindOrCreateAuthor(ctx, tx, metadata.Author)
 	if err != nil {
 		return nil, err
 	}
@@ -205,16 +185,8 @@ func ingestDropboxFile(
 		if name == "" {
 			continue
 		}
-		var gid string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM genres WHERE name = ? LIMIT 1`, name).Scan(&gid)
-		if errors.Is(err, sql.ErrNoRows) {
-			gid = uuid.NewString()
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO genres (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)
-			`, gid, name, nowSec, nowSec); err != nil {
-				return nil, err
-			}
-		} else if err != nil {
+		gid, err := books.FindOrCreateGenre(ctx, tx, name)
+		if err != nil {
 			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx, `
