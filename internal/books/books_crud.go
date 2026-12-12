@@ -2000,26 +2000,9 @@ func (s *Service) deleteBookByID(ctx context.Context, userID, bookID string, del
 					return err
 				}
 			}
-			var publisherID, seriesID sql.NullString
-			if err := tx.QueryRowContext(ctx, `SELECT publisher_id, series_id FROM books WHERE id = ?`, bookID).Scan(&publisherID, &seriesID); err != nil {
+			orphans, err := linkedEntityIDs(ctx, tx, bookID)
+			if err != nil {
 				return err
-			}
-			var orphans []catalogOrphan
-			for _, kind := range linkedKinds {
-				cfg := entityConfigs[kind]
-				ids, err := queryStringColumn(ctx, tx, `SELECT `+cfg.column+` FROM `+cfg.link+` WHERE book_id = ?`, bookID)
-				if err != nil {
-					return err
-				}
-				for _, id := range ids {
-					orphans = append(orphans, catalogOrphan{kind, id})
-				}
-			}
-			if publisherID.Valid {
-				orphans = append(orphans, catalogOrphan{entityPublishers, publisherID.String})
-			}
-			if seriesID.Valid {
-				orphans = append(orphans, catalogOrphan{entitySeries, seriesID.String})
 			}
 
 			deleteQueries := []string{

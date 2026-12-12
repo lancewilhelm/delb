@@ -148,6 +148,33 @@ type catalogOrphan struct {
 	id   string
 }
 
+// linkedEntityIDs lists every catalog entity that a book uses: its linked
+// authors, tags, and genres, and its publisher and series.
+func linkedEntityIDs(ctx context.Context, q library.Queryable, bookID string) ([]catalogOrphan, error) {
+	var publisherID, seriesID sql.NullString
+	if err := q.QueryRowContext(ctx, `SELECT publisher_id, series_id FROM books WHERE id = ?`, bookID).Scan(&publisherID, &seriesID); err != nil {
+		return nil, err
+	}
+	var out []catalogOrphan
+	for _, kind := range linkedKinds {
+		cfg := entityConfigs[kind]
+		ids, err := queryStringColumn(ctx, q, `SELECT `+cfg.column+` FROM `+cfg.link+` WHERE book_id = ?`, bookID)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			out = append(out, catalogOrphan{kind, id})
+		}
+	}
+	if publisherID.Valid {
+		out = append(out, catalogOrphan{entityPublishers, publisherID.String})
+	}
+	if seriesID.Valid {
+		out = append(out, catalogOrphan{entitySeries, seriesID.String})
+	}
+	return out, nil
+}
+
 func (s *Service) applyBulkMetadata(ctx context.Context, userID string, body bulkMetadataRequest) (bulkMetadataResult, []string, error) {
 	var result bulkMetadataResult
 	tx, err := s.db.BeginTx(ctx, nil)
