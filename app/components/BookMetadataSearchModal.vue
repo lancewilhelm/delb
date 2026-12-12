@@ -4,6 +4,7 @@ import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import {
   createMetadataImportFields,
+  googleThumbnail,
   mapHardcoverResult,
   type GoogleBookItem,
   type HardcoverSearchResponse,
@@ -254,7 +255,7 @@ async function searchGoogleBooks(q: string): Promise<SearchResult[]> {
       type: (x.type ?? '').toString(),
       identifier: (x.identifier ?? '').toString(),
     })),
-    imageUrl: getThumbnail(item),
+    imageUrl: googleThumbnail(item),
     googleItem: item,
   }));
 }
@@ -303,7 +304,7 @@ function availableFields(item: GoogleBookItem): MetadataImportFields {
     published: !!item.volumeInfo.publishedDate,
     language: !!item.volumeInfo.language,
     genres: !!item.volumeInfo.categories?.length,
-    cover: !!getThumbnail(item),
+    cover: !!googleThumbnail(item),
 
     identifiers: !!item.volumeInfo.industryIdentifiers?.length,
     series: !!item.volumeInfo.series,
@@ -344,14 +345,6 @@ function selectAllFields(itemKey: string, item: GoogleBookItem) {
 
 function clearAllFields(itemKey: string) {
   Object.assign(getFields(itemKey), createMetadataImportFields(false));
-}
-
-function getThumbnail(item: GoogleBookItem): string {
-  const thumb =
-    item.volumeInfo.imageLinks?.thumbnail ||
-    item.volumeInfo.imageLinks?.smallThumbnail ||
-    '';
-  return thumb.replace('&edge=curl', '');
 }
 </script>
 
@@ -576,7 +569,9 @@ function getThumbnail(item: GoogleBookItem): string {
 
                   <!-- Cover Checkbox -->
                   <MetadataFieldChoice
-                    v-if="result.googleItem && getThumbnail(result.googleItem)"
+                    v-if="
+                      result.googleItem && googleThumbnail(result.googleItem)
+                    "
                     v-model="getFields(resultKey(result)).cover"
                     class="items-center text-xs"
                   >

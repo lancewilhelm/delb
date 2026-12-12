@@ -11,9 +11,10 @@ import ModalWindow from '~/components/ModalWindow.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { buildBookCoverUrl } from '~/utils/covers';
 import BookCover from '~/components/BookCover.vue';
-import type {
-  MetadataImportSelection,
-  MetadataProviderKey,
+import {
+  googleThumbnail,
+  type MetadataImportSelection,
+  type MetadataProviderKey,
 } from '~/utils/bookMetadata';
 
 defineOptions({ name: 'BookAddModal' });
@@ -306,10 +307,7 @@ function incomingCoverUrl(): string | null {
   const pending = pendingMetadataImport.value;
   if (!pending) return null;
   if (!isGoogleLikeMetadataItem(pending.item)) return null;
-
-  const vi = pending.item.volumeInfo ?? {};
-  const thumb = vi.imageLinks?.thumbnail || vi.imageLinks?.smallThumbnail || '';
-  const url = thumb.replace('&edge=curl', '').trim();
+  const url = googleThumbnail(pending.item).trim();
   return url ? url : null;
 }
 

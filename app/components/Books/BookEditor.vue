@@ -48,6 +48,7 @@ import {
 } from '~/utils/bookEditorDirty';
 import {
   createMetadataImportFields,
+  googleThumbnail,
   mapHardcoverResult,
   type GoogleBookItem,
   type HardcoverSearchResponse,
@@ -92,18 +93,6 @@ function expandPartialPublishedDate(input: string): string {
   const v = input.trim();
   if (/^\d{4}-\d{2}$/.test(v)) return `${v}-01`;
   return /^\d{4}$/.test(v) ? `${v}-01-01` : v;
-}
-
-function getGoogleCoverUrl(item: GoogleBookItem): string | null {
-  const raw =
-    item.volumeInfo.imageLinks?.thumbnail ||
-    item.volumeInfo.imageLinks?.smallThumbnail ||
-    null;
-
-  if (!raw) return null;
-
-  // Note: thumbnails often come with `http://` + `&edge=curl`, normalize a bit
-  return raw.replace('&edge=curl', '');
 }
 
 type Book = {
@@ -1274,7 +1263,7 @@ async function handleMetadataSelect(
     // Cover (preview only — do NOT upload automatically)
     // This matches the "Fetch cover from URL" flow where you can clear/reset before saving.
     if (fields.cover) {
-      const coverUrl = getGoogleCoverUrl(item);
+      const coverUrl = googleThumbnail(item);
       if (!coverUrl) {
         throw new Error('No cover URL available for this result.');
       }
