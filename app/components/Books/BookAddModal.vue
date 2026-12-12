@@ -21,7 +21,30 @@ const uiStore = useUiStore();
 // Pages refresh and the toast reports each book through this store.
 const addedBooks = useAddedBooksStore();
 
-type Mode = 'upload' | 'metadata' | 'manual';
+const MODES = {
+  upload: {
+    label: 'Upload files',
+    icon: 'lucide:upload',
+    title: 'Add books',
+    subtitle:
+      'Drop ebook files here or browse (EPUB, PDF, MOBI, AZW3). Metadata will be extracted from the file.',
+  },
+  metadata: {
+    label: 'By metadata',
+    icon: 'lucide:search',
+    title: 'Add book by metadata',
+    subtitle:
+      'Search using the default metadata provider and add the top result. No file will be downloaded.',
+  },
+  manual: {
+    label: 'Manual entry',
+    icon: 'lucide:pen-line',
+    title: 'Add book manually',
+    subtitle:
+      'Create a new book entry from scratch. The record is created when you save.',
+  },
+} as const;
+type Mode = keyof typeof MODES;
 
 type FetchErrorLike = {
   data?: unknown;
@@ -130,9 +153,7 @@ function close() {
   uiStore.setAddBookModalVisible(false);
   metadataSearchOpen.value = false;
   pendingMetadataImport.value = null;
-  duplicateReviewOpen.value = false;
-  duplicateReview.value = null;
-  selectedDuplicateBookId.value = '';
+  clearDuplicateReview();
 }
 
 const isOpen = computed(() => uiStore.addBookModalVisible);
@@ -140,13 +161,7 @@ const isOpen = computed(() => uiStore.addBookModalVisible);
 watch(
   () => uiStore.addBookModalVisible,
   (open) => {
-    if (!open) return;
-
-    resetPerOpen();
-
-    // Unified modal always starts in upload mode by default.
-    // (If you want to preserve last-used mode later, we can persist `mode`.)
-    mode.value = 'upload';
+    if (open) resetPerOpen();
   },
 );
 
@@ -159,29 +174,13 @@ function getExtensionFromFilename(filename: string): string {
   return m?.[1] ?? '';
 }
 
-function isAllowedUploadFile(f: File): boolean {
-  const ext = getExtensionFromFilename(f.name);
-
-  if (ext === 'epub' && (f.type === 'application/epub+zip' || f.type === '')) {
-    return true;
-  }
-
-  // Some browsers omit or misreport `type` for these formats; accept by extension.
-  if (ALLOWED_EBOOK_EXTENSIONS.includes(ext as AllowedEbookExtension)) {
-    return true;
-  }
-
-  // Also allow by common PDF mime type.
-  if (ext === 'pdf' && (f.type === 'application/pdf' || f.type === '')) {
-    return true;
-  }
-
-  return false;
-}
-
+// Some browsers omit or misreport `type` for these formats; accept by extension.
 function toAllowedUploadFiles(list: FileList | File[]): File[] {
-  const arr = Array.from(list);
-  return arr.filter(isAllowedUploadFile);
+  return Array.from(list).filter((f) =>
+    ALLOWED_EBOOK_EXTENSIONS.includes(
+      getExtensionFromFilename(f.name) as AllowedEbookExtension,
+    ),
+  );
 }
 
 function addFiles(newFiles: File[]) {
@@ -260,7 +259,6 @@ async function uploadBooks() {
           details: r.details,
         };
         selectedDuplicateBookId.value = defaultSelectedDuplicate(r.details);
-        duplicateReviewOpen.value = true;
         errorMessage.value = 'Possible duplicate detected. Review required.';
         return;
       }
@@ -307,10 +305,15 @@ type DuplicateReview = {
   details: unknown;
 };
 
-const duplicateReviewOpen = ref(false);
 const duplicateReview = ref<DuplicateReview | null>(null);
 
 const selectedDuplicateBookId = ref<string>('');
+
+function clearDuplicateReview() {
+  duplicateReview.value = null;
+  selectedDuplicateBookId.value = '';
+}
+
 const duplicateSelected = computed(() =>
   parseDuplicateCandidates(duplicateReview.value?.details).some(
     (candidate) => candidate.book.id === selectedDuplicateBookId.value,
@@ -443,10 +446,7 @@ async function uploadReviewedFile(action: 'add' | 'replace') {
     }
 
     files.value = files.value.filter((f) => f !== file);
-
-    duplicateReviewOpen.value = false;
-    duplicateReview.value = null;
-    selectedDuplicateBookId.value = '';
+    clearDuplicateReview();
 
     notifyUploaded(
       results[0]?.book,
@@ -485,9 +485,7 @@ function cancelDuplicate() {
     if (file) files.value = files.value.filter((f) => f !== file);
   }
 
-  duplicateReviewOpen.value = false;
-  duplicateReview.value = null;
-  selectedDuplicateBookId.value = '';
+  clearDuplicateReview();
   if (review.kind === 'metadata') {
     pendingMetadataImport.value = null;
   }
@@ -503,14 +501,6 @@ function cancelDuplicate() {
       void uploadBooks();
     }
   }
-}
-
-function replaceSelected() {
-  return uploadReviewedFile('replace');
-}
-
-function proceedWithDuplicate() {
-  return uploadReviewedFile('add');
 }
 
 // -------------------- Metadata flow --------------------
@@ -539,7 +529,6 @@ function showMetadataDuplicateReview(
     details,
   };
   selectedDuplicateBookId.value = defaultSelectedDuplicate(details);
-  duplicateReviewOpen.value = true;
   errorMessage.value = 'Possible duplicate detected. Review required.';
   successMessage.value = null;
 }
@@ -592,10 +581,8 @@ async function resolveMetadataDuplicate(
       successMessage.value = title ? `Added “${title}”.` : 'Book added.';
     }
 
-    duplicateReviewOpen.value = false;
-    duplicateReview.value = null;
+    clearDuplicateReview();
     pendingMetadataImport.value = null;
-    selectedDuplicateBookId.value = '';
 
     finishMetadataAdd(
       { id: bookId, title },
@@ -788,21 +775,6 @@ const actionDisabled = computed(() => {
 
 const busy = computed(() => uploading.value || creating.value);
 
-const titleText = computed(() => {
-  if (mode.value === 'upload') return 'Add books';
-  if (mode.value === 'metadata') return 'Add book by metadata';
-  return 'Add book manually';
-});
-const subtitleText = computed(() => {
-  if (mode.value === 'upload') {
-    return 'Drop ebook files here or browse (EPUB, PDF, MOBI, AZW3). Metadata will be extracted from the file.';
-  }
-  if (mode.value === 'metadata') {
-    return 'Search using the default metadata provider and add the top result. No file will be downloaded.';
-  }
-  return 'Create a new book entry from scratch. The record is created when you save.';
-});
-
 function handleMetadataSearchSelect(
   selection: Pick<MetadataImportSelection, 'source' | 'item'>,
 ) {
@@ -825,9 +797,9 @@ function startManualEntry() {
     <div class="flex flex-col gap-3 sm:w-95">
       <div class="flex items-start justify-between gap-4">
         <div>
-          <div class="text-lg font-semibold">{{ titleText }}</div>
+          <div class="text-lg font-semibold">{{ MODES[mode].title }}</div>
           <div class="text-sm opacity-80">
-            {{ subtitleText }}
+            {{ MODES[mode].subtitle }}
           </div>
         </div>
 
@@ -841,60 +813,26 @@ function startManualEntry() {
       <!-- Mode toggle -->
       <div class="flex gap-2">
         <button
+          v-for="(option, key) in MODES"
+          :key="key"
           type="button"
           class="flex-1 border border-(--contrast-border-color) p-2 rounded-md transition"
           :class="
-            mode === 'upload'
-              ? 'bg-(--main-color)/20'
-              : 'hover:bg-(--main-color)/10'
+            mode === key ? 'bg-(--main-color)/20' : 'hover:bg-(--main-color)/10'
           "
           :disabled="busy"
-          @click="mode = 'upload'"
+          @click="mode = key"
         >
           <span class="flex items-center justify-center gap-2">
-            <Icon name="lucide:upload" />
-            <span>Upload files</span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          class="flex-1 border border-(--contrast-border-color) p-2 rounded-md transition"
-          :class="
-            mode === 'metadata'
-              ? 'bg-(--main-color)/20'
-              : 'hover:bg-(--main-color)/10'
-          "
-          :disabled="busy"
-          @click="mode = 'metadata'"
-        >
-          <span class="flex items-center justify-center gap-2">
-            <Icon name="lucide:search" />
-            <span>By metadata</span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          class="flex-1 border border-(--contrast-border-color) p-2 rounded-md transition"
-          :class="
-            mode === 'manual'
-              ? 'bg-(--main-color)/20'
-              : 'hover:bg-(--main-color)/10'
-          "
-          :disabled="busy"
-          @click="mode = 'manual'"
-        >
-          <span class="flex items-center justify-center gap-2">
-            <Icon name="lucide:pen-line" />
-            <span>Manual entry</span>
+            <Icon :name="option.icon" />
+            <span>{{ option.label }}</span>
           </span>
         </button>
       </div>
 
       <!-- Duplicate review modal -->
       <ModalWindow
-        :open="duplicateReviewOpen"
+        :open="duplicateReview !== null"
         :width-full="true"
         @close="cancelDuplicate"
       >
@@ -1107,7 +1045,7 @@ function startManualEntry() {
               type="button"
               class="px-3 py-2 bg-(--sub-color)/15 disabled:opacity-50"
               :disabled="busy"
-              @click="proceedWithDuplicate"
+              @click="uploadReviewedFile('add')"
             >
               Upload anyway
             </button>
@@ -1117,7 +1055,7 @@ function startManualEntry() {
               type="button"
               class="px-3 py-2 bg-(--sub-color)/15 disabled:opacity-50"
               :disabled="busy || !selectedDuplicateBookId"
-              @click="replaceSelected"
+              @click="uploadReviewedFile('replace')"
             >
               Replace selected
             </button>
