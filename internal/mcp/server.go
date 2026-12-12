@@ -146,46 +146,40 @@ func optionalLimitArg(args map[string]json.RawMessage) (int, error) {
 
 func wrapToolResult(op func() (any, error)) (*sdkmcp.CallToolResult, error) {
 	val, err := op()
-	if err != nil {
-		var httpErr *httpapi.HTTPError
-		msg := "Delb could not complete the request."
-		if errors.As(err, &httpErr) {
-			switch httpErr.Status {
-			case http.StatusNotFound:
-				msg = "Book or shelf not found."
-			case http.StatusForbidden:
-				msg = "Connection does not permit this change."
-				if httpErr.Message == library.EditorRequiredMessage {
-					msg = "Your account is a reader. " + library.EditorRequiredMessage + "."
-				}
-			case http.StatusConflict:
-				msg = "Book metadata changed. Read the book again before updating it."
-			case http.StatusBadRequest:
-				msg = httpErr.Message
-			}
-		}
-		return &sdkmcp.CallToolResult{
-			IsError: true,
-			Content: []sdkmcp.Content{
-				&sdkmcp.TextContent{Text: msg},
-			},
-		}, nil
-	}
 	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(val); err != nil {
-		return &sdkmcp.CallToolResult{
-			IsError: true,
-			Content: []sdkmcp.Content{
-				&sdkmcp.TextContent{Text: "Delb could not complete the request."},
-			},
-		}, nil
+	if err == nil {
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if enc.Encode(val) == nil {
+			text := string(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
+			return &sdkmcp.CallToolResult{
+				Content: []sdkmcp.Content{
+					&sdkmcp.TextContent{Text: text},
+				},
+			}, nil
+		}
 	}
-	text := string(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
+	msg := "Delb could not complete the request."
+	var httpErr *httpapi.HTTPError
+	if errors.As(err, &httpErr) {
+		switch httpErr.Status {
+		case http.StatusNotFound:
+			msg = "Book or shelf not found."
+		case http.StatusForbidden:
+			msg = "Connection does not permit this change."
+			if httpErr.Message == library.EditorRequiredMessage {
+				msg = "Your account is a reader. " + library.EditorRequiredMessage + "."
+			}
+		case http.StatusConflict:
+			msg = "Book metadata changed. Read the book again before updating it."
+		case http.StatusBadRequest:
+			msg = httpErr.Message
+		}
+	}
 	return &sdkmcp.CallToolResult{
+		IsError: true,
 		Content: []sdkmcp.Content{
-			&sdkmcp.TextContent{Text: text},
+			&sdkmcp.TextContent{Text: msg},
 		},
 	}, nil
 }
