@@ -37,3 +37,10 @@ func queryList[T any](ctx context.Context, q library.Queryable, query string, ar
 	}
 	return out, nil
 }
+
+// scanString reads a row that holds one string column.
+func scanString(rows rowScanner) (string, error) {
+	var s string
+	err := rows.Scan(&s)
+	return s, err
+}
