@@ -469,13 +469,17 @@ export function useCommandPalette() {
     }
   }
 
-  function closePalette() {
-    useUiStore().setCommandPaletteVisible(false);
+  function resetPalette() {
     selectedOption.value = undefined;
     navigation.value = [];
     query.value = '';
     highlightedIndex.value = 0;
     previewTheme();
+  }
+
+  function closePalette() {
+    useUiStore().setCommandPaletteVisible(false);
+    resetPalette();
   }
 
   function goBack() {
@@ -491,7 +495,6 @@ export function useCommandPalette() {
 
     if (option.action) {
       option.action();
-      // closePalette();
     } else if (option.toggle) {
       option.toggle.model = !option.toggle.model;
     } else if (
@@ -520,13 +523,8 @@ export function useCommandPalette() {
   let previewGeneration = 0;
   function previewTheme(theme?: string) {
     previewGeneration++;
-    if (!theme) {
-      hoveredTheme.value = null;
-      appearance.preview.value = null;
-    } else {
-      hoveredTheme.value = theme;
-      appearance.preview.value = theme;
-    }
+    hoveredTheme.value = theme || null;
+    appearance.preview.value = theme || null;
   }
   const queuePreview = debounce(
     (theme: string | undefined, generation: number) => {
@@ -616,13 +614,7 @@ export function useCommandPalette() {
   watch(
     () => uiStore.commandPaletteVisible,
     (open) => {
-      if (!open) {
-        selectedOption.value = undefined;
-        navigation.value = [];
-        query.value = '';
-        highlightedIndex.value = 0;
-        previewTheme();
-      }
+      if (!open) resetPalette();
     },
   );
 
