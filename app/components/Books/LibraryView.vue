@@ -26,6 +26,7 @@ import {
   nextTick,
   onBeforeUnmount,
   onMounted,
+  reactive,
   ref,
   watch,
 } from 'vue';
@@ -83,12 +84,11 @@ function refreshBooksGrid() {
 }
 
 function toggleSelectMode() {
-  if (selectionStore.selectMode) {
-    selectionStore.setMode({ enabled: false });
-    return;
-  }
-
-  selectionStore.setMode({ enabled: true, scope: { kind: 'all' } });
+  selectionStore.setMode(
+    selectionStore.selectMode
+      ? { enabled: false }
+      : { enabled: true, scope: { kind: 'all' } },
+  );
 }
 
 function toggleSelectAllInScope() {
@@ -164,7 +164,7 @@ const addToShelfResult = ref('');
 const availableShelves = ref<Array<{ id: string; name: string }>>([]);
 const chosenShelf = ref('');
 async function openAddToShelf() {
-  closeActionsDropdown();
+  actionsOpen.value = false;
   addToShelfError.value = '';
   addToShelfResult.value = '';
   addToShelfLoading.value = true;
@@ -195,7 +195,6 @@ async function addSelectionToShelf() {
       { method: 'POST', body: { action: 'add', bookIds: ids } },
     );
     addToShelfOpen.value = false;
-    selectionStore.clearSelection();
     selectionStore.setMode({ enabled: false });
     addToShelfResult.value = 'Added the selected books to your Shelf.';
   } catch {
@@ -207,10 +206,6 @@ async function addSelectionToShelf() {
 }
 
 const actionsOpen = ref(false);
-
-function closeActionsDropdown() {
-  actionsOpen.value = false;
-}
 
 const canMergeSelection = computed(
   () =>
@@ -236,7 +231,7 @@ async function openCatalogAction(action: CatalogAction) {
     (action !== 'export' && !canEditCatalog.value)
   )
     return;
-  closeActionsDropdown();
+  actionsOpen.value = false;
   actionsTrigger.value?.focus();
   catalogNotice.value = '';
   catalogError.value = '';
@@ -302,7 +297,7 @@ async function convertSelectedBooks() {
     queueingConversion.value
   )
     return;
-  closeActionsDropdown();
+  actionsOpen.value = false;
   actionsTrigger.value?.focus();
   catalogNotice.value = '';
   catalogError.value = '';
@@ -353,22 +348,24 @@ const copiesModalOpen = ref(false);
 const copiesSubmitting = ref(false);
 const copiesError = ref('');
 const copiesResult = ref('');
-const bulkPhysical = ref<CopyChange>('keep');
-const bulkAudiobook = ref<CopyChange>('keep');
+const bulkCopies = reactive<Record<'physical' | 'audiobook', CopyChange>>({
+  physical: 'keep',
+  audiobook: 'keep',
+});
 
 function openCopiesModal() {
   if (!canEditCatalog.value) return;
   copiesError.value = '';
   copiesResult.value = '';
-  bulkPhysical.value = 'keep';
-  bulkAudiobook.value = 'keep';
+  bulkCopies.physical = 'keep';
+  bulkCopies.audiobook = 'keep';
   copiesModalOpen.value = true;
-  closeActionsDropdown();
+  actionsOpen.value = false;
 }
 
 async function applyBulkCopies() {
   if (copiesSubmitting.value) return;
-  if (bulkPhysical.value === 'keep' && bulkAudiobook.value === 'keep') {
+  if (bulkCopies.physical === 'keep' && bulkCopies.audiobook === 'keep') {
     copiesError.value = 'Choose at least one change.';
     return;
   }
@@ -383,18 +380,17 @@ async function applyBulkCopies() {
         method: 'POST',
         body: {
           bookIds: ids,
-          ...(bulkPhysical.value !== 'keep'
-            ? { physical: bulkPhysical.value === 'mark' }
+          ...(bulkCopies.physical !== 'keep'
+            ? { physical: bulkCopies.physical === 'mark' }
             : {}),
-          ...(bulkAudiobook.value !== 'keep'
-            ? { audiobook: bulkAudiobook.value === 'mark' }
+          ...(bulkCopies.audiobook !== 'keep'
+            ? { audiobook: bulkCopies.audiobook === 'mark' }
             : {}),
         },
       },
     );
     copiesResult.value = `Updated ${result.data.updated} book(s).${result.data.skipped ? ` Skipped ${result.data.skipped} book(s) you cannot edit or no longer have access to.` : ''}`;
     copiesModalOpen.value = false;
-    selectionStore.clearSelection();
     selectionStore.setMode({ enabled: false });
     refreshBooksGrid();
   } catch (error) {
@@ -416,7 +412,7 @@ function openStatusModal() {
   statusError.value = null;
   selectedBulkStatus.value = null;
   statusModalOpen.value = true;
-  closeActionsDropdown();
+  actionsOpen.value = false;
 }
 
 function resetStatusModal() {
@@ -455,9 +451,7 @@ async function applyBulkStatus() {
       throw new Error(res?.message || 'Failed to apply status');
     }
 
-    selectionStore.clearSelection();
     selectionStore.setMode({ enabled: false });
-
     resetStatusModal();
     refreshBooksGrid();
   } catch (err: unknown) {
@@ -789,25 +783,17 @@ onBeforeUnmount(() => {
                   </p>
                   <label
                     v-for="item in [
-                      { label: 'Physical', model: bulkPhysical },
-                      { label: 'Audiobook', model: bulkAudiobook },
-                    ]"
+                      { label: 'Physical', key: 'physical' },
+                      { label: 'Audiobook', key: 'audiobook' },
+                    ] as const"
                     :key="item.label"
                     class="flex justify-between items-center gap-3 text-sm"
                   >
                     {{ item.label }}
                     <select
-                      :value="item.model"
+                      v-model="bulkCopies[item.key]"
                       class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
                       :disabled="copiesSubmitting"
-                      @change="
-                        (event: Event) => {
-                          const value = (event.target as HTMLSelectElement)
-                            .value as CopyChange;
-                          if (item.label === 'Physical') bulkPhysical = value;
-                          else bulkAudiobook = value;
-                        }
-                      "
                     >
                       <option value="keep">Leave unchanged</option>
                       <option value="mark">Mark available</option>
@@ -1086,21 +1072,16 @@ onBeforeUnmount(() => {
 
                   <div class="border-t border-(--contrast-border-color)"></div>
                   <div class="text-sm font-medium opacity-90">Copies</div>
-                  <label class="flex justify-between items-center gap-2 text-sm"
-                    >Physical
+                  <label
+                    v-for="item in [
+                      { label: 'Physical', key: 'physicalFilter' },
+                      { label: 'Audiobook', key: 'audiobookFilter' },
+                    ] as const"
+                    :key="item.key"
+                    class="flex justify-between items-center gap-2 text-sm"
+                    >{{ item.label }}
                     <select
-                      v-model="booksFiltersStore.physicalFilter"
-                      class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                    >
-                      <option value="any">Any</option>
-                      <option value="marked">Marked</option>
-                      <option value="unmarked">Not marked</option>
-                    </select>
-                  </label>
-                  <label class="flex justify-between items-center gap-2 text-sm"
-                    >Audiobook
-                    <select
-                      v-model="booksFiltersStore.audiobookFilter"
+                      v-model="booksFiltersStore[item.key]"
                       class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
                     >
                       <option value="any">Any</option>
