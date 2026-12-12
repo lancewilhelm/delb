@@ -1,13 +1,7 @@
 export type AdminLogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export type AdminLogLevelFilter =
-  | ''
-  | 'debug'
-  | 'info'
-  | 'warn'
-  | 'error'
-  | 'info+'
-  | 'warn+';
+  '' | 'debug' | 'info' | 'warn' | 'error' | 'info+' | 'warn+';
 
 export type AdminLogDownloadFormat = 'text' | 'jsonl';
 export type AdminLogDownloadScope = 'all' | 'filtered';
@@ -78,19 +72,9 @@ export function buildAdminLogsQueryParams(
     params.set('level', levelFilter);
   }
 
-  const component = filters.component?.trim();
-  if (component) {
-    params.set('component', component);
-  }
-
-  const requestId = filters.requestId?.trim();
-  if (requestId) {
-    params.set('requestId', requestId);
-  }
-
-  const q = filters.q?.trim();
-  if (q) {
-    params.set('q', q);
+  for (const key of ['component', 'requestId', 'q'] as const) {
+    const value = filters[key]?.trim();
+    if (value) params.set(key, value);
   }
 
   if (typeof filters.limit === 'number' && filters.limit > 0) {
@@ -135,7 +119,9 @@ export function formatByteSize(bytes: number): string {
     val /= 1024;
     idx++;
   }
-  return idx === 0 ? `${Math.round(val)} ${units[idx]}` : `${val.toFixed(1)} ${units[idx]}`;
+  return idx === 0
+    ? `${Math.round(val)} ${units[idx]}`
+    : `${val.toFixed(1)} ${units[idx]}`;
 }
 
 export function formatLogTimestamp(iso: string): string {
@@ -164,7 +150,11 @@ export function formatLogAttrsPreview(
   for (const [k, v] of entries.slice(0, maxItems)) {
     parts.push(`${k}=${formatInlineAttrValue(v)}`);
   }
-  if (typeof attrs.error === 'string' && attrs.error && parts.length < maxItems) {
+  if (
+    typeof attrs.error === 'string' &&
+    attrs.error &&
+    parts.length < maxItems
+  ) {
     parts.push(`error=${truncatePreview(attrs.error, 48)}`);
   }
   return parts.join(' ');
