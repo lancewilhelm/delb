@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -66,9 +67,7 @@ func NewFileRotator(opts RotatorOptions) (*FileRotator, error) {
 	if maxTotalBytes <= 0 {
 		maxTotalBytes = DefaultMaxTotalBytes
 	}
-	if maxTotalBytes < maxFileBytes {
-		maxTotalBytes = maxFileBytes
-	}
+	maxTotalBytes = max(maxTotalBytes, maxFileBytes)
 	nowFn := opts.Now
 	if nowFn == nil {
 		nowFn = func() time.Time { return time.Now().UTC() }
@@ -115,10 +114,7 @@ func (r *FileRotator) WriteLine(line []byte) error {
 		return nil
 	}
 	if line[len(line)-1] != '\n' {
-		buf := make([]byte, len(line)+1)
-		copy(buf, line)
-		buf[len(line)] = '\n'
-		line = buf
+		line = append(slices.Clip(line), '\n')
 	}
 
 	r.mu.Lock()
@@ -198,32 +194,25 @@ func (r *FileRotator) listFilesLocked() []logFileInfo {
 			continue
 		}
 		name := e.Name()
-		if name == activeLogFilename {
-			info, err := e.Info()
-			if err != nil {
-				continue
-			}
-			active = &logFileInfo{
-				name:    name,
-				path:    filepath.Join(r.dir, name),
-				size:    info.Size(),
-				active:  true,
-				modTime: info.ModTime(),
-			}
+		isActive := name == activeLogFilename
+		if !isActive && !(strings.HasPrefix(name, rotatedPrefix) && strings.HasSuffix(name, rotatedSuffix) && len(name) > len(rotatedPrefix)+len(rotatedSuffix)) {
 			continue
 		}
-		if strings.HasPrefix(name, rotatedPrefix) && strings.HasSuffix(name, rotatedSuffix) && len(name) > len(rotatedPrefix)+len(rotatedSuffix) {
-			info, err := e.Info()
-			if err != nil {
-				continue
-			}
-			rotated = append(rotated, logFileInfo{
-				name:    name,
-				path:    filepath.Join(r.dir, name),
-				size:    info.Size(),
-				active:  false,
-				modTime: info.ModTime(),
-			})
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		f := logFileInfo{
+			name:    name,
+			path:    filepath.Join(r.dir, name),
+			size:    info.Size(),
+			active:  isActive,
+			modTime: info.ModTime(),
+		}
+		if isActive {
+			active = &f
+		} else {
+			rotated = append(rotated, f)
 		}
 	}
 
