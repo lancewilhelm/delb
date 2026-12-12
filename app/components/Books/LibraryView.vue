@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fetchBookIds } from '~/utils/fetchBookIds';
 import { FetchError } from 'ofetch';
 import {
   formatBulkConversionSummary,
@@ -112,41 +113,15 @@ const showActions = computed(() => {
 });
 
 async function resolveSelectedBookIds() {
-  let ids = Array.from(selectionStore.selectedBookIds);
-  if (selectionStore.allSelectedInScope) {
-    const excluded = new Set(selectionStore.excludedBookIds);
-    const endpoint = booksEndpoint.value;
-    const sort = booksSortKey.value;
-    const sortDir = booksSortDir.value;
-    let cursor: string | undefined;
-    const seen = new Set<string>();
-    ids = [];
-    do {
-      const response = await $fetch<{
-        success: boolean;
-        data: { books: { id: string }[]; nextCursor: string | null };
-      }>(endpoint, {
-        query: {
-          sort,
-          sortDir,
-          limit: 200,
-          cursor,
-        },
-      });
-      if (!response.success)
-        throw new Error('Could not load the full selection.');
-      ids.push(
-        ...response.data.books
-          .map((book) => book.id)
-          .filter((id) => !excluded.has(id)),
-      );
-      cursor = response.data.nextCursor || undefined;
-      if (cursor && seen.has(cursor))
-        throw new Error('Could not finish loading the selection.');
-      if (cursor) seen.add(cursor);
-    } while (cursor);
-  }
-  return ids;
+  if (!selectionStore.allSelectedInScope)
+    return [...selectionStore.selectedBookIds];
+  const excluded = new Set(selectionStore.excludedBookIds);
+  const ids = await fetchBookIds(
+    booksEndpoint.value,
+    booksSortKey.value,
+    booksSortDir.value,
+  );
+  return ids.filter((id) => !excluded.has(id));
 }
 
 const addToShelfOpen = ref(false);

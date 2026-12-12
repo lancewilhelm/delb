@@ -758,6 +758,8 @@ type readingProgressState struct {
 	latest            *latestProgressSummary
 }
 
+const progressHistoryLimit = 50
+
 func loadReadingProgress(ctx context.Context, db *sql.DB, userID, bookID string, limit int) (readingProgressState, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -1308,8 +1310,7 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	const historyLimit = 50
-	state, err := loadReadingProgress(ctx, s.db, userID, bookID, historyLimit+1)
+	state, err := loadReadingProgress(ctx, s.db, userID, bookID, progressHistoryLimit+1)
 	if err != nil {
 		s.writeErr(w, "GET /api/books/{id}/progress read failed", err)
 		return
@@ -1325,10 +1326,10 @@ func (s *Service) handleGetProgress(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	hasMore := len(state.history) > historyLimit
+	hasMore := len(state.history) > progressHistoryLimit
 	displaySlice := state.history
 	if hasMore {
-		displaySlice = state.history[:historyLimit]
+		displaySlice = state.history[:progressHistoryLimit]
 	}
 	historyOut := make([]map[string]any, len(displaySlice))
 	for i, h := range displaySlice {

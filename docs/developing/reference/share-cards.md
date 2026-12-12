@@ -10,12 +10,15 @@ The book detail page provides a unified **Share** menu ([BookShareMenu.vue](../.
 
 `GET /api/books/{id}/finish-summary` returns the core data that a reading status card draws. The [handler](../../../internal/books/finish_summary.go) requires a session and uses the same visibility check as `GET /api/books/{id}`. A book that the reader cannot see returns 404. Every personal field comes from the authenticated reader's own rows, so another account that can see the book never sees this reader's dates, rating, or progress.
 
-For non-finished statuses, [ShareCardModal.vue](../../../app/components/ShareCard/ShareCardModal.vue) also enriches the model on the client from `GET /api/books/{id}` (for `userStatusDnfAt` and `userStatusTbrRank`) and `GET /api/books/{id}/progress` (for latest percentage and progress history checkpoints when `status` is `reading` or `dnf`).
+The card requests the summary once. It passes the browser’s IANA time zone in `timeZone` for the DNF date. If the zone is missing or unknown, the server uses its local time zone.
 
 | Field                             | Meaning                                                                                                                            |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `book`                            | Title, author names in position order, series, page count, cover path, and `updatedAt` for the cover URL                           |
 | `status`                          | The reader's status, or `null`                                                                                                     |
+| `dnfDate`                         | The DNF date in the requested time zone, or `null`                                                                                 |
+| `tbrRank`                         | The reader’s position for this book in To be read, or `null`                                                                       |
+| `currentProgressPercent`          | The latest eligible progress for Currently reading or DNF, or `null`                                                               |
 | `startedAt`, `finishedAt`         | Stored timestamps as ISO strings, or `null`                                                                                        |
 | `startedDate`, `finishedDate`     | The same dates as local `YYYY-MM-DD` calendar days, which match the dates the book page shows                                      |
 | `durationDays`                    | Calendar days from start to finish, counting both days, so a book started and finished on one day has 1. `null` without both dates |
@@ -30,7 +33,9 @@ The ordinal counts books whose status is `finished` with a finish date in the sa
 
 ### Daily progress series
 
-Unlike `GET /api/books/{id}/progress-logs`, which returns at most 200 entries, the series covers the whole reading window. Each day carries:
+Finished cards use all checkpoints within the reading window. Currently reading and DNF cards use the latest 50 history entries. Their chart spans the earliest through the latest checkpoint and extends to include an earlier start date or a later DNF date. Without checkpoints these cards have no chart.
+
+Each day includes the following fields.
 
 - `percent`: cumulative progress at the end of the day. It starts at 0 on the start date and never decreases. A day without a log, or with a lower log than an earlier day, keeps the previous value.
 - `deltaPercent`: the progress gained that day.

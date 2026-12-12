@@ -7,7 +7,10 @@ import (
 )
 
 type finishSummaryDTO struct {
-	Book struct {
+	DnfDate                *string
+	TbrRank                *int64
+	CurrentProgressPercent *float64
+	Book                   struct {
 		ID             string   `json:"id"`
 		Title          string   `json:"title"`
 		Authors        []string `json:"authors"`
@@ -309,6 +312,16 @@ func TestProgressHistoryLimits(t *testing.T) {
 	e.logProgress(bookID, date, 51)
 	checkSummary(true, 51, 2)
 
+	// Give the oldest entry a distinct day. The reading card should exclude it.
+	if _, err := e.db.Exec(`UPDATE user_book_progress_log SET occurred_at = occurred_at - 86400
+		WHERE book_id = ? AND progress_percent = 1`, bookID); err != nil {
+		t.Fatal(err)
+	}
+	e.setStatus(bookID, map[string]any{"status": "reading", "startedAt": "2026-02-28"})
+	if got := e.finishSummary(bookID); got.Progress.CheckpointCount != 1 {
+		t.Fatalf("reading card included older history: %+v", got.Progress)
+	}
+
 	var out struct {
 		Data struct {
 			Logs []struct {
@@ -320,5 +333,31 @@ func TestProgressHistoryLimits(t *testing.T) {
 	logs := out.Data.Logs
 	if len(logs) != 2 || logs[0].Percent != 51 || logs[1].Percent != 50 {
 		t.Fatalf("progress logs = %+v, want newest two entries at 51%% and 50%%", logs)
+	}
+}
+
+func TestUnfinishedCardSummary(t *testing.T) {
+	e := newReadingEnv(t)
+	id := e.bookWithPages("Unfinished", 200)
+	e.setStatus(id, map[string]any{"status": "to_be_read"})
+	if got := e.finishSummary(id); got.TbrRank == nil || got.CurrentProgressPercent != nil {
+		t.Fatalf("unexpected TBR summary: %+v", got)
+	}
+	e.setStatus(id, map[string]any{"status": "reading", "startedAt": "2026-03-02"})
+	e.logProgress(id, "2026-03-01", 20)
+	e.logProgress(id, "2026-03-03", 60)
+	e.logProgress(id, "2026-03-03", 40)
+	got := e.finishSummary(id)
+	days := got.Progress.Days
+	if got.TbrRank != nil || got.CurrentProgressPercent == nil || *got.CurrentProgressPercent != 40 ||
+		len(days) != 3 || days[0].Date != "2026-03-01" || days[1].HasCheckpoint || days[2].Percent != 60 || days[2].PagesRead == nil || *days[2].PagesRead != 80 {
+		t.Fatalf("unexpected reading summary: %+v", got)
+	}
+	e.setStatus(id, map[string]any{"status": "dnf", "dnfAt": "2026-03-06T01:00:00Z"})
+	var out struct{ Data finishSummaryDTO }
+	e.do(http.MethodGet, "/api/books/"+id+"/finish-summary?timeZone=America%2FNew_York", nil, &out)
+	got = out.Data
+	if got.DnfDate == nil || *got.DnfDate != "2026-03-05" || len(got.Progress.Days) != 5 || got.Progress.Days[4].Percent != 60 {
+		t.Fatalf("unexpected DNF summary: %+v", got)
 	}
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fetchBookIds } from '~/utils/fetchBookIds';
 import { confirmDialog } from '~/composables/useConfirmDialog';
 import { useAuth } from '~/composables/useAuth';
 import { useUserSettingsStore } from '~/stores/userSettings';
@@ -64,11 +65,6 @@ const shelfPath = computed(() =>
     ? `/api/shelves/${encodeURIComponent(props.personalShelfId)}`
     : '/api/library/bookshelf',
 );
-type BooksResponse = {
-  success?: boolean;
-  message?: string;
-  data?: { books?: Pick<BookViewBook, 'id'>[]; nextCursor?: string | null };
-};
 type Saved = {
   revision: number;
   token: string;
@@ -385,12 +381,14 @@ function getBookcase(shelfId: string) {
     bookcase.shelves.some((shelf) => shelf.id === shelfId),
   );
 }
-function getItem(bookId: string) {
-  for (const shelf of allShelves.value) {
-    const item = shelf.items.find((entry) =>
-      entry.books.some((book) => book.id === bookId),
-    );
-    if (item) return { shelf, item };
+function findPlacement(bookId: string) {
+  for (const bookcase of arrangement.value?.bookcases ?? []) {
+    for (const shelf of bookcase.shelves) {
+      for (const item of shelf.items) {
+        const book = item.books.find((entry) => entry.id === bookId);
+        if (book) return { bookcase, shelf, item, book };
+      }
+    }
   }
 }
 function stopNotice() {
@@ -427,35 +425,6 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'Please try again.';
 }
 
-async function fetchAll(endpoint: string): Promise<Pick<BookViewBook, 'id'>[]> {
-  const books: Pick<BookViewBook, 'id'>[] = [];
-  let cursor: string | null = null;
-  const seen = new Set<string>();
-  do {
-    const response: BooksResponse = await $fetch<BooksResponse>(endpoint, {
-      method: 'GET',
-      query: {
-        limit: 20000,
-        idsOnly: '1',
-        sort: 'dateAdded',
-        sortDir: 'asc',
-        ...(cursor ? { cursor } : {}),
-      },
-    });
-    if (
-      !response.success ||
-      !response.data ||
-      !Array.isArray(response.data.books)
-    )
-      throw new Error(response.message || 'Could not load your books.');
-    books.push(...response.data.books);
-    cursor = response.data.nextCursor ?? null;
-    if (cursor && seen.has(cursor))
-      throw new Error('Could not finish loading your books.');
-    if (cursor) seen.add(cursor);
-  } while (cursor);
-  return books;
-}
 async function loadMatches() {
   const current = ++generation;
   if (
@@ -468,9 +437,8 @@ async function loadMatches() {
     return;
   }
   try {
-    const books = await fetchAll(props.endpoint);
-    if (current === generation)
-      matches.value = new Set(books.map((book) => book.id));
+    const ids = await fetchBookIds(props.endpoint);
+    if (current === generation) matches.value = new Set(ids);
   } catch (error) {
     if (current === generation)
       notice.value = `Could not apply the current filters: ${errorText(error)}`;
@@ -1092,17 +1060,10 @@ function removeBookcase(shelf: Shelf) {
   arrangement.value.bookcases.splice(index, 1);
   changed();
 }
-function changeSize(
-  bookId: string,
-  field: 'width' | 'height',
-  event: Event,
-  commit = false,
-) {
-  if (props.personalShelfId && !bookFor(bookId).canResize) return;
-  const found = getItem(bookId);
-  if (!found || !(event.target instanceof HTMLInputElement)) return;
-  const book = found.item.books.find((entry) => entry.id === bookId);
-  if (!book) return;
+function changeSize(field: 'width' | 'height', event: Event, commit = false) {
+  const found = selection.value;
+  if (!found?.canResize || !(event.target instanceof HTMLInputElement)) return;
+  const { book } = found;
   const old = book[field];
   book[field] = Number(event.target.value);
   const sorted = [...found.shelf.items].sort((a, b) => a.x - b.x);
@@ -1110,7 +1071,7 @@ function changeSize(
     sorted.some(
       (item, index) =>
         itemHeight(item) > found.shelf.height - SHELF_FLOOR ||
-        item.x + itemWidth(item) > getBookcase(found.shelf.id)!.width - 2 ||
+        item.x + itemWidth(item) > found.bookcase.width - 2 ||
         (index > 0 &&
           sorted[index - 1]!.x + itemWidth(sorted[index - 1]!) > item.x),
     )
@@ -1122,18 +1083,16 @@ function changeSize(
   }
   if (field === 'width') book.manualWidth = true;
   else book.manualHeight = true;
-  adjustments.value = adjustments.value.filter((id) => id !== bookId);
+  adjustments.value = adjustments.value.filter((id) => id !== book.id);
   sliderChanged(commit);
 }
-function shiftBook(bookId: string, delta: number) {
-  const found = getItem(bookId);
+function shiftBook(delta: number) {
+  const found = selection.value;
   if (!found) return;
-  const bookcase = getBookcase(found.shelf.id);
-  if (!bookcase) return;
   const items = shiftStackBook(
     toRaw(found.shelf),
-    bookcase.width,
-    bookId,
+    found.bookcase.width,
+    found.book.id,
     delta,
   );
   if (!items) {
@@ -1668,10 +1627,8 @@ function onCancel() {
 const ghost = computed(() => {
   const state = drag.value;
   if (!state?.moved) return null;
-  const found = getItem(state.bookId);
+  const found = findPlacement(state.bookId);
   if (!found) return null;
-  const chosen = found.item.books.find((book) => book.id === state.bookId);
-  if (!chosen) return null;
   const plan = state.plan;
   const moving =
     plan?.moving ??
@@ -1680,7 +1637,7 @@ const ghost = computed(() => {
       : {
           x: found.item.x,
           horizontal: found.item.horizontal,
-          books: [chosen],
+          books: [found.book],
         });
   const currentScale = plan?.scale ?? state.scale;
   const left = plan
@@ -1703,13 +1660,18 @@ const ghost = computed(() => {
     },
   };
 });
-const selectedBook = computed(() =>
-  selected.value
-    ? getItem(selected.value)?.item.books.find(
-        (book) => book.id === selected.value,
-      )
-    : undefined,
-);
+const selection = computed(() => {
+  const id = selected.value;
+  if (!id) return;
+  const placement = findPlacement(id);
+  if (!placement) return;
+  const detail = bookFor(id);
+  return {
+    ...placement,
+    title: detail.title,
+    canResize: !props.personalShelfId || detail.canResize,
+  };
+});
 const lastOtherBookcaseId = computed(
   () =>
     arrangement.value?.bookcases
@@ -2021,12 +1983,12 @@ const lastOtherBookcaseId = computed(
       <button type="button" @click="removePicture">Remove picture</button>
     </aside>
     <aside
-      v-if="editing && selectedBook && selected"
+      v-if="editing && selection"
       class="shelf-panel"
       aria-label="Book options"
     >
       <div class="panel-heading">
-        <strong>{{ bookFor(selected).title }}</strong
+        <strong>{{ selection.title }}</strong
         ><button
           type="button"
           aria-label="Close book options"
@@ -2035,38 +1997,33 @@ const lastOtherBookcaseId = computed(
           <Icon name="lucide:x" aria-hidden="true" />
         </button>
       </div>
-      <p v-if="personalShelfId && !bookFor(selected).canResize">
+      <p v-if="!selection.canResize">
         Only an editor or admin can change its size.
       </p>
-      <div
-        v-if="
-          getItem(selected)?.item.horizontal &&
-          (getItem(selected)?.item.books.length ?? 0) > 1
-        "
-      >
+      <div v-if="selection.item.horizontal && selection.item.books.length > 1">
         <p>Shift this book in its stack</p>
-        <button type="button" @click="shiftBook(selected!, -5)">Left</button>
-        <button type="button" @click="shiftBook(selected!, 5)">Right</button>
+        <button type="button" @click="shiftBook(-5)">Left</button>
+        <button type="button" @click="shiftBook(5)">Right</button>
       </div>
-      <label v-if="!personalShelfId || bookFor(selected).canResize"
-        >Height · {{ selectedBook.height }}
+      <label v-if="selection.canResize"
+        >Height · {{ selection.book.height }}
         <input
           type="range"
           min="120"
           max="230"
-          :value="selectedBook.height"
-          @input="changeSize(selected!, 'height', $event)"
-          @change="changeSize(selected!, 'height', $event, true)"
+          :value="selection.book.height"
+          @input="changeSize('height', $event)"
+          @change="changeSize('height', $event, true)"
       /></label>
-      <label v-if="!personalShelfId || bookFor(selected).canResize"
-        >Thickness · {{ selectedBook.width }}
+      <label v-if="selection.canResize"
+        >Thickness · {{ selection.book.width }}
         <input
           type="range"
           min="20"
           max="55"
-          :value="selectedBook.width"
-          @input="changeSize(selected!, 'width', $event)"
-          @change="changeSize(selected!, 'width', $event, true)"
+          :value="selection.book.width"
+          @input="changeSize('width', $event)"
+          @change="changeSize('width', $event, true)"
       /></label>
     </aside>
     <Teleport to="body"
