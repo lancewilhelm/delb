@@ -456,19 +456,6 @@ export function useCommandPalette() {
     return fuzzysort.go(query.value, themes, { key: 'name' }).map((r) => r.obj);
   });
 
-  function togglePalette() {
-    const uiStore = useUiStore();
-    uiStore.setCommandPaletteVisible(!uiStore.commandPaletteVisible);
-    if (uiStore.commandPaletteVisible) {
-      nextTick(() => {
-        inputRef.value?.focus();
-        scrollToCurrentThemeIfOpen();
-      });
-    } else {
-      closePalette();
-    }
-  }
-
   function resetPalette() {
     selectedOption.value = undefined;
     navigation.value = [];
@@ -647,21 +634,16 @@ export function useCommandPalette() {
     themePickerOpen,
     goBack,
     highlightedIndex,
-    rowRefs,
     inputRef,
     optionsRef,
-    options,
     filteredOptions,
     filteredThemes,
     hoveredTheme,
-    togglePalette,
     closePalette,
     selectOption,
     selectTheme,
     handleInputKeydown,
     setOptionRef,
-    scrollToHighlighted,
-    scrollToCurrentThemeIfOpen,
     debouncedPreviewTheme,
   };
 }
