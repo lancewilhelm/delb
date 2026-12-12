@@ -439,3 +439,41 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 	}
 	assertCatalog("Orbit Updated", "Star Saga Updated")
 }
+
+func TestAdminRoutesRejectNonAdmins(t *testing.T) {
+	env := newAdminTestEnv(t)
+	env.signUp("Owner", "owner-gate@example.invalid")
+	reader := env.signUp("Reader", "reader-gate@example.invalid")
+
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/settings/admin/health"},
+		{http.MethodPost, "/api/settings/admin/metadata-sync"},
+		{http.MethodPost, "/api/settings/admin/convert-epub"},
+		{http.MethodPost, "/api/settings/admin/calibre"},
+		{http.MethodGet, "/api/settings/admin/logs"},
+		{http.MethodPut, "/api/settings/admin/logs/level"},
+		{http.MethodGet, "/api/settings/admin/logs/download"},
+	} {
+		if status, body := env.doJSON(nil, route.method, route.path, nil); status != http.StatusUnauthorized || body["message"] != "Unauthorized" {
+			t.Fatalf("unauth %s %s = (%d, %v), want 401 Unauthorized", route.method, route.path, status, body)
+		}
+		if status, body := env.doJSON(&reader, route.method, route.path, nil); status != http.StatusForbidden || body["message"] != "Forbidden" {
+			t.Fatalf("reader %s %s = (%d, %v), want 403 Forbidden", route.method, route.path, status, body)
+		}
+	}
+
+	// The cross-site check on the log level route runs before the session check.
+	req, _ := http.NewRequest(http.MethodPut, env.srv.URL+"/api/settings/admin/logs/level", strings.NewReader(`{"level":"debug"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if resp.StatusCode != http.StatusForbidden || body["message"] != "Cross-site requests are not allowed." {
+		t.Fatalf("unauth cross-site PUT logs/level = (%d, %v), want 403 cross-site", resp.StatusCode, body)
+	}
+}
