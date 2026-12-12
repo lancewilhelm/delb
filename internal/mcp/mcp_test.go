@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -548,5 +549,47 @@ func TestMCPConnectionsAndServerParity(t *testing.T) {
 	}
 	if _, err := rwClient.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "list_my_shelves"}); err == nil {
 		t.Fatal("revoked token should be rejected with 401")
+	}
+}
+
+func TestMCPBookListsKeepAuthorOrder(t *testing.T) {
+	env := newMCPEnv(t)
+	owner := env.signUp("Owner", "owner@example.invalid")
+	_, bookRaw := env.reqJSON(&owner, http.MethodPost, "/api/books", map[string]any{
+		"title":   "Ordered Authors",
+		"authors": []string{"Zed Writer", "Amy Writer"},
+	})
+	var bookOut struct {
+		Data struct {
+			Book struct{ ID string } `json:"book"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(bookRaw, &bookOut)
+	_, connRaw := env.reqJSON(&owner, http.MethodPost, "/api/mcp-connections", map[string]any{"name": "Writer", "canWrite": true})
+	var conn struct{ Token string }
+	_ = json.Unmarshal(connRaw, &conn)
+	client := env.connectMCP(conn.Token)
+	callToolJSON(t, client, "set_reading_status", map[string]any{"bookId": bookOut.Data.Book.ID, "status": "to_be_read"})
+
+	search := callToolJSON(t, client, "search_books", map[string]any{"query": "Ordered"})
+	items := search["items"].([]any)
+	if len(items) != 1 || !reflect.DeepEqual(items[0].(map[string]any)["authors"], []any{"Zed Writer", "Amy Writer"}) {
+		t.Fatalf("search_books authors = %v", search)
+	}
+	tbr := callToolJSON(t, client, "list_my_tbr", map[string]any{})
+	items = tbr["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("list_my_tbr = %v", tbr)
+	}
+	var names []any
+	for _, a := range items[0].(map[string]any)["authors"].([]any) {
+		ref := a.(map[string]any)
+		if ref["id"] == "" || len(ref) != 2 {
+			t.Fatalf("list_my_tbr author ref = %v", ref)
+		}
+		names = append(names, ref["name"])
+	}
+	if !reflect.DeepEqual(names, []any{"Zed Writer", "Amy Writer"}) {
+		t.Fatalf("list_my_tbr authors = %v", tbr)
 	}
 }
