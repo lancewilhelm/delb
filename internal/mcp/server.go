@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,16 +27,10 @@ const (
 )
 
 var (
-	isoDateRe        = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})$`)
-	sha256HexRe      = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	identTypeRe      = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
-	noNewlineRe      = regexp.MustCompile(`^[^\r\n]+$`)
-	validStatusesSet = map[string]struct{}{
-		"to_be_read": {},
-		"reading":    {},
-		"finished":   {},
-		"dnf":        {},
-	}
+	isoDateRe           = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})$`)
+	sha256HexRe         = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	identTypeRe         = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	noNewlineRe         = regexp.MustCompile(`^[^\r\n]+$`)
 	allowedMetadataKeys = map[string]struct{}{
 		"title":         {},
 		"description":   {},
@@ -50,6 +45,7 @@ var (
 		"genres":        {},
 		"identifiers":   {},
 	}
+	statusValues = []string{"to_be_read", "reading", "finished", "dnf"}
 )
 
 func boolPtr(v bool) *bool { return &v }
@@ -196,7 +192,6 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 	}, nil)
 
 	idSchema := map[string]any{"type": "string", "minLength": 1, "maxLength": 128}
-	statusValues := []string{"to_be_read", "reading", "finished", "dnf"}
 
 	// 1. get_library_access
 	srv.AddTool(&sdkmcp.Tool{
@@ -244,10 +239,8 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid statuses filter.")
 			}
 			for _, st := range statuses {
-				if st != "none" {
-					if _, valid := validStatusesSet[st]; !valid {
-						return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status value.")
-					}
+				if st != "none" && !slices.Contains(statusValues, st) {
+					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status value.")
 				}
 			}
 			in.Statuses = statuses
@@ -431,10 +424,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			ch.StatusSet = true
 			if strings.TrimSpace(string(raw)) != "null" {
 				var st string
-				if json.Unmarshal(raw, &st) != nil {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status.")
-				}
-				if _, valid := validStatusesSet[st]; !valid {
+				if json.Unmarshal(raw, &st) != nil || !slices.Contains(statusValues, st) {
 					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status.")
 				}
 				ch.Status = &st
