@@ -3,6 +3,7 @@ import { confirmDialog } from '~/composables/useConfirmDialog';
 import { useAuth } from '~/composables/useAuth';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
+import { isConflictError } from '~/utils/responseError';
 import { navigateTo } from '~/utils/navigation';
 import {
   computed,
@@ -572,13 +573,7 @@ async function save() {
       catalogToken.value = response.token;
       if (version === dirtyVersion) dirty.value = false;
     } catch (error: unknown) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'statusCode' in error &&
-        error.statusCode === 409
-      )
-        conflict.value = true;
+      if (isConflictError(error)) conflict.value = true;
       else
         saveError.value =
           'Could not save your bookshelf. Your changes are still here; retry saving.';

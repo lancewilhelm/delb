@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extractFetchErrorMessage,
+  isConflictError,
   readResponseError,
 } from './responseError.ts';
 
@@ -57,4 +58,12 @@ test('readResponseError reads JSON statusMessage or message and falls back clean
     await readResponseError(empty, 'Fallback error'),
     'Fallback error',
   );
+});
+
+test('isConflictError matches only a 409 status code', () => {
+  assert.equal(isConflictError({ statusCode: 409 }), true);
+  assert.equal(isConflictError({ statusCode: 500 }), false);
+  assert.equal(isConflictError({ status: 409 }), false);
+  assert.equal(isConflictError(null), false);
+  assert.equal(isConflictError('409'), false);
 });

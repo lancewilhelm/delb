@@ -19,6 +19,16 @@ export async function readResponseError(
   }
 }
 
+/** Whether a $fetch failure is an HTTP 409 conflict. */
+export function isConflictError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'statusCode' in error &&
+    error.statusCode === 409
+  );
+}
+
 /** Extract the server-provided error message from an ofetch/FetchError or Error. */
 export function extractFetchErrorMessage(error: unknown): string | null {
   if (typeof error !== 'object' || error === null) return null;

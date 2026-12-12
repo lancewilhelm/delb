@@ -7,6 +7,7 @@ import {
 } from '~/utils/spineCrop';
 import SpineSeriesReferenceList from '~/components/Books/SpineSeriesReferenceList.vue';
 import { $fetch } from '~/utils/apiFetch';
+import { isConflictError } from '~/utils/responseError';
 import {
   getSpineGenerationErrorMessage,
   requestSpineGeneration,
@@ -361,12 +362,7 @@ async function save() {
     baseline.value = { ...edits.value };
     reset();
   } catch (cause: unknown) {
-    const conflict =
-      typeof cause === 'object' &&
-      cause !== null &&
-      'statusCode' in cause &&
-      cause.statusCode === 409;
-    error.value = conflict
+    error.value = isConflictError(cause)
       ? 'This spine changed elsewhere. Reload the editor before saving your changes.'
       : 'The spine could not be saved. Your pending changes are still here.';
     throw new Error(error.value);

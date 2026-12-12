@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
+import { isConflictError } from '~/utils/responseError';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 import {
@@ -58,12 +59,7 @@ async function savePrompt() {
     defaultPrompt.value = result.defaultPrompt;
     promptNotice.value = 'Prompt saved for future generations.';
   } catch (error: unknown) {
-    if (
-      error &&
-      typeof error === 'object' &&
-      'statusCode' in error &&
-      error.statusCode === 409
-    ) {
+    if (isConflictError(error)) {
       promptConflict.value = true;
       promptError.value =
         'Another administrator changed the prompt. Copy your edits, then reload the current prompt.';
