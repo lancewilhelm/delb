@@ -552,57 +552,28 @@ export function useCommandPalette() {
       else closePalette();
       return;
     }
-    if (themePickerOpen.value) {
-      // This branch is for Theme selection
-      const themes = filteredThemes.value;
-      if (themes.length === 0) return;
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        highlightedIndex.value = (highlightedIndex.value + 1) % themes.length;
-        debouncedPreviewTheme(themes[highlightedIndex.value]?.name);
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        highlightedIndex.value =
-          (highlightedIndex.value - 1 + themes.length) % themes.length;
-        debouncedPreviewTheme(themes[highlightedIndex.value]?.name);
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        if (
-          highlightedIndex.value >= 0 &&
-          highlightedIndex.value < themes.length
-        ) {
-          selectTheme(themes[highlightedIndex.value]); // type: Theme
-        }
-      } else if (event.key === 'Delete') {
-        if (selectedOption.value?.themePicker === 'favorites') {
-          userSettingsStore.updateSettings({
-            favoriteThemes:
-              userSettingsStore.activeSettings.favoriteThemes.filter(
-                (t: string) => t !== themes[highlightedIndex.value]?.name,
-              ),
-          });
-        }
-      }
-    } else {
-      // This branch is for Option selection
-      const opts = filteredOptions.value;
-      if (opts.length === 0) return;
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        highlightedIndex.value = (highlightedIndex.value + 1) % opts.length;
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        highlightedIndex.value =
-          (highlightedIndex.value - 1 + opts.length) % opts.length;
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        if (
-          highlightedIndex.value >= 0 &&
-          highlightedIndex.value < opts.length
-        ) {
-          selectOption(opts[highlightedIndex.value]?.option);
-        }
-      }
+    const themes = themePickerOpen.value ? filteredThemes.value : null;
+    const count = themes ? themes.length : filteredOptions.value.length;
+    if (count === 0) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : count - 1;
+      highlightedIndex.value = (highlightedIndex.value + step) % count;
+      if (themes) debouncedPreviewTheme(themes[highlightedIndex.value]?.name);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (themes) selectTheme(themes[highlightedIndex.value]);
+      else selectOption(filteredOptions.value[highlightedIndex.value]?.option);
+    } else if (
+      event.key === 'Delete' &&
+      themes &&
+      selectedOption.value?.themePicker === 'favorites'
+    ) {
+      userSettingsStore.updateSettings({
+        favoriteThemes: userSettingsStore.activeSettings.favoriteThemes.filter(
+          (t: string) => t !== themes[highlightedIndex.value]?.name,
+        ),
+      });
     }
   }
 
