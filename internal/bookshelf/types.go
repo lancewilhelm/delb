@@ -798,15 +798,12 @@ func ReconcileBookshelf(value *Bookshelf, catalog []ShelfCatalogBook) (bookshelf
 
 // ParsePlacement mirrors server/utils/shelves/model.ts parsePlacement.
 func ParsePlacement(raw []byte) *BookPlacementAnchor {
-	if len(raw) == 0 {
-		return nil
-	}
 	var root any
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return nil
 	}
 	m, ok := root.(map[string]any)
-	if !ok || m == nil {
+	if !ok {
 		return nil
 	}
 	caseID, ok := m["caseId"].(string)
@@ -841,27 +838,17 @@ func ParsePlacement(raw []byte) *BookPlacementAnchor {
 		Horizontal: horiz,
 		Order:      order,
 	}
-	if bxRaw, exists := m["bookX"]; exists {
-		if bx, ok := parseIntRange(bxRaw, -9007199254740991, 9007199254740991); ok {
-			out.BookX = &bx
-		}
+	if bx, ok := parseIntRange(m["bookX"], -9007199254740991, 9007199254740991); ok {
+		out.BookX = &bx
 	}
-	if wRaw, exists := m["width"]; exists {
-		if f, ok := wRaw.(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) {
-			w := int(f)
-			out.Width = &w
-		}
+	if f, ok := m["width"].(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) {
+		out.Width = intPtr(int(f))
 	}
-	if hRaw, exists := m["height"]; exists {
-		if f, ok := hRaw.(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) {
-			h := int(f)
-			out.Height = &h
-		}
+	if f, ok := m["height"].(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) {
+		out.Height = intPtr(int(f))
 	}
-	if dRaw, exists := m["dormant"]; exists {
-		if d, ok := dRaw.(bool); ok {
-			out.Dormant = &d
-		}
+	if d, ok := m["dormant"].(bool); ok {
+		out.Dormant = &d
 	}
 	return out
 }
