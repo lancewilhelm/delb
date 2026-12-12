@@ -319,9 +319,7 @@ func normalizeLegacyDocument(doc *html.Node, title, lang string) {
 	}
 
 	// Normalize <meta charset="..."> and <meta http-equiv="Content-Type">.
-	for _, meta := range collectElements(doc, func(n *html.Node) bool {
-		return n.Namespace == "" && n.Data == "meta"
-	}) {
+	for _, meta := range elementsByTag(doc, "meta") {
 		if _, ok := getAttr(meta, "charset"); ok {
 			setAttr(meta, "charset", "utf-8")
 		}
@@ -331,9 +329,7 @@ func normalizeLegacyDocument(doc *html.Node, title, lang string) {
 	}
 
 	// Replace <tt> with <span style="font-family: monospace">.
-	for _, tt := range collectElements(doc, func(n *html.Node) bool {
-		return n.Namespace == "" && n.Data == "tt"
-	}) {
+	for _, tt := range elementsByTag(doc, "tt") {
 		span := &html.Node{
 			Type: html.ElementNode,
 			Data: "span",
@@ -345,9 +341,7 @@ func normalizeLegacyDocument(doc *html.Node, title, lang string) {
 	}
 
 	// Replace <font color face size> with <span style="...">.
-	for _, font := range collectElements(doc, func(n *html.Node) bool {
-		return n.Namespace == "" && n.Data == "font"
-	}) {
+	for _, font := range elementsByTag(doc, "font") {
 		span := &html.Node{
 			Type: html.ElementNode,
 			Data: "span",
@@ -775,6 +769,17 @@ func subtreeUsesAttrNSOutsideSVG(root *html.Node, ns string) bool {
 	}
 	walk(root)
 	return found
+}
+
+func elementsByTag(root *html.Node, tag string) []*html.Node {
+	return collectElements(root, func(n *html.Node) bool { return n.Namespace == "" && n.Data == tag })
+}
+
+func elementsWithAttr(root *html.Node, key string) []*html.Node {
+	return collectElements(root, func(n *html.Node) bool {
+		_, ok := getAttr(n, key)
+		return ok
+	})
 }
 
 func collectElements(root *html.Node, pred func(*html.Node) bool) []*html.Node {

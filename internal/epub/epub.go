@@ -45,7 +45,6 @@ type Metadata struct {
 
 // CoverInspection mirrors packages/epub/src/types.ts CoverInspection.
 type CoverInspection struct {
-	EpubVersion   int
 	ImagePath     string
 	ImageID       string
 	MediaType     string
@@ -63,11 +62,10 @@ type CoverMutationOptions struct {
 
 // CoverMutationResult mirrors packages/epub/src/types.ts CoverMutationResult.
 type CoverMutationResult struct {
-	Data             []byte
-	Action           string
-	Cover            *CoverInspection
-	Warnings         []string
-	MimetypeRepaired bool
+	Data     []byte
+	Action   string
+	Cover    *CoverInspection
+	Warnings []string
 }
 
 type manifestItem struct {
@@ -138,24 +136,14 @@ func parseUploadMetadata(metaElem *etree.Element, fallbackTitle string) Metadata
 	var out Metadata
 	if metaElem != nil {
 		out.Title = firstTextByLocalName(metaElem, "title")
-		out.Author = firstCreator(metaElem)
+		if out.Author = firstTextByLocalName(metaElem, "creator"); out.Author == "" {
+			out.Author = firstTextByLocalName(metaElem, "author")
+		}
 		out.Description = firstTextByLocalName(metaElem, "description")
 		out.Language = firstTextByLocalName(metaElem, "language")
 		out.Publisher = firstTextByLocalName(metaElem, "publisher")
 		out.Subject = firstTextByLocalName(metaElem, "subject")
-		seenSubj := make(map[string]struct{})
-		for _, el := range findAllByLocalName(metaElem, "subject") {
-			val := strings.TrimSpace(el.Text())
-			if val == "" {
-				continue
-			}
-			key := strings.ToLower(val)
-			if _, ok := seenSubj[key]; ok {
-				continue
-			}
-			seenSubj[key] = struct{}{}
-			out.Subjects = append(out.Subjects, val)
-		}
+		out.Subjects = normalizeSubjectsList(textsByLocalName(metaElem, "subject"))
 		out.Published = firstTextByLocalName(metaElem, "date")
 
 		for _, el := range findAllByLocalName(metaElem, "identifier") {
@@ -197,34 +185,37 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		byID[it.id] = it
 	}
 
+	coverFrom := func(it manifestItem) *CoverImage {
+		if data := files[it.path]; isImageItem(&it) && len(data) > 0 {
+			return &CoverImage{Data: data, MediaType: it.mediaType}
+		}
+		return nil
+	}
+
 	// 1. EPUB 3 cover-image property
 	for _, it := range items {
-		if hasProp(it.properties, "cover-image") && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
-			if data, exists := files[it.path]; exists && len(data) > 0 {
-				return &CoverImage{Data: data, MediaType: it.mediaType}
+		if hasProp(it.properties, "cover-image") {
+			if cover := coverFrom(it); cover != nil {
+				return cover
 			}
 		}
 	}
 	// 2. EPUB 2 <meta name="cover" content="..."/>
-	if metaElem != nil {
-		for _, m := range findAllByLocalName(metaElem, "meta") {
-			if m.SelectAttrValue("name", "") != "cover" {
-				continue
-			}
-			ref := strings.TrimSpace(m.SelectAttrValue("content", ""))
-			if ref == "" {
-				continue
-			}
-			if it, found := byID[ref]; found && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
-				if data, exists := files[it.path]; exists && len(data) > 0 {
-					return &CoverImage{Data: data, MediaType: it.mediaType}
-				}
-			}
-			for _, it := range items {
-				if it.href == ref && strings.HasPrefix(strings.ToLower(it.mediaType), "image/") {
-					if data, exists := files[it.path]; exists && len(data) > 0 {
-						return &CoverImage{Data: data, MediaType: it.mediaType}
-					}
+	for _, m := range findAllByLocalName(metaElem, "meta") {
+		if m.SelectAttrValue("name", "") != "cover" {
+			continue
+		}
+		ref := strings.TrimSpace(m.SelectAttrValue("content", ""))
+		if ref == "" {
+			continue
+		}
+		if cover := coverFrom(byID[ref]); cover != nil {
+			return cover
+		}
+		for _, it := range items {
+			if it.href == ref {
+				if cover := coverFrom(it); cover != nil {
+					return cover
 				}
 			}
 		}
@@ -240,32 +231,25 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		if !strings.HasPrefix(mt, "image/") {
 			continue
 		}
-		score := 0
 		idL := strings.ToLower(it.id)
 		hrefL := strings.ToLower(it.href)
-		if strings.Contains(idL, "cover") {
-			score += 5
-		}
-		if strings.Contains(hrefL, "cover") {
-			score += 5
-		}
-		if strings.Contains(hrefL, "front") {
-			score += 2
-		}
-		if strings.Contains(hrefL, "thumbnail") {
-			score -= 2
-		}
-		if strings.Contains(mt, "jpeg") || strings.Contains(mt, "jpg") {
-			score += 2
-		}
-		if strings.Contains(mt, "png") {
-			score += 1
-		}
-		if strings.Contains(mt, "svg") {
-			score -= 3
-		}
-		if strings.Contains(mt, "gif") {
-			score -= 2
+		score := 0
+		for _, hint := range []struct {
+			matches bool
+			points  int
+		}{
+			{strings.Contains(idL, "cover"), 5},
+			{strings.Contains(hrefL, "cover"), 5},
+			{strings.Contains(hrefL, "front"), 2},
+			{strings.Contains(hrefL, "thumbnail"), -2},
+			{strings.Contains(mt, "jpeg") || strings.Contains(mt, "jpg"), 2},
+			{strings.Contains(mt, "png"), 1},
+			{strings.Contains(mt, "svg"), -3},
+			{strings.Contains(mt, "gif"), -2},
+		} {
+			if hint.matches {
+				score += hint.points
+			}
 		}
 		if score > 0 {
 			cands = append(cands, scored{item: it, score: score})
@@ -275,8 +259,8 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		return cands[i].score > cands[j].score
 	})
 	for _, c := range cands {
-		if data, exists := files[c.item.path]; exists && len(data) > 0 {
-			return &CoverImage{Data: data, MediaType: c.item.mediaType}
+		if cover := coverFrom(c.item); cover != nil {
+			return cover
 		}
 	}
 	return nil
@@ -402,11 +386,10 @@ func SetCover(input []byte, coverData []byte, mediaType string, opts CoverMutati
 		}
 	}
 	return &CoverMutationResult{
-		Data:             outData,
-		Action:           action,
-		Cover:            verified,
-		Warnings:         warnings,
-		MimetypeRepaired: doc.mimetypeRepaired,
+		Data:     outData,
+		Action:   action,
+		Cover:    verified,
+		Warnings: warnings,
 	}, nil
 }
 
@@ -720,7 +703,6 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 			return nil
 		}
 		return &CoverInspection{
-			EpubVersion:   doc.version,
 			ImagePath:     it.path,
 			ImageID:       it.id,
 			MediaType:     it.mediaType,
@@ -729,12 +711,21 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 			ImageData:     data,
 		}
 	}
+	coverAtPath := func(path, source, titlePage string) *CoverInspection {
+		for _, it := range items {
+			if it.path == path {
+				if res := makeCover(&it, source, titlePage); res != nil {
+					return res
+				}
+			}
+		}
+		return nil
+	}
 
 	if doc.version == 3 {
 		for _, it := range items {
 			if hasProp(it.properties, "cover-image") {
-				cp := it
-				if res := makeCover(&cp, "epub3-property", findTitlePage(doc, items)); res != nil {
+				if res := makeCover(&it, "epub3-property", findTitlePage(doc, items)); res != nil {
 					return res
 				}
 			}
@@ -753,22 +744,12 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 	}
 
 	for targetPath := range doc.coverGuidePaths {
-		for _, it := range items {
-			if it.path == targetPath {
-				cp := it
-				if res := makeCover(&cp, "guide", ""); res != nil {
-					return res
-				}
-			}
+		if res := coverAtPath(targetPath, "guide", ""); res != nil {
+			return res
 		}
 		if imgPath := simpleCoverImagePath(doc, targetPath); imgPath != "" {
-			for _, it := range items {
-				if it.path == imgPath {
-					cp := it
-					if res := makeCover(&cp, "guide", targetPath); res != nil {
-						return res
-					}
-				}
+			if res := coverAtPath(imgPath, "guide", targetPath); res != nil {
+				return res
 			}
 		}
 	}
@@ -784,14 +765,7 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 			titlePage = first.path
 		}
 		if imgPath != "" {
-			for _, it := range items {
-				if it.path == imgPath {
-					cp := it
-					if res := makeCover(&cp, "first-spine", titlePage); res != nil {
-						return res
-					}
-				}
-			}
+			return coverAtPath(imgPath, "first-spine", titlePage)
 		}
 	}
 	return nil
@@ -1099,18 +1073,12 @@ func firstTextByLocalName(parent *etree.Element, localName string) string {
 	return ""
 }
 
-func firstCreator(metaElem *etree.Element) string {
-	for _, el := range findAllByLocalName(metaElem, "creator") {
-		if t := strings.TrimSpace(el.Text()); t != "" {
-			return t
-		}
+func textsByLocalName(parent *etree.Element, localName string) []string {
+	var out []string
+	for _, el := range findAllByLocalName(parent, localName) {
+		out = append(out, el.Text())
 	}
-	for _, el := range findAllByLocalName(metaElem, "author") {
-		if t := strings.TrimSpace(el.Text()); t != "" {
-			return t
-		}
-	}
-	return ""
+	return out
 }
 
 func attrByLocalName(el *etree.Element, localName string) string {

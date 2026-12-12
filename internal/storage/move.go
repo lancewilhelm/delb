@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,7 +37,7 @@ type moveJournal struct {
 
 // DBMoveDecision returns an OperationDecision backed by storage_operations for move ops.
 func DBMoveDecision(db *sql.DB) OperationDecision {
-	return operationDecisionByKind(db, "move")
+	return operationDecision(db, "kind = ?", "move")
 }
 
 func validateMoveJournal(root string, j moveJournal) error {
@@ -313,32 +312,14 @@ func RecoverStoredMoves(
 	withLock func(bookID string, work func() error) error,
 ) ([]MoveRecoveryWarning, error) {
 	var warnings []MoveRecoveryWarning
-	err := walkStoredJournals(root, ".delb-move-", func(absRoot, dir string, raw []byte) error {
-		var journal moveJournal
-		if err := json.Unmarshal(raw, &journal); err != nil {
-			return err
-		}
-		if err := validateMoveJournal(absRoot, journal); err != nil {
-			return err
-		}
-		if filepath.Base(dir) != ".delb-move-"+journal.ID {
-			return errors.New("Invalid move journal identity")
-		}
-		return withLock(journal.BookID, func() error {
-			ok, err := pathExists(dir)
-			if err != nil || !ok {
-				return err
-			}
+	err := recoverStoredJournals(root, ".delb-move-", "move", validateMoveJournal, withLock,
+		func(absRoot, dir string, journal moveJournal) error {
 			w, err := finishMoveJournal(ctx, absRoot, dir, journal, decision)
-			if err != nil {
-				return err
-			}
 			if w != nil {
 				warnings = append(warnings, *w)
 			}
-			return nil
+			return err
 		})
-	})
 	if err != nil {
 		return nil, err
 	}
@@ -347,12 +328,8 @@ func RecoverStoredMoves(
 
 // MoveBookStorageResult reports the outcome of MoveBookStorageToCanonical.
 type MoveBookStorageResult struct {
-	Moved            bool
-	Reason           string
-	FromDir          string
-	ToDir            string
-	UpdatedFileCount int
-	MovedCover       bool
+	Moved  bool
+	Reason string
 }
 
 // MoveBookStorageToCanonical mirrors server/utils/books/storage/move/move-book-storage.ts.
@@ -443,12 +420,7 @@ func MoveBookStorageToCanonical(
 
 	if NormalizePosix(currentDirPosix) == NormalizePosix(targetDirPosix) {
 		cleanupEmptyLibraryDirs(absRoot)
-		return MoveBookStorageResult{
-			Moved:   false,
-			Reason:  "already-canonical",
-			FromDir: currentDirPosix,
-			ToDir:   targetDirPosix,
-		}, nil
+		return MoveBookStorageResult{Moved: false, Reason: "already-canonical"}, nil
 	}
 
 	targetDirAbs, err := ResolveUnderLibrary(absRoot, targetDirPosix)
@@ -670,14 +642,7 @@ func MoveBookStorageToCanonical(
 	_ = os.Remove(currentDirAbs)
 	cleanupEmptyParents(filepath.Dir(currentDirAbs), absRoot)
 
-	return MoveBookStorageResult{
-		Moved:            true,
-		Reason:           "moved",
-		FromDir:          currentDirPosix,
-		ToDir:            targetDirPosix,
-		UpdatedFileCount: len(updates),
-		MovedCover:       newCoverPath != "",
-	}, nil
+	return MoveBookStorageResult{Moved: true, Reason: "moved"}, nil
 }
 
 func dirnamePosix(posixPath string) string {

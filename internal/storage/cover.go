@@ -61,27 +61,7 @@ func (e *CoverUpdateStorageError) Unwrap() error {
 
 // DBCoverDecision returns an OperationDecision backed by storage_operations for cover ops.
 func DBCoverDecision(db *sql.DB, bookID string) OperationDecision {
-	return OperationDecision{
-		IsCommitted: func(ctx context.Context, id string) (bool, error) {
-			var existing string
-			err := db.QueryRowContext(ctx, `
-				SELECT id FROM storage_operations WHERE id = ? AND book_id = ? AND kind = 'cover' LIMIT 1
-			`, id, bookID).Scan(&existing)
-			if errors.Is(err, sql.ErrNoRows) {
-				return false, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			return true, nil
-		},
-		Remove: func(ctx context.Context, id string) error {
-			_, err := db.ExecContext(ctx, `
-				DELETE FROM storage_operations WHERE id = ? AND book_id = ? AND kind = 'cover'
-			`, id, bookID)
-			return err
-		},
-	}
+	return operationDecision(db, "book_id = ? AND kind = 'cover'", bookID)
 }
 
 func validateCoverJournal(j coverUpdateJournal, allowedRoot, operationDir string) error {
@@ -478,35 +458,23 @@ func RecoverBookCovers(ctx context.Context, db *sql.DB, libraryRoot string) erro
 		owners[dir][bookID] = struct{}{}
 	}
 
-	bRows, err := db.QueryContext(ctx, `SELECT id, cover_image_path FROM books WHERE cover_image_path IS NOT NULL`)
+	rows, err := db.QueryContext(ctx, `
+		SELECT id, cover_image_path FROM books WHERE cover_image_path IS NOT NULL
+		UNION ALL
+		SELECT book_id, relative_path FROM book_files
+	`)
 	if err != nil {
 		return err
 	}
-	for bRows.Next() {
-		var id, cover string
-		if err := bRows.Scan(&id, &cover); err != nil {
-			_ = bRows.Close()
+	for rows.Next() {
+		var id, stored string
+		if err := rows.Scan(&id, &stored); err != nil {
+			_ = rows.Close()
 			return err
 		}
-		addOwner(id, cover)
+		addOwner(id, stored)
 	}
-	if err := bRows.Close(); err != nil {
-		return err
-	}
-
-	fRows, err := db.QueryContext(ctx, `SELECT book_id, relative_path FROM book_files`)
-	if err != nil {
-		return err
-	}
-	for fRows.Next() {
-		var id, rel string
-		if err := fRows.Scan(&id, &rel); err != nil {
-			_ = fRows.Close()
-			return err
-		}
-		addOwner(id, rel)
-	}
-	if err := fRows.Close(); err != nil {
+	if err := rows.Close(); err != nil {
 		return err
 	}
 

@@ -3,8 +3,6 @@ package pdf
 import (
 	"bytes"
 	"fmt"
-	"math"
-	"strconv"
 	"strings"
 
 	"github.com/beevik/etree"
@@ -147,19 +145,12 @@ func (x xmpPacket) series() (string, *float64) {
 		if name := child(resource, nsRDF, "value"); name != nil {
 			var index *float64
 			if pos := child(resource, nsCalibreSI, "series_index"); pos != nil {
-				index = seriesIndex(pos.Text())
+				index = epub.ParseSeriesIndex(pos.Text())
 			}
 			return strings.TrimSpace(name.Text()), index
 		}
 	}
-	return x.text(nsCalibre, "series"), seriesIndex(x.text(nsCalibre, "series_index"))
-}
-
-func seriesIndex(raw string) *float64 {
-	if n, err := strconv.ParseFloat(strings.TrimSpace(raw), 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) {
-		return &n
-	}
-	return nil
+	return x.text(nsCalibre, "series"), epub.ParseSeriesIndex(x.text(nsCalibre, "series_index"))
 }
 
 func isbnValue(identifier string) string {
@@ -269,8 +260,8 @@ func (x xmpPacket) update(c epub.CatalogMetadata, title string) ([]byte, error) 
 		series := d.CreateElement("calibre:series")
 		series.CreateAttr("rdf:parseType", "Resource")
 		series.CreateElement("rdf:value").SetText(name)
-		if idx := c.SeriesIndex; idx != nil && !math.IsInf(*idx, 0) && !math.IsNaN(*idx) {
-			series.CreateElement("calibreSI:series_index").SetText(strconv.FormatFloat(*idx, 'f', -1, 64))
+		if idx := epub.FormatSeriesIndex(c.SeriesIndex); idx != "" {
+			series.CreateElement("calibreSI:series_index").SetText(idx)
 		}
 	}
 	return x.doc.WriteToBytes()

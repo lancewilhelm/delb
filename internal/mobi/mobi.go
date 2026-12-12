@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lancewilhelm/delb/internal/epub"
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -23,12 +24,10 @@ const (
 type PalmDOCHeader struct {
 	Compression    uint16
 	NumTextRecords uint16
-	RecordSize     uint16
 	Encryption     uint16
 }
 
 type MobiHeader struct {
-	Magic          string
 	Length         uint32
 	Type           uint32
 	Encoding       uint32
@@ -51,10 +50,8 @@ type MobiHeader struct {
 type KF8Header struct {
 	ResourceStart uint32
 	FDST          uint32
-	NumFDST       uint32
 	Frag          uint32
 	Skel          uint32
-	Guide         uint32
 }
 
 type EXTHData struct {
@@ -64,19 +61,9 @@ type EXTHData struct {
 	ISBN                     string
 	Subjects                 []string
 	Date                     string
-	Contributors             []string
-	Rights                   string
-	SubjectCodes             []string
-	Sources                  []string
 	ASIN                     string
 	Boundary                 uint32
 	FixedLayout              string
-	NumResources             uint32
-	OriginalResolution       string
-	ZeroGutter               string
-	ZeroMargin               string
-	CoverURI                 string
-	RegionMagnification      string
 	CoverOffset              uint32
 	ThumbnailOffset          uint32
 	Title                    string
@@ -91,31 +78,11 @@ type Headers struct {
 	EXTH    *EXTHData
 }
 
+// Metadata adds the full author list and the ASIN to the upload metadata.
 type Metadata struct {
-	Title        string
-	Author       string
-	Authors      []string
-	Description  string
-	Language     string
-	Identifier   string
-	Publisher    string
-	Published    string
-	Subject      string
-	Subjects     []string
-	ISBN         string
-	ASIN         string
-	Rights       string
-	Contributors []string
-}
-
-type CoverImage struct {
-	Data      []byte
-	MediaType string
-}
-
-type UploadContents struct {
-	Metadata Metadata
-	Cover    *CoverImage
+	epub.Metadata
+	Authors []string
+	ASIN    string
 }
 
 type Container struct {
@@ -288,10 +255,10 @@ func Validate(input []byte) error {
 	return err
 }
 
-func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadContents, error) {
+func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (epub.UploadContents, error) {
 	c, err := Open(input)
 	if err != nil {
-		return UploadContents{}, err
+		return epub.UploadContents{}, err
 	}
 
 	fallbackTitle = strings.TrimSpace(fallbackTitle)
@@ -307,11 +274,11 @@ func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadCo
 		meta.Author = "Unknown Author"
 	}
 
-	out := UploadContents{Metadata: meta}
+	out := epub.UploadContents{Metadata: meta.Metadata}
 	if includeCover {
 		cover, err := c.Cover()
 		if err != nil {
-			return UploadContents{}, err
+			return epub.UploadContents{}, err
 		}
 		out.Cover = cover
 	}
@@ -368,7 +335,6 @@ func (c *Container) Metadata() Metadata {
 		out.Published = cleanText(exth.Date)
 		out.ISBN = cleanText(exth.ISBN)
 		out.ASIN = cleanText(exth.ASIN)
-		out.Rights = cleanText(exth.Rights)
 
 		for _, creator := range exth.Creators {
 			if cleaned := cleanText(creator); cleaned != "" {
@@ -377,12 +343,6 @@ func (c *Container) Metadata() Metadata {
 		}
 		if len(out.Authors) > 0 {
 			out.Author = out.Authors[0]
-		}
-
-		for _, contrib := range exth.Contributors {
-			if cleaned := cleanText(contrib); cleaned != "" {
-				out.Contributors = append(out.Contributors, cleaned)
-			}
 		}
 
 		seenSubj := make(map[string]struct{})
@@ -422,7 +382,7 @@ func (c *Container) Metadata() Metadata {
 	return out
 }
 
-func (c *Container) Cover() (*CoverImage, error) {
+func (c *Container) Cover() (*epub.CoverImage, error) {
 	if c.ResourceStart == noOffset {
 		return nil, nil
 	}
@@ -457,7 +417,7 @@ func (c *Container) Cover() (*CoverImage, error) {
 		if mediaType := sniffCoverMediaType(raw); mediaType != "" {
 			cp := make([]byte, len(raw))
 			copy(cp, raw)
-			return &CoverImage{
+			return &epub.CoverImage{
 				Data:      cp,
 				MediaType: mediaType,
 			}, nil
@@ -471,7 +431,6 @@ func parsePalmDOCHeader(buf []byte) PalmDOCHeader {
 	return PalmDOCHeader{
 		Compression:    binary.BigEndian.Uint16(buf[0:2]),
 		NumTextRecords: binary.BigEndian.Uint16(buf[8:10]),
-		RecordSize:     binary.BigEndian.Uint16(buf[10:12]),
 		Encryption:     binary.BigEndian.Uint16(buf[12:14]),
 	}
 }
@@ -499,7 +458,6 @@ func parseHeaders(buf []byte) (Headers, error) {
 	headerEnd := int(headerEnd64)
 
 	mobi := MobiHeader{
-		Magic:         magic,
 		Length:        mobiLen,
 		ResourceStart: noOffset,
 		HuffCDIC:      noOffset,
@@ -565,20 +523,15 @@ func parseHeaders(buf []byte) (Headers, error) {
 			FDST:          noOffset,
 			Frag:          noOffset,
 			Skel:          noOffset,
-			Guide:         noOffset,
 		}
 		if headerEnd >= 200 {
 			kf8.FDST = binary.BigEndian.Uint32(buf[192:196])
-			kf8.NumFDST = binary.BigEndian.Uint32(buf[196:200])
 		}
 		if headerEnd >= 252 {
 			kf8.Frag = binary.BigEndian.Uint32(buf[248:252])
 		}
 		if headerEnd >= 256 {
 			kf8.Skel = binary.BigEndian.Uint32(buf[252:256])
-		}
-		if headerEnd >= 264 {
-			kf8.Guide = binary.BigEndian.Uint32(buf[260:264])
 		}
 	}
 
@@ -649,14 +602,6 @@ func parseEXTH(buf []byte, encoding uint32) (*EXTHData, error) {
 			out.Subjects = append(out.Subjects, decodeText(data, encoding))
 		case exthPublished:
 			out.Date = decodeText(data, encoding)
-		case 108:
-			out.Contributors = append(out.Contributors, decodeText(data, encoding))
-		case 109:
-			out.Rights = decodeText(data, encoding)
-		case 110:
-			out.SubjectCodes = append(out.SubjectCodes, decodeText(data, encoding))
-		case 112:
-			out.Sources = append(out.Sources, decodeText(data, encoding))
 		case 113:
 			out.ASIN = decodeText(data, encoding)
 		case exthBoundary:
@@ -665,20 +610,6 @@ func parseEXTH(buf []byte, encoding uint32) (*EXTHData, error) {
 			}
 		case 122:
 			out.FixedLayout = decodeText(data, encoding)
-		case 125:
-			if v, ok := decodeUint(data); ok {
-				out.NumResources = v
-			}
-		case 126:
-			out.OriginalResolution = decodeText(data, encoding)
-		case 127:
-			out.ZeroGutter = decodeText(data, encoding)
-		case 128:
-			out.ZeroMargin = decodeText(data, encoding)
-		case 129:
-			out.CoverURI = decodeText(data, encoding)
-		case 132:
-			out.RegionMagnification = decodeText(data, encoding)
 		case 201:
 			if v, ok := decodeUint(data); ok {
 				out.CoverOffset = v
