@@ -20,12 +20,6 @@ const props = withDefaults(
     book: BookViewBook;
     fields?: BookFieldPreference[];
     measureMetadata?: boolean;
-    /** Show the author line (if present in `book`). Default: true */
-    showAuthor?: boolean;
-    /** Show the series line (if present in `book`). Default: true */
-    showSeries?: boolean;
-    /** Additional classes for the outer wrapper */
-    class?: string;
     /** Lock the aspect ratio to 3:2 */
     lockAspectRatio?: boolean;
 
@@ -41,9 +35,6 @@ const props = withDefaults(
   {
     fields: () => defaultBookFields(),
     measureMetadata: false,
-    showAuthor: true,
-    showSeries: true,
-    class: '',
     lockAspectRatio: false,
     selectable: false,
     selected: false,
@@ -86,7 +77,7 @@ const visibleFields = computed(() =>
 
 <template>
   <div
-    :class="['w-full', props.class]"
+    class="w-full"
     @pointerenter="onPrefetchIntent"
     @pointerleave="onCancelPrefetchIntent"
     @focusin="onPrefetchIntent"

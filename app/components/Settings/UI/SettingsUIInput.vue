@@ -3,13 +3,7 @@ import { ref, watchEffect } from 'vue';
 /** The value */
 const model = defineModel<number | string | null>();
 
-/**
- * Props for SettingsUISlider
- */
 const props = defineProps<{
-  /** Min value for range */
-  displayValue?: boolean;
-  valueInput?: boolean;
   suffix?: string;
   title?: string;
   description?: string;

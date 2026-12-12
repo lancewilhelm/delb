@@ -2,18 +2,13 @@
 import { useHead } from '~/composables/useHead';
 import { useBrowseEntityBooks } from '~/composables/useBrowseEntityBooks';
 import { $fetch } from '~/utils/apiFetch';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 import { navigateTo } from '~/utils/navigation';
 import { ref } from 'vue';
 import BrowseEntityDetailFrame from '~/components/BrowseEntityDetailFrame.vue';
 import BrowseEntityActions from '~/components/BrowseEntityActions.vue';
 type TaxonomyKind = 'tag' | 'genre';
 type Entity = { id: string; name: string };
-
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
 
 const { kind } = defineProps<{ kind: TaxonomyKind }>();
 const kindLabel = kind === 'tag' ? 'Tag' : 'Genre';
@@ -40,16 +35,10 @@ async function refreshHeaderName() {
   loadedEntity.value = null;
   if (!requestedId) return;
 
-  if (generation !== headerGeneration) return;
   try {
-    const query: Record<string, string | number> = { limit: 1 };
-
     const res = await $fetch<{
       data?: Partial<Record<TaxonomyKind, Entity | null>>;
-    }>(requestedEndpoint, {
-      method: 'GET',
-      query,
-    });
+    }>(requestedEndpoint, { query: { limit: 1 } });
 
     if (generation !== headerGeneration || requestedId !== entityId.value)
       return;
@@ -67,12 +56,8 @@ async function refreshHeaderName() {
     useHead({ title: `${entityName.value} · ${kindLabel}` });
   } catch (err) {
     if (generation !== headerGeneration) return;
-    const e = err as FetchErrorLike;
     errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      `Failed to load ${kind}`;
+      extractFetchErrorMessage(err) ?? `Failed to load ${kind}`;
   }
 }
 

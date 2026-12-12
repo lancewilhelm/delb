@@ -80,15 +80,28 @@ function toggleModal() {
   }
 }
 
+/** Result groups in display order; each bucket name is also the route prefix. */
+const searchKinds = [
+  { kind: 'book', label: 'Books', bucket: 'books', icon: 'lucide:book' },
+  { kind: 'author', label: 'Authors', bucket: 'authors', icon: 'lucide:user' },
+  { kind: 'series', label: 'Series', bucket: 'series', icon: 'lucide:layers' },
+  {
+    kind: 'publisher',
+    label: 'Publishers',
+    bucket: 'publishers',
+    icon: 'lucide:building-2',
+  },
+  { kind: 'genre', label: 'Genres', bucket: 'genres', icon: 'lucide:shapes' },
+  { kind: 'tag', label: 'Tags', bucket: 'tags', icon: 'lucide:tag' },
+] as const satisfies readonly {
+  kind: SearchKind;
+  label: string;
+  bucket: keyof NonNullable<SearchApiResponse['data']>['buckets'];
+  icon: string;
+}[];
+
 function emptySearchGroups(): GroupedResults[] {
-  return [
-    { kind: 'book', label: 'Books', items: [] },
-    { kind: 'author', label: 'Authors', items: [] },
-    { kind: 'series', label: 'Series', items: [] },
-    { kind: 'publisher', label: 'Publishers', items: [] },
-    { kind: 'genre', label: 'Genres', items: [] },
-    { kind: 'tag', label: 'Tags', items: [] },
-  ];
+  return searchKinds.map(({ kind, label }) => ({ kind, label, items: [] }));
 }
 
 const results = ref(emptySearchGroups());
@@ -138,44 +151,20 @@ function scrollToHighlighted() {
 }
 
 function goToResult(item: GlobalSearchResultItem) {
-  // NOTE: update these routes if your app uses different paths.
-  if (item.kind === 'author') {
-    closeModal();
-    navigateTo(`/authors/${item.id}`);
-    return;
-  }
-
-  if (item.kind === 'book') {
-    closeModal();
-    navigateTo(`/books/${item.id}`);
-    return;
-  }
-
-  if (item.kind === 'series') {
-    closeModal();
-    navigateTo(`/series/${item.id}`);
-    return;
-  }
-
-  if (item.kind === 'publisher') {
-    closeModal();
-    navigateTo(`/publishers/${item.id}`);
-    return;
-  }
-
-  if (item.kind === 'genre') {
-    closeModal();
-    navigateTo(`/genres/${item.id}`);
-    return;
-  }
-
-  if (item.kind === 'tag') {
-    closeModal();
-    navigateTo(`/tags/${item.id}`);
-    return;
-  }
-
+  const { bucket } = searchKinds.find(({ kind }) => kind === item.kind)!;
   closeModal();
+  navigateTo(`/${bucket}/${item.id}`);
+}
+
+function resultIndex(item: GlobalSearchResultItem) {
+  return flatResults.value.findIndex(
+    (x) => x.item.id === item.id && x.item.kind === item.kind,
+  );
+}
+
+function isHighlighted(item: GlobalSearchResultItem) {
+  const current = flatResults.value[highlightedIndex.value]?.item;
+  return current?.id === item.id && current?.kind === item.kind;
 }
 
 function toNameTitle(row: SearchApiBucketRow) {
@@ -237,60 +226,20 @@ async function runSearch(q: string, generation: number) {
         icon: 'lucide:book',
       })) ?? [];
 
-    const authorItems: GlobalSearchResultItem[] =
-      buckets?.authors?.map((r) => ({
-        kind: 'author',
-        id: String(r.id),
-        title: toNameTitle(r),
-        subtitle: null,
-        icon: 'lucide:user',
-      })) ?? [];
-
-    const seriesItems: GlobalSearchResultItem[] =
-      buckets?.series?.map((r) => ({
-        kind: 'series',
-        id: String(r.id),
-        title: toNameTitle(r),
-        subtitle: null,
-        icon: 'lucide:layers',
-      })) ?? [];
-
-    const publisherItems: GlobalSearchResultItem[] =
-      buckets?.publishers?.map((r) => ({
-        kind: 'publisher',
-        id: String(r.id),
-        title: toNameTitle(r),
-        subtitle: null,
-        icon: 'lucide:building-2',
-      })) ?? [];
-
-    const genreItems: GlobalSearchResultItem[] =
-      buckets?.genres?.map((r) => ({
-        kind: 'genre',
-        id: String(r.id),
-        title: toNameTitle(r),
-        subtitle: null,
-        icon: 'lucide:shapes',
-      })) ?? [];
-
-    const tagItems: GlobalSearchResultItem[] =
-      buckets?.tags?.map((r) => ({
-        kind: 'tag',
-        id: String(r.id),
-        title: toNameTitle(r),
-        subtitle: null,
-        icon: 'lucide:tag',
-      })) ?? [];
-
-    // Keep bucket priority: Books, Authors, Series, then others.
-    results.value = [
-      { kind: 'book', label: 'Books', items: bookItems },
-      { kind: 'author', label: 'Authors', items: authorItems },
-      { kind: 'series', label: 'Series', items: seriesItems },
-      { kind: 'publisher', label: 'Publishers', items: publisherItems },
-      { kind: 'genre', label: 'Genres', items: genreItems },
-      { kind: 'tag', label: 'Tags', items: tagItems },
-    ];
+    results.value = searchKinds.map(({ kind, label, bucket, icon }) => ({
+      kind,
+      label,
+      items:
+        kind === 'book'
+          ? bookItems
+          : (buckets?.[bucket]?.map((r) => ({
+              kind,
+              id: String(r.id),
+              title: toNameTitle(r),
+              subtitle: null,
+              icon,
+            })) ?? []),
+    }));
 
     highlightedIndex.value = flatResults.value.length > 0 ? 0 : -1;
     await nextTick();
@@ -451,38 +400,21 @@ onBeforeUnmount(() => {
 
             <div
               v-for="item in group.items"
-              :id="`global-search-option-${flatResults.findIndex((x) => x.item.id === item.id && x.item.kind === item.kind)}`"
+              :id="`global-search-option-${resultIndex(item)}`"
               :key="`${item.kind}:${item.id}`"
               :ref="
-                (el) =>
-                  setRowRef(
-                    el as HTMLElement | null,
-                    flatResults.findIndex(
-                      (x) => x.item.id === item.id && x.item.kind === item.kind,
-                    ),
-                  )
+                (el) => setRowRef(el as HTMLElement | null, resultIndex(item))
               "
               role="option"
-              :aria-selected="
-                flatResults[highlightedIndex]?.item?.id === item.id &&
-                flatResults[highlightedIndex]?.item?.kind === item.kind
-              "
+              :aria-selected="isHighlighted(item)"
               class="h-9 cursor-pointer px-3 py-1 hover:bg-(--sub-alt-color) flex items-center gap-2"
               :class="[
-                flatResults[highlightedIndex]?.item?.id === item.id &&
-                flatResults[highlightedIndex]?.item?.kind === item.kind
+                isHighlighted(item)
                   ? 'bg-(--sub-color) text-(--contrast-text-color)'
                   : '',
                 item.kind === 'book' ? 'h-12' : 'h-9',
               ]"
-              @mouseenter="
-                () => {
-                  const idx = flatResults.findIndex(
-                    (x) => x.item.id === item.id && x.item.kind === item.kind,
-                  );
-                  if (idx >= 0) highlightedIndex = idx;
-                }
-              "
+              @mouseenter="highlightedIndex = resultIndex(item)"
               @click="goToResult(item)"
             >
               <Icon

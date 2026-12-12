@@ -38,7 +38,8 @@
   background: color-mix(in srgb, var(--main-color) 85%, var(--bg-color));
 }
 
-.generation {
+.generation,
+.section-divider {
   margin-top: 16px;
   padding-top: 14px;
   border-top: 1px solid
