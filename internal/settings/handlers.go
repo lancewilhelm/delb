@@ -278,101 +278,77 @@ func (s *Service) handlePutGlobalSettings(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Service) handlePutHardcoverToken(w http.ResponseWriter, r *http.Request) {
-	swu := httpapi.SessionFromContext(r.Context())
-
 	var body struct {
 		Token json.RawMessage `json:"token"`
 	}
-	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-
-	var tokenRaw string
-	if len(body.Token) == 0 || string(body.Token) == "null" || json.Unmarshal(body.Token, &tokenRaw) != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing or invalid `token` (string) in body")
-		return
-	}
-
-	normalized := normalizeHardcoverToken(tokenRaw)
-	now := time.Now().UTC().Unix()
-	_, err := s.db.ExecContext(r.Context(), `
-		INSERT INTO global_secrets (id, value, updated_at)
-		VALUES (?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
-			value = excluded.value,
-			updated_at = excluded.updated_at
-	`, HardcoverSecretID, normalized, now)
-	if err != nil {
-		s.logger.ErrorContext(r.Context(), "PUT /api/settings/admin/hardcover-token: upsert failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
-	}
-
-	cleared := strings.TrimSpace(tokenRaw) == ""
-	s.logger.InfoContext(r.Context(), "admin updated hardcover api token",
-		"actorUserId", swu.User.ID,
-		"cleared", cleared,
-	)
-
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data": map[string]bool{
-			"cleared": cleared,
-		},
+	s.putGlobalSecret(w, r, &body, &body.Token, globalSecret{
+		id:        HardcoverSecretID,
+		field:     "token",
+		normalize: normalizeHardcoverToken,
+		logMsg:    "admin updated hardcover api token",
 	})
 }
 
 func (s *Service) handlePutGoogleBooksAPIKey(w http.ResponseWriter, r *http.Request) {
-	swu := httpapi.SessionFromContext(r.Context())
-
 	var body struct {
 		APIKey json.RawMessage `json:"apiKey"`
 	}
-	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil {
+	s.putGlobalSecret(w, r, &body, &body.APIKey, globalSecret{
+		id:              GoogleBooksSecretID,
+		field:           "apiKey",
+		normalize:       strings.TrimSpace,
+		deleteWhenEmpty: true,
+		logMsg:          "admin updated google books api key",
+	})
+}
+
+// globalSecret describes one admin-managed value in global_secrets.
+type globalSecret struct {
+	id, field, logMsg string
+	normalize         func(string) string
+	// deleteWhenEmpty removes the row on clear instead of storing "".
+	deleteWhenEmpty bool
+}
+
+// putGlobalSecret decodes body, reads the string in value, and saves it as secret.
+func (s *Service) putGlobalSecret(w http.ResponseWriter, r *http.Request, body any, value *json.RawMessage, secret globalSecret) {
+	if err := httpapi.DecodeJSON(r, body, httpapi.DefaultMaxBodyBytes, true); err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
-
-	var apiKeyRaw string
-	if len(body.APIKey) == 0 || string(body.APIKey) == "null" || json.Unmarshal(body.APIKey, &apiKeyRaw) != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing or invalid `apiKey` (string) in body")
+	var raw string
+	if len(*value) == 0 || string(*value) == "null" || json.Unmarshal(*value, &raw) != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, "Missing or invalid `"+secret.field+"` (string) in body")
 		return
 	}
 
-	normalized := strings.TrimSpace(apiKeyRaw)
+	normalized := secret.normalize(raw)
+	cleared := normalized == ""
 	var err error
-	if normalized == "" {
-		_, err = s.db.ExecContext(r.Context(), `
-			DELETE FROM global_secrets WHERE id = ?
-		`, GoogleBooksSecretID)
+	if cleared && secret.deleteWhenEmpty {
+		_, err = s.db.ExecContext(r.Context(), `DELETE FROM global_secrets WHERE id = ?`, secret.id)
 	} else {
-		now := time.Now().UTC().Unix()
 		_, err = s.db.ExecContext(r.Context(), `
 			INSERT INTO global_secrets (id, value, updated_at)
 			VALUES (?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 				value = excluded.value,
 				updated_at = excluded.updated_at
-		`, GoogleBooksSecretID, normalized, now)
+		`, secret.id, normalized, time.Now().UTC().Unix())
 	}
 	if err != nil {
-		s.logger.ErrorContext(r.Context(), "PUT /api/settings/admin/google-books-api-key: update failed", "error", err)
+		s.logger.ErrorContext(r.Context(), "global secret update failed", "path", r.URL.Path, "error", err)
 		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-	cleared := normalized == ""
-	s.logger.InfoContext(r.Context(), "admin updated google books api key",
-		"actorUserId", swu.User.ID,
+	s.logger.InfoContext(r.Context(), secret.logMsg,
+		"actorUserId", httpapi.SessionFromContext(r.Context()).User.ID,
 		"cleared", cleared,
 	)
-
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data": map[string]bool{
-			"cleared": cleared,
-		},
+		"data":    map[string]bool{"cleared": cleared},
 	})
 }
 
