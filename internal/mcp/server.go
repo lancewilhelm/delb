@@ -114,15 +114,42 @@ func parseStrictISODateLocal(s string) (int64, bool) {
 	return dt.Unix(), true
 }
 
-func decodeToolArgs(req *sdkmcp.CallToolRequest) (map[string]json.RawMessage, error) {
-	if req == nil || req.Params == nil || len(bytes.TrimSpace(req.Params.Arguments)) == 0 {
-		return map[string]json.RawMessage{}, nil
+// addTool registers a tool that takes arguments. Tools without arguments call
+// srv.AddTool directly, so they ignore malformed arguments.
+func addTool(srv *sdkmcp.Server, tool *sdkmcp.Tool, handler func(ctx context.Context, args map[string]json.RawMessage) (any, error)) {
+	srv.AddTool(tool, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		return wrapToolResult(func() (any, error) {
+			args := map[string]json.RawMessage{}
+			if req != nil && req.Params != nil && len(bytes.TrimSpace(req.Params.Arguments)) > 0 {
+				if err := json.Unmarshal(req.Params.Arguments, &args); err != nil || args == nil {
+					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid tool arguments.")
+				}
+			}
+			return handler(ctx, args)
+		})
+	})
+}
+
+func optionalIDArg(args map[string]json.RawMessage, key, msg string) (string, error) {
+	var id string
+	if raw, ok := args[key]; ok {
+		if json.Unmarshal(raw, &id) != nil || !isValidID(id) {
+			return "", httpapi.NewError(http.StatusBadRequest, msg)
+		}
 	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(req.Params.Arguments, &m); err != nil || m == nil {
-		return nil, httpapi.NewError(http.StatusBadRequest, "Invalid tool arguments.")
+	return id, nil
+}
+
+func optionalLimitArg(args map[string]json.RawMessage) (int, error) {
+	raw, ok := args["limit"]
+	if !ok {
+		return 20, nil
 	}
-	return m, nil
+	n, ok := parseStrictIntRange(raw, 1, 50)
+	if !ok {
+		return 0, httpapi.NewError(http.StatusBadRequest, "Invalid limit.")
+	}
+	return int(n), nil
 }
 
 func wrapToolResult(op func() (any, error)) (*sdkmcp.CallToolResult, error) {
@@ -193,7 +220,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 	})
 
 	// 2. search_books
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "search_books",
 		Description: "Search or browse visible books by title, author, or identifier. Use nextCursor as after for the next page, keeping the same filters.",
 		InputSchema: map[string]any{
@@ -213,55 +240,42 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			},
 		},
 		Annotations: readOnlyAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		var in searchBooksInput
+		if raw, ok := args["query"]; ok {
+			if err := json.Unmarshal(raw, &in.Query); err != nil || utf16Len(in.Query) > 200 {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid query.")
 			}
-			in := searchBooksInput{Limit: 20}
-			if raw, ok := args["query"]; ok {
-				if err := json.Unmarshal(raw, &in.Query); err != nil || utf16Len(in.Query) > 200 {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid query.")
-				}
+		}
+		if raw, ok := args["statuses"]; ok {
+			var statuses []string
+			if err := json.Unmarshal(raw, &statuses); err != nil || len(statuses) < 1 || len(statuses) > 5 {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid statuses filter.")
 			}
-			if raw, ok := args["statuses"]; ok {
-				var statuses []string
-				if err := json.Unmarshal(raw, &statuses); err != nil || len(statuses) < 1 || len(statuses) > 5 {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid statuses filter.")
-				}
-				for _, st := range statuses {
-					if st != "none" {
-						if _, valid := validStatusesSet[st]; !valid {
-							return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status value.")
-						}
+			for _, st := range statuses {
+				if st != "none" {
+					if _, valid := validStatusesSet[st]; !valid {
+						return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status value.")
 					}
 				}
-				in.Statuses = statuses
 			}
-			if raw, ok := args["shelfId"]; ok {
-				if err := json.Unmarshal(raw, &in.ShelfID); err != nil || !isValidID(in.ShelfID) {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid shelfId.")
-				}
-			}
-			if raw, ok := args["after"]; ok {
-				if err := json.Unmarshal(raw, &in.After); err != nil || !isValidID(in.After) {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid after cursor.")
-				}
-			}
-			if raw, ok := args["limit"]; ok {
-				n, ok := parseStrictIntRange(raw, 1, 50)
-				if !ok {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid limit.")
-				}
-				in.Limit = int(n)
-			}
-			return s.searchBooks(ctx, actor, in)
-		})
+			in.Statuses = statuses
+		}
+		var err error
+		if in.ShelfID, err = optionalIDArg(args, "shelfId", "Invalid shelfId."); err != nil {
+			return nil, err
+		}
+		if in.After, err = optionalIDArg(args, "after", "Invalid after cursor."); err != nil {
+			return nil, err
+		}
+		if in.Limit, err = optionalLimitArg(args); err != nil {
+			return nil, err
+		}
+		return s.searchBooks(ctx, actor, in)
 	})
 
 	// 3. get_book
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "get_book",
 		Description: "Read book details, metadataVersion, your reading status and note. Truncated flags identify fields too large for safe replacement through MCP.",
 		InputSchema: map[string]any{
@@ -270,22 +284,16 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			"required":   []string{"bookId"},
 		},
 		Annotations: readOnlyAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
-			}
-			bookID, err := parseBookID(args["bookId"])
-			if err != nil {
-				return nil, err
-			}
-			return s.getBook(ctx, actor, bookID)
-		})
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		bookID, err := parseBookID(args["bookId"])
+		if err != nil {
+			return nil, err
+		}
+		return s.getBook(ctx, actor, bookID)
 	})
 
 	// 4. get_reading_progress
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "get_reading_progress",
 		Description: "Read your recent progress history, book page count, saved reader percentage and progress-sync setting. History and saved reader location are separate.",
 		InputSchema: map[string]any{
@@ -297,30 +305,20 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			"required": []string{"bookId"},
 		},
 		Annotations: readOnlyAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
-			}
-			bookID, err := parseBookID(args["bookId"])
-			if err != nil {
-				return nil, err
-			}
-			limit := 20
-			if raw, ok := args["limit"]; ok {
-				n, ok := parseStrictIntRange(raw, 1, 50)
-				if !ok {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid limit.")
-				}
-				limit = int(n)
-			}
-			return books.ReadReadingProgress(ctx, s.db, actor.UserID, bookID, limit)
-		})
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		bookID, err := parseBookID(args["bookId"])
+		if err != nil {
+			return nil, err
+		}
+		limit, err := optionalLimitArg(args)
+		if err != nil {
+			return nil, err
+		}
+		return books.ReadReadingProgress(ctx, s.db, actor.UserID, bookID, limit)
 	})
 
 	// 5. log_reading_progress
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "log_reading_progress",
 		Description: "Append a manual progress entry for your account by providing exactly one of pageNumber or progressPercent. Page numbers require a book page count. occurredAt is an optional YYYY-MM-DD date. This does not change the saved reader location or reading status; if progress sync is enabled, the reader may use the latest logged percentage when reopened. Each call adds a history entry, so check history before retrying an uncertain call.",
 		InputSchema: map[string]any{
@@ -334,54 +332,48 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			"required": []string{"bookId"},
 		},
 		Annotations: nonIdempotentWriteAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
-			}
-			bookID, err := parseBookID(args["bookId"])
-			if err != nil {
-				return nil, err
-			}
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		bookID, err := parseBookID(args["bookId"])
+		if err != nil {
+			return nil, err
+		}
 
-			var progressPercent *float64
-			if raw, ok := args["progressPercent"]; ok {
-				var f float64
-				if json.Unmarshal(raw, &f) != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 100 {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid progressPercent.")
-				}
-				progressPercent = &f
+		var progressPercent *float64
+		if raw, ok := args["progressPercent"]; ok {
+			var f float64
+			if json.Unmarshal(raw, &f) != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 100 {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid progressPercent.")
 			}
+			progressPercent = &f
+		}
 
-			var pageNumber *int64
-			if raw, ok := args["pageNumber"]; ok {
-				n, ok := parseStrictIntRange(raw, 0, maxSafeJSInteger)
-				if !ok {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid pageNumber.")
-				}
-				pageNumber = &n
+		var pageNumber *int64
+		if raw, ok := args["pageNumber"]; ok {
+			n, ok := parseStrictIntRange(raw, 0, maxSafeJSInteger)
+			if !ok {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid pageNumber.")
 			}
+			pageNumber = &n
+		}
 
-			if (progressPercent == nil) == (pageNumber == nil) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Provide either a percentage or a page number.")
+		if (progressPercent == nil) == (pageNumber == nil) {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Provide either a percentage or a page number.")
+		}
+
+		var when *books.ManualProgressTime
+		if raw, ok := args["occurredAt"]; ok {
+			var sDate string
+			if json.Unmarshal(raw, &sDate) != nil {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
 			}
-
-			var when *books.ManualProgressTime
-			if raw, ok := args["occurredAt"]; ok {
-				var sDate string
-				if json.Unmarshal(raw, &sDate) != nil {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
-				}
-				sec, valid := parseStrictISODateLocal(sDate)
-				if !valid {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
-				}
-				when = &books.ManualProgressTime{UnixSeconds: sec, DateOnly: true}
+			sec, valid := parseStrictISODateLocal(sDate)
+			if !valid {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
 			}
+			when = &books.ManualProgressTime{UnixSeconds: sec, DateOnly: true}
+		}
 
-			return s.logReadingProgress(ctx, actor, bookID, progressPercent, pageNumber, when)
-		})
+		return s.logReadingProgress(ctx, actor, bookID, progressPercent, pageNumber, when)
 	})
 
 	// 6. list_my_shelves
@@ -397,7 +389,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 	})
 
 	// 7. list_my_tbr
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "list_my_tbr",
 		Description: "List your To be read queue in its saved order, including each private note. Use nextCursor as after to continue.",
 		InputSchema: map[string]any{
@@ -408,32 +400,20 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			},
 		},
 		Annotations: readOnlyAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
-			}
-			var after string
-			if raw, ok := args["after"]; ok {
-				if json.Unmarshal(raw, &after) != nil || !isValidID(after) {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid after cursor.")
-				}
-			}
-			limit := 20
-			if raw, ok := args["limit"]; ok {
-				n, ok := parseStrictIntRange(raw, 1, 50)
-				if !ok {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid limit.")
-				}
-				limit = int(n)
-			}
-			return s.listMyTbr(ctx, actor, after, limit)
-		})
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		after, err := optionalIDArg(args, "after", "Invalid after cursor.")
+		if err != nil {
+			return nil, err
+		}
+		limit, err := optionalLimitArg(args)
+		if err != nil {
+			return nil, err
+		}
+		return s.listMyTbr(ctx, actor, after, limit)
 	})
 
 	// 8. set_reading_status
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "set_reading_status",
 		Description: "Change your reading status, dates, or TBR rank. Dates are YYYY-MM-DD; null clears a date, subject to Delb status rules. A TBR rank moves the book to that 1-based position in your global queue. Include only fields you want to change. Marking a book finished may update reading progress.",
 		InputSchema: map[string]any{
@@ -449,81 +429,75 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			"required": []string{"bookId"},
 		},
 		Annotations: personalWriteAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
-			}
-			bookID, err := parseBookID(args["bookId"])
-			if err != nil {
-				return nil, err
-			}
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		bookID, err := parseBookID(args["bookId"])
+		if err != nil {
+			return nil, err
+		}
 
-			var ch books.StatusChange
-			if raw, ok := args["status"]; ok {
-				ch.StatusSet = true
-				if strings.TrimSpace(string(raw)) != "null" {
-					var st string
-					if json.Unmarshal(raw, &st) != nil {
-						return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status.")
-					}
-					if _, valid := validStatusesSet[st]; !valid {
-						return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status.")
-					}
-					ch.Status = &st
+		var ch books.StatusChange
+		if raw, ok := args["status"]; ok {
+			ch.StatusSet = true
+			if strings.TrimSpace(string(raw)) != "null" {
+				var st string
+				if json.Unmarshal(raw, &st) != nil {
+					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status.")
 				}
+				if _, valid := validStatusesSet[st]; !valid {
+					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status.")
+				}
+				ch.Status = &st
 			}
+		}
 
-			parseNullableDate := func(key string) (bool, *int64, error) {
-				raw, ok := args[key]
-				if !ok {
-					return false, nil, nil
-				}
-				if strings.TrimSpace(string(raw)) == "null" {
-					return true, nil, nil
-				}
-				var sDate string
-				if json.Unmarshal(raw, &sDate) != nil {
-					return false, nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+key+" date.")
-				}
-				sec, valid := parseStrictISODateLocal(sDate)
-				if !valid {
-					return false, nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+key+" date.")
-				}
-				return true, &sec, nil
+		parseNullableDate := func(key string) (bool, *int64, error) {
+			raw, ok := args[key]
+			if !ok {
+				return false, nil, nil
 			}
+			if strings.TrimSpace(string(raw)) == "null" {
+				return true, nil, nil
+			}
+			var sDate string
+			if json.Unmarshal(raw, &sDate) != nil {
+				return false, nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+key+" date.")
+			}
+			sec, valid := parseStrictISODateLocal(sDate)
+			if !valid {
+				return false, nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+key+" date.")
+			}
+			return true, &sec, nil
+		}
 
-			var derr error
-			if ch.StartedAtSet, ch.StartedAt, derr = parseNullableDate("startedAt"); derr != nil {
-				return nil, derr
+		var derr error
+		if ch.StartedAtSet, ch.StartedAt, derr = parseNullableDate("startedAt"); derr != nil {
+			return nil, derr
+		}
+		if ch.FinishedAtSet, ch.FinishedAt, derr = parseNullableDate("finishedAt"); derr != nil {
+			return nil, derr
+		}
+		if ch.DnfAtSet, ch.DnfAt, derr = parseNullableDate("dnfAt"); derr != nil {
+			return nil, derr
+		}
+		if raw, ok := args["tbrRank"]; ok {
+			n, ok := parseStrictIntRange(raw, 1, 1000000)
+			if !ok {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid tbrRank.")
 			}
-			if ch.FinishedAtSet, ch.FinishedAt, derr = parseNullableDate("finishedAt"); derr != nil {
-				return nil, derr
-			}
-			if ch.DnfAtSet, ch.DnfAt, derr = parseNullableDate("dnfAt"); derr != nil {
-				return nil, derr
-			}
-			if raw, ok := args["tbrRank"]; ok {
-				n, ok := parseStrictIntRange(raw, 1, 1000000)
-				if !ok {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid tbrRank.")
-				}
-				v := int(n)
-				ch.TbrRankSet = true
-				ch.TbrRank = &v
-			}
+			v := int(n)
+			ch.TbrRankSet = true
+			ch.TbrRank = &v
+		}
 
-			if !ch.StatusSet && !ch.StartedAtSet && !ch.FinishedAtSet && !ch.DnfAtSet && !ch.TbrRankSet {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Choose a status, date, or TBR rank to change.")
-			}
+		if !ch.StatusSet && !ch.StartedAtSet && !ch.FinishedAtSet && !ch.DnfAtSet && !ch.TbrRankSet {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Choose a status, date, or TBR rank to change.")
+		}
 
-			return s.setStatus(ctx, actor, bookID, ch)
-		})
+		return s.setStatus(ctx, actor, bookID, ch)
 	})
 
 	// 9. set_tbr_note
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "set_tbr_note",
 		Description: "Set or clear your private TBR note for an accessible book. An empty string clears it.",
 		InputSchema: map[string]any{
@@ -535,26 +509,20 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			"required": []string{"bookId", "note"},
 		},
 		Annotations: personalWriteAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
-			}
-			var note string
-			bookID, err := parseBookID(args["bookId"])
-			if err != nil {
-				return nil, err
-			}
-			if raw, ok := args["note"]; !ok || json.Unmarshal(raw, &note) != nil || utf16Len(note) > 10000 {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid note.")
-			}
-			return s.setTbrNote(ctx, actor, bookID, note)
-		})
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		var note string
+		bookID, err := parseBookID(args["bookId"])
+		if err != nil {
+			return nil, err
+		}
+		if raw, ok := args["note"]; !ok || json.Unmarshal(raw, &note) != nil || utf16Len(note) > 10000 {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid note.")
+		}
+		return s.setTbrNote(ctx, actor, bookID, note)
 	})
 
 	// 10. update_book_metadata
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "update_book_metadata",
 		Description: "Update only the supplied shared catalog fields. Read get_book first and provide its metadataVersion to prevent overwriting later changes. Authors, tags, genres, and identifiers replace their entire lists. Requires metadata permission on this connection and an editor or administrator account. Changing title or authors may move managed storage; inspect storageWarning.",
 		InputSchema: map[string]any{
@@ -595,47 +563,41 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			"required": []string{"bookId", "expectedVersion", "changes"},
 		},
 		Annotations: personalWriteAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		var expectedVersion string
+		bookID, err := parseBookID(args["bookId"])
+		if err != nil {
+			return nil, err
+		}
+		if raw, ok := args["expectedVersion"]; !ok || json.Unmarshal(raw, &expectedVersion) != nil || !sha256HexRe.MatchString(expectedVersion) {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid expectedVersion.")
+		}
+		changesRaw, ok := args["changes"]
+		if !ok {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid changes.")
+		}
+		var changes map[string]json.RawMessage
+		if json.Unmarshal(changesRaw, &changes) != nil || changes == nil {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid changes.")
+		}
+		if len(changes) == 0 {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Choose metadata fields to change.")
+		}
+		for k := range changes {
+			if _, allowed := allowedMetadataKeys[k]; !allowed {
+				return nil, httpapi.NewError(http.StatusBadRequest, "Unknown metadata field: "+k)
 			}
-			var expectedVersion string
-			bookID, err := parseBookID(args["bookId"])
-			if err != nil {
-				return nil, err
-			}
-			if raw, ok := args["expectedVersion"]; !ok || json.Unmarshal(raw, &expectedVersion) != nil || !sha256HexRe.MatchString(expectedVersion) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid expectedVersion.")
-			}
-			changesRaw, ok := args["changes"]
-			if !ok {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid changes.")
-			}
-			var changes map[string]json.RawMessage
-			if json.Unmarshal(changesRaw, &changes) != nil || changes == nil {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid changes.")
-			}
-			if len(changes) == 0 {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Choose metadata fields to change.")
-			}
-			for k := range changes {
-				if _, allowed := allowedMetadataKeys[k]; !allowed {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Unknown metadata field: "+k)
-				}
-			}
+		}
 
-			validated, err := validateAndConvertMetadataChanges(changes)
-			if err != nil {
-				return nil, err
-			}
-			return s.editMetadata(ctx, actor, bookID, expectedVersion, validated)
-		})
+		validated, err := validateAndConvertMetadataChanges(changes)
+		if err != nil {
+			return nil, err
+		}
+		return s.editMetadata(ctx, actor, bookID, expectedVersion, validated)
 	})
 
 	// 11. set_shelf_membership
-	srv.AddTool(&sdkmcp.Tool{
+	addTool(srv, &sdkmcp.Tool{
 		Name:        "set_shelf_membership",
 		Description: "Add or remove a visible book from one of your personal shelves.",
 		InputSchema: map[string]any{
@@ -648,26 +610,20 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			"required": []string{"shelfId", "bookId", "present"},
 		},
 		Annotations: personalWriteAnnotations(),
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return wrapToolResult(func() (any, error) {
-			args, err := decodeToolArgs(req)
-			if err != nil {
-				return nil, err
-			}
-			var shelfID string
-			var present bool
-			if raw, ok := args["shelfId"]; !ok || json.Unmarshal(raw, &shelfID) != nil || !isValidID(shelfID) {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid shelfId.")
-			}
-			bookID, err := parseBookID(args["bookId"])
-			if err != nil {
-				return nil, err
-			}
-			if raw, ok := args["present"]; !ok || json.Unmarshal(raw, &present) != nil {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid present flag.")
-			}
-			return s.setShelf(ctx, actor, shelfID, bookID, present)
-		})
+	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
+		var shelfID string
+		var present bool
+		if raw, ok := args["shelfId"]; !ok || json.Unmarshal(raw, &shelfID) != nil || !isValidID(shelfID) {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid shelfId.")
+		}
+		bookID, err := parseBookID(args["bookId"])
+		if err != nil {
+			return nil, err
+		}
+		if raw, ok := args["present"]; !ok || json.Unmarshal(raw, &present) != nil {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid present flag.")
+		}
+		return s.setShelf(ctx, actor, shelfID, bookID, present)
 	})
 
 	return srv

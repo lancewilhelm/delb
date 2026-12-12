@@ -290,6 +290,53 @@ func TestMCPConnectionsAndServerParity(t *testing.T) {
 		t.Fatalf("missing shelfId and bookId = %q", got)
 	}
 
+	// Tools without arguments ignore malformed arguments; tools with arguments reject them.
+	for _, tool := range []string{"get_library_access", "list_my_shelves", "list_my_tbr"} {
+		res, err := rwClient.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: tool, Arguments: []any{}})
+		if err != nil {
+			t.Fatalf("%s with array arguments: transport error %v", tool, err)
+		}
+		text := res.Content[0].(*sdkmcp.TextContent).Text
+		if tool == "list_my_tbr" {
+			if !res.IsError || text != "Invalid tool arguments." {
+				t.Fatalf("%s with array arguments = %v %q", tool, res.IsError, text)
+			}
+		} else if res.IsError {
+			t.Fatalf("%s with array arguments returned error %q", tool, text)
+		}
+	}
+
+	// Optional limit and after cursor share bounds and messages across tools.
+	for _, tool := range []string{"search_books", "get_reading_progress", "list_my_tbr"} {
+		base := map[string]any{}
+		if tool == "get_reading_progress" {
+			base["bookId"] = bookID
+		}
+		withArg := func(key string, v any) map[string]any {
+			args := map[string]any{key: v}
+			for k, bv := range base {
+				args[k] = bv
+			}
+			return args
+		}
+		for _, invalid := range []any{nil, 0, 51, 1.5, "5"} {
+			if got := callToolExpectErr(t, rwClient, tool, withArg("limit", invalid)); got != "Invalid limit." {
+				t.Fatalf("%s with limit %v = %q", tool, invalid, got)
+			}
+		}
+		for _, valid := range []any{1, 50, 2.0} {
+			callToolJSON(t, rwClient, tool, withArg("limit", valid))
+		}
+		if tool == "get_reading_progress" {
+			continue
+		}
+		for _, invalid := range []any{nil, 42, "", strings.Repeat("🎨", 65)} {
+			if got := callToolExpectErr(t, rwClient, tool, withArg("after", invalid)); got != "Invalid after cursor." {
+				t.Fatalf("%s with after %v = %q", tool, invalid, got)
+			}
+		}
+	}
+
 	// Verify all 11 tools + log_reading_progress idempotentHint == false
 	toolsRes, err := rwClient.ListTools(context.Background(), nil)
 	if err != nil {
