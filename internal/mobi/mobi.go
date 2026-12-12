@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lancewilhelm/delb/internal/epub"
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -81,29 +82,11 @@ type Headers struct {
 	EXTH    *EXTHData
 }
 
+// Metadata adds the full author list and the ASIN to the upload metadata.
 type Metadata struct {
-	Title       string
-	Author      string
-	Authors     []string
-	Description string
-	Language    string
-	Identifier  string
-	Publisher   string
-	Published   string
-	Subject     string
-	Subjects    []string
-	ISBN        string
-	ASIN        string
-}
-
-type CoverImage struct {
-	Data      []byte
-	MediaType string
-}
-
-type UploadContents struct {
-	Metadata Metadata
-	Cover    *CoverImage
+	epub.Metadata
+	Authors []string
+	ASIN    string
 }
 
 type Container struct {
@@ -276,10 +259,10 @@ func Validate(input []byte) error {
 	return err
 }
 
-func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadContents, error) {
+func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (epub.UploadContents, error) {
 	c, err := Open(input)
 	if err != nil {
-		return UploadContents{}, err
+		return epub.UploadContents{}, err
 	}
 
 	fallbackTitle = strings.TrimSpace(fallbackTitle)
@@ -295,11 +278,11 @@ func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadCo
 		meta.Author = "Unknown Author"
 	}
 
-	out := UploadContents{Metadata: meta}
+	out := epub.UploadContents{Metadata: meta.Metadata}
 	if includeCover {
 		cover, err := c.Cover()
 		if err != nil {
-			return UploadContents{}, err
+			return epub.UploadContents{}, err
 		}
 		out.Cover = cover
 	}
@@ -403,7 +386,7 @@ func (c *Container) Metadata() Metadata {
 	return out
 }
 
-func (c *Container) Cover() (*CoverImage, error) {
+func (c *Container) Cover() (*epub.CoverImage, error) {
 	if c.ResourceStart == noOffset {
 		return nil, nil
 	}
@@ -438,7 +421,7 @@ func (c *Container) Cover() (*CoverImage, error) {
 		if mediaType := sniffCoverMediaType(raw); mediaType != "" {
 			cp := make([]byte, len(raw))
 			copy(cp, raw)
-			return &CoverImage{
+			return &epub.CoverImage{
 				Data:      cp,
 				MediaType: mediaType,
 			}, nil

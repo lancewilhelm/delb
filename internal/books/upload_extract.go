@@ -18,32 +18,7 @@ func ReadUploadContents(format string, data []byte, fallbackTitle string, includ
 	case "epub":
 		return epub.ReadUpload(data, fallbackTitle, includeCover)
 	case "mobi", "azw3":
-		parsed, err := mobi.ReadUpload(data, fallbackTitle, includeCover)
-		if err != nil {
-			return epub.UploadContents{}, err
-		}
-		var cover *epub.CoverImage
-		if parsed.Cover != nil {
-			cover = &epub.CoverImage{
-				Data:      parsed.Cover.Data,
-				MediaType: parsed.Cover.MediaType,
-			}
-		}
-		return epub.UploadContents{
-			Metadata: epub.Metadata{
-				Title:       parsed.Metadata.Title,
-				Author:      parsed.Metadata.Author,
-				Description: parsed.Metadata.Description,
-				Language:    parsed.Metadata.Language,
-				Identifier:  parsed.Metadata.Identifier,
-				Publisher:   parsed.Metadata.Publisher,
-				Published:   parsed.Metadata.Published,
-				Subject:     parsed.Metadata.Subject,
-				Subjects:    parsed.Metadata.Subjects,
-				ISBN:        parsed.Metadata.ISBN,
-			},
-			Cover: cover,
-		}, nil
+		return mobi.ReadUpload(data, fallbackTitle, includeCover)
 	case "pdf":
 		parsed, err := pdf.InspectMetadata(data)
 		if err != nil {
