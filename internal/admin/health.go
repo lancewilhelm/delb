@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -67,41 +68,23 @@ func worstHealthStatus(a, b healthStatus) healthStatus {
 }
 
 func normalizeIntParam(raw json.RawMessage, fallback, minVal, maxVal int) int {
-	if len(raw) == 0 {
-		return clampInt(fallback, minVal, maxVal)
-	}
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return clampInt(fallback, minVal, maxVal)
-	}
+	v := fallback
 	var num float64
-	if err := json.Unmarshal(raw, &num); err == nil {
-		if !math.IsNaN(num) && !math.IsInf(num, 0) {
-			return clampInt(int(math.Floor(num)), minVal, maxVal)
-		}
-		return clampInt(fallback, minVal, maxVal)
-	}
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			return clampInt(0, minVal, maxVal)
+	switch trimmed := strings.TrimSpace(string(raw)); {
+	case trimmed == "" || trimmed == "null":
+	case json.Unmarshal(raw, &num) == nil:
+		if !math.IsNaN(num) && !math.IsInf(num, 0) {
+			v = int(math.Floor(num))
 		}
-		if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
-			return clampInt(int(math.Floor(f)), minVal, maxVal)
+	case json.Unmarshal(raw, &s) == nil:
+		if s = strings.TrimSpace(s); s == "" {
+			v = 0
+		} else if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+			v = int(math.Floor(f))
 		}
 	}
-	return clampInt(fallback, minVal, maxVal)
-}
-
-func clampInt(v, minVal, maxVal int) int {
-	if v < minVal {
-		return minVal
-	}
-	if v > maxVal {
-		return maxVal
-	}
-	return v
+	return min(max(v, minVal), maxVal)
 }
 
 func dirnamePosix(posixPath string) string {
@@ -121,6 +104,33 @@ func dirnamePosix(posixPath string) string {
 func existsFile(absPath string) bool {
 	st, err := os.Stat(absPath)
 	return err == nil && st.Mode().IsRegular()
+}
+
+// missingFromLibrary reports whether the library-relative path rel names no
+// file. reason is "invalid-path" when rel does not resolve under the library.
+// A blank rel is not missing.
+func (s *Service) missingFromLibrary(rel string) (missing bool, reason string) {
+	trimmed := strings.TrimSpace(rel)
+	if trimmed == "" {
+		return false, ""
+	}
+	abs, err := storage.ResolveUnderLibrary(s.libraryDir, trimmed)
+	if err != nil {
+		return true, "invalid-path"
+	}
+	return !existsFile(abs), ""
+}
+
+func isNotFound(err error) bool {
+	var httpErr *httpapi.HTTPError
+	return errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound
+}
+
+func withReason(sample map[string]any, reason string) map[string]any {
+	if reason != "" {
+		sample["reason"] = reason
+	}
+	return sample
 }
 
 func existsDir(absPath string) bool {
@@ -345,57 +355,42 @@ func (s *Service) runDeepHealthChecks(
 					_ = rows.Close()
 					return nil, err
 				}
-				var coverPtr, createdByPtr *string
-				if cover.Valid {
-					v := cover.String
-					coverPtr = &v
-				}
-				if createdBy.Valid {
-					v := createdBy.String
-					createdByPtr = &v
-				}
 				bookRows = append(bookRows, bookRow{
 					id:              id,
 					title:           title,
-					coverImagePath:  coverPtr,
+					coverImagePath:  sqlutil.NullStringPtr(cover),
 					createdAt:       time.Unix(createdSec, 0).UTC().Format(iso8601Millis),
-					createdByUserID: createdByPtr,
+					createdByUserID: sqlutil.NullStringPtr(createdBy),
 				})
 			}
 			_ = rows.Close()
 		}
 
 		authorNamesByBookID := make(map[string][]string, len(bookRows))
-		if len(bookRows) > 0 {
-			for i := 0; i < len(bookRows); i += 400 {
-				end := i + 400
-				if end > len(bookRows) {
-					end = len(bookRows)
-				}
-				args := make([]any, 0, end-i)
-				for _, b := range bookRows[i:end] {
-					args = append(args, b.id)
-				}
-				aRows, err := s.db.QueryContext(ctx, `
-					SELECT ba.book_id, a.name
-					FROM book_authors ba
-					INNER JOIN authors a ON a.id = ba.author_id
-					WHERE ba.book_id IN (`+sqlutil.Placeholders(len(args))+`)
-					ORDER BY COALESCE(ba.position, 999) ASC, a.name ASC
-				`, args...)
-				if err != nil {
+		for chunk := range slices.Chunk(bookRows, 400) {
+			args := make([]any, 0, len(chunk))
+			for _, b := range chunk {
+				args = append(args, b.id)
+			}
+			aRows, err := s.db.QueryContext(ctx, `
+				SELECT ba.book_id, a.name
+				FROM book_authors ba
+				INNER JOIN authors a ON a.id = ba.author_id
+				WHERE ba.book_id IN (`+sqlutil.Placeholders(len(args))+`)
+				ORDER BY COALESCE(ba.position, 999) ASC, a.name ASC
+			`, args...)
+			if err != nil {
+				return nil, err
+			}
+			for aRows.Next() {
+				var bid, name string
+				if err := aRows.Scan(&bid, &name); err != nil {
+					_ = aRows.Close()
 					return nil, err
 				}
-				for aRows.Next() {
-					var bid, name string
-					if err := aRows.Scan(&bid, &name); err != nil {
-						_ = aRows.Close()
-						return nil, err
-					}
-					authorNamesByBookID[bid] = append(authorNamesByBookID[bid], name)
-				}
-				_ = aRows.Close()
+				authorNamesByBookID[bid] = append(authorNamesByBookID[bid], name)
 			}
+			_ = aRows.Close()
 		}
 
 		type sig struct {
@@ -435,6 +430,16 @@ func (s *Service) runDeepHealthChecks(
 		samplePairs := make([]map[string]any, 0)
 		seenPairKey := make(map[string]struct{})
 		sampleIDSet := make(map[string]struct{})
+		pairSide := func(b sig) map[string]any {
+			return map[string]any{
+				"id":             b.id,
+				"title":          b.title,
+				"authorNames":    b.authorNames,
+				"coverImagePath": b.coverImagePath,
+				"createdAt":      b.createdAt,
+				"ownerUserId":    b.createdByUserID,
+			}
+		}
 
 		for _, seed := range seedOrder {
 			if comparisons >= maxFuzzyComparisons {
@@ -475,22 +480,8 @@ func (s *Service) runDeepHealthChecks(
 						samplePairs = append(samplePairs, map[string]any{
 							"score":   score,
 							"bookIds": []string{first.id, second.id},
-							"a": map[string]any{
-								"id":             first.id,
-								"title":          first.title,
-								"authorNames":    first.authorNames,
-								"coverImagePath": first.coverImagePath,
-								"createdAt":      first.createdAt,
-								"ownerUserId":    first.createdByUserID,
-							},
-							"b": map[string]any{
-								"id":             second.id,
-								"title":          second.title,
-								"authorNames":    second.authorNames,
-								"coverImagePath": second.coverImagePath,
-								"createdAt":      second.createdAt,
-								"ownerUserId":    second.createdByUserID,
-							},
+							"a":       pairSide(first),
+							"b":       pairSide(second),
 						})
 					}
 				}
@@ -522,9 +513,9 @@ func (s *Service) runDeepHealthChecks(
 					return nil, err
 				}
 				ownerByBookID[bid] = map[string]any{
-					"userId": nullStrVal(uid),
-					"name":   nullStrVal(uname),
-					"email":  nullStrVal(uemail),
+					"userId": sqlutil.NullStringPtr(uid),
+					"name":   sqlutil.NullStringPtr(uname),
+					"email":  sqlutil.NullStringPtr(uemail),
 				}
 			}
 			_ = oRows.Close()
@@ -532,12 +523,8 @@ func (s *Service) runDeepHealthChecks(
 			for _, p := range samplePairs {
 				for _, side := range []string{"a", "b"} {
 					m := p[side].(map[string]any)
-					id := m["id"].(string)
-					if owner, ok := ownerByBookID[id]; ok {
-						m["owner"] = owner
-					} else {
-						m["owner"] = nil
-					}
+					// A book with no owner row gets a nil map, which encodes as null.
+					m["owner"] = ownerByBookID[m["id"].(string)]
 				}
 			}
 		}
@@ -597,31 +584,14 @@ func (s *Service) runDeepHealthChecks(
 				return nil, err
 			}
 			checked++
-			trimmed := strings.TrimSpace(rel)
-			if trimmed == "" {
-				continue
-			}
-			abs, err := storage.ResolveUnderLibrary(s.libraryDir, trimmed)
-			if err != nil {
+			if gone, reason := s.missingFromLibrary(rel); gone {
 				missing++
 				if len(sampleMissing) < sampleLimit {
-					sampleMissing = append(sampleMissing, map[string]any{
+					sampleMissing = append(sampleMissing, withReason(map[string]any{
 						"id":           id,
 						"bookId":       bookID,
 						"relativePath": rel,
-						"reason":       "invalid-path",
-					})
-				}
-				continue
-			}
-			if !existsFile(abs) {
-				missing++
-				if len(sampleMissing) < sampleLimit {
-					sampleMissing = append(sampleMissing, map[string]any{
-						"id":           id,
-						"bookId":       bookID,
-						"relativePath": rel,
-					})
+					}, reason))
 				}
 			}
 		}
@@ -664,29 +634,13 @@ func (s *Service) runDeepHealthChecks(
 				return nil, err
 			}
 			checked++
-			trimmed := strings.TrimSpace(cover)
-			if trimmed == "" {
-				continue
-			}
-			abs, err := storage.ResolveUnderLibrary(s.libraryDir, trimmed)
-			if err != nil {
+			if gone, reason := s.missingFromLibrary(cover); gone {
 				missing++
 				if len(sampleMissing) < sampleLimit {
-					sampleMissing = append(sampleMissing, map[string]any{
+					sampleMissing = append(sampleMissing, withReason(map[string]any{
 						"bookId":         id,
 						"coverImagePath": cover,
-						"reason":         "invalid-path",
-					})
-				}
-				continue
-			}
-			if !existsFile(abs) {
-				missing++
-				if len(sampleMissing) < sampleLimit {
-					sampleMissing = append(sampleMissing, map[string]any{
-						"bookId":         id,
-						"coverImagePath": cover,
-					})
+					}, reason))
 				}
 			}
 		}
@@ -727,48 +681,38 @@ func (s *Service) runDeepHealthChecks(
 			}
 		}
 
-		fRows, err := s.db.QueryContext(ctx, `SELECT relative_path FROM book_files LIMIT ?`, maxDirsToStat)
-		if err != nil {
-			return nil, err
-		}
-		for fRows.Next() {
-			var rel sql.NullString
-			if err := fRows.Scan(&rel); err != nil {
-				_ = fRows.Close()
-				return nil, err
-			}
-			if rel.Valid {
-				addDir(rel.String)
-			}
-		}
-		_ = fRows.Close()
-
-		cRows, err := s.db.QueryContext(ctx, `
+		for _, query := range []string{
+			`SELECT relative_path FROM book_files LIMIT ?`,
+			`
 			SELECT cover_image_path
 			FROM books
 			WHERE cover_image_path IS NOT NULL AND TRIM(cover_image_path) <> ''
 			LIMIT ?
-		`, maxDirsToStat)
-		if err != nil {
-			return nil, err
-		}
-		for cRows.Next() {
-			var rel sql.NullString
-			if err := cRows.Scan(&rel); err != nil {
-				_ = cRows.Close()
+		`,
+		} {
+			rows, err := s.db.QueryContext(ctx, query, maxDirsToStat)
+			if err != nil {
 				return nil, err
 			}
-			if rel.Valid {
-				addDir(rel.String)
+			for rows.Next() {
+				var rel sql.NullString
+				if err := rows.Scan(&rel); err != nil {
+					_ = rows.Close()
+					return nil, err
+				}
+				if rel.Valid {
+					addDir(rel.String)
+				}
 			}
+			_ = rows.Close()
 		}
-		_ = cRows.Close()
 
 		if len(dirOrder) > maxDirsToStat {
 			dirOrder = dirOrder[:maxDirsToStat]
 		}
 
-		coverDirs := 0
+		// Only cover folders without a thumbnail are counted, so coverDirs and
+		// missingThumb report the same number.
 		missingThumb := 0
 		sampleMissing := make([]map[string]any, 0)
 
@@ -794,7 +738,6 @@ func (s *Service) runDeepHealthChecks(
 			if !foundCover {
 				continue
 			}
-			coverDirs++
 			missingThumb++
 			if len(sampleMissing) < sampleLimit {
 				trimmed := strings.TrimPrefix(strings.TrimPrefix(dirRelPosix, "library/"), "library\\")
@@ -811,7 +754,7 @@ func (s *Service) runDeepHealthChecks(
 			Message: "No missing thumbnails found in referenced book folders",
 			Meta: map[string]any{
 				"checkedDirs":   len(dirOrder),
-				"coverDirs":     coverDirs,
+				"coverDirs":     missingThumb,
 				"missingThumb":  missingThumb,
 				"maxDirsToStat": maxDirsToStat,
 			},
@@ -878,11 +821,10 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 
 	for _, b := range booksToScan {
 		status, err := s.books.InspectBookMetadataSync(ctx, b.id)
+		if isNotFound(err) {
+			continue
+		}
 		if err != nil {
-			var httpErr *httpapi.HTTPError
-			if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
-				continue
-			}
 			return healthCheckResult{}, err
 		}
 		scanned++
@@ -893,9 +835,6 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 		hasUnreadable := false
 
 		for _, f := range status.Files {
-			if f.Status == books.FileMetadataStatusUnsupportedFormat {
-				continue
-			}
 			switch f.Status {
 			case books.FileMetadataStatusOutOfSync:
 				hasOutOfSync = true
@@ -1034,11 +973,10 @@ func (s *Service) handleAdminMetadataSync(w http.ResponseWriter, r *http.Request
 
 	for _, bookID := range targetBookIDs {
 		status, err := s.books.InspectBookMetadataSync(ctx, bookID)
+		if isNotFound(err) {
+			continue
+		}
 		if err != nil {
-			var httpErr *httpapi.HTTPError
-			if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
-				continue
-			}
 			s.writeErr(w, "POST /api/settings/admin/metadata-sync inspect failed", err)
 			return
 		}
@@ -1090,11 +1028,4 @@ func (s *Service) handleAdminMetadataSync(w http.ResponseWriter, r *http.Request
 			"unreadable": unreadable,
 		},
 	})
-}
-
-func nullStrVal(v sql.NullString) any {
-	if !v.Valid {
-		return nil
-	}
-	return v.String
 }
