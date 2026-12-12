@@ -39,8 +39,6 @@ import {
 
 export type BookDeleteMode = 'db_only' | 'everything';
 
-export type FunboxMode = string;
-
 export type ReaderTheme = 'system' | 'light' | 'gray' | 'shadow' | 'app';
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';
 export type BookshelfTexture = 'wood' | 'smooth';
@@ -57,7 +55,6 @@ export interface BaseUserSettings {
     sortedByName: boolean;
     reverseSort: boolean;
   };
-  funboxModes: FunboxMode[];
   coverStyle: {
     gloss: CoverGloss;
     detailSpineGloss: boolean;
@@ -131,7 +128,6 @@ export interface BaseUserSettings {
   reader: {
     fontSize: number;
     lineHeight: number;
-    fontFamily: string;
     displayMode: 'pages' | 'scroll';
     theme: ReaderTheme;
     minSpreadWidth: number;
@@ -140,7 +136,6 @@ export interface BaseUserSettings {
 
 export interface MobileSettingsConfig {
   enabled: boolean;
-  searchButton: boolean;
   settings: BaseUserSettings;
 }
 
@@ -163,7 +158,6 @@ function getBaseDefaults(): BaseUserSettings {
       sortedByName: false,
       reverseSort: false,
     },
-    funboxModes: [],
     coverStyle: {
       gloss: 'classic',
       detailSpineGloss: true,
@@ -203,7 +197,6 @@ function getBaseDefaults(): BaseUserSettings {
     reader: {
       fontSize: 100,
       lineHeight: 120,
-      fontFamily: 'Serif',
       displayMode: 'pages',
       theme: 'app',
       minSpreadWidth: 1100,
@@ -219,7 +212,6 @@ function getDefaultSettings(): UserSettings {
     kindleEmail: '',
     mobile: {
       enabled: false,
-      searchButton: true,
       settings: cloneValue(base),
     },
   };
@@ -448,7 +440,6 @@ function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
     ),
     mobile: {
       enabled: !!mobileBase.enabled,
-      searchButton: !!mobileBase.searchButton,
       settings: normalizeProfileSettings(mobileSettings),
     },
   };
