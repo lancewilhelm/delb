@@ -1,7 +1,10 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import {
+  USER_BOOK_STATUSES,
+  type UserBookStatusValue as UserBookStatus,
+} from '#shared/reading-status';
 
-export type UserBookStatus = 'to_be_read' | 'reading' | 'finished' | 'dnf';
 export type BookFilesFilter = 'any' | 'has' | 'none';
 
 export const useBooksIndexFiltersStore = defineStore(
@@ -100,18 +103,10 @@ export const useBooksIndexFiltersStore = defineStore(
         .filter(Boolean);
 
       includeNoStatus.value = tokens.includes('none');
-
-      const allowed = new Set<UserBookStatus>([
-        'to_be_read',
-        'reading',
-        'finished',
-        'dnf',
-      ]);
-
       selectedStatuses.value = Array.from(
         new Set(
           tokens.filter((t): t is UserBookStatus =>
-            allowed.has(t as UserBookStatus),
+            (USER_BOOK_STATUSES as readonly string[]).includes(t),
           ),
         ),
       );
