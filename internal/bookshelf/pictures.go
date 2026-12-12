@@ -103,23 +103,19 @@ func validatePictureAssets(ctx context.Context, q library.Queryable, scope Pictu
 
 	nowMs := time.Now().UTC().UnixMilli()
 	for _, asset := range assets {
+		// A used asset loses its unused_since mark; an unused one gains it.
 		_, isUsed := used[asset.id]
-		if isUsed {
-			if asset.unusedSince.Valid {
-				if _, err := q.ExecContext(ctx, `
-					UPDATE shelf_picture_assets SET unused_since = NULL WHERE scope_kind = ? AND scope_id = ? AND id = ?
-				`, scope.Kind, scope.ID, asset.id); err != nil {
-					return err
-				}
-			}
-		} else {
-			if !asset.unusedSince.Valid {
-				if _, err := q.ExecContext(ctx, `
-					UPDATE shelf_picture_assets SET unused_since = ? WHERE scope_kind = ? AND scope_id = ? AND id = ?
-				`, nowMs, scope.Kind, scope.ID, asset.id); err != nil {
-					return err
-				}
-			}
+		if isUsed != asset.unusedSince.Valid {
+			continue
+		}
+		var unusedSince any
+		if !isUsed {
+			unusedSince = nowMs
+		}
+		if _, err := q.ExecContext(ctx, `
+			UPDATE shelf_picture_assets SET unused_since = ? WHERE scope_kind = ? AND scope_id = ? AND id = ?
+		`, unusedSince, scope.Kind, scope.ID, asset.id); err != nil {
+			return err
 		}
 	}
 	return nil
