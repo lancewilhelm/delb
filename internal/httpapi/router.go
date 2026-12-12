@@ -32,7 +32,7 @@ type RouterOptions struct {
 //     as startup storage recovery).
 //   - Mounts /api/auth/* and all domain services (Settings, Users,
 //     Books/Catalog/Reading/Search/Dashboard, Bookshelves/Shelves/Pictures,
-//     Spines/SpineGeneration/ChatGPT-Image, Admin Health/Calibre/Nuke, MCP
+//     Spines/SpineGeneration/ChatGPT-Image, Admin Health/Calibre, MCP
 //     Connections & Streamable HTTP MCP Server).
 //   - Handles all unknown /api/* paths directly in Go with a clean JSON 404.
 //   - Proxies non-API frontend paths (/, assets) to Upstream when configured
