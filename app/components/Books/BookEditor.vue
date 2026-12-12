@@ -795,142 +795,125 @@ function preparePayload() {
   return validateRequiredFields(payload) ? payload : null;
 }
 
-async function createBook(options?: {
-  navigateAfter?: boolean;
-}): Promise<boolean> {
-  const navigateAfter = options?.navigateAfter ?? true;
-  saving.value = true;
-  errorMessage.value = null;
-  successMessage.value = null;
+type BookPayload = ReturnType<typeof buildPayload>;
 
-  try {
-    const payload = preparePayload();
-    if (!payload) return false;
+async function createBookFields(payload: BookPayload): Promise<boolean> {
+  const res = await fetch('/api/books', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
 
-    const res = await fetch('/api/books', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      setError(text || `Failed to create (${res.status}).`);
-      return false;
-    }
-
-    const json = (await res.json()) as {
-      success?: boolean;
-      data?: { book?: { id?: string; title?: string } };
-      message?: string;
-    };
-
-    const createdId = json?.data?.book?.id ?? '';
-    if (!createdId) {
-      setError(json?.message || 'Failed to create book.');
-      return false;
-    }
-
-    activeBookId.value = createdId;
-    book.value = {
-      ...makeEmptyBook(),
-      id: createdId,
-      title: payload.title ?? '',
-    };
-
-    await uploadPendingCoverIfAny();
-
-    setSuccess('Created.');
-    if (navigateAfter) {
-      backToBook({ skipUnsavedWarning: true });
-    }
-    return true;
-  } catch (e: unknown) {
-    setError(e instanceof Error ? e.message : 'Failed to create book.');
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    setError(text || `Failed to create (${res.status}).`);
     return false;
-  } finally {
-    saving.value = false;
   }
+
+  const json = (await res.json()) as {
+    success?: boolean;
+    data?: { book?: { id?: string; title?: string } };
+    message?: string;
+  };
+
+  const createdId = json?.data?.book?.id ?? '';
+  if (!createdId) {
+    setError(json?.message || 'Failed to create book.');
+    return false;
+  }
+
+  activeBookId.value = createdId;
+  book.value = {
+    ...makeEmptyBook(),
+    id: createdId,
+    title: payload.title ?? '',
+  };
+  return true;
 }
 
-async function updateBook(options?: {
-  navigateAfter?: boolean;
-}): Promise<boolean> {
-  if (!book.value) return false;
+async function updateBookFields(
+  id: string,
+  payload: BookPayload,
+): Promise<boolean> {
+  const changes = Object.fromEntries(
+    Object.entries(payload).filter(
+      ([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(originalPayload[key]),
+    ),
+  );
+  if (!Object.keys(changes).length) return true;
 
-  const navigateAfter = options?.navigateAfter ?? true;
-  saving.value = true;
-  errorMessage.value = null;
-  successMessage.value = null;
+  const res = await fetch(`/api/books/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(changes),
+  });
 
-  try {
-    const payload = preparePayload();
-    if (!payload) return false;
-
-    const changes = Object.fromEntries(
-      Object.entries(payload).filter(
-        ([key, value]) =>
-          JSON.stringify(value) !== JSON.stringify(originalPayload[key]),
-      ),
-    );
-    if (Object.keys(changes).length) {
-      const res = await fetch(
-        `/api/books/${encodeURIComponent(book.value.id)}`,
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify(changes),
-        },
-      );
-
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        setError(text || `Failed to save (${res.status}).`);
-        return false;
-      }
-      originalPayload = payload;
-    }
-    // Book, cover, and spine are separate writes; retain a failed spine draft for retry.
-    await uploadPendingCoverIfAny();
-    try {
-      await spineEditor.value?.save();
-    } catch (error: unknown) {
-      setError(
-        `Book details and any cover changes were saved. ${error instanceof Error ? error.message : 'The spine could not be saved.'}`,
-      );
-      return false;
-    }
-
-    setSuccess('Saved.');
-    invalidateBookDetail(book.value.id);
-    clearDashboardCache();
-
-    // After a successful save, return to the book page
-    if (navigateAfter) {
-      backToBook({ skipUnsavedWarning: true });
-    }
-    return true;
-  } catch (e: unknown) {
-    setError(e instanceof Error ? e.message : 'Failed to save.');
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    setError(text || `Failed to save (${res.status}).`);
     return false;
-  } finally {
-    saving.value = false;
   }
+  originalPayload = payload;
+  return true;
 }
 
 async function save(options?: { navigateAfter?: boolean }): Promise<boolean> {
-  if (saving.value) return false;
+  if (saving.value || !book.value) return false;
 
-  if (isCreateMode.value) {
-    return createBook(options);
+  const creating = isCreateMode.value;
+  const id = book.value.id;
+  saving.value = true;
+  errorMessage.value = null;
+  successMessage.value = null;
+
+  try {
+    const payload = preparePayload();
+    if (!payload) return false;
+    const written = creating
+      ? await createBookFields(payload)
+      : await updateBookFields(id, payload);
+    if (!written) return false;
+
+    // Book, cover, and spine are separate writes; retain a failed spine draft for retry.
+    await uploadPendingCoverIfAny();
+    if (!creating) {
+      try {
+        await spineEditor.value?.save();
+      } catch (error: unknown) {
+        setError(
+          `Book details and any cover changes were saved. ${error instanceof Error ? error.message : 'The spine could not be saved.'}`,
+        );
+        return false;
+      }
+      invalidateBookDetail(id);
+      clearDashboardCache();
+    }
+
+    setSuccess(creating ? 'Created.' : 'Saved.');
+    // After a successful save, return to the book page
+    if (options?.navigateAfter ?? true) {
+      backToBook({ skipUnsavedWarning: true });
+    }
+    return true;
+  } catch (e: unknown) {
+    setError(
+      e instanceof Error
+        ? e.message
+        : creating
+          ? 'Failed to create book.'
+          : 'Failed to save.',
+    );
+    return false;
+  } finally {
+    saving.value = false;
   }
-  return updateBook(options);
 }
 
 function resetForm() {
