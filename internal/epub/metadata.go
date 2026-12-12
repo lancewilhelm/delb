@@ -5,6 +5,7 @@ import (
 	"html"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -305,109 +306,29 @@ func formatSeriesForCompare(name string, index *float64) string {
 // extracted from an EPUB file and returns one diff entry per differing field.
 func DiffMetadata(catalog, embedded CatalogMetadata) []MetadataFieldDiff {
 	diffs := make([]MetadataFieldDiff, 0)
+	add := func(field, cat, emb string, equal bool) {
+		if !equal {
+			diffs = append(diffs, MetadataFieldDiff{Field: field, Catalog: cat, Embedded: emb})
+		}
+	}
+	addText := func(field, cat, emb string) { add(field, cat, emb, cat == emb) }
 
 	catTitle := strings.TrimSpace(catalog.Title)
 	if catTitle == "" {
 		catTitle = "Untitled"
 	}
-	embTitle := strings.TrimSpace(embedded.Title)
-	if catTitle != embTitle {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "title",
-			Catalog:  catTitle,
-			Embedded: embTitle,
-		})
-	}
-
-	catAuthors := normalizeAuthorsList(catalog.Authors)
-	embAuthors := normalizeAuthorsList(embedded.Authors)
-	authorsMatch := len(catAuthors) == len(embAuthors)
-	if authorsMatch {
-		for i := range catAuthors {
-			if catAuthors[i] != embAuthors[i] {
-				authorsMatch = false
-				break
-			}
-		}
-	}
-	if !authorsMatch {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "authors",
-			Catalog:  strings.Join(catAuthors, ", "),
-			Embedded: strings.Join(embAuthors, ", "),
-		})
-	}
-
-	catDesc := NormalizeDescriptionText(catalog.Description)
-	embDesc := NormalizeDescriptionText(embedded.Description)
-	if catDesc != embDesc {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "description",
-			Catalog:  catDesc,
-			Embedded: embDesc,
-		})
-	}
-
-	catPub := strings.TrimSpace(catalog.Publisher)
-	embPub := strings.TrimSpace(embedded.Publisher)
-	if catPub != embPub {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "publisher",
-			Catalog:  catPub,
-			Embedded: embPub,
-		})
-	}
-
-	catPublished := strings.TrimSpace(catalog.Published)
-	embPublished := strings.TrimSpace(embedded.Published)
-	if catPublished != embPublished {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "published",
-			Catalog:  catPublished,
-			Embedded: embPublished,
-		})
-	}
-
-	catLang := strings.TrimSpace(catalog.Language)
-	embLang := strings.TrimSpace(embedded.Language)
-	if catLang != "" && !strings.EqualFold(catLang, embLang) {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "language",
-			Catalog:  catLang,
-			Embedded: embLang,
-		})
-	}
-
-	catSubjects := normalizeSubjectsList(catalog.Subjects)
-	embSubjects := normalizeSubjectsList(embedded.Subjects)
-	if !equalSubjectSets(catSubjects, embSubjects) {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "subjects",
-			Catalog:  strings.Join(catSubjects, ", "),
-			Embedded: strings.Join(embSubjects, ", "),
-		})
-	}
-
-	catSeries := formatSeriesForCompare(catalog.SeriesName, catalog.SeriesIndex)
-	embSeries := formatSeriesForCompare(embedded.SeriesName, embedded.SeriesIndex)
-	if catSeries != embSeries {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "series",
-			Catalog:  catSeries,
-			Embedded: embSeries,
-		})
-	}
-
-	catISBN := normalizeISBNForCompare(catalog.ISBN)
-	embISBN := normalizeISBNForCompare(embedded.ISBN)
-	if catISBN != embISBN {
-		diffs = append(diffs, MetadataFieldDiff{
-			Field:    "isbn",
-			Catalog:  catISBN,
-			Embedded: embISBN,
-		})
-	}
-
+	addText("title", catTitle, strings.TrimSpace(embedded.Title))
+	catAuthors, embAuthors := normalizeAuthorsList(catalog.Authors), normalizeAuthorsList(embedded.Authors)
+	add("authors", strings.Join(catAuthors, ", "), strings.Join(embAuthors, ", "), slices.Equal(catAuthors, embAuthors))
+	addText("description", NormalizeDescriptionText(catalog.Description), NormalizeDescriptionText(embedded.Description))
+	addText("publisher", strings.TrimSpace(catalog.Publisher), strings.TrimSpace(embedded.Publisher))
+	addText("published", strings.TrimSpace(catalog.Published), strings.TrimSpace(embedded.Published))
+	catLang, embLang := strings.TrimSpace(catalog.Language), strings.TrimSpace(embedded.Language)
+	add("language", catLang, embLang, catLang == "" || strings.EqualFold(catLang, embLang))
+	catSubjects, embSubjects := normalizeSubjectsList(catalog.Subjects), normalizeSubjectsList(embedded.Subjects)
+	add("subjects", strings.Join(catSubjects, ", "), strings.Join(embSubjects, ", "), equalSubjectSets(catSubjects, embSubjects))
+	addText("series", formatSeriesForCompare(catalog.SeriesName, catalog.SeriesIndex), formatSeriesForCompare(embedded.SeriesName, embedded.SeriesIndex))
+	addText("isbn", normalizeISBNForCompare(catalog.ISBN), normalizeISBNForCompare(embedded.ISBN))
 	return diffs
 }
 

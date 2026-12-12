@@ -149,7 +149,7 @@ func (s *Service) queueBulkEPUBConversion(ctx context.Context, userID string, bo
 				result.SkippedAlreadyPending++
 				continue
 			}
-			if _, _, err := insertEPUBConversion(ctx, tx, userID, bookID, sourceID.String, false); err != nil {
+			if _, err := insertEPUBConversion(ctx, tx, userID, bookID, sourceID.String, false); err != nil {
 				return result, err
 			}
 			result.Queued++

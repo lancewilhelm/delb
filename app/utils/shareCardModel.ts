@@ -90,7 +90,7 @@ export const DEFAULT_SHARE_CARD_TOGGLES: ShareCardToggles = {
 };
 
 /** The fewest dated checkpoints that make a pace chart worth drawing. */
-export const MIN_CHART_CHECKPOINTS = 3;
+const MIN_CHART_CHECKPOINTS = 3;
 
 export type ShareCardStat = {
   key: 'days' | 'pages' | 'pace' | 'rating' | 'progress';
@@ -176,7 +176,7 @@ function shortMonth(month: number) {
 }
 
 /** Formats a YYYY-MM-DD date as "Nov 3". */
-export function formatShortDate(date: string | null | undefined): string {
+function formatShortDate(date: string | null | undefined): string {
   const d = parseYmd(date);
   return d ? `${shortMonth(d.month)} ${d.day}` : '';
 }
@@ -252,7 +252,7 @@ export function buildShareCardChart(
   };
 }
 
-export function inclusiveDaySpanYmd(
+function inclusiveDaySpanYmd(
   start: string | null | undefined,
   end: string | null | undefined,
 ): number | null {

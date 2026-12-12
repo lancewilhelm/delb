@@ -84,8 +84,62 @@ func accountHeadersFromJWT(token string) map[string]string {
 	return headers
 }
 
-// /api/books/{id}/spine (GET, POST, DELETE, else 405)
-func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
+// spineSlot is one stored spine image for each book: the bookshelf spine or
+// the mini cover spine. serveSpineSlot runs the same GET, POST, and DELETE flow
+// for both, and the slot supplies the names, messages, and writes that differ.
+type spineSlot struct {
+	route string
+	// from is a table or subquery with one row for each book that has a spine and the columns
+	// revision, edits, image_path, original_path, original_type, image_base64, and original_base64.
+	from            string
+	fileBase        string
+	etagTag         string
+	badVariant      string
+	missing         string
+	conflict        string
+	savedLog        string
+	acceptsSettings bool
+	render          func(raw []byte, edits SpineEdits) ([]byte, string, error)
+	clear           func(ctx context.Context, tx *sql.Tx, bookID, revision string) (sql.Result, error)
+	save            func(ctx context.Context, tx *sql.Tx, bookID string, row savedSpine) error
+}
+
+type savedSpine struct {
+	contentType, edits, revision, imagePath, sourcePath, settings string
+	now                                                           int64
+}
+
+var bookSpineSlot = spineSlot{
+	route:      "/api/books/{id}/spine",
+	from:       "book_spines",
+	fileBase:   "spine",
+	badVariant: "Invalid spine variant",
+	missing:    "No spine artwork",
+	conflict:   "Spine artwork changed. Reload before saving.",
+	savedLog:   "book spine saved",
+	render:     RenderSpine,
+	clear: func(ctx context.Context, tx *sql.Tx, bookID, revision string) (sql.Result, error) {
+		return tx.ExecContext(ctx, `DELETE FROM book_spines WHERE book_id = ? AND revision = ?`, bookID, revision)
+	},
+	save: func(ctx context.Context, tx *sql.Tx, bookID string, row savedSpine) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO book_spines (book_id, original_base64, original_type, image_base64, edits, revision, image_path, original_path)
+			VALUES (?, '', ?, '', ?, ?, ?, ?)
+			ON CONFLICT(book_id) DO UPDATE SET
+				original_base64 = '',
+				original_type = excluded.original_type,
+				image_base64 = '',
+				edits = excluded.edits,
+				revision = excluded.revision,
+				image_path = excluded.image_path,
+				original_path = excluded.original_path
+		`, bookID, row.contentType, row.edits, row.revision, row.imagePath, row.sourcePath)
+		return err
+	},
+}
+
+// /api/books/{id}/spine and /api/books/{id}/mini-cover/spine (GET, POST, DELETE, else 405)
+func (s *Service) serveSpineSlot(w http.ResponseWriter, r *http.Request, slot spineSlot) {
 	swu := httpapi.SessionFromContext(r.Context())
 	bookID := r.PathValue("id")
 	if bookID == "" {
@@ -94,7 +148,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := library.AssertBookVisible(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-		s.writeErr(w, "/api/books/{id}/spine visibility failed", err)
+		s.writeErr(w, slot.route+" visibility failed", err)
 		return
 	}
 
@@ -106,23 +160,18 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			variant = "image"
 		}
 		if variant != "metadata" && variant != "image" && variant != "source" {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid spine variant")
+			httpapi.WriteError(w, http.StatusBadRequest, slot.badVariant)
 			return
 		}
 		if variant == "metadata" {
-			var (
-				rev      string
-				editsRaw string
-			)
-			err := s.db.QueryRowContext(r.Context(), `
-				SELECT revision, edits FROM book_spines WHERE book_id = ? LIMIT 1
-			`, bookID).Scan(&rev, &editsRaw)
+			var rev, editsRaw string
+			err := s.db.QueryRowContext(r.Context(), `SELECT revision, edits FROM `+slot.from+` WHERE book_id = ? LIMIT 1`, bookID).Scan(&rev, &editsRaw)
 			if errors.Is(err, sql.ErrNoRows) {
 				writeSpineMetadata(w, nil, "")
 				return
 			}
 			if err != nil {
-				s.writeErr(w, "GET /api/books/{id}/spine metadata failed", err)
+				s.writeErr(w, "GET "+slot.route+" metadata failed", err)
 				return
 			}
 			writeSpineMetadata(w, &rev, editsRaw)
@@ -131,7 +180,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 
 		if variant == "source" {
 			if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-				s.writeErr(w, "GET /api/books/{id}/spine source auth failed", err)
+				s.writeErr(w, "GET "+slot.route+" source auth failed", err)
 				return
 			}
 		}
@@ -139,63 +188,43 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 		// Read only the lightweight indexed revision first so matching
 		// If-None-Match requests return 304 without touching large image blobs.
 		var rev string
-		err := s.db.QueryRowContext(r.Context(), `
-			SELECT revision
-			FROM book_spines
-			WHERE book_id = ?
-			LIMIT 1
-		`, bookID).Scan(&rev)
+		err := s.db.QueryRowContext(r.Context(), `SELECT revision FROM `+slot.from+` WHERE book_id = ? LIMIT 1`, bookID).Scan(&rev)
 		if errors.Is(err, sql.ErrNoRows) {
-			httpapi.WriteError(w, http.StatusNotFound, "No spine artwork")
+			httpapi.WriteError(w, http.StatusNotFound, slot.missing)
 			return
 		}
 		if err != nil {
-			s.writeErr(w, "GET /api/books/{id}/spine revision query failed", err)
+			s.writeErr(w, "GET "+slot.route+" revision query failed", err)
 			return
 		}
 
-		if writeSpineAssetCache(w, r, fmt.Sprintf("%s:%s:%s", bookID, variant, rev), rev) {
+		if writeSpineAssetCache(w, r, fmt.Sprintf("%s:%s%s:%s", bookID, slot.etagTag, variant, rev), rev) {
 			return
 		}
 
 		// Read file path (or legacy base64 fallback) for the requested variant.
-		var (
-			ct      string
-			relPath string
-			rawB64  string
-		)
+		typeCol, pathCol, b64Col := "'image/webp'", "image_path", "image_base64"
 		if variant == "source" {
-			err = s.db.QueryRowContext(r.Context(), `
-				SELECT original_type, original_path, original_base64
-				FROM book_spines
-				WHERE book_id = ?
-				LIMIT 1
-			`, bookID).Scan(&ct, &relPath, &rawB64)
-		} else {
-			ct = "image/webp"
-			err = s.db.QueryRowContext(r.Context(), `
-				SELECT image_path, image_base64
-				FROM book_spines
-				WHERE book_id = ?
-				LIMIT 1
-			`, bookID).Scan(&relPath, &rawB64)
+			typeCol, pathCol, b64Col = "original_type", "original_path", "original_base64"
 		}
+		var ct, relPath, rawB64 string
+		err = s.db.QueryRowContext(r.Context(), `SELECT `+typeCol+`, `+pathCol+`, `+b64Col+` FROM `+slot.from+` WHERE book_id = ? LIMIT 1`, bookID).Scan(&ct, &relPath, &rawB64)
 		if errors.Is(err, sql.ErrNoRows) {
-			httpapi.WriteError(w, http.StatusNotFound, "No spine artwork")
+			httpapi.WriteError(w, http.StatusNotFound, slot.missing)
 			return
 		}
 		if err != nil {
-			s.writeErr(w, "GET /api/books/{id}/spine image query failed", err)
+			s.writeErr(w, "GET "+slot.route+" image query failed", err)
 			return
 		}
 
 		data, err := s.readStoredSpineBytes(relPath, rawB64)
 		if errors.Is(err, os.ErrNotExist) {
-			httpapi.WriteError(w, http.StatusNotFound, "No spine artwork")
+			httpapi.WriteError(w, http.StatusNotFound, slot.missing)
 			return
 		}
 		if err != nil {
-			s.writeErr(w, "GET /api/books/{id}/spine read failed", err)
+			s.writeErr(w, "GET "+slot.route+" read failed", err)
 			return
 		}
 		w.Header().Set("Content-Type", ct)
@@ -205,7 +234,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-		s.writeErr(w, "/api/books/{id}/spine editor auth failed", err)
+		s.writeErr(w, slot.route+" editor auth failed", err)
 		return
 	}
 
@@ -219,10 +248,10 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 		err = storage.WithBookStorageLock(r.Context(), s.libraryDir, bookID, func() error {
 			var currentRev, imgPath, origPath string
 			err := s.db.QueryRowContext(r.Context(), `
-				SELECT revision, image_path, original_path FROM book_spines WHERE book_id = ? LIMIT 1
+				SELECT revision, image_path, original_path FROM `+slot.from+` WHERE book_id = ? LIMIT 1
 			`, bookID).Scan(&currentRev, &imgPath, &origPath)
 			if errors.Is(err, sql.ErrNoRows) || (err == nil && currentRev != expectedRev) {
-				return httpapi.NewError(http.StatusConflict, "Spine artwork changed. Reload before saving.")
+				return httpapi.NewError(http.StatusConflict, slot.conflict)
 			}
 			if err != nil {
 				return err
@@ -243,14 +272,12 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 						return err
 					}
 				}
-				res, err := tx.ExecContext(r.Context(), `
-					DELETE FROM book_spines WHERE book_id = ? AND revision = ?
-				`, bookID, expectedRev)
+				res, err := slot.clear(r.Context(), tx, bookID, expectedRev)
 				if err != nil {
 					return err
 				}
 				if n, _ := res.RowsAffected(); n == 0 {
-					return httpapi.NewError(http.StatusConflict, "Spine artwork changed. Reload before saving.")
+					return httpapi.NewError(http.StatusConflict, slot.conflict)
 				}
 				return tx.Commit()
 			}
@@ -263,7 +290,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			return commitDB("")
 		})
 		if err != nil {
-			s.writeErr(w, "DELETE /api/books/{id}/spine failed", err)
+			s.writeErr(w, "DELETE "+slot.route+" failed", err)
 			return
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true})
@@ -281,6 +308,28 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var settingsJSON string
+	var parsedSettings *MiniCoverSettings
+	if slot.acceptsSettings && upload.settings != nil && len(strings.TrimSpace(string(upload.settings.Data))) > 0 {
+		var rawSettings any
+		if json.Unmarshal(upload.settings.Data, &rawSettings) != nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini cover settings")
+			return
+		}
+		sVal, sok := ParseMiniCoverSettings(rawSettings)
+		if !sok {
+			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini cover settings")
+			return
+		}
+		parsedSettings = sVal
+		b, merr := json.Marshal(sVal)
+		if merr != nil {
+			s.writeErr(w, "POST "+slot.route+" marshal settings failed", merr)
+			return
+		}
+		settingsJSON = string(b)
+	}
+
 	var newRevision string
 	err = storage.WithBookStorageLock(r.Context(), s.libraryDir, bookID, func() error {
 		var (
@@ -290,7 +339,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			hasPrevious  bool
 		)
 		err := s.db.QueryRowContext(r.Context(), `
-			SELECT revision, original_path, original_base64 FROM book_spines WHERE book_id = ? LIMIT 1
+			SELECT revision, original_path, original_base64 FROM `+slot.from+` WHERE book_id = ? LIMIT 1
 		`, bookID).Scan(&prevRev, &prevOrigPath, &prevOrigB64)
 		if err == nil {
 			hasPrevious = true
@@ -299,7 +348,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if prevRev != upload.revision {
-			return httpapi.NewError(http.StatusConflict, "Spine artwork changed. Reload before saving.")
+			return httpapi.NewError(http.StatusConflict, slot.conflict)
 		}
 		if upload.file == nil && !hasPrevious {
 			return httpapi.NewError(http.StatusBadRequest, "Choose a spine image")
@@ -315,7 +364,7 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		renderedWebP, contentType, err := RenderSpine(original, *upload.edits)
+		renderedWebP, contentType, err := slot.render(original, *upload.edits)
 		if err != nil {
 			return httpapi.NewError(http.StatusBadRequest, "Use a static JPEG, PNG, WebP or AVIF under 10 MB and 24 megapixels.")
 		}
@@ -325,11 +374,8 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		ext := storage.SpineFileExt(contentType)
-		renderedName := "spine.webp"
-		sourceName := "spine.source." + ext
-		renderedRel := relDir + "/" + renderedName
-		sourceRel := relDir + "/" + sourceName
+		renderedName := slot.fileBase + ".webp"
+		sourceName := slot.fileBase + ".source." + storage.SpineFileExt(contentType)
 
 		newRevision = uuid.NewString()
 		editsJSON, err := json.Marshal(upload.edits)
@@ -354,52 +400,51 @@ func (s *Service) handleBookSpine(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			var currentRev string
-			err = tx.QueryRowContext(r.Context(), `
-				SELECT revision FROM book_spines WHERE book_id = ? LIMIT 1
-			`, bookID).Scan(&currentRev)
+			err = tx.QueryRowContext(r.Context(), `SELECT revision FROM `+slot.from+` WHERE book_id = ? LIMIT 1`, bookID).Scan(&currentRev)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
 			if currentRev != upload.revision {
-				return httpapi.NewError(http.StatusConflict, "Spine artwork changed. Reload before saving.")
+				return httpapi.NewError(http.StatusConflict, slot.conflict)
 			}
 
-			if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "cover", time.Now().UTC().Unix()); err != nil {
+			now := time.Now().UTC().Unix()
+			if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "cover", now); err != nil {
 				return err
 			}
-
-			if _, err := tx.ExecContext(r.Context(), `
-				INSERT INTO book_spines (book_id, original_base64, original_type, image_base64, edits, revision, image_path, original_path)
-				VALUES (?, '', ?, '', ?, ?, ?, ?)
-				ON CONFLICT(book_id) DO UPDATE SET
-					original_base64 = '',
-					original_type = excluded.original_type,
-					image_base64 = '',
-					edits = excluded.edits,
-					revision = excluded.revision,
-					image_path = excluded.image_path,
-					original_path = excluded.original_path
-			`, bookID, contentType, string(editsJSON), newRevision, renderedRel, sourceRel); err != nil {
+			if err := slot.save(r.Context(), tx, bookID, savedSpine{
+				contentType: contentType,
+				edits:       string(editsJSON),
+				revision:    newRevision,
+				imagePath:   relDir + "/" + renderedName,
+				sourcePath:  relDir + "/" + sourceName,
+				settings:    settingsJSON,
+				now:         now,
+			}); err != nil {
 				return err
 			}
 			return tx.Commit()
 		})
 	})
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine failed", err)
+		s.writeErr(w, "POST "+slot.route+" failed", err)
 		return
 	}
 
-	s.logger.InfoContext(r.Context(), "book spine saved",
+	s.logger.InfoContext(r.Context(), slot.savedLog,
 		"bookId", bookID,
 		"userId", swu.User.ID,
 		"revision", newRevision,
 	)
 
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"success":  true,
 		"revision": newRevision,
-	})
+	}
+	if parsedSettings != nil {
+		resp["settings"] = parsedSettings
+	}
+	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 // /api/settings/admin/chatgpt-image (GET, POST, DELETE, else 405)

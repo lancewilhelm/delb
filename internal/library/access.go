@@ -65,15 +65,6 @@ func CanEditCatalogRole(role string) bool {
 	return IsAdminRole(role) || strings.TrimSpace(role) == RoleEditor
 }
 
-// IsAssignableRole reports whether an administrator can assign role.
-func IsAssignableRole(role string) bool {
-	switch role {
-	case RoleAdmin, RoleEditor, RoleReader:
-		return true
-	}
-	return false
-}
-
 // UserRole returns the server role for userID, or "" if the user is missing.
 func UserRole(ctx context.Context, q Queryable, userID string) (string, error) {
 	var role string

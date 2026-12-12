@@ -7,7 +7,7 @@ import { estimatedWidth, stableHeight } from '~~/shared/bookshelf';
 /** Tallest spine drawn; taller stored sizes are cut down to this. */
 export const DASHBOARD_SPINE_MAX_HEIGHT = 231;
 /** Space at each end of the row. */
-export const DASHBOARD_SHELF_INSET = 6;
+const DASHBOARD_SHELF_INSET = 6;
 const SPINE_GAP = 1;
 
 /** What Shelf art needs to know about a book. */

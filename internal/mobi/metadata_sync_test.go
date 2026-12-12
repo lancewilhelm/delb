@@ -97,16 +97,15 @@ func TestMetadataSyncRoundTrip(t *testing.T) {
 				if diffs, err := mobi.DiffMetadata(out, catalog); err != nil || len(diffs) != 0 {
 					t.Fatalf("diff after write: %+v, error %v", diffs, err)
 				}
-				meta, err := mobi.ReadMetadata(out)
-				if err != nil || meta.Title != catalog.Title || !slices.Equal(meta.Authors, catalog.Authors) ||
-					meta.Publisher != catalog.Publisher || meta.Language != catalog.Language ||
-					meta.Published != catalog.Published || meta.ISBN != catalog.ISBN {
-					t.Fatalf("read metadata: %+v, error %v", meta, err)
-				}
-
 				after, err := mobi.Open(out)
 				if err != nil {
 					t.Fatal(err)
+				}
+				meta := after.Metadata()
+				if meta.Title != catalog.Title || !slices.Equal(meta.Authors, catalog.Authors) ||
+					meta.Publisher != catalog.Publisher || meta.Language != catalog.Language ||
+					meta.Published != catalog.Published || meta.ISBN != catalog.ISBN {
+					t.Fatalf("read metadata: %+v", meta)
 				}
 				if !utf8.ValidString(after.PDB.Name) || !strings.HasPrefix(catalog.Title, after.PDB.Name) ||
 					len(after.PDB.Name) == 0 || len(after.PDB.Name) > 31 || after.StartRecord != tc.second ||

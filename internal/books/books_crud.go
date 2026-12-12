@@ -339,7 +339,13 @@ func loadBookStringValues(ctx context.Context, db *sql.DB, query string, args []
 	return values, rows.Close()
 }
 
-func enrichBookViewPage(ctx context.Context, db *sql.DB, items []bookListItemJSON, userID string) ([]enrichedBookListItemJSON, error) {
+// enrichBookViewPage adds named relations and the reader's own data to a page
+// of books.
+func enrichBookViewPage(ctx context.Context, db *sql.DB, page []bookRow, userID string) ([]enrichedBookListItemJSON, error) {
+	items, err := attachBookListRelations(ctx, db, page)
+	if err != nil {
+		return nil, err
+	}
 	if len(items) == 0 {
 		return make([]enrichedBookListItemJSON, 0), nil
 	}
@@ -637,8 +643,7 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 	hasStatusFilter := includeNone || len(statuses) > 0
 	var joins strings.Builder
 	joins.WriteString(" INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ? ")
-	args := make([]any, 0, 12)
-	args = append(args, userID)
+	args := []any{userID}
 
 	if hasStatusFilter {
 		joins.WriteString(" LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ? ")
@@ -650,11 +655,7 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 		args = append(args, userID)
 	}
 
-	where := make([]string, 0, 12)
-	if ordering.WhereSQL != "" {
-		where = append(where, ordering.WhereSQL)
-		args = append(args, ordering.WhereArgs...)
-	}
+	var where []string
 	if physicalFilter != nil {
 		where = append(where, "b.has_physical_copy = ?")
 		args = append(args, *physicalFilter)
@@ -722,46 +723,10 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	args = append(args, limit+1)
-	whereSQL := ""
-	if len(where) > 0 {
-		whereSQL = ` WHERE ` + strings.Join(where, " AND ")
-	}
-	sqlQuery := `SELECT ` + bookSelectColumns + ` FROM books b ` + joins.String() +
-		whereSQL +
-		` GROUP BY b.id ORDER BY ` + ordering.OrderSQL + ` LIMIT ?`
-
-	rows, err := s.db.QueryContext(r.Context(), sqlQuery, args...)
+	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, joins.String(), where, args)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books query failed", "Failed to fetch books", err)
 		return
-	}
-	var found []bookRow
-	for rows.Next() {
-		b, err := scanBookRow(rows)
-		if err != nil {
-			_ = rows.Close()
-			s.writeErrWithFallback(w, "GET /api/books scan failed", "Failed to fetch books", err)
-			return
-		}
-		found = append(found, b)
-	}
-	if err := rows.Close(); err != nil {
-		s.writeErrWithFallback(w, "GET /api/books close failed", "Failed to fetch books", err)
-		return
-	}
-
-	hasMore := len(found) > limit
-	page := found
-	if hasMore {
-		page = found[:limit]
-	}
-
-	var nextCursor *string
-	if hasMore && len(page) > 0 {
-		last := page[len(page)-1]
-		nextCursor = NextBookCursor(sortKey, true, last.ID, last.CreatedAt, last.SortTitle, sqlutil.NullInt64Ptr(last.PublishedAt), sqlutil.NullInt64Ptr(last.Pages),
-			finishedAtForCursor(r.Context(), s.db, sortKey, userID, last.ID))
 	}
 
 	if idsOnly {
@@ -779,20 +744,7 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(page) == 0 {
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data":    map[string]any{"books": []any{}, "nextCursor": nil},
-		})
-		return
-	}
-
-	withRel, err := attachBookListRelations(r.Context(), s.db, page)
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/books relations failed", "Failed to fetch books", err)
-		return
-	}
-	enriched, err := enrichBookViewPage(r.Context(), s.db, withRel, userID)
+	enriched, err := enrichBookViewPage(r.Context(), s.db, page, userID)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books enrich failed", "Failed to fetch books", err)
 		return
@@ -805,6 +757,44 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 			"nextCursor": nextCursor,
 		},
 	})
+}
+
+// queryBookPage loads up to limit books b that match joins and where, in the
+// order and after the cursor of ordering, and returns the cursor of the next
+// page. Callers put their visibility check in joins or where.
+func (s *Service) queryBookPage(ctx context.Context, userID string, sortKey SortKey, ordering BookSortClause, limit int, joins string, where []string, args []any) ([]bookRow, *string, error) {
+	if ordering.WhereSQL != "" {
+		where = append(where, ordering.WhereSQL)
+		args = append(args, ordering.WhereArgs...)
+	}
+	whereSQL := ""
+	if len(where) > 0 {
+		whereSQL = ` WHERE ` + strings.Join(where, " AND ")
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+bookSelectColumns+` FROM books b `+joins+whereSQL+
+		` GROUP BY b.id ORDER BY `+ordering.OrderSQL+` LIMIT ?`, append(args, limit+1)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	var page []bookRow
+	for rows.Next() {
+		b, err := scanBookRow(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, nil, err
+		}
+		page = append(page, b)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, nil, err
+	}
+	if len(page) <= limit {
+		return page, nil, nil
+	}
+	page = page[:limit]
+	last := page[limit-1]
+	return page, NextBookCursor(sortKey, true, last.ID, last.CreatedAt, last.SortTitle, sqlutil.NullInt64Ptr(last.PublishedAt), sqlutil.NullInt64Ptr(last.Pages),
+		finishedAtForCursor(ctx, s.db, sortKey, userID, last.ID)), nil
 }
 
 // Field parsing helpers matching POST /api/books and PUT /api/books/:id.
@@ -908,6 +898,70 @@ func parseOptStringArrayField(m map[string]json.RawMessage, key string, dedupeLo
 	return optStringArray{set: true, values: cleaned}, nil
 }
 
+// bookFieldsInput holds the metadata fields that POST /api/books and
+// PUT /api/books/{id} accept. Create leaves the update-only fields unset.
+type bookFieldsInput struct {
+	title, description, published, language, coverImagePath       optString
+	publisherName, publisherID, seriesName, seriesID, identifiers optString
+
+	seriesIndex           optFloat
+	pages                 optInt
+	authors, tags, genres optStringArray
+}
+
+// parseBookFields returns the first invalid field's error. For update it also
+// dedupes lists case-insensitively, reads the update-only fields, and uses the
+// single "author" field when "authors" is absent.
+func parseBookFields(body map[string]json.RawMessage, update bool) (bookFieldsInput, error) {
+	var f bookFieldsInput
+	var err error
+	str := func(dst *optString, key string) {
+		if err == nil {
+			*dst, err = parseOptStringField(body, key)
+		}
+	}
+	list := func(dst *optStringArray, key string) {
+		if err == nil {
+			*dst, err = parseOptStringArrayField(body, key, update)
+		}
+	}
+	var author optString
+	str(&f.title, "title")
+	str(&f.description, "description")
+	str(&f.published, "published")
+	str(&f.language, "language")
+	str(&f.publisherName, "publisherName")
+	str(&f.seriesName, "seriesName")
+	if update {
+		str(&f.coverImagePath, "coverImagePath")
+		str(&f.publisherID, "publisherId")
+		str(&f.seriesID, "seriesId")
+	}
+	if err == nil {
+		f.seriesIndex, err = parseOptFloatField(body, "seriesIndex")
+	}
+	if err == nil {
+		f.pages, err = parseOptNonNegIntField(body, "pages")
+	}
+	list(&f.tags, "tags")
+	list(&f.genres, "genres")
+	str(&f.identifiers, "identifiers")
+	if update {
+		str(&author, "author")
+	}
+	list(&f.authors, "authors")
+	if err != nil {
+		return bookFieldsInput{}, err
+	}
+	if !f.authors.set && author.set {
+		f.authors.set = true
+		if author.value != nil {
+			f.authors.values = []string{*author.value}
+		}
+	}
+	return f, nil
+}
+
 func UpsertBookIdentifier(ctx context.Context, tx *sql.Tx, bookID string, identifier IdentifierInput) error {
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO book_identifiers (book_id, type, value)
@@ -972,15 +1026,6 @@ func decodeBodyObject(r *http.Request) (map[string]json.RawMessage, error) {
 	return m, nil
 }
 
-func insertBookGenreLinkIfMissing(ctx context.Context, tx *sql.Tx, bookID, genreID string) error {
-	_, err := tx.ExecContext(ctx, `
-		INSERT INTO book_genres (book_id, genre_id)
-		VALUES (?, ?)
-		ON CONFLICT(book_id, genre_id) DO NOTHING
-	`, bookID, genreID)
-	return err
-}
-
 // POST /api/books
 func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
@@ -1017,61 +1062,17 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	descOpt, err := parseOptStringField(body, "description")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	pubOpt, err := parseOptStringField(body, "published")
+	f, err := parseBookFields(body, false)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
 	var publishedAt *int64
-	if pubOpt.value != nil {
-		publishedAt = NormalizePublishedAtUnix(*pubOpt.value)
+	if f.published.value != nil {
+		publishedAt = NormalizePublishedAtUnix(*f.published.value)
 	}
-	langOpt, err := parseOptStringField(body, "language")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	pagesOpt, err := parseOptNonNegIntField(body, "pages")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	pubNameOpt, err := parseOptStringField(body, "publisherName")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	serNameOpt, err := parseOptStringField(body, "seriesName")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	serIdxOpt, err := parseOptFloatField(body, "seriesIndex")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	tagsOpt, err := parseOptStringArrayField(body, "tags", false)
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	genresOpt, err := parseOptStringArrayField(body, "genres", false)
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	identsRawOpt, err := parseOptStringField(body, "identifiers")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	_, idents := parseIdentifiersString(identsRawOpt)
+	tagsOpt, genresOpt := f.tags, f.genres
+	_, idents := parseIdentifiersString(f.identifiers)
 
 	now := time.Now().UTC().Unix()
 	bookID := uuid.NewString()
@@ -1089,8 +1090,8 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var publisherID *string
-	if pubNameOpt.value != nil {
-		pid, err := findOrCreateEntityByName(r.Context(), tx, entityPublishers, *pubNameOpt.value)
+	if f.publisherName.value != nil {
+		pid, err := findOrCreateEntityByName(r.Context(), tx, entityPublishers, *f.publisherName.value)
 		if err != nil {
 			s.writeErr(w, "POST /api/books publisher failed", err)
 			return
@@ -1098,8 +1099,8 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 		publisherID = &pid
 	}
 	var seriesID *string
-	if serNameOpt.value != nil {
-		sid, err := findOrCreateEntityByName(r.Context(), tx, entitySeries, *serNameOpt.value)
+	if f.seriesName.value != nil {
+		sid, err := findOrCreateEntityByName(r.Context(), tx, entitySeries, *f.seriesName.value)
 		if err != nil {
 			s.writeErr(w, "POST /api/books series failed", err)
 			return
@@ -1115,53 +1116,19 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 			created_by_user_id, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, bookID, userID, now,
-		title, MakeTitleSortKey(title), descOpt.value, pubOpt.value, publishedAt,
-		langOpt.value, pagesOpt.value, publisherID, seriesID, serIdxOpt.value,
+		title, MakeTitleSortKey(title), f.description.value, f.published.value, publishedAt,
+		f.language.value, f.pages.value, publisherID, seriesID, f.seriesIndex.value,
 		userID, now, now); err != nil {
 		s.writeErr(w, "POST /api/books insert failed", err)
 		return
 	}
 
-	for pos, name := range authorsOpt.values {
-		aid, err := findOrCreateAuthorByName(r.Context(), tx, name)
-		if err != nil {
-			s.writeErr(w, "POST /api/books author failed", err)
-			return
-		}
-		if _, err := tx.ExecContext(r.Context(), `
-			INSERT INTO book_authors (book_id, author_id, position)
-			VALUES (?, ?, ?)
-			ON CONFLICT(book_id, author_id) DO NOTHING
-		`, bookID, aid, pos+1); err != nil {
-			s.writeErr(w, "POST /api/books link author failed", err)
-			return
-		}
-	}
-
-	for _, name := range tagsOpt.values {
-		tid, err := findOrCreateEntityByName(r.Context(), tx, entityTags, name)
-		if err != nil {
-			s.writeErr(w, "POST /api/books tag failed", err)
-			return
-		}
-		if _, err := tx.ExecContext(r.Context(), `
-			INSERT INTO book_tags (book_id, tag_id)
-			VALUES (?, ?)
-			ON CONFLICT(book_id, tag_id) DO NOTHING
-		`, bookID, tid); err != nil {
-			s.writeErr(w, "POST /api/books link tag failed", err)
-			return
-		}
-	}
-
-	for _, name := range genresOpt.values {
-		gid, err := findOrCreateEntityByName(r.Context(), tx, entityGenres, name)
-		if err != nil {
-			s.writeErr(w, "POST /api/books genre failed", err)
-			return
-		}
-		if err := insertBookGenreLinkIfMissing(r.Context(), tx, bookID, gid); err != nil {
-			s.writeErr(w, "POST /api/books link genre failed", err)
+	for _, links := range []struct {
+		kind  entityKind
+		names []string
+	}{{entityAuthors, authorsOpt.values}, {entityTags, tagsOpt.values}, {entityGenres, genresOpt.values}} {
+		if _, err := linkBookNames(r.Context(), tx, bookID, links.kind, links.names); err != nil {
+			s.writeErr(w, "POST /api/books link "+string(links.kind)+" failed", err)
 			return
 		}
 	}
@@ -1658,87 +1625,16 @@ func (s *Service) UpdateBookMetadata(
 			return err
 		}
 
-		titleOpt, err := parseOptStringField(body, "title")
+		f, err := parseBookFields(body, true)
 		if err != nil {
 			return err
 		}
-		descOpt, err := parseOptStringField(body, "description")
-		if err != nil {
-			return err
-		}
-		pubOpt, err := parseOptStringField(body, "published")
-		if err != nil {
-			return err
-		}
-		langOpt, err := parseOptStringField(body, "language")
-		if err != nil {
-			return err
-		}
-		coverOpt, err := parseOptStringField(body, "coverImagePath")
-		if err != nil {
-			return err
-		}
-		pubNameOpt, err := parseOptStringField(body, "publisherName")
-		if err != nil {
-			return err
-		}
-		pubIDOpt, err := parseOptStringField(body, "publisherId")
-		if err != nil {
-			return err
-		}
-		serNameOpt, err := parseOptStringField(body, "seriesName")
-		if err != nil {
-			return err
-		}
-		serIDOpt, err := parseOptStringField(body, "seriesId")
-		if err != nil {
-			return err
-		}
-		serIdxOpt, err := parseOptFloatField(body, "seriesIndex")
-		if err != nil {
-			return err
-		}
-		pagesOpt, err := parseOptNonNegIntField(body, "pages")
-		if err != nil {
-			return err
-		}
-		tagsOpt, err := parseOptStringArrayField(body, "tags", true)
-		if err != nil {
-			return err
-		}
-		genresOpt, err := parseOptStringArrayField(body, "genres", true)
-		if err != nil {
-			return err
-		}
-		identsRawOpt, err := parseOptStringField(body, "identifiers")
-		if err != nil {
-			return err
-		}
-		hasIdentMutation, newIdents := parseIdentifiersString(identsRawOpt)
-
-		authorSingleOpt, err := parseOptStringField(body, "author")
-		if err != nil {
-			return err
-		}
-		authorsListOpt, err := parseOptStringArrayField(body, "authors", true)
-		if err != nil {
-			return err
-		}
-
-		var hasAuthorMutation bool
-		var newAuthors []string
-		if authorsListOpt.set {
-			hasAuthorMutation = true
-			newAuthors = authorsListOpt.values
-		} else if authorSingleOpt.set {
-			hasAuthorMutation = true
-			if authorSingleOpt.value != nil {
-				newAuthors = []string{*authorSingleOpt.value}
-			}
-		}
+		hasAuthorMutation, newAuthors := f.authors.set, f.authors.values
 		if hasAuthorMutation && len(newAuthors) == 0 {
 			return httpapi.NewError(http.StatusBadRequest, "At least one author is required")
 		}
+		tagsOpt, genresOpt := f.tags, f.genres
+		hasIdentMutation, newIdents := parseIdentifiersString(f.identifiers)
 
 		shouldMoveStorage := false
 
@@ -1788,36 +1684,36 @@ func (s *Service) UpdateBookMetadata(
 		setArgs := make([]any, 0, 14)
 		now := time.Now().UTC().Unix()
 
-		if titleOpt.set {
-			if titleOpt.value == nil {
+		if f.title.set {
+			if f.title.value == nil {
 				return httpapi.NewError(http.StatusBadRequest, "Title is required")
 			}
 			setClauses = append(setClauses, "title = ?", "sort_title = ?")
-			setArgs = append(setArgs, *titleOpt.value, MakeTitleSortKey(*titleOpt.value))
+			setArgs = append(setArgs, *f.title.value, MakeTitleSortKey(*f.title.value))
 			shouldMoveStorage = true
 		}
-		if descOpt.set {
+		if f.description.set {
 			setClauses = append(setClauses, "description = ?")
-			setArgs = append(setArgs, descOpt.value)
+			setArgs = append(setArgs, f.description.value)
 		}
-		if pubOpt.set {
+		if f.published.set {
 			var pubAt *int64
-			if pubOpt.value != nil {
-				pubAt = NormalizePublishedAtUnix(*pubOpt.value)
+			if f.published.value != nil {
+				pubAt = NormalizePublishedAtUnix(*f.published.value)
 			}
 			setClauses = append(setClauses, "published = ?", "published_at = ?")
-			setArgs = append(setArgs, pubOpt.value, pubAt)
+			setArgs = append(setArgs, f.published.value, pubAt)
 		}
-		if langOpt.set {
+		if f.language.set {
 			setClauses = append(setClauses, "language = ?")
-			setArgs = append(setArgs, langOpt.value)
+			setArgs = append(setArgs, f.language.value)
 		}
-		if coverOpt.set {
+		if f.coverImagePath.set {
 			setClauses = append(setClauses, "cover_image_path = ?")
-			setArgs = append(setArgs, coverOpt.value)
+			setArgs = append(setArgs, f.coverImagePath.value)
 		}
 
-		publisher, err := resolveBookRelation(ctx, tx, entityPublishers, pubNameOpt, pubIDOpt)
+		publisher, err := resolveBookRelation(ctx, tx, entityPublishers, f.publisherName, f.publisherID)
 		if err != nil {
 			return err
 		}
@@ -1826,7 +1722,7 @@ func (s *Service) UpdateBookMetadata(
 			setArgs = append(setArgs, publisher.value)
 		}
 
-		series, err := resolveBookRelation(ctx, tx, entitySeries, serNameOpt, serIDOpt)
+		series, err := resolveBookRelation(ctx, tx, entitySeries, f.seriesName, f.seriesID)
 		if err != nil {
 			return err
 		}
@@ -1835,13 +1731,13 @@ func (s *Service) UpdateBookMetadata(
 			setArgs = append(setArgs, series.value)
 		}
 
-		if serIdxOpt.set {
+		if f.seriesIndex.set {
 			setClauses = append(setClauses, "series_index = ?")
-			setArgs = append(setArgs, serIdxOpt.value)
+			setArgs = append(setArgs, f.seriesIndex.value)
 		}
-		if pagesOpt.set {
+		if f.pages.set {
 			setClauses = append(setClauses, "pages = ?")
-			setArgs = append(setArgs, pagesOpt.value)
+			setArgs = append(setArgs, f.pages.value)
 		}
 
 		if len(setClauses) == 0 && !hasAuthorMutation && !tagsOpt.set && !genresOpt.set && !hasIdentMutation {
@@ -1858,69 +1754,35 @@ func (s *Service) UpdateBookMetadata(
 			}
 		}
 
-		if hasAuthorMutation {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM book_authors WHERE book_id = ?`, bookID); err != nil {
+		for _, links := range []struct {
+			kind               entityKind
+			set                bool
+			names, previousIDs []string
+		}{
+			{entityAuthors, hasAuthorMutation, newAuthors, prevAuthorIDs},
+			{entityTags, tagsOpt.set, tagsOpt.values, prevTagIDs},
+			{entityGenres, genresOpt.set, genresOpt.values, prevGenreIDs},
+		} {
+			if !links.set {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+entityConfigs[links.kind].link+` WHERE book_id = ?`, bookID); err != nil {
 				return err
 			}
-			currentAuthorIDs := make(map[string]struct{}, len(newAuthors))
-			for i, name := range newAuthors {
-				aid, err := findOrCreateAuthorByName(ctx, tx, name)
-				if err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, ?)
-				`, bookID, aid, i+1); err != nil {
-					return err
-				}
-				currentAuthorIDs[aid] = struct{}{}
+			kept, err := linkBookNames(ctx, tx, bookID, links.kind, links.names)
+			if err != nil {
+				return err
 			}
-			shouldMoveStorage = true
-			for _, oldID := range dedupeStrings(prevAuthorIDs) {
-				if _, kept := currentAuthorIDs[oldID]; !kept {
-					if err := deleteAuthorIfUnreferenced(ctx, tx, oldID); err != nil {
+			for _, id := range dedupeStrings(links.previousIDs) {
+				if _, ok := kept[id]; !ok {
+					if err := deleteEntityIfUnreferenced(ctx, tx, links.kind, id); err != nil {
 						return err
 					}
 				}
 			}
 		}
-
-		replaceLinks := func(kind entityKind, column string, names, previousIDs []string, deleteOrphan func(context.Context, library.Queryable, string) error) error {
-			table := "book_" + entityConfigs[kind].table
-			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE book_id = ?`, bookID); err != nil {
-				return err
-			}
-			currentIDs := make(map[string]struct{}, len(names))
-			for _, name := range names {
-				id, err := findOrCreateEntityByName(ctx, tx, kind, name)
-				if err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `INSERT INTO `+table+` (book_id, `+column+`) VALUES (?, ?)`, bookID, id); err != nil {
-					return err
-				}
-				currentIDs[id] = struct{}{}
-			}
-			for _, id := range dedupeStrings(previousIDs) {
-				if _, kept := currentIDs[id]; kept {
-					continue
-				}
-				if err := deleteOrphan(ctx, tx, id); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-
-		if tagsOpt.set {
-			if err := replaceLinks(entityTags, "tag_id", tagsOpt.values, prevTagIDs, deleteTagIfUnreferenced); err != nil {
-				return err
-			}
-		}
-		if genresOpt.set {
-			if err := replaceLinks(entityGenres, "genre_id", genresOpt.values, prevGenreIDs, deleteGenreIfUnreferenced); err != nil {
-				return err
-			}
+		if hasAuthorMutation {
+			shouldMoveStorage = true
 		}
 
 		if hasIdentMutation {
@@ -1935,12 +1797,12 @@ func (s *Service) UpdateBookMetadata(
 		}
 
 		if publisher.replaces(prevPublisherID) {
-			if err := deletePublisherIfUnreferenced(ctx, tx, prevPublisherID.String); err != nil {
+			if err := deleteEntityIfUnreferenced(ctx, tx, entityPublishers, prevPublisherID.String); err != nil {
 				return err
 			}
 		}
 		if series.replaces(prevSeriesID) {
-			if err := deleteSeriesIfUnreferenced(ctx, tx, prevSeriesID.String); err != nil {
+			if err := deleteEntityIfUnreferenced(ctx, tx, entitySeries, prevSeriesID.String); err != nil {
 				return err
 			}
 		}
@@ -2143,20 +2005,21 @@ func (s *Service) deleteBookByID(ctx context.Context, userID, bookID string, del
 				return err
 			}
 			var orphans []catalogOrphan
-			for _, relation := range catalogLinks {
-				ids, err := queryStringColumn(ctx, tx, `SELECT `+relation.column+` FROM `+relation.table+` WHERE book_id = ?`, bookID)
+			for _, kind := range linkedKinds {
+				cfg := entityConfigs[kind]
+				ids, err := queryStringColumn(ctx, tx, `SELECT `+cfg.column+` FROM `+cfg.link+` WHERE book_id = ?`, bookID)
 				if err != nil {
 					return err
 				}
 				for _, id := range ids {
-					orphans = append(orphans, catalogOrphan{id, relation.deleteOrphan})
+					orphans = append(orphans, catalogOrphan{kind, id})
 				}
 			}
 			if publisherID.Valid {
-				orphans = append(orphans, catalogOrphan{publisherID.String, deletePublisherIfUnreferenced})
+				orphans = append(orphans, catalogOrphan{entityPublishers, publisherID.String})
 			}
 			if seriesID.Valid {
-				orphans = append(orphans, catalogOrphan{seriesID.String, deleteSeriesIfUnreferenced})
+				orphans = append(orphans, catalogOrphan{entitySeries, seriesID.String})
 			}
 
 			deleteQueries := []string{
@@ -2182,7 +2045,7 @@ func (s *Service) deleteBookByID(ctx context.Context, userID, bookID string, del
 				}
 			}
 			for _, orphan := range orphans {
-				if err := orphan.remove(ctx, tx, orphan.id); err != nil {
+				if err := deleteEntityIfUnreferenced(ctx, tx, orphan.kind, orphan.id); err != nil {
 					return err
 				}
 			}

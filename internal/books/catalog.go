@@ -29,50 +29,58 @@ const (
 	entityGenres     entityKind = "genres"
 )
 
-type entityListConfig struct {
-	table    string
-	relation string
-	key      string
-	rhs      string
-	order    string
+// entityConfig describes one catalog entity and how it links to books:
+// through a join table, or through a column on books when link is empty.
+type entityConfig struct {
+	table    string // entity table and URL segment
+	singular string // used in messages and as the entity-books response key
+	label    string // used in "not found" messages
+	link     string // join table between books and the entity, or ""
+	column   string // entity id column in link, or on books
+	order    string // preview order in entity lists
+	term     bool   // tags and genres: admin search uses instr and shows 8 results
 }
 
-var entityConfigs = map[entityKind]entityListConfig{
-	entityAuthors: {
-		table:    "authors",
-		relation: "JOIN book_authors rel ON rel.author_id = e.id",
-		key:      "rel.book_id",
-		rhs:      "b.id",
-		order:    "v.title, v.book_id",
-	},
-	entityPublishers: {
-		table:    "publishers",
-		relation: "",
-		key:      "b.publisher_id",
-		rhs:      "e.id",
-		order:    "v.title, v.book_id",
-	},
-	entitySeries: {
-		table:    "series",
-		relation: "",
-		key:      "b.series_id",
-		rhs:      "e.id",
-		order:    "COALESCE(v.series_index, 999999), v.title, v.book_id",
-	},
-	entityTags: {
-		table:    "tags",
-		relation: "JOIN book_tags rel ON rel.tag_id = e.id",
-		key:      "rel.book_id",
-		rhs:      "b.id",
-		order:    "v.title, v.book_id",
-	},
-	entityGenres: {
-		table:    "genres",
-		relation: "JOIN book_genres rel ON rel.genre_id = e.id",
-		key:      "rel.book_id",
-		rhs:      "b.id",
-		order:    "v.title, v.book_id",
-	},
+const titlePreviewOrder = "v.title, v.book_id"
+
+var entityConfigs = map[entityKind]entityConfig{
+	entityAuthors:    {"authors", "author", "Author", "book_authors", "author_id", titlePreviewOrder, false},
+	entityPublishers: {"publishers", "publisher", "Publisher", "", "publisher_id", titlePreviewOrder, false},
+	entitySeries:     {"series", "series", "Series", "", "series_id", "COALESCE(v.series_index, 999999), " + titlePreviewOrder, false},
+	entityTags:       {"tags", "tag", "Tag", "book_tags", "tag_id", titlePreviewOrder, true},
+	entityGenres:     {"genres", "genre", "Genre", "book_genres", "genre_id", titlePreviewOrder, true},
+}
+
+// linkedKinds are the entities with a join table, in the order that bulk
+// edits and book deletes visit them.
+var linkedKinds = [...]entityKind{entityAuthors, entityGenres, entityTags}
+
+// withKind adapts a handler that serves every entity kind to one route.
+func withKind(kind entityKind, h func(http.ResponseWriter, *http.Request, entityKind)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { h(w, r, kind) }
+}
+
+// bookJoin joins books b to the entity's link table under the alias ba, bt,
+// or bg, and returns the column that holds the entity id. Publishers and
+// series need no join because books holds their id.
+func (c entityConfig) bookJoin() (alias, join, ref string) {
+	if c.link == "" {
+		return "", "", "b." + c.column
+	}
+	alias = "b" + c.singular[:1]
+	return alias, "INNER JOIN " + c.link + " " + alias + " ON " + alias + ".book_id = b.id", alias + "." + c.column
+}
+
+// visibleEntitySQL is true for an entity row that has a book the user (the
+// one placeholder) can see.
+func visibleEntitySQL(kind entityKind) string {
+	c := entityConfigs[kind]
+	alias, _, ref := c.bookJoin()
+	from := "books b"
+	if alias != "" {
+		from = c.link + " " + alias + " INNER JOIN books b ON b.id = " + alias + ".book_id"
+	}
+	return `EXISTS (SELECT 1 FROM ` + from + ` INNER JOIN visible_books vb ON vb.book_id = b.id WHERE ` + ref + ` = ` + c.table + `.id AND vb.user_id = ?)`
 }
 
 var intStrRe = regexp.MustCompile(`^-?\d+$`)
@@ -92,22 +100,6 @@ func boundedIntStrict(raw string, fallback, minVal, maxVal int) int {
 		return maxVal
 	}
 	return n
-}
-
-func (s *Service) handleListAuthors(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntities(w, r, entityAuthors)
-}
-func (s *Service) handleListPublishers(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntities(w, r, entityPublishers)
-}
-func (s *Service) handleListSeries(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntities(w, r, entitySeries)
-}
-func (s *Service) handleListTags(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntities(w, r, entityTags)
-}
-func (s *Service) handleListGenres(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntities(w, r, entityGenres)
 }
 
 // GET /api/authors, /api/publishers, /api/series, /api/tags, /api/genres
@@ -174,14 +166,13 @@ type entitySummary struct {
 // server/utils/books/entity-list.ts + entity-list-query.ts.
 func (s *Service) listEntities(ctx context.Context, userID string, kind entityKind, query entityListQuery) ([]entitySummary, bool, error) {
 	cfg := entityConfigs[kind]
+	_, join, ref := cfg.bookJoin()
 	limit, artPreviews, previewLimit := query.Limit, query.ArtPreviews, query.PreviewLimit
 	sqlQuery := `
 		WITH visible AS (
 			SELECT DISTINCT e.id, e.name, b.id AS book_id, b.title,
 				b.cover_image_path, b.updated_at, b.series_index, b.pages
-			FROM ` + cfg.table + ` e
-			` + cfg.relation + `
-			JOIN books b ON ` + cfg.key + ` = ` + cfg.rhs + `
+			FROM books b ` + join + ` JOIN ` + cfg.table + ` e ON e.id = ` + ref + `
 			JOIN visible_books vb ON vb.book_id = b.id
 			WHERE vb.user_id = ?
 			  AND e.name GLOB ?
@@ -277,23 +268,6 @@ func (s *Service) listEntities(ctx context.Context, userID string, kind entityKi
 	return out, hasMore, nil
 }
 
-func visibleEntitySQL(kind string) string {
-	switch kind {
-	case "author":
-		return `EXISTS (SELECT 1 FROM book_authors ba INNER JOIN books b ON b.id = ba.book_id INNER JOIN visible_books vb ON vb.book_id = b.id WHERE ba.author_id = authors.id AND vb.user_id = ?)`
-	case "tag":
-		return `EXISTS (SELECT 1 FROM book_tags bt INNER JOIN books b ON b.id = bt.book_id INNER JOIN visible_books vb ON vb.book_id = b.id WHERE bt.tag_id = tags.id AND vb.user_id = ?)`
-	case "genre":
-		return `EXISTS (SELECT 1 FROM book_genres bg INNER JOIN books b ON b.id = bg.book_id INNER JOIN visible_books vb ON vb.book_id = b.id WHERE bg.genre_id = genres.id AND vb.user_id = ?)`
-	case "publisher":
-		return `EXISTS (SELECT 1 FROM books b INNER JOIN visible_books vb ON vb.book_id = b.id WHERE b.publisher_id = publishers.id AND vb.user_id = ?)`
-	case "series":
-		return `EXISTS (SELECT 1 FROM books b INNER JOIN visible_books vb ON vb.book_id = b.id WHERE b.series_id = series.id AND vb.user_id = ?)`
-	default:
-		return "0=1"
-	}
-}
-
 func scoreName(name, lowerNeedle string) float64 {
 	lower := strings.ToLower(name)
 	starts := 100.0
@@ -350,23 +324,8 @@ func rankNamedRefs(rows []namedRef, rawNeedle string, take int) []namedRef {
 	return out
 }
 
-func (s *Service) handleSearchAuthors(w http.ResponseWriter, r *http.Request) {
-	s.handleAdminEntitySearch(w, r, "authors", "author", 5, false)
-}
-func (s *Service) handleSearchPublishers(w http.ResponseWriter, r *http.Request) {
-	s.handleAdminEntitySearch(w, r, "publishers", "publisher", 5, false)
-}
-func (s *Service) handleSearchSeries(w http.ResponseWriter, r *http.Request) {
-	s.handleAdminEntitySearch(w, r, "series", "series", 5, false)
-}
-func (s *Service) handleSearchTags(w http.ResponseWriter, r *http.Request) {
-	s.handleAdminEntitySearch(w, r, "tags", "tag", 8, true)
-}
-func (s *Service) handleSearchGenres(w http.ResponseWriter, r *http.Request) {
-	s.handleAdminEntitySearch(w, r, "genres", "genre", 8, true)
-}
-
-func (s *Service) handleAdminEntitySearch(w http.ResponseWriter, r *http.Request, table, visKind string, defaultLimit int, useInstr bool) {
+// GET /api/{authors,publishers,series,tags,genres}/search
+func (s *Service) handleAdminEntitySearch(w http.ResponseWriter, r *http.Request, kind entityKind) {
 	// Nitro returns 401 if unauthenticated OR not admin/owner.
 	swu, err := s.auth.Authenticate(w, r)
 	if err != nil {
@@ -386,16 +345,22 @@ func (s *Service) handleAdminEntitySearch(w http.ResponseWriter, r *http.Request
 		})
 		return
 	}
+	cfg := entityConfigs[kind]
+	table := cfg.table
+	defaultLimit := 5
+	if cfg.term {
+		defaultLimit = 8
+	}
 	take := clampIntQuery(r.URL.Query().Get("limit"), 1, 20, defaultLimit)
 	containsLimit := take * 5
 	if containsLimit < 25 {
 		containsLimit = 25
 	}
 
-	vis := visibleEntitySQL(visKind)
+	vis := visibleEntitySQL(kind)
 	var prefixQ, containsQ string
 	var prefixArgs, containsArgs []any
-	if useInstr {
+	if cfg.term {
 		prefixQ = `SELECT id, name FROM ` + table + ` WHERE instr(lower(name), lower(?)) = 1 AND ` + vis + ` LIMIT ?`
 		containsQ = `SELECT id, name FROM ` + table + ` WHERE instr(lower(name), lower(?)) > 0 AND ` + vis + ` LIMIT ?`
 		prefixArgs = []any{raw, swu.User.ID, take}
@@ -439,22 +404,11 @@ func (s *Service) handleAdminEntitySearch(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// GET /api/authors/{id}/books, /api/publishers/{id}/books, /api/tags/{id}/books
-func (s *Service) handleListAuthorBooks(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntityBooks(w, r, "author", "authors", "Author", "author")
-}
-func (s *Service) handleListPublisherBooks(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntityBooks(w, r, "publisher", "publishers", "Publisher", "publisher")
-}
-func (s *Service) handleListTagBooks(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntityBooks(w, r, "tag", "tags", "Tag", "tag")
-}
-func (s *Service) handleListGenreBooks(w http.ResponseWriter, r *http.Request) {
-	s.handleListEntityBooks(w, r, "genre", "genres", "Genre", "genre")
-}
-
-func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, visKind, table, label, responseKey string) {
+// GET /api/{authors,publishers,tags,genres}/{id}/books
+func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, kind entityKind) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
+	cfg := entityConfigs[kind]
+	visKind := cfg.singular
 	entityID := r.PathValue("id")
 	if entityID == "" {
 		httpapi.WriteError(w, http.StatusBadRequest, "Missing "+visKind+" id")
@@ -469,10 +423,10 @@ func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, 
 
 	var entity namedRef
 	err := s.db.QueryRowContext(r.Context(), `
-		SELECT id, name FROM `+table+` WHERE id = ? AND `+visibleEntitySQL(visKind)+` LIMIT 1
+		SELECT id, name FROM `+cfg.table+` WHERE id = ? AND `+visibleEntitySQL(kind)+` LIMIT 1
 	`, entityID, userID).Scan(&entity.ID, &entity.Name)
 	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.WriteError(w, http.StatusNotFound, label+" not found")
+		httpapi.WriteError(w, http.StatusNotFound, cfg.label+" not found")
 		return
 	}
 	if err != nil {
@@ -480,98 +434,29 @@ func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	var joinSQL, filterSQL string
-	switch visKind {
-	case "author":
-		joinSQL = `INNER JOIN book_authors ba ON ba.book_id = b.id`
-		filterSQL = `ba.author_id = ?`
-	case "publisher":
-		filterSQL = `b.publisher_id = ?`
-	case "tag":
-		joinSQL = `INNER JOIN book_tags bt ON bt.book_id = b.id`
-		filterSQL = `bt.tag_id = ?`
-	case "genre":
-		joinSQL = `INNER JOIN book_genres bg ON bg.book_id = b.id`
-		filterSQL = `bg.genre_id = ?`
-	}
+	_, joinSQL, ref := cfg.bookJoin()
 
-	args := make([]any, 0, 8)
+	var args []any
 	if sortKey == SortDateFinished {
 		joinSQL += FinishedJoinSQL
 		args = append(args, userID)
 	}
-	args = append(args, entityID, userID)
-	where := []string{
-		filterSQL,
-		library.VisibleBookFilter("b"),
-	}
-	if ordering.WhereSQL != "" {
-		where = append(where, ordering.WhereSQL)
-		args = append(args, ordering.WhereArgs...)
-	}
-	args = append(args, limit+1)
-
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT `+bookSelectColumns+`
-		FROM books b `+joinSQL+`
-		WHERE `+strings.Join(where, " AND ")+`
-		GROUP BY b.id
-		ORDER BY `+ordering.OrderSQL+`
-		LIMIT ?
-	`, args...)
+	where := []string{ref + " = ?", library.VisibleBookFilter("b")}
+	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, joinSQL, where, append(args, entityID, userID))
 	if err != nil {
 		s.writeErrWithFallback(w, "entity books query failed", "Failed to fetch "+visKind+" books", err)
 		return
 	}
-	var found []bookRow
-	for rows.Next() {
-		b, err := scanBookRow(rows)
-		if err != nil {
-			_ = rows.Close()
-			s.writeErrWithFallback(w, "entity books scan failed", "Failed to fetch "+visKind+" books", err)
-			return
-		}
-		found = append(found, b)
-	}
-	_ = rows.Close()
-
-	if len(found) == 0 {
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data": map[string]any{
-				responseKey:  entity,
-				"books":      []any{},
-				"nextCursor": nil,
-			},
-		})
-		return
-	}
-
-	hasMore := len(found) > limit
-	page := found
-	if hasMore {
-		page = found[:limit]
-	}
-
-	withRel, err := attachBookListRelations(r.Context(), s.db, page)
-	if err != nil {
-		s.writeErrWithFallback(w, "entity books relations failed", "Failed to fetch "+visKind+" books", err)
-		return
-	}
-	enriched, err := enrichBookViewPage(r.Context(), s.db, withRel, userID)
+	enriched, err := enrichBookViewPage(r.Context(), s.db, page, userID)
 	if err != nil {
 		s.writeErrWithFallback(w, "entity books enrich failed", "Failed to fetch "+visKind+" books", err)
 		return
 	}
 
-	last := page[len(page)-1]
-	nextCursor := NextBookCursor(sortKey, hasMore, last.ID, last.CreatedAt, last.SortTitle, sqlutil.NullInt64Ptr(last.PublishedAt), sqlutil.NullInt64Ptr(last.Pages),
-		finishedAtForCursor(r.Context(), s.db, sortKey, userID, last.ID))
-
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			responseKey:  entity,
+			visKind:      entity,
 			"books":      enriched,
 			"nextCursor": nextCursor,
 		},
@@ -624,7 +509,7 @@ func (s *Service) handleListSeriesBooks(w http.ResponseWriter, r *http.Request) 
 
 	var seriesMeta namedRef
 	err := s.db.QueryRowContext(r.Context(), `
-		SELECT id, name FROM series WHERE id = ? AND `+visibleEntitySQL("series")+` LIMIT 1
+		SELECT id, name FROM series WHERE id = ? AND `+visibleEntitySQL(entitySeries)+` LIMIT 1
 	`, seriesID, userID).Scan(&seriesMeta.ID, &seriesMeta.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		httpapi.WriteError(w, http.StatusNotFound, "Series not found")
@@ -712,17 +597,8 @@ func (s *Service) handleListSeriesBooks(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// DELETE /api/tags/{id}
-func (s *Service) handleDeleteTag(w http.ResponseWriter, r *http.Request) {
-	s.handleDeleteCatalogTerm(w, r, "tag", "tags", "book_tags", "tag_id", "Tag")
-}
-
-// DELETE /api/genres/{id}
-func (s *Service) handleDeleteGenre(w http.ResponseWriter, r *http.Request) {
-	s.handleDeleteCatalogTerm(w, r, "genre", "genres", "book_genres", "genre_id", "Genre")
-}
-
-func (s *Service) handleDeleteCatalogTerm(w http.ResponseWriter, r *http.Request, visKind, table, joinTable, fkCol, label string) {
+// DELETE /api/tags/{id}, /api/genres/{id}
+func (s *Service) handleDeleteCatalogTerm(w http.ResponseWriter, r *http.Request, kind entityKind) {
 	user := httpapi.SessionFromContext(r.Context()).User
 	if user.Role != "admin" && user.Role != "owner" {
 		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
@@ -730,27 +606,18 @@ func (s *Service) handleDeleteCatalogTerm(w http.ResponseWriter, r *http.Request
 	}
 	sourceID := r.PathValue("id")
 	if sourceID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing "+visKind+" id")
+		httpapi.WriteError(w, http.StatusBadRequest, "Missing "+entityConfigs[kind].singular+" id")
 		return
 	}
-	if err := mutateCatalogTerm(r.Context(), s.db, user.ID, visKind, table, joinTable, fkCol, label, "delete", sourceID, ""); err != nil {
-		s.writeErr(w, "DELETE /api/"+table+"/{id} failed", err)
+	if err := mutateCatalogTerm(r.Context(), s.db, user.ID, kind, "delete", sourceID, ""); err != nil {
+		s.writeErr(w, "DELETE /api/"+string(kind)+"/{id} failed", err)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
-// POST /api/tags/{id}/merge
-func (s *Service) handleMergeTag(w http.ResponseWriter, r *http.Request) {
-	s.handleMergeCatalogTerm(w, r, "tag", "tags", "book_tags", "tag_id", "Tag")
-}
-
-// POST /api/genres/{id}/merge
-func (s *Service) handleMergeGenre(w http.ResponseWriter, r *http.Request) {
-	s.handleMergeCatalogTerm(w, r, "genre", "genres", "book_genres", "genre_id", "Genre")
-}
-
-func (s *Service) handleMergeCatalogTerm(w http.ResponseWriter, r *http.Request, visKind, table, joinTable, fkCol, label string) {
+// POST /api/tags/{id}/merge, /api/genres/{id}/merge
+func (s *Service) handleMergeCatalogTerm(w http.ResponseWriter, r *http.Request, kind entityKind) {
 	user := httpapi.SessionFromContext(r.Context()).User
 	if user.Role != "admin" && user.Role != "owner" {
 		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
@@ -776,8 +643,8 @@ func (s *Service) handleMergeCatalogTerm(w http.ResponseWriter, r *http.Request,
 		httpapi.WriteError(w, http.StatusBadRequest, "Source and destination are required")
 		return
 	}
-	if err := mutateCatalogTerm(r.Context(), s.db, user.ID, visKind, table, joinTable, fkCol, label, "merge", sourceID, targetID); err != nil {
-		s.writeErr(w, "POST /api/"+table+"/{id}/merge failed", err)
+	if err := mutateCatalogTerm(r.Context(), s.db, user.ID, kind, "merge", sourceID, targetID); err != nil {
+		s.writeErr(w, "POST /api/"+string(kind)+"/{id}/merge failed", err)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -786,9 +653,10 @@ func (s *Service) handleMergeCatalogTerm(w http.ResponseWriter, r *http.Request,
 	})
 }
 
-func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID, visKind, table, joinTable, fkCol, label, kind, sourceID, targetID string) error {
-	if kind == "merge" && sourceID == targetID {
-		return httpapi.NewError(http.StatusBadRequest, "Choose a different destination "+visKind)
+func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID string, kind entityKind, op, sourceID, targetID string) error {
+	cfg := entityConfigs[kind]
+	if op == "merge" && sourceID == targetID {
+		return httpapi.NewError(http.StatusBadRequest, "Choose a different destination "+cfg.singular)
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -797,39 +665,39 @@ func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID, visKind, table, 
 	defer func() { _ = tx.Rollback() }()
 
 	checkIDs := []string{sourceID}
-	if kind == "merge" {
+	if op == "merge" {
 		checkIDs = append(checkIDs, targetID)
 	}
-	vis := visibleEntitySQL(visKind)
+	vis := visibleEntitySQL(kind)
 	for _, id := range checkIDs {
 		var existing string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM `+table+` WHERE id = ? AND `+vis+` LIMIT 1`, id, userID).Scan(&existing)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM `+cfg.table+` WHERE id = ? AND `+vis+` LIMIT 1`, id, userID).Scan(&existing)
 		if errors.Is(err, sql.ErrNoRows) {
-			return httpapi.NewError(http.StatusNotFound, label+" not found")
+			return httpapi.NewError(http.StatusNotFound, cfg.label+" not found")
 		}
 		if err != nil {
 			return err
 		}
 	}
 
-	if table == "tags" {
-		if err := moveTagRules(ctx, tx, kind, sourceID, targetID); err != nil {
+	if kind == entityTags {
+		if err := moveTagRules(ctx, tx, op, sourceID, targetID); err != nil {
 			return err
 		}
 	}
-	if kind == "merge" {
+	if op == "merge" {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO `+joinTable+` (book_id, `+fkCol+`)
-			SELECT book_id, ? FROM `+joinTable+` WHERE `+fkCol+` = ?
-			ON CONFLICT(book_id, `+fkCol+`) DO NOTHING
+			INSERT INTO `+cfg.link+` (book_id, `+cfg.column+`)
+			SELECT book_id, ? FROM `+cfg.link+` WHERE `+cfg.column+` = ?
+			ON CONFLICT(book_id, `+cfg.column+`) DO NOTHING
 		`, targetID, sourceID); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM `+joinTable+` WHERE `+fkCol+` = ?`, sourceID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.link+` WHERE `+cfg.column+` = ?`, sourceID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE id = ?`, sourceID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.table+` WHERE id = ?`, sourceID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -838,8 +706,8 @@ func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID, visKind, table, 
 // moveTagRules keeps tag visibility rules intact when a tag goes away. A merge
 // moves the rules to the destination tag, and a block rule wins if a user had
 // both modes. A delete is refused while any rule uses the tag.
-func moveTagRules(ctx context.Context, tx *sql.Tx, kind, sourceID, targetID string) error {
-	if kind != "merge" {
+func moveTagRules(ctx context.Context, tx *sql.Tx, op, sourceID, targetID string) error {
+	if op != "merge" {
 		var used int
 		err := tx.QueryRowContext(ctx, `SELECT 1 FROM user_tag_rules WHERE tag_id = ? LIMIT 1`, sourceID).Scan(&used)
 		if err == nil {
@@ -1186,12 +1054,12 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// ---- Entity buckets
-	searchEntityBucket := func(table, visKind string) ([]namedRef, error) {
+	searchEntityBucket := func(kind entityKind) ([]namedRef, error) {
 		containsLimit := perBucketLimit * 5
 		if containsLimit < 25 {
 			containsLimit = 25
 		}
-		vis := visibleEntitySQL(visKind)
+		vis := visibleEntitySQL(kind)
 		var rowsAll []namedRef
 		for _, pair := range []struct {
 			pat string
@@ -1201,7 +1069,7 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 			{contains, containsLimit},
 		} {
 			rows, err := s.db.QueryContext(r.Context(), `
-				SELECT id, name FROM `+table+`
+				SELECT id, name FROM `+entityConfigs[kind].table+`
 				WHERE name LIKE ? ESCAPE '\' AND `+vis+`
 				LIMIT ?
 			`, pair.pat, userID, pair.lim)
@@ -1221,30 +1089,14 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 		return rankNamedRefs(rowsAll, raw, perBucketLimit), nil
 	}
 
-	authorsBucket, err := searchEntityBucket("authors", "author")
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/search authors failed", "Failed to search", err)
-		return
-	}
-	seriesBucket, err := searchEntityBucket("series", "series")
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/search series failed", "Failed to search", err)
-		return
-	}
-	publishersBucket, err := searchEntityBucket("publishers", "publisher")
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/search publishers failed", "Failed to search", err)
-		return
-	}
-	genresBucket, err := searchEntityBucket("genres", "genre")
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/search genres failed", "Failed to search", err)
-		return
-	}
-	tagsBucket, err := searchEntityBucket("tags", "tag")
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/search tags failed", "Failed to search", err)
-		return
+	buckets := map[string]any{"books": booksBucket}
+	for _, kind := range []entityKind{entityAuthors, entitySeries, entityPublishers, entityGenres, entityTags} {
+		bucket, err := searchEntityBucket(kind)
+		if err != nil {
+			s.writeErrWithFallback(w, "GET /api/search "+string(kind)+" failed", "Failed to search", err)
+			return
+		}
+		buckets[string(kind)] = bucket
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -1252,14 +1104,7 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 		"data": map[string]any{
 			"q":              raw,
 			"perBucketLimit": perBucketLimit,
-			"buckets": map[string]any{
-				"books":      booksBucket,
-				"authors":    authorsBucket,
-				"series":     seriesBucket,
-				"publishers": publishersBucket,
-				"genres":     genresBucket,
-				"tags":       tagsBucket,
-			},
+			"buckets":        buckets,
 		},
 	})
 }

@@ -666,3 +666,87 @@ func TestFileTasksPermissionsAndVisibility(t *testing.T) {
 		}
 	}
 }
+
+// TestEnqueuedTaskJSONMatchesFileTasksRow pins the task that POST /conversions
+// and POST /metadata-sync return: every field must match what GET /file-tasks
+// reports for the same row right after the enqueue.
+func TestEnqueuedTaskJSONMatchesFileTasksRow(t *testing.T) {
+	ctx := context.Background()
+	env := newReadingEnv(t)
+	var ownerID string
+	if err := env.db.QueryRow(`SELECT id FROM users LIMIT 1`).Scan(&ownerID); err != nil {
+		t.Fatalf("query owner id: %v", err)
+	}
+
+	bookID := env.book("Pinned Task Book")
+	env.attachFile(bookID, "pinned.mobi", testfixture.BuildMOBI6("Pinned Task Book", "Pinned Author",
+		"<html><body><p>Pinned.</p></body></html>", 0, nil))
+	if err := env.booksSvc.ProcessPendingFileTasks(ctx); err != nil {
+		t.Fatalf("drain queued tasks: %v", err)
+	}
+	mobiFileID := env.listBookFiles(bookID)[0].ID
+
+	latestRow := func() map[string]any {
+		t.Helper()
+		_, raw := env.requestJSON(http.MethodGet, "/api/books/"+bookID+"/file-tasks", nil)
+		var out struct {
+			Data struct {
+				Tasks []map[string]any `json:"tasks"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil || len(out.Data.Tasks) == 0 {
+			t.Fatalf("decode file-tasks: %v (%s)", err, raw)
+		}
+		return out.Data.Tasks[0]
+	}
+	enqueue := func(path string, body any) map[string]any {
+		t.Helper()
+		resp, raw := env.requestJSON(http.MethodPost, path, body)
+		if resp.StatusCode != http.StatusAccepted {
+			t.Fatalf("POST %s = %d (%s)", path, resp.StatusCode, raw)
+		}
+		var out struct {
+			Data struct {
+				Task map[string]any `json:"task"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("decode %s: %v (%s)", path, err, raw)
+		}
+		return out.Data.Task
+	}
+	check := func(name string, got, want map[string]any) {
+		t.Helper()
+		id, _ := got["id"].(string)
+		createdAt, _ := got["createdAt"].(string)
+		if id == "" || createdAt == "" || got["updatedAt"] != createdAt {
+			t.Fatalf("%s task id/timestamps = %+v", name, got)
+		}
+		want["id"], want["createdAt"], want["updatedAt"] = id, createdAt, createdAt
+		wantJSON, _ := json.Marshal(want)
+		gotJSON, _ := json.Marshal(got)
+		if string(gotJSON) != string(wantJSON) {
+			t.Fatalf("%s task JSON\n got %s\nwant %s", name, gotJSON, wantJSON)
+		}
+		rowJSON, _ := json.Marshal(latestRow())
+		if string(rowJSON) != string(gotJSON) {
+			t.Fatalf("%s task JSON differs from file-tasks row\n post %s\n row  %s", name, gotJSON, rowJSON)
+		}
+	}
+
+	conversion := enqueue("/api/books/"+bookID+"/conversions", map[string]any{
+		"sourceFileId": "  " + mobiFileID + " ", "replaceExisting": true,
+	})
+	check("conversion", conversion, map[string]any{
+		"bookId": bookID, "kind": books.FileTaskKindConvertEPUB, "sourceFileId": mobiFileID,
+		"targetFormat": "epub", "replaceExisting": true, "status": books.FileTaskStatusQueued,
+		"error": nil, "requestedBy": ownerID, "startedAt": nil, "finishedAt": nil,
+	})
+
+	sync := enqueue("/api/books/"+bookID+"/metadata-sync", nil)
+	check("metadata sync", sync, map[string]any{
+		"bookId": bookID, "kind": books.FileTaskKindSyncMetadata, "sourceFileId": nil,
+		"targetFormat": nil, "replaceExisting": false, "status": books.FileTaskStatusQueued,
+		"error": nil, "requestedBy": ownerID, "startedAt": nil, "finishedAt": nil,
+	})
+}

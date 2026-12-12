@@ -451,7 +451,7 @@ func (s *Service) processOneBookUpload(
 				}
 			}
 
-			aid, err := findOrCreateAuthorByName(ctx, tx, metadata.Author)
+			aid, err := findOrCreateEntityByName(ctx, tx, entityAuthors, metadata.Author)
 			if err != nil {
 				return err
 			}
@@ -481,14 +481,8 @@ func (s *Service) processOneBookUpload(
 						return err
 					}
 				}
-				for _, subj := range metadata.Subjects {
-					gid, err := findOrCreateEntityByName(ctx, tx, entityGenres, subj)
-					if err != nil {
-						return err
-					}
-					if err := insertBookGenreLinkIfMissing(ctx, tx, bookID, gid); err != nil {
-						return err
-					}
+				if _, err := linkBookNames(ctx, tx, bookID, entityGenres, metadata.Subjects); err != nil {
+					return err
 				}
 			}
 			return tx.Commit()

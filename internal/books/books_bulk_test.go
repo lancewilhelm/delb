@@ -450,3 +450,40 @@ func TestBulkCatalogDeleteContinuesAfterOneFailure(t *testing.T) {
 		t.Fatalf("failed deletion changed the file: %v", err)
 	}
 }
+
+type bulkStatusCounts struct {
+	Requested         int     `json:"requested"`
+	Visible           int     `json:"visible"`
+	Updated           int     `json:"updated"`
+	Cleared           int     `json:"cleared"`
+	IgnoredNotVisible int     `json:"ignoredNotVisible"`
+	Status            *string `json:"status"`
+}
+
+func TestBulkStatusReportsVisibleUpdatedAndClearedCounts(t *testing.T) {
+	env := newReadingEnv(t)
+	first := env.book("Bulk Status First")
+	second := env.book("Bulk Status Second")
+	reading := "reading"
+
+	check := func(body map[string]any, want bulkStatusCounts) {
+		t.Helper()
+		var out struct {
+			Success bool             `json:"success"`
+			Data    bulkStatusCounts `json:"data"`
+		}
+		env.do(http.MethodPost, "/api/books/bulk/status", body, &out)
+		if !out.Success || !reflect.DeepEqual(out.Data, want) {
+			t.Fatalf("bulk status %v = %+v, want %+v", body, out.Data, want)
+		}
+	}
+
+	check(map[string]any{"bookIds": []string{first, second, "missing-book"}, "status": reading},
+		bulkStatusCounts{Requested: 3, Visible: 2, Updated: 2, IgnoredNotVisible: 1, Status: &reading})
+	check(map[string]any{"bookIds": []string{first, "missing-book"}, "status": nil},
+		bulkStatusCounts{Requested: 2, Visible: 1, Cleared: 1, IgnoredNotVisible: 1})
+	check(map[string]any{"bookIds": []string{first}, "status": nil},
+		bulkStatusCounts{Requested: 1, Visible: 1})
+	bulkCount(t, env, 0, `SELECT COUNT(*) FROM user_book_status WHERE book_id = ?`, first)
+	bulkCount(t, env, 1, `SELECT COUNT(*) FROM user_book_status WHERE book_id = ? AND status = 'reading'`, second)
+}

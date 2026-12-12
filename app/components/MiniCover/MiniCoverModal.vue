@@ -92,7 +92,8 @@ type MiniCoverResponse = {
   updatedAt: string | null;
 };
 
-type SpineSourceKind = 'mini' | 'book' | 'uploaded' | 'generated' | 'plain';
+type StagedSpineKind = 'uploaded' | 'generated';
+type SpineSourceKind = 'mini' | 'book' | StagedSpineKind | 'plain';
 type PreviewMode = 'flat' | 'folded';
 
 type StagedSpineAsset = {
@@ -138,6 +139,9 @@ const bookSpineError = ref<string | null>(null);
 // Session-staged uploaded & generated spines
 const uploadedSpine = shallowRef<StagedSpineAsset | null>(null);
 const generatedSpine = shallowRef<StagedSpineAsset | null>(null);
+const stagedSpines = { uploaded: uploadedSpine, generated: generatedSpine };
+const isStagedKind = (kind: SpineSourceKind): kind is StagedSpineKind =>
+  kind in stagedSpines;
 const spineSource = ref<SpineSourceKind>('plain');
 const spineFit = ref<MiniCoverSpineFit>('crop');
 const spineOffset = ref(0);
@@ -223,39 +227,27 @@ const layout = computed(() =>
   }),
 );
 
-const activeStagedAsset = computed<StagedSpineAsset | null>(() => {
-  if (spineSource.value === 'uploaded') return uploadedSpine.value;
-  if (spineSource.value === 'generated') return generatedSpine.value;
-  return null;
-});
+const spineImages = computed<
+  Record<SpineSourceKind, MiniCoverImageSource | null>
+>(() => ({
+  mini: miniSpineAsset.value,
+  book: bookSpineAsset.value,
+  uploaded: uploadedSpine.value,
+  generated: generatedSpine.value,
+  plain: null,
+}));
 
-const activeSpineImage = computed<MiniCoverImageSource | null>(() => {
-  if (spineSource.value === 'mini') return miniSpineAsset.value;
-  if (spineSource.value === 'book') return bookSpineAsset.value;
-  if (spineSource.value === 'uploaded') {
-    const a = uploadedSpine.value;
-    return a
-      ? {
-          image: a.image,
-          width: a.width,
-          height: a.height,
-          edgeColor: a.edgeColor,
-        }
-      : null;
-  }
-  if (spineSource.value === 'generated') {
-    const a = generatedSpine.value;
-    return a
-      ? {
-          image: a.image,
-          width: a.width,
-          height: a.height,
-          edgeColor: a.edgeColor,
-        }
-      : null;
-  }
-  return null;
-});
+const activeSpineImage = computed(() => spineImages.value[spineSource.value]);
+
+const activeStagedAsset = computed(() =>
+  isStagedKind(spineSource.value)
+    ? stagedSpines[spineSource.value].value
+    : null,
+);
+
+const defaultSpineSource = computed(() =>
+  miniSpineAsset.value ? 'mini' : bookSpineAsset.value ? 'book' : 'plain',
+);
 
 const activeSpineCrop = computed<CropInsets>(() => {
   return activeStagedAsset.value?.crop ?? FULL_CROP_INSETS;
@@ -331,13 +323,8 @@ const lowResWarning = computed(() => {
   return notes.join(' ');
 });
 
-const hasReferenceSpineForGeneration = computed(
-  () =>
-    activeSpineImage.value !== null ||
-    miniSpineAsset.value !== null ||
-    bookSpineAsset.value !== null ||
-    generatedSpine.value !== null ||
-    uploadedSpine.value !== null,
+const hasReferenceSpineForGeneration = computed(() =>
+  Object.values(spineImages.value).some(Boolean),
 );
 
 const seriesSelectionLimit = computed(
@@ -346,29 +333,15 @@ const seriesSelectionLimit = computed(
     (hasReferenceSpineForGeneration.value ? 1 : 0),
 );
 
-const hasUnsavedLocalSpine = computed(
-  () =>
-    (spineSource.value === 'uploaded' && Boolean(uploadedSpine.value)) ||
-    (spineSource.value === 'generated' && Boolean(generatedSpine.value)),
-);
-
 function buildCurrentSettingsPayload(
   sourceOverride?: 'mini' | 'book' | 'plain',
 ): SavedMiniCoverSettings {
-  const persistedSource: 'mini' | 'book' | 'plain' =
-    sourceOverride ??
-    (spineSource.value === 'mini' ||
-    spineSource.value === 'book' ||
-    spineSource.value === 'plain'
-      ? spineSource.value
-      : miniSpineAsset.value
-        ? 'mini'
-        : bookSpineAsset.value
-          ? 'book'
-          : 'plain');
-
   return {
-    spineSource: persistedSource,
+    spineSource:
+      sourceOverride ??
+      (isStagedKind(spineSource.value)
+        ? defaultSpineSource.value
+        : spineSource.value),
     spineFit: spineFit.value,
     spineOffset: Math.round(spineOffset.value * 100) / 100,
     backStyle: backStyle.value,
@@ -385,7 +358,6 @@ const currentSettingsJson = computed(() =>
 );
 
 const settingsDirty = computed(() => {
-  if (hasUnsavedLocalSpine.value) return true;
   if (savedSettingsJson.value == null) return false;
   return currentSettingsJson.value !== savedSettingsJson.value;
 });
@@ -482,29 +454,44 @@ const foldedPanels = computed<{
     ),
   };
 
-  // Left rounded shoulder: 6 segments going left-to-right from -90deg (left cover) to 0deg (spine)
-  const leftShoulder: FoldedPanelStyle[] = [];
-  for (let i = 0; i < FOLD_SHOULDER_SEGMENTS; i++) {
-    const t = (i + 0.5) / FOLD_SHOULDER_SEGMENTS; // 0 = left cover edge, 1 = spine edge
-    const angleDeg = -90 * (1 - t);
-    const angleRad = (angleDeg * Math.PI) / 180;
-    const mx = -arcCenterX + radiusMid * Math.sin(angleRad);
-    const mz = arcCenterZ + radiusMid * Math.cos(angleRad);
-    const uStart = FOLD_COVER_W + i * segArcLen - overlapPx;
-    const highlight = Math.max(0, Math.sin(t * Math.PI) * 0.16);
-    const shadow = (1 - t) * 0.14;
-    const shade = `linear-gradient(90deg, rgba(0,0,0,${shadow.toFixed(3)}), rgba(255,255,255,${highlight.toFixed(3)}))`;
-    leftShoulder.push({
-      key: `ls-${i}`,
-      style: {
-        width: `${stripW.toFixed(2)}px`,
-        height: `${FOLD_H}px`,
-        marginLeft: `${(-stripW / 2).toFixed(2)}px`,
-        transform: `translate3d(${mx.toFixed(2)}px, 0, ${mz.toFixed(2)}px) rotateY(${angleDeg.toFixed(2)}deg)`,
-        ...layerBg(shade, uStart),
-      },
+  // A rounded shoulder is FOLD_SHOULDER_SEGMENTS strips laid left to right,
+  // with t running from 0 to 1 across the arc.
+  const shoulder = (
+    keyPrefix: string,
+    centerX: number,
+    uBase: number,
+    angleAt: (t: number) => number,
+    shadeAt: (t: number) => string,
+  ): FoldedPanelStyle[] =>
+    Array.from({ length: FOLD_SHOULDER_SEGMENTS }, (_, i) => {
+      const t = (i + 0.5) / FOLD_SHOULDER_SEGMENTS;
+      const angleDeg = angleAt(t);
+      const angleRad = (angleDeg * Math.PI) / 180;
+      const mx = centerX + radiusMid * Math.sin(angleRad);
+      const mz = arcCenterZ + radiusMid * Math.cos(angleRad);
+      return {
+        key: `${keyPrefix}-${i}`,
+        style: {
+          width: `${stripW.toFixed(2)}px`,
+          height: `${FOLD_H}px`,
+          marginLeft: `${(-stripW / 2).toFixed(2)}px`,
+          transform: `translate3d(${mx.toFixed(2)}px, 0, ${mz.toFixed(2)}px) rotateY(${angleDeg.toFixed(2)}deg)`,
+          ...layerBg(shadeAt(t), uBase + i * segArcLen - overlapPx),
+        },
+      };
     });
-  }
+  const highlightAt = (t: number, strength: number) =>
+    Math.max(0, Math.sin(t * Math.PI) * strength).toFixed(3);
+
+  // Left shoulder turns from -90deg (left cover) to 0deg (spine)
+  const leftShoulder = shoulder(
+    'ls',
+    -arcCenterX,
+    FOLD_COVER_W,
+    (t) => -90 * (1 - t),
+    (t) =>
+      `linear-gradient(90deg, rgba(0,0,0,${((1 - t) * 0.14).toFixed(3)}), rgba(255,255,255,${highlightAt(t, 0.16)}))`,
+  );
 
   // Flat spine center: u from FOLD_COVER_W + FOLD_ARC_LEN across FOLD_FLAT_SPINE_W
   const spineStartU = FOLD_COVER_W + FOLD_ARC_LEN;
@@ -520,30 +507,16 @@ const foldedPanels = computed<{
     ),
   };
 
-  // Right rounded shoulder: 6 segments going left-to-right from 0deg (spine) to +90deg (right cover)
-  const rightShoulder: FoldedPanelStyle[] = [];
+  // Right shoulder turns from 0deg (spine) to +90deg (right cover)
   const rightShoulderStartU = spineStartU + FOLD_FLAT_SPINE_W;
-  for (let i = 0; i < FOLD_SHOULDER_SEGMENTS; i++) {
-    const t = (i + 0.5) / FOLD_SHOULDER_SEGMENTS; // 0 = spine edge, 1 = right cover edge
-    const angleDeg = 90 * t;
-    const angleRad = (angleDeg * Math.PI) / 180;
-    const mx = arcCenterX + radiusMid * Math.sin(angleRad);
-    const mz = arcCenterZ + radiusMid * Math.cos(angleRad);
-    const uStart = rightShoulderStartU + i * segArcLen - overlapPx;
-    const highlight = Math.max(0, Math.sin(t * Math.PI) * 0.1);
-    const shadow = t * 0.18;
-    const shade = `linear-gradient(90deg, rgba(255,255,255,${highlight.toFixed(3)}), rgba(0,0,0,${shadow.toFixed(3)}))`;
-    rightShoulder.push({
-      key: `rs-${i}`,
-      style: {
-        width: `${stripW.toFixed(2)}px`,
-        height: `${FOLD_H}px`,
-        marginLeft: `${(-stripW / 2).toFixed(2)}px`,
-        transform: `translate3d(${mx.toFixed(2)}px, 0, ${mz.toFixed(2)}px) rotateY(${angleDeg.toFixed(2)}deg)`,
-        ...layerBg(shade, uStart),
-      },
-    });
-  }
+  const rightShoulder = shoulder(
+    'rs',
+    arcCenterX,
+    rightShoulderStartU,
+    (t) => 90 * t,
+    (t) =>
+      `linear-gradient(90deg, rgba(255,255,255,${highlightAt(t, 0.1)}), rgba(0,0,0,${(t * 0.18).toFixed(3)}))`,
+  );
 
   // Right cover runs from u = rightShoulderStartU + FOLD_ARC_LEN to FOLD_SURFACE_LEN
   const rightCoverStartU = rightShoulderStartU + FOLD_ARC_LEN;
@@ -608,6 +581,18 @@ function applyRecommendedFit() {
   spineOffset.value = 0;
 }
 
+async function loadSpineImage(
+  url: string,
+): Promise<Omit<StagedSpineAsset, 'file' | 'url' | 'crop'>> {
+  const image = await loadImage(url);
+  return {
+    image,
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+    edgeColor: sampleEdgeColor(image),
+  };
+}
+
 async function loadBookSpine(bookId: string, token: number) {
   bookSpineError.value = null;
   bookSpineAsset.value = null;
@@ -620,16 +605,11 @@ async function loadBookSpine(bookId: string, token: number) {
     if (token !== loadToken) return;
     if (!meta.exists || !meta.revision) return;
     bookSpineRevision.value = meta.revision;
-    const img = await loadImage(
+    const spine = await loadSpineImage(
       `/api/books/${encodeURIComponent(bookId)}/spine?v=${encodeURIComponent(meta.revision)}`,
     );
     if (token !== loadToken) return;
-    bookSpineAsset.value = {
-      image: img,
-      width: img.naturalWidth,
-      height: img.naturalHeight,
-      edgeColor: sampleEdgeColor(img),
-    };
+    bookSpineAsset.value = spine;
   } catch {
     if (token !== loadToken) return;
     bookSpineError.value = 'Could not load the book’s bookshelf spine.';
@@ -651,16 +631,11 @@ async function loadSavedMiniCover(
     if (res.hasSpine && res.spineRevision) {
       miniSpineRevision.value = res.spineRevision;
       try {
-        const img = await loadImage(
+        const spine = await loadSpineImage(
           `/api/books/${encodeURIComponent(bookId)}/mini-cover/spine?v=${encodeURIComponent(res.spineRevision)}`,
         );
         if (token !== loadToken) return null;
-        miniSpineAsset.value = {
-          image: img,
-          width: img.naturalWidth,
-          height: img.naturalHeight,
-          edgeColor: sampleEdgeColor(img),
-        };
+        miniSpineAsset.value = spine;
       } catch {
         if (token !== loadToken) return null;
         miniSpineError.value = 'Could not load the saved mini cover spine.';
@@ -803,30 +778,14 @@ async function loadAll(bookId: string) {
       trimMarks.value = savedSettings.trimMarks;
       spineFit.value = savedSettings.spineFit;
       spineOffset.value = savedSettings.spineOffset;
-
-      if (savedSettings.spineSource === 'mini' && miniSpineAsset.value) {
-        spineSource.value = 'mini';
-      } else if (savedSettings.spineSource === 'book' && bookSpineAsset.value) {
-        spineSource.value = 'book';
-      } else if (savedSettings.spineSource === 'plain') {
-        spineSource.value = 'plain';
-      } else {
-        spineSource.value = miniSpineAsset.value
-          ? 'mini'
-          : bookSpineAsset.value
-            ? 'book'
-            : 'plain';
-      }
-      savedSettingsJson.value = JSON.stringify(buildCurrentSettingsPayload());
-    } else {
-      spineSource.value = miniSpineAsset.value
-        ? 'mini'
-        : bookSpineAsset.value
-          ? 'book'
-          : 'plain';
-      applyRecommendedFit();
-      savedSettingsJson.value = JSON.stringify(buildCurrentSettingsPayload());
     }
+    const saved = savedSettings?.spineSource;
+    spineSource.value =
+      saved === 'plain' || (saved && spineImages.value[saved])
+        ? saved
+        : defaultSpineSource.value;
+    if (!savedSettings) applyRecommendedFit();
+    savedSettingsJson.value = JSON.stringify(buildCurrentSettingsPayload());
   } catch (err) {
     if (token !== loadToken) return;
     const e = err as { data?: { message?: string }; message?: string };
@@ -962,10 +921,7 @@ watch(
 );
 
 function selectSpineSource(next: SpineSourceKind) {
-  if (next === 'mini' && !miniSpineAsset.value) return;
-  if (next === 'book' && !bookSpineAsset.value) return;
-  if (next === 'uploaded' && !uploadedSpine.value) return;
-  if (next === 'generated' && !generatedSpine.value) return;
+  if (next !== 'plain' && !spineImages.value[next]) return;
   trimMode.value = false;
   saveStatusMessage.value = null;
   spineSource.value = next;
@@ -974,7 +930,7 @@ function selectSpineSource(next: SpineSourceKind) {
 
 async function stageSpineFile(
   chosen: File,
-  target: 'uploaded' | 'generated',
+  target: StagedSpineKind,
   autoSuggestTrim: boolean,
 ): Promise<boolean> {
   if (!chosen.size || chosen.size > 10 * 1024 * 1024) {
@@ -983,37 +939,20 @@ async function stageSpineFile(
   }
   const url = URL.createObjectURL(chosen);
   try {
-    const img = await loadImage(url);
-    if (img.naturalWidth * img.naturalHeight > 24_000_000) {
+    const spine = await loadSpineImage(url);
+    if (spine.width * spine.height > 24_000_000) {
       throw new Error('Image too large');
     }
-    const edgeColor = sampleEdgeColor(img);
-    let initialCrop: CropInsets = { ...FULL_CROP_INSETS };
+    let crop: CropInsets = { ...FULL_CROP_INSETS };
     if (autoSuggestTrim) {
-      const sample = sampleImagePixelsForDetection(img);
-      initialCrop = sample
+      const sample = sampleImagePixelsForDetection(spine.image);
+      crop = sample
         ? suggestOneToThreeCrop(sample.width, sample.height, sample.pixels)
-        : suggestOneToThreeCrop(img.naturalWidth, img.naturalHeight);
+        : suggestOneToThreeCrop(spine.width, spine.height);
     }
-    const asset: StagedSpineAsset = {
-      file: chosen,
-      url,
-      image: img,
-      width: img.naturalWidth,
-      height: img.naturalHeight,
-      edgeColor,
-      crop: initialCrop,
-    };
-
-    if (target === 'uploaded') {
-      revokeAsset(uploadedSpine.value);
-      uploadedSpine.value = asset;
-      spineSource.value = 'uploaded';
-    } else {
-      revokeAsset(generatedSpine.value);
-      generatedSpine.value = asset;
-      spineSource.value = 'generated';
-    }
+    revokeAsset(stagedSpines[target].value);
+    stagedSpines[target].value = { ...spine, file: chosen, url, crop };
+    spineSource.value = target;
     spineError.value = null;
     saveStatusMessage.value = null;
     saveConflict.value = false;
@@ -1047,12 +986,7 @@ async function fetchSavedSpineFile(url: string, name: string) {
 }
 
 async function getReferenceSpineFileForGeneration(): Promise<File | null> {
-  if (spineSource.value === 'generated' && generatedSpine.value) {
-    return generatedSpine.value.file;
-  }
-  if (spineSource.value === 'uploaded' && uploadedSpine.value) {
-    return uploadedSpine.value.file;
-  }
+  if (activeStagedAsset.value) return activeStagedAsset.value.file;
   try {
     if (book.value && spineSource.value === 'mini' && miniSpineRevision.value) {
       const previous = await fetchSavedSpineFile(
@@ -1161,11 +1095,11 @@ function applyTrimMode() {
     trimMode.value = false;
     return;
   }
-  const updated: StagedSpineAsset = { ...asset, crop: { ...trimDraft.value } };
-  if (spineSource.value === 'uploaded') {
-    uploadedSpine.value = updated;
-  } else if (spineSource.value === 'generated') {
-    generatedSpine.value = updated;
+  if (isStagedKind(spineSource.value)) {
+    stagedSpines[spineSource.value].value = {
+      ...asset,
+      crop: { ...trimDraft.value },
+    };
   }
   trimMode.value = false;
   applyRecommendedFit();
@@ -1366,22 +1300,12 @@ async function saveMiniSpineAndSettings() {
     );
 
     miniSpineRevision.value = result.revision;
-    const img = await loadImage(
+    miniSpineAsset.value = await loadSpineImage(
       `/api/books/${encodeURIComponent(b.id)}/mini-cover/spine?v=${encodeURIComponent(result.revision)}`,
     );
-    miniSpineAsset.value = {
-      image: img,
-      width: img.naturalWidth,
-      height: img.naturalHeight,
-      edgeColor: sampleEdgeColor(img),
-    };
-
-    if (spineSource.value === 'uploaded') {
-      revokeAsset(uploadedSpine.value);
-      uploadedSpine.value = null;
-    } else if (spineSource.value === 'generated') {
-      revokeAsset(generatedSpine.value);
-      generatedSpine.value = null;
+    if (isStagedKind(spineSource.value)) {
+      revokeAsset(stagedSpines[spineSource.value].value);
+      stagedSpines[spineSource.value].value = null;
     }
     spineSource.value = 'mini';
     spineOffset.value = 0;
@@ -1451,7 +1375,7 @@ async function removeSavedMiniSpine() {
     miniSpineRevision.value = null;
     miniSpineAsset.value = null;
     if (spineSource.value === 'mini') {
-      spineSource.value = bookSpineAsset.value ? 'book' : 'plain';
+      spineSource.value = defaultSpineSource.value;
       applyRecommendedFit();
     }
     saveStatusMessage.value = 'Removed saved mini cover spine.';
@@ -2145,7 +2069,7 @@ onBeforeUnmount(() => {
                 {{ trimMode ? 'Exit trim' : 'Trim spine' }}
               </button>
               <button
-                v-if="canEdit && hasUnsavedLocalSpine"
+                v-if="canEdit && activeStagedAsset"
                 type="button"
                 class="upload-action"
                 :disabled="generating || savingMiniCover || trimMode"
@@ -2164,7 +2088,7 @@ onBeforeUnmount(() => {
                 {{ removingMiniSpine ? 'Removing…' : 'Remove mini spine' }}
               </button>
             </div>
-            <p v-if="hasUnsavedLocalSpine" class="field-hint">
+            <p v-if="activeStagedAsset" class="field-hint">
               {{
                 canEdit
                   ? 'Not saved yet — save to reuse this 1:3 spine later without changing the bookshelf spine.'
@@ -2438,7 +2362,7 @@ onBeforeUnmount(() => {
       </div>
 
       <footer class="studio-footer">
-        <span v-if="canEdit && hasUnsavedLocalSpine" class="footer-note">
+        <span v-if="canEdit && activeStagedAsset" class="footer-note">
           Unsaved {{ spineSource }} mini spine — save it to reuse later.
         </span>
         <span v-else-if="canEdit && settingsDirty" class="footer-note">
@@ -2449,7 +2373,7 @@ onBeforeUnmount(() => {
         </span>
         <div class="footer-actions">
           <button
-            v-if="canEdit && hasUnsavedLocalSpine"
+            v-if="canEdit && activeStagedAsset"
             type="button"
             class="footer-secondary"
             :disabled="savingMiniCover || generating || trimMode"

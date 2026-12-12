@@ -10,7 +10,7 @@ const MENU_ITEM_SELECTOR = [
   'a[href]',
 ].join(', ');
 
-export function getMenuItems(panel: HTMLElement | null): HTMLElement[] {
+function getMenuItems(panel: HTMLElement | null): HTMLElement[] {
   if (!panel) return [];
   return Array.from(panel.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR));
 }

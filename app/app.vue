@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref, watch } from 'vue';
+import { defineAsyncComponent, ref, watch, watchEffect } from 'vue';
 import { RouterView } from 'vue-router';
 import CommandPalette from '~/components/CommandPalette/CommandPalette.vue';
 import GlobalSearchModal from '~/components/GlobalSearch/GlobalSearchModal.vue';
@@ -11,7 +11,7 @@ import UiConfirmDialog from '~/components/ui/UiConfirmDialog.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useConfirmDialogState } from '~/composables/useConfirmDialog';
 import { useDynamicFavicon } from '~/composables/useDynamicFavicon';
-import { useHead } from '~/composables/useHead';
+import { headElement } from '~/composables/useHead';
 import { useMiniCoverStore } from '~/stores/miniCover';
 import { useShareCardStore } from '~/stores/shareCard';
 
@@ -46,29 +46,13 @@ const { loggedIn } = useAuth();
 const { activeDialog: confirmState, resolve: resolveConfirm } =
   useConfirmDialogState();
 
-// Reactive title
-useHead({
-  titleTemplate: (title: string | undefined) =>
-    title ? `${title} | Delb` : 'Delb',
+watchEffect(() => {
+  Object.assign(headElement('link', 'favicon'), {
+    rel: 'icon',
+    type: 'image/svg+xml',
+    href: favicon.value,
+  });
 });
-
-// Favicon updater: watch and re-apply the head link
-watch(
-  favicon,
-  (newFavicon) => {
-    useHead({
-      link: [
-        {
-          rel: 'icon',
-          id: 'favicon',
-          type: 'image/svg+xml',
-          href: newFavicon,
-        },
-      ],
-    });
-  },
-  { immediate: true },
-);
 </script>
 
 <template>

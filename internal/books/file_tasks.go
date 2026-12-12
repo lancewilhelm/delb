@@ -604,6 +604,31 @@ func isDirectEPUBCoverImage(data []byte) bool {
 	}
 }
 
+// bookFileTaskColumns lists the book_file_tasks columns in the order that
+// scanBookFileTaskDTO reads them.
+const bookFileTaskColumns = `id, book_id, kind, source_file_id, target_format,
+	replace_existing, status, error, requested_by,
+	created_at, started_at, finished_at, updated_at`
+
+func insertFileTask(
+	ctx context.Context,
+	tx *sql.Tx,
+	bookID, kind string,
+	sourceFileID, targetFormat *string,
+	replaceExisting bool,
+	requestedBy *string,
+) (BookFileTaskDTO, error) {
+	now := time.Now().UTC().Unix()
+	return scanBookFileTaskDTO(tx.QueryRowContext(ctx, `
+		INSERT INTO book_file_tasks (
+			id, book_id, kind, source_file_id, target_format,
+			replace_existing, status, requested_by, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		RETURNING `+bookFileTaskColumns,
+		uuid.NewString(), bookID, kind, sourceFileID, targetFormat,
+		replaceExisting, FileTaskStatusQueued, requestedBy, now, now))
+}
+
 func scanBookFileTaskDTO(scanner interface{ Scan(...any) error }) (BookFileTaskDTO, error) {
 	var dto BookFileTaskDTO
 	var sourceFileID, targetFormat, taskErr, requestedBy sql.NullString

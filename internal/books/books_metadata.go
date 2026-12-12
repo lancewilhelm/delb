@@ -942,27 +942,14 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 				}
 			}
 
-			if _, err := tx.ExecContext(r.Context(), `DELETE FROM book_authors WHERE book_id = ?`, selectedExistingBookID); err != nil {
-				return err
-			}
-			for i, name := range authorNames {
-				aid, err := findOrCreateAuthorByName(r.Context(), tx, name)
-				if err != nil {
+			for _, links := range []struct {
+				kind  entityKind
+				names []string
+			}{{entityAuthors, authorNames}, {entityGenres, categories}} {
+				if _, err := tx.ExecContext(r.Context(), `DELETE FROM `+entityConfigs[links.kind].link+` WHERE book_id = ?`, selectedExistingBookID); err != nil {
 					return err
 				}
-				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, ?)`, selectedExistingBookID, aid, i+1); err != nil {
-					return err
-				}
-			}
-			if _, err := tx.ExecContext(r.Context(), `DELETE FROM book_genres WHERE book_id = ?`, selectedExistingBookID); err != nil {
-				return err
-			}
-			for _, name := range categories {
-				gid, err := findOrCreateEntityByName(r.Context(), tx, entityGenres, name)
-				if err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_genres (book_id, genre_id) VALUES (?, ?) ON CONFLICT(book_id, genre_id) DO NOTHING`, selectedExistingBookID, gid); err != nil {
+				if _, err := linkBookNames(r.Context(), tx, selectedExistingBookID, links.kind, links.names); err != nil {
 					return err
 				}
 			}

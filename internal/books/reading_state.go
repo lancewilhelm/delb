@@ -189,28 +189,17 @@ type StatusResultRow struct {
 	TbrRank    *int
 }
 
-type statusChange struct {
-	statusSet     bool
-	status        *string
-	startedAtSet  bool
-	startedAt     *int64
-	finishedAtSet bool
-	finishedAt    *int64
-	dnfAtSet      bool
-	dnfAt         *int64
-	tbrRankSet    bool
-	tbrRank       *int
+// StatusTransitionResult reports a status transition. Rows holds one entry per
+// visible book; Updated and Cleared count the books that gained or lost a status.
+type StatusTransitionResult struct {
+	Rows    []StatusResultRow
+	Visible int
+	Updated int
+	Cleared int
 }
 
-type statusTransitionResult struct {
-	rows    []StatusResultRow
-	visible int
-	updated int
-	cleared int
-}
-
-// TransitionBookStatuses executes a status transition with an optional in-transaction
-// authorization callback (used by MCP tools).
+// TransitionBookStatuses applies change to the visible books in one
+// transaction. A non-nil authorize runs first inside that transaction.
 func TransitionBookStatuses(
 	ctx context.Context,
 	db *sql.DB,
@@ -219,61 +208,22 @@ func TransitionBookStatuses(
 	change StatusChange,
 	now time.Time,
 	authorize func(tx *sql.Tx) error,
-) ([]StatusResultRow, error) {
-	res, err := transitionBookStatusesWithAuth(ctx, db, userID, bookIDs, statusChange{
-		statusSet:     change.StatusSet,
-		status:        change.Status,
-		startedAtSet:  change.StartedAtSet,
-		startedAt:     change.StartedAt,
-		finishedAtSet: change.FinishedAtSet,
-		finishedAt:    change.FinishedAt,
-		dnfAtSet:      change.DnfAtSet,
-		dnfAt:         change.DnfAt,
-		tbrRankSet:    change.TbrRankSet,
-		tbrRank:       change.TbrRank,
-	}, now, authorize)
-	if err != nil {
-		return nil, err
-	}
-	return res.rows, nil
-}
-
-// transitionBookStatuses mirrors server/utils/books/status-transition.ts.
-func transitionBookStatuses(
-	ctx context.Context,
-	db *sql.DB,
-	userID string,
-	bookIDs []string,
-	change statusChange,
-	now time.Time,
-) (statusTransitionResult, error) {
-	return transitionBookStatusesWithAuth(ctx, db, userID, bookIDs, change, now, nil)
-}
-
-func transitionBookStatusesWithAuth(
-	ctx context.Context,
-	db *sql.DB,
-	userID string,
-	bookIDs []string,
-	change statusChange,
-	now time.Time,
-	authorize func(tx *sql.Tx) error,
-) (statusTransitionResult, error) {
+) (StatusTransitionResult, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return statusTransitionResult{}, err
+		return StatusTransitionResult{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	if authorize != nil {
 		if err := authorize(tx); err != nil {
-			return statusTransitionResult{}, err
+			return StatusTransitionResult{}, err
 		}
 	}
 
 	result, err := applyBookStatusChanges(ctx, tx, userID, bookIDs, change, now.Unix())
 	if err != nil {
-		return statusTransitionResult{}, err
+		return StatusTransitionResult{}, err
 	}
 	return result, tx.Commit()
 }
@@ -283,9 +233,9 @@ func applyBookStatusChanges(
 	tx *sql.Tx,
 	userID string,
 	bookIDs []string,
-	change statusChange,
+	change StatusChange,
 	nowSec int64,
-) (statusTransitionResult, error) {
+) (StatusTransitionResult, error) {
 	visiblePages := make(map[string]*int64)
 	if len(bookIDs) > 0 {
 		args := make([]any, 0, len(bookIDs)+1)
@@ -300,19 +250,19 @@ func applyBookStatusChanges(
 			WHERE b.id IN (`+sqlutil.Placeholders(len(bookIDs))+`) AND vb.user_id = ?
 		`, args...)
 		if err != nil {
-			return statusTransitionResult{}, err
+			return StatusTransitionResult{}, err
 		}
 		for vRows.Next() {
 			var id string
 			var pages sql.NullInt64
 			if err := vRows.Scan(&id, &pages); err != nil {
 				_ = vRows.Close()
-				return statusTransitionResult{}, err
+				return StatusTransitionResult{}, err
 			}
 			visiblePages[id] = sqlutil.NullInt64Ptr(pages)
 		}
 		if err := vRows.Close(); err != nil {
-			return statusTransitionResult{}, err
+			return StatusTransitionResult{}, err
 		}
 	}
 
@@ -341,7 +291,7 @@ func applyBookStatusChanges(
 		  )
 	`, userID, userID)
 	if err != nil {
-		return statusTransitionResult{}, err
+		return StatusTransitionResult{}, err
 	}
 	existingMap := make(map[string]existingStatusRow)
 	var existingTbr []existingStatusRow
@@ -349,7 +299,7 @@ func applyBookStatusChanges(
 		var r existingStatusRow
 		if err := eRows.Scan(&r.bookID, &r.status, &r.startedAt, &r.finishedAt, &r.dnfAt, &r.tbrRank); err != nil {
 			_ = eRows.Close()
-			return statusTransitionResult{}, err
+			return StatusTransitionResult{}, err
 		}
 		existingMap[r.bookID] = r
 		if r.status == "to_be_read" {
@@ -357,7 +307,7 @@ func applyBookStatusChanges(
 		}
 	}
 	if err := eRows.Close(); err != nil {
-		return statusTransitionResult{}, err
+		return StatusTransitionResult{}, err
 	}
 
 	sort.Slice(existingTbr, func(i, j int) bool {
@@ -391,30 +341,30 @@ func applyBookStatusChanges(
 		}
 
 		status := oldStatus
-		if change.statusSet {
-			status = change.status
+		if change.StatusSet {
+			status = change.Status
 		}
 		startedAt := sqlutil.NullInt64Ptr(old.startedAt)
-		if change.startedAtSet {
-			startedAt = change.startedAt
+		if change.StartedAtSet {
+			startedAt = change.StartedAt
 		}
 		finishedAt := sqlutil.NullInt64Ptr(old.finishedAt)
-		if change.finishedAtSet {
-			finishedAt = change.finishedAt
+		if change.FinishedAtSet {
+			finishedAt = change.FinishedAt
 		}
 		dnfAt := sqlutil.NullInt64Ptr(old.dnfAt)
-		if change.dnfAtSet {
-			dnfAt = change.dnfAt
+		if change.DnfAtSet {
+			dnfAt = change.DnfAt
 		}
 
-		if !change.statusSet {
-			if change.finishedAtSet && change.finishedAt != nil {
+		if !change.StatusSet {
+			if change.FinishedAtSet && change.FinishedAt != nil {
 				sVal := "finished"
 				status = &sVal
-			} else if change.dnfAtSet && change.dnfAt != nil {
+			} else if change.DnfAtSet && change.DnfAt != nil {
 				sVal := "dnf"
 				status = &sVal
-			} else if change.startedAtSet && change.startedAt != nil && (oldStatus == nil || *oldStatus == "to_be_read" || *oldStatus == "reading") {
+			} else if change.StartedAtSet && change.StartedAt != nil && (oldStatus == nil || *oldStatus == "to_be_read" || *oldStatus == "reading") {
 				sVal := "reading"
 				status = &sVal
 			}
@@ -432,17 +382,17 @@ func applyBookStatusChanges(
 		}
 
 		if status == nil {
-			if (change.startedAtSet && change.startedAt != nil) ||
-				(change.finishedAtSet && change.finishedAt != nil) ||
-				(change.dnfAtSet && change.dnfAt != nil) ||
-				(change.tbrRankSet && change.tbrRank != nil) {
-				return statusTransitionResult{}, httpapi.NewError(http.StatusBadRequest, "Cannot set status metadata when clearing status.")
+			if (change.StartedAtSet && change.StartedAt != nil) ||
+				(change.FinishedAtSet && change.FinishedAt != nil) ||
+				(change.DnfAtSet && change.DnfAt != nil) ||
+				(change.TbrRankSet && change.TbrRank != nil) {
+				return StatusTransitionResult{}, httpapi.NewError(http.StatusBadRequest, "Cannot set status metadata when clearing status.")
 			}
 			res, err := tx.ExecContext(ctx, `
 				DELETE FROM user_book_status WHERE user_id = ? AND book_id = ?
 			`, userID, bookID)
 			if err != nil {
-				return statusTransitionResult{}, err
+				return StatusTransitionResult{}, err
 			}
 			n, _ := res.RowsAffected()
 			cleared += int(n)
@@ -451,22 +401,22 @@ func applyBookStatusChanges(
 		}
 
 		st := *status
-		if change.tbrRankSet && st != "to_be_read" {
-			return statusTransitionResult{}, httpapi.NewError(http.StatusBadRequest, "tbrRank can only be set when status is to_be_read.")
+		if change.TbrRankSet && st != "to_be_read" {
+			return StatusTransitionResult{}, httpapi.NewError(http.StatusBadRequest, "tbrRank can only be set when status is to_be_read.")
 		}
 		// Entering a status records today as the date for that status unless
 		// the request gave one. Other dates are never invented, and a date the
 		// reader clears stays empty.
 		entering := oldStatus == nil || *oldStatus != st
-		if entering && st == "reading" && startedAt == nil && !change.startedAtSet {
+		if entering && st == "reading" && startedAt == nil && !change.StartedAtSet {
 			v := nowSec
 			startedAt = &v
 		}
-		if entering && st == "finished" && finishedAt == nil && !change.finishedAtSet {
+		if entering && st == "finished" && finishedAt == nil && !change.FinishedAtSet {
 			v := nowSec
 			finishedAt = &v
 		}
-		if entering && st == "dnf" && dnfAt == nil && !change.dnfAtSet {
+		if entering && st == "dnf" && dnfAt == nil && !change.DnfAtSet {
 			v := nowSec
 			dnfAt = &v
 		}
@@ -482,16 +432,16 @@ func applyBookStatusChanges(
 			dnfAt = nil
 		}
 		if startedAt != nil && finishedAt != nil && *finishedAt < *startedAt {
-			return statusTransitionResult{}, httpapi.NewError(http.StatusBadRequest, "finishedAt must be on or after startedAt.")
+			return StatusTransitionResult{}, httpapi.NewError(http.StatusBadRequest, "finishedAt must be on or after startedAt.")
 		}
 		if startedAt != nil && dnfAt != nil && *dnfAt < *startedAt {
-			return statusTransitionResult{}, httpapi.NewError(http.StatusBadRequest, "dnfAt must be on or after startedAt.")
+			return StatusTransitionResult{}, httpapi.NewError(http.StatusBadRequest, "dnfAt must be on or after startedAt.")
 		}
 
 		if st == "to_be_read" {
 			insertIdx := len(tbr)
-			if change.tbrRank != nil {
-				insertIdx = *change.tbrRank - 1
+			if change.TbrRank != nil {
+				insertIdx = *change.TbrRank - 1
 				if insertIdx < 0 {
 					insertIdx = 0
 				}
@@ -520,7 +470,7 @@ func applyBookStatusChanges(
 				tbr_rank = NULL,
 				updated_at = excluded.updated_at
 		`, userID, bookID, st, startedAt, finishedAt, dnfAt, nowSec); err != nil {
-			return statusTransitionResult{}, err
+			return StatusTransitionResult{}, err
 		}
 
 		stCopy := st
@@ -538,7 +488,7 @@ func applyBookStatusChanges(
 				DELETE FROM user_book_progress_log
 				WHERE user_id = ? AND book_id = ? AND source = 'status-finished'
 			`, userID, bookID); err != nil {
-				return statusTransitionResult{}, err
+				return StatusTransitionResult{}, err
 			}
 		}
 		if st == "finished" && finishedAt != nil {
@@ -555,7 +505,7 @@ func applyBookStatusChanges(
 					SET progress_percent = 100, page_number = ?, occurred_at = ?
 					WHERE id = ?
 				`, pagesVal, *finishedAt, existingLogID); uerr != nil {
-					return statusTransitionResult{}, uerr
+					return StatusTransitionResult{}, uerr
 				}
 			} else if errors.Is(err, sql.ErrNoRows) {
 				if _, ierr := tx.ExecContext(ctx, `
@@ -563,10 +513,10 @@ func applyBookStatusChanges(
 						id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
 					) VALUES (?, ?, ?, 100, ?, NULL, 'status-finished', ?, ?)
 				`, uuid.NewString(), userID, bookID, pagesVal, *finishedAt, nowSec); ierr != nil {
-					return statusTransitionResult{}, ierr
+					return StatusTransitionResult{}, ierr
 				}
 			} else {
-				return statusTransitionResult{}, err
+				return StatusTransitionResult{}, err
 			}
 		}
 	}
@@ -575,11 +525,11 @@ func applyBookStatusChanges(
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE user_book_status SET tbr_rank = ? WHERE user_id = ? AND book_id = ?
 		`, i+1, userID, id); err != nil {
-			return statusTransitionResult{}, err
+			return StatusTransitionResult{}, err
 		}
 	}
 	if err := rankHiddenTbrAfter(ctx, tx, userID, len(tbr)); err != nil {
-		return statusTransitionResult{}, err
+		return StatusTransitionResult{}, err
 	}
 
 	tbrRankByID := make(map[string]int, len(tbr))
@@ -594,18 +544,18 @@ func applyBookStatusChanges(
 	}
 
 	updatedCount := 0
-	if !change.statusSet || change.status != nil {
+	if !change.StatusSet || change.Status != nil {
 		for _, r := range results {
 			if r.Status != nil {
 				updatedCount++
 			}
 		}
 	}
-	return statusTransitionResult{
-		rows:    results,
-		visible: len(orderedIDs),
-		updated: updatedCount,
-		cleared: cleared,
+	return StatusTransitionResult{
+		Rows:    results,
+		Visible: len(orderedIDs),
+		Updated: updatedCount,
+		Cleared: cleared,
 	}, nil
 }
 
@@ -669,9 +619,9 @@ func (s *Service) handlePostStatus(w http.ResponseWriter, r *http.Request) {
 	var body map[string]json.RawMessage
 	_ = httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true)
 
-	var ch statusChange
+	var ch StatusChange
 	if rawStatus, exists := body["status"]; exists {
-		ch.statusSet = true
+		ch.StatusSet = true
 		trimmed := strings.TrimSpace(string(rawStatus))
 		if trimmed != "null" && trimmed != `""` {
 			var sVal string
@@ -684,7 +634,7 @@ func (s *Service) handlePostStatus(w http.ResponseWriter, r *http.Request) {
 					httpapi.WriteError(w, http.StatusBadRequest, "Invalid status. Expected one of: "+strings.Join(userBookStatuses, ", "))
 					return
 				}
-				ch.status = &sVal
+				ch.Status = &sVal
 			}
 		}
 	}
@@ -695,8 +645,8 @@ func (s *Service) handlePostStatus(w http.ResponseWriter, r *http.Request) {
 			httpapi.WriteError(w, http.StatusBadRequest, "Invalid startedAt date.")
 			return
 		}
-		ch.startedAtSet = true
-		ch.startedAt = val
+		ch.StartedAtSet = true
+		ch.StartedAt = val
 	}
 	if raw, exists := body["finishedAt"]; exists {
 		_, val, invalid := parseFlexibleDateJSON(raw)
@@ -704,8 +654,8 @@ func (s *Service) handlePostStatus(w http.ResponseWriter, r *http.Request) {
 			httpapi.WriteError(w, http.StatusBadRequest, "Invalid finishedAt date.")
 			return
 		}
-		ch.finishedAtSet = true
-		ch.finishedAt = val
+		ch.FinishedAtSet = true
+		ch.FinishedAt = val
 	}
 	if raw, exists := body["dnfAt"]; exists {
 		_, val, invalid := parseFlexibleDateJSON(raw)
@@ -713,12 +663,12 @@ func (s *Service) handlePostStatus(w http.ResponseWriter, r *http.Request) {
 			httpapi.WriteError(w, http.StatusBadRequest, "Invalid dnfAt date.")
 			return
 		}
-		ch.dnfAtSet = true
-		ch.dnfAt = val
+		ch.DnfAtSet = true
+		ch.DnfAt = val
 	}
 
 	if rawRank, exists := body["tbrRank"]; exists {
-		ch.tbrRankSet = true
+		ch.TbrRankSet = true
 		trimmed := strings.TrimSpace(string(rawRank))
 		if trimmed != "null" && trimmed != `""` {
 			var parsed float64
@@ -739,20 +689,20 @@ func (s *Service) handlePostStatus(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			v := int(parsed)
-			ch.tbrRank = &v
+			ch.TbrRank = &v
 		}
 	}
 
-	res, err := transitionBookStatuses(r.Context(), s.db, userID, []string{bookID}, ch, time.Now())
+	res, err := TransitionBookStatuses(r.Context(), s.db, userID, []string{bookID}, ch, time.Now(), nil)
 	if err != nil {
 		s.writeErrWithFallback(w, "POST /api/books/{id}/status failed", "Failed to set status", err)
 		return
 	}
-	if len(res.rows) == 0 {
+	if len(res.Rows) == 0 {
 		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
 		return
 	}
-	row := res.rows[0]
+	row := res.Rows[0]
 	var startedISO, finishedISO, dnfISO *string
 	if row.StartedAt != nil {
 		sVal := formatUnixSecISO(*row.StartedAt)

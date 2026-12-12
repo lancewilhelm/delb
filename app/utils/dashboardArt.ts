@@ -25,7 +25,7 @@ export const CARD_ART_LABELS: Record<CardArtStyle, string> = {
 };
 
 /** "Auto" gives each list its own signature style. */
-export const AUTO_CARD_ART: Record<DashboardListKey | 'shelf', CardArtStyle> = {
+const AUTO_CARD_ART: Record<DashboardListKey | 'shelf', CardArtStyle> = {
   reading: 'stack',
   to_be_read: 'fan',
   finished: 'shelf',
@@ -35,7 +35,7 @@ export const AUTO_CARD_ART: Record<DashboardListKey | 'shelf', CardArtStyle> = {
 };
 
 /** Art styles for the All books card. */
-export const LIBRARY_ART_STYLES = ['wall', 'pile', 'shelf'] as const;
+const LIBRARY_ART_STYLES = ['wall', 'pile', 'shelf'] as const;
 export type LibraryArtStyle = (typeof LIBRARY_ART_STYLES)[number];
 
 /**
@@ -62,7 +62,7 @@ export const MIN_POUR_SPEED = 1;
 export const MAX_POUR_SPEED = 10;
 export const DEFAULT_POUR_SPEED = 5;
 
-export const PILE_POUR_MODES = ['staggered', 'together', 'none'] as const;
+const PILE_POUR_MODES = ['staggered', 'together', 'none'] as const;
 export type PilePourMode = (typeof PILE_POUR_MODES)[number];
 
 /** How much longer (above 1) or shorter (below 1) a pour takes than the default. */
@@ -84,7 +84,7 @@ export function pileCoverHeight(
 }
 
 /** Motion for the All books wall. More directions may follow. */
-export const WALL_MOTIONS = ['off', 'up'] as const;
+const WALL_MOTIONS = ['off', 'up'] as const;
 export type WallMotion = (typeof WALL_MOTIONS)[number];
 
 /** Drift speed levels. Each level adds 3 CSS pixels per second. */
@@ -100,7 +100,7 @@ export function wallDriftPxPerSecond(level: number): number {
 }
 
 /** Which view leads the dashboard. */
-export const DASHBOARD_VIEWS = ['library', 'reading'] as const;
+const DASHBOARD_VIEWS = ['library', 'reading'] as const;
 export type DashboardView = (typeof DASHBOARD_VIEWS)[number];
 export const DEFAULT_READING_BACKDROP_OPACITY = 18;
 
@@ -289,7 +289,7 @@ export function heroArtMode(coverCount: number): HeroArtMode {
   return 'empty';
 }
 
-export function hashString(value: string): number {
+function hashString(value: string): number {
   let hash = 2166136261;
   for (let i = 0; i < value.length; i++) {
     hash ^= value.charCodeAt(i);
@@ -299,7 +299,7 @@ export function hashString(value: string): number {
 }
 
 /** Small seeded PRNG (mulberry32): same seed, same sequence. */
-export function seededRandom(seed: number): () => number {
+function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;

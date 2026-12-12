@@ -95,23 +95,11 @@ func (s *Service) createCatalogEntry(ctx context.Context, userID string, in cata
 		return "", err
 	}
 
-	for i, name := range authorNames {
-		aid, err := findOrCreateAuthorByName(ctx, tx, name)
-		if err != nil {
-			return "", err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, ?)`, bookID, aid, i+1); err != nil {
-			return "", err
-		}
+	if _, err := linkBookNames(ctx, tx, bookID, entityAuthors, authorNames); err != nil {
+		return "", err
 	}
-	for _, name := range uniqByLower(in.Categories) {
-		gid, err := findOrCreateEntityByName(ctx, tx, entityGenres, name)
-		if err != nil {
-			return "", err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO book_genres (book_id, genre_id) VALUES (?, ?) ON CONFLICT(book_id, genre_id) DO NOTHING`, bookID, gid); err != nil {
-			return "", err
-		}
+	if _, err := linkBookNames(ctx, tx, bookID, entityGenres, uniqByLower(in.Categories)); err != nil {
+		return "", err
 	}
 	seenIdent := make(map[string]struct{}, len(in.Identifiers))
 	for _, ident := range in.Identifiers {

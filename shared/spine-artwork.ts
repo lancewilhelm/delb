@@ -7,9 +7,9 @@ export type SpineEdits = {
 };
 
 export const MINI_COVER_SPINE_RATIO = 1 / 3;
-export const SPINE_RATIO_FIT_TOLERANCE = 0.04;
-export const SPINE_RATIO_SLIGHT_TOLERANCE = 0.12;
-export const SPINE_RATIO_VERY_WIDE_THRESHOLD = 1 / 1.5;
+const SPINE_RATIO_FIT_TOLERANCE = 0.04;
+const SPINE_RATIO_SLIGHT_TOLERANCE = 0.12;
+const SPINE_RATIO_VERY_WIDE_THRESHOLD = 1 / 1.5;
 
 export type SpineRatioState = 'fit' | 'slight' | 'mismatch';
 export type SpineRecommendedFit = 'crop' | 'fit' | 'stretch';

@@ -3,6 +3,7 @@ import { useDropZone } from '@vueuse/core';
 import { useAddedBooksStore, type AddedBookAction } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 import { navigateTo } from '~/utils/navigation';
 import { computed, ref, watch } from 'vue';
 import BookMetadataSearchModal from '~/components/BookMetadataSearchModal.vue';
@@ -21,13 +22,30 @@ const uiStore = useUiStore();
 // Pages refresh and the toast reports each book through this store.
 const addedBooks = useAddedBooksStore();
 
-type Mode = 'upload' | 'metadata' | 'manual';
-
-type FetchErrorLike = {
-  data?: unknown;
-  statusMessage?: string;
-  message?: string;
-};
+const MODES = {
+  upload: {
+    label: 'Upload files',
+    icon: 'lucide:upload',
+    title: 'Add books',
+    subtitle:
+      'Drop ebook files here or browse (EPUB, PDF, MOBI, AZW3). Metadata will be extracted from the file.',
+  },
+  metadata: {
+    label: 'By metadata',
+    icon: 'lucide:search',
+    title: 'Add book by metadata',
+    subtitle:
+      'Search using the default metadata provider and add the top result. No file will be downloaded.',
+  },
+  manual: {
+    label: 'Manual entry',
+    icon: 'lucide:pen-line',
+    title: 'Add book manually',
+    subtitle:
+      'Create a new book entry from scratch. The record is created when you save.',
+  },
+} as const;
+type Mode = keyof typeof MODES;
 
 const mode = ref<Mode>('upload');
 
@@ -52,7 +70,6 @@ const metadataSearchOpen = ref(false);
 type PendingMetadataImport = {
   provider: MetadataProviderKey;
   item: unknown;
-  query: string;
   hasPhysicalCopy: boolean;
 };
 const pendingMetadataImport = ref<PendingMetadataImport | null>(null);
@@ -62,12 +79,6 @@ type PossibleDuplicatePayload = {
   message?: string;
   metadata?: { provider?: MetadataProviderKey; item?: unknown };
 };
-
-function extractFetchErrorMessage(err: FetchErrorLike): string | null {
-  const msg = (err.data as { message?: unknown } | null)?.message;
-  if (typeof msg === 'string' && msg.trim()) return msg;
-  return null;
-}
 
 function extractPossibleDuplicatePayload(
   err: unknown,
@@ -130,9 +141,7 @@ function close() {
   uiStore.setAddBookModalVisible(false);
   metadataSearchOpen.value = false;
   pendingMetadataImport.value = null;
-  duplicateReviewOpen.value = false;
-  duplicateReview.value = null;
-  selectedDuplicateBookId.value = '';
+  clearDuplicateReview();
 }
 
 const isOpen = computed(() => uiStore.addBookModalVisible);
@@ -140,13 +149,7 @@ const isOpen = computed(() => uiStore.addBookModalVisible);
 watch(
   () => uiStore.addBookModalVisible,
   (open) => {
-    if (!open) return;
-
-    resetPerOpen();
-
-    // Unified modal always starts in upload mode by default.
-    // (If you want to preserve last-used mode later, we can persist `mode`.)
-    mode.value = 'upload';
+    if (open) resetPerOpen();
   },
 );
 
@@ -159,29 +162,13 @@ function getExtensionFromFilename(filename: string): string {
   return m?.[1] ?? '';
 }
 
-function isAllowedUploadFile(f: File): boolean {
-  const ext = getExtensionFromFilename(f.name);
-
-  if (ext === 'epub' && (f.type === 'application/epub+zip' || f.type === '')) {
-    return true;
-  }
-
-  // Some browsers omit or misreport `type` for these formats; accept by extension.
-  if (ALLOWED_EBOOK_EXTENSIONS.includes(ext as AllowedEbookExtension)) {
-    return true;
-  }
-
-  // Also allow by common PDF mime type.
-  if (ext === 'pdf' && (f.type === 'application/pdf' || f.type === '')) {
-    return true;
-  }
-
-  return false;
-}
-
+// Some browsers omit or misreport `type` for these formats; accept by extension.
 function toAllowedUploadFiles(list: FileList | File[]): File[] {
-  const arr = Array.from(list);
-  return arr.filter(isAllowedUploadFile);
+  return Array.from(list).filter((f) =>
+    ALLOWED_EBOOK_EXTENSIONS.includes(
+      getExtensionFromFilename(f.name) as AllowedEbookExtension,
+    ),
+  );
 }
 
 function addFiles(newFiles: File[]) {
@@ -260,7 +247,6 @@ async function uploadBooks() {
           details: r.details,
         };
         selectedDuplicateBookId.value = defaultSelectedDuplicate(r.details);
-        duplicateReviewOpen.value = true;
         errorMessage.value = 'Possible duplicate detected. Review required.';
         return;
       }
@@ -276,12 +262,7 @@ async function uploadBooks() {
 
     close();
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Upload failed';
+    errorMessage.value = extractFetchErrorMessage(err) ?? 'Upload failed';
   } finally {
     uploading.value = false;
   }
@@ -307,10 +288,15 @@ type DuplicateReview = {
   details: unknown;
 };
 
-const duplicateReviewOpen = ref(false);
 const duplicateReview = ref<DuplicateReview | null>(null);
 
 const selectedDuplicateBookId = ref<string>('');
+
+function clearDuplicateReview() {
+  duplicateReview.value = null;
+  selectedDuplicateBookId.value = '';
+}
+
 const duplicateSelected = computed(() =>
   parseDuplicateCandidates(duplicateReview.value?.details).some(
     (candidate) => candidate.book.id === selectedDuplicateBookId.value,
@@ -443,10 +429,7 @@ async function uploadReviewedFile(action: 'add' | 'replace') {
     }
 
     files.value = files.value.filter((f) => f !== file);
-
-    duplicateReviewOpen.value = false;
-    duplicateReview.value = null;
-    selectedDuplicateBookId.value = '';
+    clearDuplicateReview();
 
     notifyUploaded(
       results[0]?.book,
@@ -460,12 +443,7 @@ async function uploadReviewedFile(action: 'add' | 'replace') {
       close();
     }
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Upload failed';
+    errorMessage.value = extractFetchErrorMessage(err) ?? 'Upload failed';
   } finally {
     uploading.value = false;
   }
@@ -485,9 +463,7 @@ function cancelDuplicate() {
     if (file) files.value = files.value.filter((f) => f !== file);
   }
 
-  duplicateReviewOpen.value = false;
-  duplicateReview.value = null;
-  selectedDuplicateBookId.value = '';
+  clearDuplicateReview();
   if (review.kind === 'metadata') {
     pendingMetadataImport.value = null;
   }
@@ -505,14 +481,6 @@ function cancelDuplicate() {
   }
 }
 
-function replaceSelected() {
-  return uploadReviewedFile('replace');
-}
-
-function proceedWithDuplicate() {
-  return uploadReviewedFile('add');
-}
-
 // -------------------- Metadata flow --------------------
 function finishMetadataAdd(
   book: { id: string; title: string },
@@ -528,18 +496,14 @@ function finishMetadataAdd(
   }
 }
 
-function showMetadataDuplicateReview(
-  filename: string,
-  details: PossibleDuplicatePayload,
-) {
+function showMetadataDuplicateReview(details: PossibleDuplicatePayload) {
   duplicateReview.value = {
     kind: 'metadata',
     file: undefined,
-    filename,
+    filename: '',
     details,
   };
   selectedDuplicateBookId.value = defaultSelectedDuplicate(details);
-  duplicateReviewOpen.value = true;
   errorMessage.value = 'Possible duplicate detected. Review required.';
   successMessage.value = null;
 }
@@ -592,10 +556,8 @@ async function resolveMetadataDuplicate(
       successMessage.value = title ? `Added “${title}”.` : 'Book added.';
     }
 
-    duplicateReviewOpen.value = false;
-    duplicateReview.value = null;
+    clearDuplicateReview();
     pendingMetadataImport.value = null;
-    selectedDuplicateBookId.value = '';
 
     finishMetadataAdd(
       { id: bookId, title },
@@ -606,23 +568,18 @@ async function resolveMetadataDuplicate(
           : 'added',
     );
   } catch (err) {
-    const e = err as FetchErrorLike;
     errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to resolve duplicate.';
+      extractFetchErrorMessage(err) ?? 'Failed to resolve duplicate.';
     successMessage.value = null;
   } finally {
     creating.value = false;
   }
 }
 
-async function createFromMetadataItem(opts: {
-  provider: MetadataProviderKey;
-  item: unknown;
-  sourceLabel: string;
-}) {
+async function importFromMetadata(
+  source: { query: string } | { provider: MetadataProviderKey; item: unknown },
+  messages: { addedUntitled: string; missingBook: string },
+) {
   if (creating.value) return;
 
   creating.value = true;
@@ -637,53 +594,46 @@ async function createFromMetadataItem(opts: {
       message?: string;
     }>('/api/books/metadata-import/create', {
       method: 'POST',
-      body: {
-        provider: opts.provider,
-        item: opts.item,
-        hasPhysicalCopy,
-      },
+      body: { ...source, hasPhysicalCopy },
     });
 
     const bookId = res?.data?.book?.id ?? '';
     const title = res?.data?.book?.title ?? '';
     if (!bookId) {
-      throw new Error(res?.message || 'Failed to add book from metadata.');
+      throw new Error(res?.message || messages.missingBook);
     }
 
-    successMessage.value = title
-      ? `Added “${title}”.`
-      : `Added book from ${opts.sourceLabel}.`;
+    successMessage.value = title ? `Added “${title}”.` : messages.addedUntitled;
 
     finishMetadataAdd({ id: bookId, title });
   } catch (err) {
     const dup = extractPossibleDuplicatePayload(err);
     if (dup) {
-      const provider = dup.metadata?.provider ?? opts.provider;
-      const item = dup.metadata?.item ?? opts.item;
-      pendingMetadataImport.value = {
-        provider,
-        item,
-        query: query.value.trim(),
-        hasPhysicalCopy,
-      };
-      showMetadataDuplicateReview(opts.sourceLabel, dup);
+      // A query import can only resolve the duplicate with the server's item.
+      const picked = 'item' in source ? source : undefined;
+      const item = dup.metadata?.item ?? picked?.item;
+      pendingMetadataImport.value = item
+        ? {
+            provider:
+              dup.metadata?.provider ?? picked?.provider ?? 'googleBooks',
+            item,
+            hasPhysicalCopy,
+          }
+        : null;
+      showMetadataDuplicateReview(dup);
       return;
     }
 
-    const e = err as FetchErrorLike;
     errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to add book from metadata.';
+      extractFetchErrorMessage(err) ?? 'Failed to add book from metadata.';
     successMessage.value = null;
+    if ('query' in source) focusMetadataInputSoon();
   } finally {
     creating.value = false;
   }
 }
-async function createFromMetadata() {
-  if (creating.value) return;
 
+function createFromMetadata() {
   const q = query.value.trim();
   if (!q) {
     errorMessage.value = 'Please enter a search query.';
@@ -691,72 +641,13 @@ async function createFromMetadata() {
     focusMetadataInputSoon();
     return;
   }
-
-  creating.value = true;
-  errorMessage.value = null;
-  successMessage.value = null;
-  const hasPhysicalCopy = markPhysicalCopy.value;
-
-  try {
-    const res = await $fetch<{
-      success: boolean;
-      data?: { book?: { id: string; title: string } };
-      message?: string;
-    }>('/api/books/metadata-import/create', {
-      method: 'POST',
-      body: {
-        query: q,
-        hasPhysicalCopy,
-      },
-    });
-
-    const bookId = res?.data?.book?.id ?? '';
-    const title = res?.data?.book?.title ?? '';
-
-    if (!bookId) {
-      throw new Error(res?.message || 'Failed to create book from metadata.');
-    }
-
-    successMessage.value = title
-      ? `Added “${title}”.`
-      : 'Book added successfully.';
-
-    finishMetadataAdd({ id: bookId, title });
-  } catch (err) {
-    const e = err as FetchErrorLike & {
-      data?: unknown;
-    };
-
-    const dup = extractPossibleDuplicatePayload(err);
-    if (dup) {
-      const provider = dup.metadata?.provider ?? 'googleBooks';
-      const item = dup.metadata?.item;
-
-      if (item) {
-        pendingMetadataImport.value = {
-          provider,
-          item,
-          query: q,
-          hasPhysicalCopy,
-        };
-      } else {
-        pendingMetadataImport.value = null;
-      }
-
-      showMetadataDuplicateReview(q, dup);
-      return;
-    }
-
-    errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to add book from metadata.';
-    successMessage.value = null;
-    focusMetadataInputSoon();
-  } finally {
-    creating.value = false;
-  }
+  return importFromMetadata(
+    { query: q },
+    {
+      addedUntitled: 'Book added successfully.',
+      missingBook: 'Failed to create book from metadata.',
+    },
+  );
 }
 
 function onMetadataEnter(e: KeyboardEvent) {
@@ -788,30 +679,18 @@ const actionDisabled = computed(() => {
 
 const busy = computed(() => uploading.value || creating.value);
 
-const titleText = computed(() => {
-  if (mode.value === 'upload') return 'Add books';
-  if (mode.value === 'metadata') return 'Add book by metadata';
-  return 'Add book manually';
-});
-const subtitleText = computed(() => {
-  if (mode.value === 'upload') {
-    return 'Drop ebook files here or browse (EPUB, PDF, MOBI, AZW3). Metadata will be extracted from the file.';
-  }
-  if (mode.value === 'metadata') {
-    return 'Search using the default metadata provider and add the top result. No file will be downloaded.';
-  }
-  return 'Create a new book entry from scratch. The record is created when you save.';
-});
-
 function handleMetadataSearchSelect(
   selection: Pick<MetadataImportSelection, 'source' | 'item'>,
 ) {
   metadataSearchOpen.value = false;
-  createFromMetadataItem({
-    provider: selection.source,
-    item: selection.item,
-    sourceLabel: selection.source === 'hardcover' ? 'Hardcover' : 'Google',
-  });
+  const sourceLabel = selection.source === 'hardcover' ? 'Hardcover' : 'Google';
+  importFromMetadata(
+    { provider: selection.source, item: selection.item },
+    {
+      addedUntitled: `Added book from ${sourceLabel}.`,
+      missingBook: 'Failed to add book from metadata.',
+    },
+  );
 }
 
 function startManualEntry() {
@@ -825,9 +704,9 @@ function startManualEntry() {
     <div class="flex flex-col gap-3 sm:w-95">
       <div class="flex items-start justify-between gap-4">
         <div>
-          <div class="text-lg font-semibold">{{ titleText }}</div>
+          <div class="text-lg font-semibold">{{ MODES[mode].title }}</div>
           <div class="text-sm opacity-80">
-            {{ subtitleText }}
+            {{ MODES[mode].subtitle }}
           </div>
         </div>
 
@@ -841,60 +720,26 @@ function startManualEntry() {
       <!-- Mode toggle -->
       <div class="flex gap-2">
         <button
+          v-for="(option, key) in MODES"
+          :key="key"
           type="button"
           class="flex-1 border border-(--contrast-border-color) p-2 rounded-md transition"
           :class="
-            mode === 'upload'
-              ? 'bg-(--main-color)/20'
-              : 'hover:bg-(--main-color)/10'
+            mode === key ? 'bg-(--main-color)/20' : 'hover:bg-(--main-color)/10'
           "
           :disabled="busy"
-          @click="mode = 'upload'"
+          @click="mode = key"
         >
           <span class="flex items-center justify-center gap-2">
-            <Icon name="lucide:upload" />
-            <span>Upload files</span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          class="flex-1 border border-(--contrast-border-color) p-2 rounded-md transition"
-          :class="
-            mode === 'metadata'
-              ? 'bg-(--main-color)/20'
-              : 'hover:bg-(--main-color)/10'
-          "
-          :disabled="busy"
-          @click="mode = 'metadata'"
-        >
-          <span class="flex items-center justify-center gap-2">
-            <Icon name="lucide:search" />
-            <span>By metadata</span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          class="flex-1 border border-(--contrast-border-color) p-2 rounded-md transition"
-          :class="
-            mode === 'manual'
-              ? 'bg-(--main-color)/20'
-              : 'hover:bg-(--main-color)/10'
-          "
-          :disabled="busy"
-          @click="mode = 'manual'"
-        >
-          <span class="flex items-center justify-center gap-2">
-            <Icon name="lucide:pen-line" />
-            <span>Manual entry</span>
+            <Icon :name="option.icon" />
+            <span>{{ option.label }}</span>
           </span>
         </button>
       </div>
 
       <!-- Duplicate review modal -->
       <ModalWindow
-        :open="duplicateReviewOpen"
+        :open="duplicateReview !== null"
         :width-full="true"
         @close="cancelDuplicate"
       >
@@ -1107,7 +952,7 @@ function startManualEntry() {
               type="button"
               class="px-3 py-2 bg-(--sub-color)/15 disabled:opacity-50"
               :disabled="busy"
-              @click="proceedWithDuplicate"
+              @click="uploadReviewedFile('add')"
             >
               Upload anyway
             </button>
@@ -1117,7 +962,7 @@ function startManualEntry() {
               type="button"
               class="px-3 py-2 bg-(--sub-color)/15 disabled:opacity-50"
               :disabled="busy || !selectedDuplicateBookId"
-              @click="replaceSelected"
+              @click="uploadReviewedFile('replace')"
             >
               Replace selected
             </button>

@@ -1,11 +1,11 @@
 package spines
 
 import (
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
 	"os"
@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
@@ -307,344 +306,65 @@ func (s *Service) handleBookMiniCover(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// /api/books/{id}/mini-cover/spine (GET, POST, DELETE, else 405)
-func (s *Service) handleBookMiniCoverSpine(w http.ResponseWriter, r *http.Request) {
-	swu := httpapi.SessionFromContext(r.Context())
-	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
-		return
-	}
-
-	if err := library.AssertBookVisible(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-		s.writeErr(w, "/api/books/{id}/mini-cover/spine visibility failed", err)
-		return
-	}
-
-	setSpineResponseHeaders(w)
-
-	if r.Method == http.MethodGet {
-		variant := r.URL.Query().Get("variant")
-		if variant == "" {
-			variant = "image"
-		}
-		if variant != "metadata" && variant != "image" && variant != "source" {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini spine variant")
-			return
-		}
-		if variant == "metadata" {
-			var rev, editsRaw string
-			err := s.db.QueryRowContext(r.Context(), `
-				SELECT spine_revision, spine_edits FROM book_mini_covers WHERE book_id = ? LIMIT 1
-			`, bookID).Scan(&rev, &editsRaw)
-			if errors.Is(err, sql.ErrNoRows) || (err == nil && rev == "") {
-				writeSpineMetadata(w, nil, "")
-				return
-			}
-			if err != nil {
-				s.writeErr(w, "GET /api/books/{id}/mini-cover/spine metadata failed", err)
-				return
-			}
-			writeSpineMetadata(w, &rev, editsRaw)
-			return
-		}
-
-		if variant == "source" {
-			if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-				s.writeErr(w, "GET /api/books/{id}/mini-cover/spine source auth failed", err)
-				return
-			}
-		}
-
-		var rev, imgPath, srcPath, origType string
-		err := s.db.QueryRowContext(r.Context(), `
-			SELECT spine_revision, spine_image_path, spine_source_path, spine_original_type
-			FROM book_mini_covers
-			WHERE book_id = ?
-			LIMIT 1
-		`, bookID).Scan(&rev, &imgPath, &srcPath, &origType)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && rev == "") {
-			httpapi.WriteError(w, http.StatusNotFound, "No mini cover spine")
-			return
-		}
-		if err != nil {
-			s.writeErr(w, "GET /api/books/{id}/mini-cover/spine query failed", err)
-			return
-		}
-
-		if writeSpineAssetCache(w, r, fmt.Sprintf("%s:mini:%s:%s", bookID, variant, rev), rev) {
-			return
-		}
-
-		targetRel := imgPath
-		ct := "image/webp"
-		if variant == "source" {
-			targetRel = srcPath
-			if origType != "" {
-				ct = origType
-			}
-		}
-		data, err := s.readStoredSpineBytes(targetRel, "")
-		if errors.Is(err, os.ErrNotExist) {
-			httpapi.WriteError(w, http.StatusNotFound, "No mini cover spine")
-			return
-		}
-		if err != nil {
-			s.writeErr(w, "GET /api/books/{id}/mini-cover/spine read failed", err)
-			return
-		}
-		w.Header().Set("Content-Type", ct)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
-		return
-	}
-
-	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-		s.writeErr(w, "/api/books/{id}/mini-cover/spine editor auth failed", err)
-		return
-	}
-
-	if r.Method == http.MethodDelete {
-		expectedRev, err := readSpineRevision(r)
-		if err != nil {
-			httpapi.WriteHTTPError(w, err)
-			return
-		}
-
-		err = storage.WithBookStorageLock(r.Context(), s.libraryDir, bookID, func() error {
-			var currentRev, imgPath, srcPath string
-			err := s.db.QueryRowContext(r.Context(), `
-				SELECT spine_revision, spine_image_path, spine_source_path
-				FROM book_mini_covers
-				WHERE book_id = ?
-				LIMIT 1
-			`, bookID).Scan(&currentRev, &imgPath, &srcPath)
-			if errors.Is(err, sql.ErrNoRows) || (err == nil && (currentRev == "" || currentRev != expectedRev)) {
-				return httpapi.NewError(http.StatusConflict, "Mini cover spine changed. Reload before saving.")
-			}
-			if err != nil {
-				return err
-			}
-
-			sources := s.existingAbsPaths(imgPath, srcPath)
-			commitDB := func(opID string) error {
-				tx, err := s.db.BeginTx(r.Context(), nil)
-				if err != nil {
-					return err
-				}
-				defer func() { _ = tx.Rollback() }()
-				if err := library.AssertBookEditor(r.Context(), tx, swu.User.ID, bookID); err != nil {
-					return err
-				}
-				if opID != "" {
-					if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "delete", time.Now().UTC().Unix()); err != nil {
-						return err
-					}
-				}
-				res, err := tx.ExecContext(r.Context(), `
-					UPDATE book_mini_covers
-					SET spine_image_path = '',
-					    spine_source_path = '',
-					    spine_original_type = '',
-					    spine_edits = '',
-					    spine_revision = '',
-					    updated_at = ?
-					WHERE book_id = ? AND spine_revision = ?
-				`, time.Now().UTC().Unix(), bookID, expectedRev)
-				if err != nil {
-					return err
-				}
-				if n, _ := res.RowsAffected(); n == 0 {
-					return httpapi.NewError(http.StatusConflict, "Mini cover spine changed. Reload before saving.")
-				}
-				return tx.Commit()
-			}
-			if len(sources) > 0 {
-				if err := os.MkdirAll(s.libraryDir, 0o755); err != nil {
-					return err
-				}
-				return storage.DeleteStoredFiles(r.Context(), s.libraryDir, bookID, sources, storage.DBDeleteDecision(s.db), commitDB)
-			}
-			return commitDB("")
-		})
-		if err != nil {
-			s.writeErr(w, "DELETE /api/books/{id}/mini-cover/spine failed", err)
-			return
-		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true})
-		return
-	}
-
-	if r.Method != http.MethodPost {
-		httpapi.WriteError(w, http.StatusMethodNotAllowed, "Method not allowed")
-		return
-	}
-
-	upload, err := readSpineUpload(r)
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-
-	var settingsJSON string
-	var parsedSettings *MiniCoverSettings
-	if upload.settings != nil && len(strings.TrimSpace(string(upload.settings.Data))) > 0 {
-		var rawSettings any
-		if json.Unmarshal(upload.settings.Data, &rawSettings) != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini cover settings")
-			return
-		}
-		sVal, sok := ParseMiniCoverSettings(rawSettings)
-		if !sok {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini cover settings")
-			return
-		}
-		parsedSettings = sVal
-		b, merr := json.Marshal(sVal)
-		if merr != nil {
-			s.writeErr(w, "POST /api/books/{id}/mini-cover/spine marshal settings failed", merr)
-			return
-		}
-		settingsJSON = string(b)
-	}
-
-	var newRevision string
-	err = storage.WithBookStorageLock(r.Context(), s.libraryDir, bookID, func() error {
-		var (
-			prevRev     string
-			prevSrcPath string
-			hasPrevious bool
-		)
-		err := s.db.QueryRowContext(r.Context(), `
-			SELECT spine_revision, spine_source_path FROM book_mini_covers WHERE book_id = ? LIMIT 1
-		`, bookID).Scan(&prevRev, &prevSrcPath)
-		if err == nil && prevRev != "" {
-			hasPrevious = true
-		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+var miniCoverSpineSlot = spineSlot{
+	route: "/api/books/{id}/mini-cover/spine",
+	// A mini cover row can hold settings without a spine, so a row counts only
+	// when it has a spine revision. Mini spines never had base64 copies.
+	from: `(
+		SELECT book_id, spine_revision AS revision, spine_edits AS edits,
+			spine_image_path AS image_path, spine_source_path AS original_path,
+			COALESCE(NULLIF(spine_original_type, ''), 'image/webp') AS original_type,
+			'' AS image_base64, '' AS original_base64
+		FROM book_mini_covers
+		WHERE spine_revision != ''
+	)`,
+	fileBase:        "mini-spine",
+	etagTag:         "mini:",
+	badVariant:      "Invalid mini spine variant",
+	missing:         "No mini cover spine",
+	conflict:        "Mini cover spine changed. Reload before saving.",
+	savedLog:        "mini cover spine saved",
+	acceptsSettings: true,
+	render:          RenderMiniSpine,
+	clear: func(ctx context.Context, tx *sql.Tx, bookID, revision string) (sql.Result, error) {
+		return tx.ExecContext(ctx, `
+			UPDATE book_mini_covers
+			SET spine_image_path = '',
+			    spine_source_path = '',
+			    spine_original_type = '',
+			    spine_edits = '',
+			    spine_revision = '',
+			    updated_at = ?
+			WHERE book_id = ? AND spine_revision = ?
+		`, time.Now().UTC().Unix(), bookID, revision)
+	},
+	save: func(ctx context.Context, tx *sql.Tx, bookID string, row savedSpine) error {
+		if row.settings != "" {
+			_, err := tx.ExecContext(ctx, `
+				INSERT INTO book_mini_covers (book_id, spine_image_path, spine_source_path, spine_original_type, spine_edits, spine_revision, settings, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT(book_id) DO UPDATE SET
+					spine_image_path = excluded.spine_image_path,
+					spine_source_path = excluded.spine_source_path,
+					spine_original_type = excluded.spine_original_type,
+					spine_edits = excluded.spine_edits,
+					spine_revision = excluded.spine_revision,
+					settings = excluded.settings,
+					updated_at = excluded.updated_at
+			`, bookID, row.imagePath, row.sourcePath, row.contentType, row.edits, row.revision, row.settings, row.now)
 			return err
 		}
-
-		if prevRev != upload.revision {
-			return httpapi.NewError(http.StatusConflict, "Mini cover spine changed. Reload before saving.")
-		}
-		if upload.file == nil && !hasPrevious {
-			return httpapi.NewError(http.StatusBadRequest, "Choose a spine image")
-		}
-
-		var original []byte
-		if upload.file != nil {
-			original = upload.file.Data
-		} else {
-			original, err = s.readStoredSpineBytes(prevSrcPath, "")
-			if err != nil {
-				return err
-			}
-		}
-
-		renderedWebP, contentType, err := RenderMiniSpine(original, *upload.edits)
-		if err != nil {
-			return httpapi.NewError(http.StatusBadRequest, "Use a static JPEG, PNG, WebP or AVIF under 10 MB and 24 megapixels.")
-		}
-
-		relDir, absDir, err := storage.ResolveBookStorageDir(r.Context(), s.db, s.libraryDir, bookID)
-		if err != nil {
-			return err
-		}
-
-		ext := storage.SpineFileExt(contentType)
-		renderedName := "mini-spine.webp"
-		sourceName := "mini-spine.source." + ext
-		renderedRel := relDir + "/" + renderedName
-		sourceRel := relDir + "/" + sourceName
-
-		newRevision = uuid.NewString()
-		editsJSON, err := json.Marshal(upload.edits)
-		if err != nil {
-			return err
-		}
-
-		files := []storage.CoverUpdateFile{
-			{TargetPath: filepath.Join(absDir, renderedName), Data: renderedWebP},
-			{TargetPath: filepath.Join(absDir, sourceName), Data: original},
-		}
-		stale := s.existingAbsPaths(prevSrcPath)
-
-		return storage.WriteBookAssetFiles(r.Context(), s.db, s.libraryDir, bookID, absDir, files, stale, func(opID string) error {
-			tx, err := s.db.BeginTx(r.Context(), nil)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = tx.Rollback() }()
-
-			if err := library.AssertBookEditor(r.Context(), tx, swu.User.ID, bookID); err != nil {
-				return err
-			}
-			var currentRev string
-			err = tx.QueryRowContext(r.Context(), `
-				SELECT spine_revision FROM book_mini_covers WHERE book_id = ? LIMIT 1
-			`, bookID).Scan(&currentRev)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if currentRev != upload.revision {
-				return httpapi.NewError(http.StatusConflict, "Mini cover spine changed. Reload before saving.")
-			}
-
-			now := time.Now().UTC().Unix()
-			if err := storage.RecordOperation(r.Context(), tx, opID, bookID, "cover", now); err != nil {
-				return err
-			}
-
-			if settingsJSON != "" {
-				if _, err := tx.ExecContext(r.Context(), `
-					INSERT INTO book_mini_covers (book_id, spine_image_path, spine_source_path, spine_original_type, spine_edits, spine_revision, settings, updated_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT(book_id) DO UPDATE SET
-						spine_image_path = excluded.spine_image_path,
-						spine_source_path = excluded.spine_source_path,
-						spine_original_type = excluded.spine_original_type,
-						spine_edits = excluded.spine_edits,
-						spine_revision = excluded.spine_revision,
-						settings = excluded.settings,
-						updated_at = excluded.updated_at
-				`, bookID, renderedRel, sourceRel, contentType, string(editsJSON), newRevision, settingsJSON, now); err != nil {
-					return err
-				}
-			} else {
-				if _, err := tx.ExecContext(r.Context(), `
-					INSERT INTO book_mini_covers (book_id, spine_image_path, spine_source_path, spine_original_type, spine_edits, spine_revision, updated_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT(book_id) DO UPDATE SET
-						spine_image_path = excluded.spine_image_path,
-						spine_source_path = excluded.spine_source_path,
-						spine_original_type = excluded.spine_original_type,
-						spine_edits = excluded.spine_edits,
-						spine_revision = excluded.spine_revision,
-						updated_at = excluded.updated_at
-				`, bookID, renderedRel, sourceRel, contentType, string(editsJSON), newRevision, now); err != nil {
-					return err
-				}
-			}
-			return tx.Commit()
-		})
-	})
-	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/mini-cover/spine failed", err)
-		return
-	}
-
-	s.logger.InfoContext(r.Context(), "mini cover spine saved",
-		"bookId", bookID,
-		"userId", swu.User.ID,
-		"revision", newRevision,
-	)
-
-	resp := map[string]any{
-		"success":  true,
-		"revision": newRevision,
-	}
-	if parsedSettings != nil {
-		resp["settings"] = parsedSettings
-	}
-	httpapi.WriteJSON(w, http.StatusOK, resp)
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO book_mini_covers (book_id, spine_image_path, spine_source_path, spine_original_type, spine_edits, spine_revision, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(book_id) DO UPDATE SET
+				spine_image_path = excluded.spine_image_path,
+				spine_source_path = excluded.spine_source_path,
+				spine_original_type = excluded.spine_original_type,
+				spine_edits = excluded.spine_edits,
+				spine_revision = excluded.spine_revision,
+				updated_at = excluded.updated_at
+		`, bookID, row.imagePath, row.sourcePath, row.contentType, row.edits, row.revision, row.now)
+		return err
+	},
 }

@@ -144,21 +144,8 @@ func (s *Service) handleBulkMetadata(w http.ResponseWriter, r *http.Request) {
 }
 
 type catalogOrphan struct {
-	id     string
-	remove func(context.Context, library.Queryable, string) error
-}
-
-type catalogLink struct {
-	kind         entityKind
-	table        string
-	column       string
-	deleteOrphan func(context.Context, library.Queryable, string) error
-}
-
-var catalogLinks = [...]catalogLink{
-	{entityAuthors, "book_authors", "author_id", deleteAuthorIfUnreferenced},
-	{entityGenres, "book_genres", "genre_id", deleteGenreIfUnreferenced},
-	{entityTags, "book_tags", "tag_id", deleteTagIfUnreferenced},
+	kind entityKind
+	id   string
 }
 
 func (s *Service) applyBulkMetadata(ctx context.Context, userID string, body bulkMetadataRequest) (bulkMetadataResult, []string, error) {
@@ -200,12 +187,12 @@ func (s *Service) applyBulkMetadata(ctx context.Context, userID string, body bul
 		if err != nil {
 			return result, nil, err
 		}
-		for _, link := range catalogLinks {
-			change := changes[link.kind]
+		for _, kind := range linkedKinds {
+			change := changes[kind]
 			if change.Mode == "keep" {
 				continue
 			}
-			changed, preserved, err := updateBulkLinks(ctx, tx, bookID, link, change)
+			changed, preserved, err := updateBulkLinks(ctx, tx, bookID, kind, change)
 			if err != nil {
 				return result, nil, err
 			}
@@ -241,11 +228,10 @@ func updateBulkValues(
 		change  bulkValueChange
 		current sql.NullString
 		kind    entityKind
-		cleanup func(context.Context, library.Queryable, string) error
 	}{
-		{"publisher_id", body.Publisher, publisher, entityPublishers, deletePublisherIfUnreferenced},
-		{"series_id", body.Series, series, entitySeries, deleteSeriesIfUnreferenced},
-		{"language", body.Language, language, "", nil},
+		{"publisher_id", body.Publisher, publisher, entityPublishers},
+		{"series_id", body.Series, series, entitySeries},
+		{"language", body.Language, language, ""},
 	} {
 		if field.change.Mode == "keep" {
 			continue
@@ -264,8 +250,8 @@ func updateBulkValues(
 		if next != field.current {
 			sets = append(sets, field.column+" = ?")
 			args = append(args, next)
-			if field.cleanup != nil && field.current.Valid {
-				orphans = append(orphans, catalogOrphan{field.current.String, field.cleanup})
+			if field.kind != "" && field.current.Valid {
+				orphans = append(orphans, catalogOrphan{field.kind, field.current.String})
 			}
 		}
 	}
@@ -279,7 +265,7 @@ func updateBulkValues(
 		return false, err
 	}
 	for _, orphan := range orphans {
-		if err := orphan.remove(ctx, tx, orphan.id); err != nil {
+		if err := deleteEntityIfUnreferenced(ctx, tx, orphan.kind, orphan.id); err != nil {
 			return false, err
 		}
 	}
@@ -292,14 +278,15 @@ type bulkLinkedName struct {
 	position int64
 }
 
-func loadBulkLinks(ctx context.Context, tx *sql.Tx, bookID string, link catalogLink) ([]bulkLinkedName, error) {
+func loadBulkLinks(ctx context.Context, tx *sql.Tx, bookID string, kind entityKind) ([]bulkLinkedName, error) {
+	cfg := entityConfigs[kind]
 	position, order := "0", "e.name, e.id"
-	if link.kind == entityAuthors {
+	if kind == entityAuthors {
 		position, order = "COALESCE(rel.position, 0)", "rel.position, e.name, e.id"
 	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT e.id, e.name, `+position+`
-		FROM `+link.table+` rel JOIN `+entityConfigs[link.kind].table+` e ON e.id = rel.`+link.column+`
+		FROM `+cfg.link+` rel JOIN `+cfg.table+` e ON e.id = rel.`+cfg.column+`
 		WHERE rel.book_id = ? ORDER BY `+order, bookID)
 	if err != nil {
 		return nil, err
@@ -365,12 +352,13 @@ func nextBulkLinks(current []bulkLinkedName, change bulkListChange, authors bool
 	return kept, preserved
 }
 
-func updateBulkLinks(ctx context.Context, tx *sql.Tx, bookID string, link catalogLink, change bulkListChange) (bool, bool, error) {
-	current, err := loadBulkLinks(ctx, tx, bookID, link)
+func updateBulkLinks(ctx context.Context, tx *sql.Tx, bookID string, kind entityKind, change bulkListChange) (bool, bool, error) {
+	cfg := entityConfigs[kind]
+	current, err := loadBulkLinks(ctx, tx, bookID, kind)
 	if err != nil {
 		return false, false, err
 	}
-	authors := link.kind == entityAuthors
+	authors := kind == entityAuthors
 	next, preserved := nextBulkLinks(current, change, authors)
 	if len(next) == len(current) && authors && slices.EqualFunc(current, next, func(a, b bulkLinkedName) bool {
 		return a.id == b.id
@@ -387,11 +375,7 @@ func updateBulkLinks(ctx context.Context, tx *sql.Tx, bookID string, link catalo
 	for _, item := range next {
 		if item.id == "" {
 			var err error
-			if authors {
-				item.id, err = findOrCreateAuthorByName(ctx, tx, item.name)
-			} else {
-				item.id, err = findOrCreateEntityByName(ctx, tx, link.kind, item.name)
-			}
+			item.id, err = findOrCreateEntityByName(ctx, tx, kind, item.name)
 			if err != nil {
 				return false, false, err
 			}
@@ -409,7 +393,7 @@ func updateBulkLinks(ctx context.Context, tx *sql.Tx, bookID string, link catalo
 		if authors {
 			_, err = tx.ExecContext(ctx, `INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, ?)`, bookID, item.id, item.position)
 		} else {
-			_, err = tx.ExecContext(ctx, `INSERT INTO `+link.table+` (book_id, `+link.column+`) VALUES (?, ?)`, bookID, item.id)
+			_, err = tx.ExecContext(ctx, `INSERT INTO `+cfg.link+` (book_id, `+cfg.column+`) VALUES (?, ?)`, bookID, item.id)
 		}
 		if err != nil {
 			return false, false, err
@@ -420,10 +404,10 @@ func updateBulkLinks(ctx context.Context, tx *sql.Tx, bookID string, link catalo
 		if kept[item.id] {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM `+link.table+` WHERE book_id = ? AND `+link.column+` = ?`, bookID, item.id); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.link+` WHERE book_id = ? AND `+cfg.column+` = ?`, bookID, item.id); err != nil {
 			return false, false, err
 		}
-		if err := link.deleteOrphan(ctx, tx, item.id); err != nil {
+		if err := deleteEntityIfUnreferenced(ctx, tx, kind, item.id); err != nil {
 			return false, false, err
 		}
 		changed = true
