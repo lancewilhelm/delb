@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { confirmDialog } from '~/composables/useConfirmDialog';
-import { $fetch } from '~/utils/apiFetch';
-import { extractFetchErrorMessage } from '~/utils/responseError';
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { ref } from 'vue';
+import {
+  formatEntryDate as formatDate,
+  useReadingEntries,
+} from '~/components/Books/useReadingEntries';
 
 type Note = {
   id: string;
@@ -13,27 +14,24 @@ type Note = {
 
 const props = defineProps<{ bookId: string; currentPage?: number | null }>();
 
-const notes = ref<Note[]>([]);
-const loading = ref(true);
-const busy = ref(false);
-const error = ref('');
-const adding = ref(false);
+const {
+  entries: notes,
+  loading,
+  busy,
+  error,
+  adding,
+  editingId,
+  load,
+  create,
+  update,
+  remove,
+  startAdd: startEntry,
+  startEdit: editEntry,
+} = useReadingEntries<Note>(() => props.bookId, 'note');
 const newText = ref('');
 const notePage = ref<number | null>(null);
-const editingId = ref<string | null>(null);
 const editText = ref('');
 const newInput = ref<HTMLTextAreaElement | null>(null);
-let controller: AbortController | null = null;
-
-const base = () => `/api/books/${encodeURIComponent(props.bookId)}/notes`;
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
 
 // Notes saved with a page are stored as "p. 41 — text".
 function splitPage(text: string) {
@@ -41,112 +39,30 @@ function splitPage(text: string) {
   return match ? { page: match[1], body: match[2] } : { page: '', body: text };
 }
 
-async function load() {
-  loading.value = true;
-  error.value = '';
-  controller = new AbortController();
-  try {
-    const response = await $fetch<{ data: Note[] }>(base(), {
-      signal: controller.signal,
-    });
-    notes.value = response.data;
-  } catch {
-    if (!controller.signal.aborted)
-      error.value = 'Could not load your notes. Try again.';
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function startAdd() {
-  if (adding.value) {
-    adding.value = false;
-    return;
-  }
-  adding.value = true;
-  notePage.value = props.currentPage ?? null;
-  newText.value = '';
-  error.value = '';
-  await nextTick();
-  newInput.value?.focus();
+function startAdd() {
+  return startEntry(() => {
+    notePage.value = props.currentPage ?? null;
+    newText.value = '';
+  }, newInput);
 }
 
 async function add() {
   if (busy.value || !newText.value.trim()) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    const response = await $fetch<{ data: Note }>(base(), {
-      method: 'POST',
-      body: {
-        text: notePage.value
-          ? `p. ${notePage.value} — ${newText.value}`
-          : newText.value,
-      },
-    });
-    notes.value.push(response.data);
-    adding.value = false;
-    newText.value = '';
-  } catch (err) {
-    error.value =
-      extractFetchErrorMessage(err) ??
-      'Could not save the note. Your draft is kept.';
-  } finally {
-    busy.value = false;
-  }
+  const text = notePage.value
+    ? `p. ${notePage.value} — ${newText.value}`
+    : newText.value;
+  if (await create({ text })) newText.value = '';
 }
 
 function startEdit(note: Note) {
-  editingId.value = note.id;
+  editEntry(note);
   editText.value = note.text;
-  error.value = '';
 }
 
 async function saveEdit(note: Note) {
   if (busy.value || !editText.value.trim()) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    const response = await $fetch<{ data: Note }>(
-      `${base()}/${encodeURIComponent(note.id)}`,
-      { method: 'PUT', body: { text: editText.value } },
-    );
-    Object.assign(note, response.data);
-    editingId.value = null;
-  } catch (err) {
-    error.value =
-      extractFetchErrorMessage(err) ??
-      'Could not save the note. Your draft is kept.';
-  } finally {
-    busy.value = false;
-  }
+  await update(note, { text: editText.value });
 }
-
-async function remove(note: Note) {
-  if (busy.value) return;
-  const confirmed = await confirmDialog({
-    title: 'Delete note?',
-    message: 'This note will be permanently removed from your reading notes.',
-    confirmLabel: 'Delete note',
-    tone: 'danger',
-  });
-  if (!confirmed) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    await $fetch(`${base()}/${encodeURIComponent(note.id)}`, {
-      method: 'DELETE',
-    });
-    notes.value = notes.value.filter((n) => n.id !== note.id);
-  } catch {
-    error.value = 'Could not delete the note.';
-  } finally {
-    busy.value = false;
-  }
-}
-
-onMounted(load);
-onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template>

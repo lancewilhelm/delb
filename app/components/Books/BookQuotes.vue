@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { confirmDialog } from '~/composables/useConfirmDialog';
-import { $fetch } from '~/utils/apiFetch';
-import { extractFetchErrorMessage } from '~/utils/responseError';
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { ref } from 'vue';
+import {
+  formatEntryDate as formatDate,
+  useReadingEntries,
+} from '~/components/Books/useReadingEntries';
 
 type Quote = {
   id: string;
@@ -14,136 +15,51 @@ type Quote = {
 
 const props = defineProps<{ bookId: string; currentPage?: number | null }>();
 
-const quotes = ref<Quote[]>([]);
-const loading = ref(true);
-const busy = ref(false);
-const error = ref('');
-const adding = ref(false);
+const {
+  entries: quotes,
+  loading,
+  busy,
+  error,
+  adding,
+  editingId,
+  load,
+  create,
+  update,
+  remove,
+  startAdd: startEntry,
+  startEdit: editEntry,
+} = useReadingEntries<Quote>(() => props.bookId, 'quote');
 const newText = ref('');
 const newLocation = ref('');
-const editingId = ref<string | null>(null);
 const editText = ref('');
 const editLocation = ref('');
 const newInput = ref<HTMLTextAreaElement | null>(null);
-let controller: AbortController | null = null;
 
-const base = () => `/api/books/${encodeURIComponent(props.bookId)}/quotes`;
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-async function load() {
-  loading.value = true;
-  error.value = '';
-  controller = new AbortController();
-  try {
-    const response = await $fetch<{ data: Quote[] }>(base(), {
-      signal: controller.signal,
-    });
-    quotes.value = response.data;
-  } catch {
-    if (!controller.signal.aborted)
-      error.value = 'Could not load your quotes. Try again.';
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function startAdd() {
-  if (adding.value) {
-    adding.value = false;
-    return;
-  }
-  adding.value = true;
-  newText.value = '';
-  newLocation.value = props.currentPage ? `p. ${props.currentPage}` : '';
-  error.value = '';
-  await nextTick();
-  newInput.value?.focus();
+function startAdd() {
+  return startEntry(() => {
+    newText.value = '';
+    newLocation.value = props.currentPage ? `p. ${props.currentPage}` : '';
+  }, newInput);
 }
 
 async function add() {
   if (busy.value || !newText.value.trim()) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    const response = await $fetch<{ data: Quote }>(base(), {
-      method: 'POST',
-      body: { text: newText.value, location: newLocation.value },
-    });
-    quotes.value.push(response.data);
-    adding.value = false;
+  if (await create({ text: newText.value, location: newLocation.value })) {
     newText.value = '';
     newLocation.value = '';
-  } catch (err) {
-    error.value =
-      extractFetchErrorMessage(err) ??
-      'Could not save the quote. Your draft is kept.';
-  } finally {
-    busy.value = false;
   }
 }
 
 function startEdit(quote: Quote) {
-  editingId.value = quote.id;
+  editEntry(quote);
   editText.value = quote.text;
   editLocation.value = quote.location;
-  error.value = '';
 }
 
 async function saveEdit(quote: Quote) {
   if (busy.value || !editText.value.trim()) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    const response = await $fetch<{ data: Quote }>(
-      `${base()}/${encodeURIComponent(quote.id)}`,
-      {
-        method: 'PUT',
-        body: { text: editText.value, location: editLocation.value },
-      },
-    );
-    Object.assign(quote, response.data);
-    editingId.value = null;
-  } catch (err) {
-    error.value =
-      extractFetchErrorMessage(err) ??
-      'Could not save the quote. Your draft is kept.';
-  } finally {
-    busy.value = false;
-  }
+  await update(quote, { text: editText.value, location: editLocation.value });
 }
-
-async function remove(quote: Quote) {
-  if (busy.value) return;
-  const confirmed = await confirmDialog({
-    title: 'Delete quote?',
-    message: 'This quote will be permanently removed from your reading notes.',
-    confirmLabel: 'Delete quote',
-    tone: 'danger',
-  });
-  if (!confirmed) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    await $fetch(`${base()}/${encodeURIComponent(quote.id)}`, {
-      method: 'DELETE',
-    });
-    quotes.value = quotes.value.filter((q) => q.id !== quote.id);
-  } catch {
-    error.value = 'Could not delete the quote.';
-  } finally {
-    busy.value = false;
-  }
-}
-
-onMounted(load);
-onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template>
