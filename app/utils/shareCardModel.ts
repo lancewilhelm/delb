@@ -417,8 +417,6 @@ export function buildShareCardModel(
       summary.finishYear != null
         ? `Book ${summary.yearFinishOrdinal} of ${summary.finishYear}`
         : null;
-    durationCaption = 'Start to finish';
-    durationOverlayCaption = 'Finished in';
     pagesOverlayCaption = 'Read';
   } else if (status === 'reading') {
     eyebrow = started
@@ -434,12 +432,10 @@ export function buildShareCardModel(
         : null;
     durationCaption = 'Reading so far';
     durationOverlayCaption = 'Reading for';
-    pagesOverlayCaption = 'Length';
   } else if (status === 'to_be_read') {
     eyebrow = tbrRank != null ? `To Be Read · #${tbrRank}` : 'To Be Read';
     statusBanner = 'TO BE READ';
     monthLabel = tbrRank != null ? `TBR #${tbrRank}` : null;
-    pagesOverlayCaption = 'Length';
   } else if (status === 'dnf') {
     eyebrow = dnf
       ? `Did Not Finish · ${MONTHS_LONG[dnf.month - 1]} ${dnf.year}`
@@ -458,7 +454,6 @@ export function buildShareCardModel(
     }
     durationCaption = 'Reading span';
     durationOverlayCaption = 'Read for';
-    pagesOverlayCaption = 'Length';
   }
 
   const canHaveChart =
