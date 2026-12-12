@@ -41,9 +41,6 @@ func (r *RingBuffer) Snapshot() []Entry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	if r.count == 0 {
-		return []Entry{}
-	}
 	out := make([]Entry, r.count)
 	for i := 0; i < r.count; i++ {
 		out[i] = r.entries[(r.start+i)%r.capacity]
