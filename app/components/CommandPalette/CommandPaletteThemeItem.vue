@@ -17,7 +17,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   (e: 'select', theme: typeof props.theme): void;
-  (e: 'preview' | 'deleteFavorite' | 'addFavorite', name: string): void;
+  (e: 'preview', name: string): void;
 }>();
 
 const userSettingsStore = useUserSettingsStore();
@@ -30,18 +30,17 @@ const isCurrentTheme = computed(
   () => props.selected ?? appearance.resolved.value === props.theme.name,
 );
 
-function handleClick() {
-  emit('select', props.theme);
-}
 function handleMouseOver() {
   isHovered.value = true;
   emit('preview', props.theme.name);
 }
-function handleDeleteFavorite() {
-  emit('deleteFavorite', props.theme.name);
-}
-function handleAddFavorite() {
-  emit('addFavorite', props.theme.name);
+function toggleFavorite() {
+  const favorites = userSettingsStore.activeSettings.favoriteThemes;
+  userSettingsStore.updateSettings({
+    favoriteThemes: isFavorite.value
+      ? favorites.filter((name) => name !== props.theme.name)
+      : [...(favorites || []), props.theme.name],
+  });
 }
 
 const isHovered = ref(false);
@@ -57,7 +56,7 @@ defineExpose({ el: root });
       highlighted ? 'bg-(--sub-color) text-(--contrast-text-color)' : '',
       isCurrentTheme ? 'bg-(--main-color) text-(--contrast-inverse-color)' : '',
     ]"
-    @click="handleClick"
+    @click="emit('select', theme)"
     @mouseenter.stop="handleMouseOver"
     @mouseover.stop
     @mouseleave="isHovered = false"
@@ -68,13 +67,13 @@ defineExpose({ el: root });
         v-if="isFavorite"
         name="fa6-solid:star"
         class="text-(--contrast-text-color) scale-125 cursor-pointer"
-        @click.stop.prevent="handleDeleteFavorite"
+        @click.stop.prevent="toggleFavorite"
       />
       <Icon
         v-if="isHovered && !isFavorite"
         name="fa6-regular:star"
         class="text-(--contrast-text-color) scale-125 cursor-pointer"
-        @click.stop.prevent="handleAddFavorite"
+        @click.stop.prevent="toggleFavorite"
       />
       <div
         class="rounded-full p-1.5 flex gap-1"
