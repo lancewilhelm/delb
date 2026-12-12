@@ -535,7 +535,14 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 	args = append(args, limit+1)
 
 	rows, err := tx.QueryContext(ctx, `
-		SELECT b.id, b.title, ubs.tbr_rank, ubr.text
+		SELECT b.id, b.title, ubs.tbr_rank, ubr.text,
+			(SELECT json_group_array(json_object('id', id, 'name', name)) FROM (
+				SELECT a.id AS id, a.name AS name
+				FROM book_authors ba
+				INNER JOIN authors a ON a.id = ba.author_id
+				WHERE ba.book_id = b.id
+				ORDER BY ba.position ASC, a.id ASC
+			))
 		FROM books b
 		INNER JOIN user_book_status ubs ON ubs.book_id = b.id
 		LEFT JOIN user_book_rationale ubr ON ubr.book_id = b.id AND ubr.user_id = ?
@@ -553,11 +560,17 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 	var all []tbrItem
 	for rows.Next() {
 		var (
-			id, title string
-			rank      int64
-			note      sql.NullString
+			id, title   string
+			rank        int64
+			note        sql.NullString
+			authorsJSON string
+			authors     []tbrAuthorRef
 		)
-		if err := rows.Scan(&id, &title, &rank, &note); err != nil {
+		if err := rows.Scan(&id, &title, &rank, &note, &authorsJSON); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(authorsJSON), &authors); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -566,7 +579,7 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 			Title:   title,
 			Rank:    rank,
 			Note:    note.String,
-			Authors: []tbrAuthorRef{},
+			Authors: authors,
 		})
 	}
 	if err := rows.Close(); err != nil {
@@ -580,32 +593,6 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 	page := all
 	if hasMore {
 		page = all[:limit]
-	}
-
-	for i := range page {
-		aRows, err := tx.QueryContext(ctx, `
-			SELECT a.id, a.name
-			FROM book_authors ba
-			INNER JOIN authors a ON a.id = ba.author_id
-			WHERE ba.book_id = ?
-			ORDER BY ba.position ASC, a.id ASC
-		`, page[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		aList := make([]tbrAuthorRef, 0)
-		for aRows.Next() {
-			var a tbrAuthorRef
-			if err := aRows.Scan(&a.ID, &a.Name); err != nil {
-				_ = aRows.Close()
-				return nil, err
-			}
-			aList = append(aList, a)
-		}
-		if err := aRows.Close(); err != nil {
-			return nil, err
-		}
-		page[i].Authors = aList
 	}
 
 	if err := tx.Commit(); err != nil {
