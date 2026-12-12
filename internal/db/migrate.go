@@ -73,18 +73,14 @@ func Migrate(ctx context.Context, sqlDB *sql.DB, dbFilePath string, isMemory boo
 		return MigrateResult{}, err
 	}
 
-	var hasLast bool
-	var lastCreatedAt int64
+	var last sql.NullInt64
 	if hasMigrationsTable {
 		row := sqlDB.QueryRowContext(ctx, `SELECT created_at FROM "__drizzle_migrations" ORDER BY created_at DESC LIMIT 1`)
-		var raw sql.NullInt64
-		if scanErr := row.Scan(&raw); scanErr != nil && scanErr != sql.ErrNoRows {
+		if scanErr := row.Scan(&last); scanErr != nil && scanErr != sql.ErrNoRows {
 			return MigrateResult{}, fmt.Errorf("read last migration timestamp: %w", scanErr)
-		} else if scanErr == nil && raw.Valid {
-			hasLast = true
-			lastCreatedAt = raw.Int64
 		}
 	}
+	hasLast, lastCreatedAt := last.Valid, last.Int64
 
 	// Handle databases initialized externally by executing raw SQL without
 	// creating __drizzle_migrations (e.g., review/setup-demo.mjs synthetic DBs).
