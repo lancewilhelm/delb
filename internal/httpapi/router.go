@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/kindle"
@@ -62,13 +61,8 @@ func NewHandler(opts RouterOptions) http.Handler {
 	case opts.WebFS != nil:
 		mux.Handle("/", kindle.PreferKindleView(NewSPAHandler(opts.WebFS)))
 	default:
-		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(r.URL.Path, "/api/") {
-				WriteError(w, http.StatusNotFound, "Not Found")
-				return
-			}
-			http.NotFound(w, r)
-		})
+		// The /api/ catch-all above already answers every API path.
+		mux.HandleFunc("/", http.NotFound)
 	}
 
 	var handler http.Handler = mux
