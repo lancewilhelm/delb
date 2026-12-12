@@ -58,11 +58,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	}
 
 	// Book spine artwork (GET, POST, DELETE, else 405)
-	mux.HandleFunc("/api/books/{id}/spine", reqSess(s.handleBookSpine))
+	mux.HandleFunc("/api/books/{id}/spine", reqSess(func(w http.ResponseWriter, r *http.Request) { s.serveSpineSlot(w, r, bookSpineSlot) }))
 
 	// Mini book cover settings & dedicated mini-cover spine (separate from bookshelf spine)
 	mux.HandleFunc("/api/books/{id}/mini-cover", reqSess(s.handleBookMiniCover))
-	mux.HandleFunc("/api/books/{id}/mini-cover/spine", reqSess(s.handleBookMiniCoverSpine))
+	mux.HandleFunc("/api/books/{id}/mini-cover/spine", reqSess(func(w http.ResponseWriter, r *http.Request) { s.serveSpineSlot(w, r, miniCoverSpineSlot) }))
 
 	// Spine generation routes
 	mux.HandleFunc("POST /api/books/{id}/spine-generate", s.handleSpineGenerate)
