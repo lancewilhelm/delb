@@ -156,9 +156,6 @@ func (s *Service) checkRateLimit(w http.ResponseWriter, r *http.Request, bucket 
 }
 
 func (s *Service) rateLimitError(w http.ResponseWriter, r *http.Request, bucket string) *APIError {
-	if s.limiter == nil {
-		return nil
-	}
 	ip := clientIP(r)
 	key := bucket + ":" + ip
 	allowed, retryAfter := s.limiter.Allow(key)
@@ -231,11 +228,7 @@ func (s *Service) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
 func (s *Service) signInWithPassword(w http.ResponseWriter, r *http.Request, inputEmail, password string) (*SignInResponse, *APIError) {
 	email := strings.ToLower(strings.TrimSpace(inputEmail))
 	if !isValidEmail(email) {
-		return nil, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "INVALID_EMAIL",
-			Message: "Invalid email",
-		}
+		return nil, invalidEmailError()
 	}
 	if len(password) == 0 || len(password) > maxPasswordLength {
 		return nil, &APIError{
@@ -251,15 +244,16 @@ func (s *Service) signInWithPassword(w http.ResponseWriter, r *http.Request, inp
 		return nil, internalError()
 	}
 
+	invalidCredentials := &APIError{
+		Status:  http.StatusUnauthorized,
+		Code:    "INVALID_EMAIL_OR_PASSWORD",
+		Message: "Invalid email or password",
+	}
 	if user == nil {
 		// Timing mitigation matching Better Auth.
 		_, _ = HashPassword(password)
 		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "unknown_account", "remoteIp", clientIP(r))
-		return nil, &APIError{
-			Status:  http.StatusUnauthorized,
-			Code:    "INVALID_EMAIL_OR_PASSWORD",
-			Message: "Invalid email or password",
-		}
+		return nil, invalidCredentials
 	}
 
 	storedHash, hasAccount, err := s.store.FindCredentialPassword(r.Context(), user.ID)
@@ -270,21 +264,13 @@ func (s *Service) signInWithPassword(w http.ResponseWriter, r *http.Request, inp
 	if !hasAccount {
 		_, _ = HashPassword(password)
 		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "missing_credential", "userId", user.ID, "remoteIp", clientIP(r))
-		return nil, &APIError{
-			Status:  http.StatusUnauthorized,
-			Code:    "INVALID_EMAIL_OR_PASSWORD",
-			Message: "Invalid email or password",
-		}
+		return nil, invalidCredentials
 	}
 
 	matched, err := VerifyPassword(storedHash, password)
 	if err != nil || !matched {
 		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "invalid_password", "userId", user.ID, "remoteIp", clientIP(r))
-		return nil, &APIError{
-			Status:  http.StatusUnauthorized,
-			Code:    "INVALID_EMAIL_OR_PASSWORD",
-			Message: "Invalid email or password",
-		}
+		return nil, invalidCredentials
 	}
 
 	if user.Banned {
@@ -341,19 +327,11 @@ func (s *Service) handleSignUpEmail(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(body.Name)
 	email := strings.ToLower(strings.TrimSpace(body.Email))
 	if name == "" {
-		writeAPIError(w, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "INVALID_NAME",
-			Message: "Name is required",
-		})
+		writeAPIError(w, nameRequiredError())
 		return
 	}
 	if !isValidEmail(email) {
-		writeAPIError(w, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "INVALID_EMAIL",
-			Message: "Invalid email",
-		})
+		writeAPIError(w, invalidEmailError())
 		return
 	}
 	if pwErr := validatePasswordLength(body.Password); pwErr != nil {
@@ -420,29 +398,23 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	if !s.checkRateLimit(w, r, "change-password") {
 		return
 	}
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	swu, ok := s.requireSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		CurrentPassword     string `json:"currentPassword"`
 		NewPassword         string `json:"newPassword"`
 		RevokeOtherSessions bool   `json:"revokeOtherSessions"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	swu, ok := s.readAuthedBody(w, r, s.requireSession, &body)
+	if !ok {
 		return
 	}
 
+	invalidPassword := &APIError{
+		Status:  http.StatusBadRequest,
+		Code:    "INVALID_PASSWORD",
+		Message: "Invalid password",
+	}
 	if len(body.CurrentPassword) == 0 || len(body.CurrentPassword) > maxPasswordLength {
-		writeAPIError(w, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "INVALID_PASSWORD",
-			Message: "Invalid password",
-		})
+		writeAPIError(w, invalidPassword)
 		return
 	}
 	if pwErr := validatePasswordLength(body.NewPassword); pwErr != nil {
@@ -467,11 +439,7 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	matched, err := VerifyPassword(storedHash, body.CurrentPassword)
 	if err != nil || !matched {
-		writeAPIError(w, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "INVALID_PASSWORD",
-			Message: "Invalid password",
-		})
+		writeAPIError(w, invalidPassword)
 		return
 	}
 
@@ -512,29 +480,18 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleChangeEmail(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	swu, ok := s.requireSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		NewEmail    string `json:"newEmail"`
 		CallbackURL string `json:"callbackURL"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	swu, ok := s.readAuthedBody(w, r, s.requireSession, &body)
+	if !ok {
 		return
 	}
 
 	newEmail := strings.ToLower(strings.TrimSpace(body.NewEmail))
 	if !isValidEmail(newEmail) {
-		writeAPIError(w, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "INVALID_EMAIL",
-			Message: "Invalid email",
-		})
+		writeAPIError(w, invalidEmailError())
 		return
 	}
 
@@ -551,16 +508,9 @@ func (s *Service) handleChangeEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	swu, ok := s.requireSession(w, r)
-	if !ok {
-		return
-	}
-
 	var raw map[string]json.RawMessage
-	if !decodeJSONBody(w, r, &raw) {
+	swu, ok := s.readAuthedBody(w, r, s.requireSession, &raw)
+	if !ok {
 		return
 	}
 
@@ -579,17 +529,13 @@ func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		namePtr = &trimmed
 	}
 
-	hasImage := false
+	// Decoding into a pointer leaves it nil for JSON null.
 	var imagePtr *string
-	if v, exists := raw["image"]; exists {
-		hasImage = true
-		if string(v) != "null" {
-			var img string
-			if err := json.Unmarshal(v, &img); err != nil {
-				writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "Invalid image"})
-				return
-			}
-			imagePtr = &img
+	v, hasImage := raw["image"]
+	if hasImage {
+		if err := json.Unmarshal(v, &imagePtr); err != nil {
+			writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "Invalid image"})
+			return
 		}
 	}
 
@@ -635,14 +581,6 @@ func (s *Service) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	actor, ok := s.requireAdminSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		Email    string         `json:"email"`
 		Password string         `json:"password"`
@@ -650,26 +588,19 @@ func (s *Service) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) 
 		Role     any            `json:"role"`
 		Data     map[string]any `json:"data"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	actor, ok := s.readAuthedBody(w, r, s.requireAdminSession, &body)
+	if !ok {
 		return
 	}
 
 	email := strings.ToLower(strings.TrimSpace(body.Email))
 	name := strings.TrimSpace(body.Name)
 	if !isValidEmail(email) {
-		writeAPIError(w, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "INVALID_EMAIL",
-			Message: "Invalid email",
-		})
+		writeAPIError(w, invalidEmailError())
 		return
 	}
 	if name == "" {
-		writeAPIError(w, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "INVALID_NAME",
-			Message: "Name is required",
-		})
+		writeAPIError(w, nameRequiredError())
 		return
 	}
 
@@ -723,21 +654,11 @@ func (s *Service) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) handleAdminRemoveUser(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	swu, ok := s.requireAdminSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		UserID string `json:"userId"`
 	}
-	if !decodeJSONBody(w, r, &body) {
-		return
-	}
-	if !requireAdminTargetID(w, body.UserID) {
+	swu, ok := s.readAuthedBody(w, r, s.requireAdminSession, &body)
+	if !ok || !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 
@@ -755,19 +676,12 @@ func (s *Service) handleAdminRemoveUser(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) handleAdminSetRole(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	actor, ok := s.requireAdminSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		UserID string `json:"userId"`
 		Role   any    `json:"role"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	actor, ok := s.readAuthedBody(w, r, s.requireAdminSession, &body)
+	if !ok {
 		return
 	}
 	if strings.TrimSpace(body.UserID) == "" {
@@ -797,23 +711,13 @@ func (s *Service) handleAdminSetRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	swu, ok := s.requireAdminSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		UserID       string `json:"userId"`
 		BanReason    string `json:"banReason"`
 		BanExpiresIn *int64 `json:"banExpiresIn"`
 	}
-	if !decodeJSONBody(w, r, &body) {
-		return
-	}
-	if !requireAdminTargetID(w, body.UserID) {
+	swu, ok := s.readAuthedBody(w, r, s.requireAdminSession, &body)
+	if !ok || !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 
@@ -832,21 +736,11 @@ func (s *Service) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminUnbanUser(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	actor, ok := s.requireAdminSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		UserID string `json:"userId"`
 	}
-	if !decodeJSONBody(w, r, &body) {
-		return
-	}
-	if !requireAdminTargetID(w, body.UserID) {
+	actor, ok := s.readAuthedBody(w, r, s.requireAdminSession, &body)
+	if !ok || !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 
@@ -865,22 +759,12 @@ func (s *Service) handleAdminUnbanUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	swu, ok := s.requireAdminSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		UserID string                     `json:"userId"`
 		Data   map[string]json.RawMessage `json:"data"`
 	}
-	if !decodeJSONBody(w, r, &body) {
-		return
-	}
-	if !requireAdminTargetID(w, body.UserID) {
+	swu, ok := s.readAuthedBody(w, r, s.requireAdminSession, &body)
+	if !ok || !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 	if len(body.Data) == 0 {
@@ -935,13 +819,9 @@ func (s *Service) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 	}
 	if raw, ok := body.Data["image"]; ok {
 		fields.HasImage = true
-		if string(raw) != "null" {
-			var img string
-			if err := json.Unmarshal(raw, &img); err != nil {
-				writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "Invalid image"})
-				return
-			}
-			fields.Image = &img
+		if err := json.Unmarshal(raw, &fields.Image); err != nil {
+			writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "Invalid image"})
+			return
 		}
 	}
 	if raw, ok := body.Data["banned"]; ok {
@@ -955,13 +835,9 @@ func (s *Service) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 	}
 	if raw, ok := body.Data["banReason"]; ok {
 		fields.HasBanReason = true
-		if string(raw) != "null" {
-			var reason string
-			if err := json.Unmarshal(raw, &reason); err != nil {
-				writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "Invalid banReason"})
-				return
-			}
-			fields.BanReason = &reason
+		if err := json.Unmarshal(raw, &fields.BanReason); err != nil {
+			writeAPIError(w, &APIError{Status: http.StatusBadRequest, Message: "Invalid banReason"})
+			return
 		}
 	}
 	if raw, ok := body.Data["banExpires"]; ok {
@@ -998,22 +874,12 @@ func (s *Service) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) handleAdminSetUserPassword(w http.ResponseWriter, r *http.Request) {
-	if s.rejectInvalidCSRF(w, r) {
-		return
-	}
-	actor, ok := s.requireAdminSession(w, r)
-	if !ok {
-		return
-	}
-
 	var body struct {
 		UserID      string `json:"userId"`
 		NewPassword string `json:"newPassword"`
 	}
-	if !decodeJSONBody(w, r, &body) {
-		return
-	}
-	if !requireAdminTargetID(w, body.UserID) {
+	actor, ok := s.readAuthedBody(w, r, s.requireAdminSession, &body)
+	if !ok || !requireAdminTargetID(w, body.UserID) {
 		return
 	}
 	if pwErr := validatePasswordLength(body.NewPassword); pwErr != nil {
@@ -1041,14 +907,28 @@ func (s *Service) handleAdminSetUserPassword(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]bool{"status": true})
 }
 
+// readAuthedBody checks CSRF, resolves the session with require, and decodes
+// the JSON body into dst, writing the error response when any step fails.
+func (s *Service) readAuthedBody(w http.ResponseWriter, r *http.Request, require func(http.ResponseWriter, *http.Request) (*SessionWithUser, bool), dst any) (*SessionWithUser, bool) {
+	if s.rejectInvalidCSRF(w, r) {
+		return nil, false
+	}
+	swu, ok := require(w, r)
+	if !ok || !decodeJSONBody(w, r, dst) {
+		return nil, false
+	}
+	return swu, true
+}
+
 func (s *Service) requireSession(w http.ResponseWriter, r *http.Request) (*SessionWithUser, bool) {
+	unauthorized := &APIError{
+		Status:  http.StatusUnauthorized,
+		Code:    "UNAUTHORIZED",
+		Message: "Unauthorized",
+	}
 	token, _ := ReadSessionCookie(r, s.secret)
 	if token == "" {
-		writeAPIError(w, &APIError{
-			Status:  http.StatusUnauthorized,
-			Code:    "UNAUTHORIZED",
-			Message: "Unauthorized",
-		})
+		writeAPIError(w, unauthorized)
 		return nil, false
 	}
 	swu, err := s.store.FindSessionByToken(r.Context(), token)
@@ -1061,11 +941,7 @@ func (s *Service) requireSession(w http.ResponseWriter, r *http.Request) (*Sessi
 		if swu != nil {
 			_ = s.store.DeleteSession(r.Context(), token)
 		}
-		writeAPIError(w, &APIError{
-			Status:  http.StatusUnauthorized,
-			Code:    "UNAUTHORIZED",
-			Message: "Unauthorized",
-		})
+		writeAPIError(w, unauthorized)
 		return nil, false
 	}
 	return swu, true
@@ -1147,13 +1023,26 @@ func parseAllowedAdminAssignableRole(raw any) (string, *APIError) {
 	if err != nil {
 		return "", err
 	}
-	if roleIncludesOwner(roleStr) {
-		return "reader", nil
-	}
-	if roleStr == "admin" || roleStr == "editor" || roleStr == "reader" {
+	if roleStr == "admin" || roleStr == "editor" {
 		return roleStr, nil
 	}
 	return "reader", nil
+}
+
+func invalidEmailError() *APIError {
+	return &APIError{
+		Status:  http.StatusBadRequest,
+		Code:    "INVALID_EMAIL",
+		Message: "Invalid email",
+	}
+}
+
+func nameRequiredError() *APIError {
+	return &APIError{
+		Status:  http.StatusBadRequest,
+		Code:    "INVALID_NAME",
+		Message: "Name is required",
+	}
 }
 
 func validatePasswordLength(password string) *APIError {
