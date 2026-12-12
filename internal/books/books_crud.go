@@ -218,12 +218,6 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		authorID string
 		position sql.NullInt64
 	}
-	position := func(l aLink) int64 {
-		if l.position.Valid {
-			return l.position.Int64
-		}
-		return 10000
-	}
 	bPh := sqlutil.Placeholders(len(bArgs))
 
 	linksByBook := make(map[string][]aLink)
@@ -260,7 +254,9 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 	out := make([]bookListItemJSON, len(page))
 	for i, b := range page {
 		links := append([]aLink(nil), linksByBook[b.ID]...)
-		sort.SliceStable(links, func(a, c int) bool { return position(links[a]) < position(links[c]) })
+		sort.SliceStable(links, func(a, c int) bool {
+			return nullInt64Or(links[a].position, 10000) < nullInt64Or(links[c].position, 10000)
+		})
 		authorNames := make([]string, 0, len(links))
 		authorsOut := make([]namedRef, 0, len(links))
 		for _, l := range links {

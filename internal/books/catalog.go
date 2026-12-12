@@ -932,14 +932,7 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 				b := sb.row
 				aList := append([]aPos(nil), authorsByBook[b.id]...)
 				sort.Slice(aList, func(i, j int) bool {
-					ap := int64(9999)
-					if aList[i].pos.Valid {
-						ap = aList[i].pos.Int64
-					}
-					bp := int64(9999)
-					if aList[j].pos.Valid {
-						bp = aList[j].pos.Int64
-					}
+					ap, bp := nullInt64Or(aList[i].pos, 9999), nullInt64Or(aList[j].pos, 9999)
 					if ap != bp {
 						return ap < bp
 					}

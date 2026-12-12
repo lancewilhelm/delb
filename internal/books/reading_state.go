@@ -289,14 +289,7 @@ func applyBookStatusChanges(
 	}
 
 	sort.Slice(existingTbr, func(i, j int) bool {
-		ar := int64(math.MaxInt64)
-		if existingTbr[i].tbrRank.Valid {
-			ar = existingTbr[i].tbrRank.Int64
-		}
-		br := int64(math.MaxInt64)
-		if existingTbr[j].tbrRank.Valid {
-			br = existingTbr[j].tbrRank.Int64
-		}
+		ar, br := nullInt64Or(existingTbr[i].tbrRank, math.MaxInt64), nullInt64Or(existingTbr[j].tbrRank, math.MaxInt64)
 		if ar != br {
 			return ar < br
 		}
