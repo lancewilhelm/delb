@@ -57,27 +57,18 @@ func parseQuoteInput(r *http.Request) (quoteInput, error) {
 }
 
 func listQuotes(ctx context.Context, db *sql.DB, userID, bookID string) ([]QuoteDTO, error) {
-	rows, err := db.QueryContext(ctx, `
+	return queryList(ctx, db, `
 		SELECT id, text, location, created_at, updated_at
 		FROM book_quotes WHERE user_id = ? AND book_id = ?
 		ORDER BY created_at ASC, id ASC
-	`, userID, bookID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := make([]QuoteDTO, 0)
-	for rows.Next() {
+	`, []any{userID, bookID}, func(rows rowScanner) (QuoteDTO, error) {
 		var q QuoteDTO
 		var c, u int64
-		if err := rows.Scan(&q.ID, &q.Text, &q.Location, &c, &u); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&q.ID, &q.Text, &q.Location, &c, &u)
 		q.CreatedAt = formatUnixSecISO(c)
 		q.UpdatedAt = formatUnixSecISO(u)
-		out = append(out, q)
-	}
-	return out, rows.Err()
+		return q, err
+	})
 }
 
 func createQuote(ctx context.Context, db *sql.DB, userID, bookID string, in quoteInput) (QuoteDTO, error) {

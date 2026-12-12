@@ -136,23 +136,18 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 		args[i] = id
 	}
 
-	bRows, err := db.QueryContext(ctx, `
+	if err := queryEach(ctx, db, `
 		SELECT id, title, cover_image_path, updated_at
 		FROM books
 		WHERE id IN (`+ph+`)
-	`, args...)
-	if err != nil {
-		return nil, err
-	}
-	for bRows.Next() {
+	`, args, func(rows rowScanner) error {
 		var (
 			id, title string
 			cover     sql.NullString
 			updatedAt sql.NullInt64
 		)
-		if err := bRows.Scan(&id, &title, &cover, &updatedAt); err != nil {
-			_ = bRows.Close()
-			return nil, err
+		if err := rows.Scan(&id, &title, &cover, &updatedAt); err != nil {
+			return err
 		}
 		out[id] = DuplicateCandidateBook{
 			ID:             id,
@@ -162,57 +157,47 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 			AuthorNames:    make([]string, 0),
 			Identifiers:    make([]IdentifierInput, 0),
 		}
-	}
-	if err := bRows.Close(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	aRows, err := db.QueryContext(ctx, `
+	if err := queryEach(ctx, db, `
 		SELECT ba.book_id, a.name
 		FROM book_authors ba
 		INNER JOIN authors a ON a.id = ba.author_id
 		WHERE ba.book_id IN (`+ph+`)
 		ORDER BY COALESCE(ba.position, 999) ASC, a.name ASC
-	`, args...)
-	if err != nil {
-		return nil, err
-	}
-	for aRows.Next() {
+	`, args, func(rows rowScanner) error {
 		var bid, name string
-		if err := aRows.Scan(&bid, &name); err != nil {
-			_ = aRows.Close()
-			return nil, err
+		if err := rows.Scan(&bid, &name); err != nil {
+			return err
 		}
 		if b, ok := out[bid]; ok {
 			b.AuthorNames = append(b.AuthorNames, name)
 			out[bid] = b
 		}
-	}
-	if err := aRows.Close(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	iRows, err := db.QueryContext(ctx, `
+	if err := queryEach(ctx, db, `
 		SELECT book_id, type, value
 		FROM book_identifiers
 		WHERE book_id IN (`+ph+`)
 		ORDER BY type ASC, value ASC
-	`, args...)
-	if err != nil {
-		return nil, err
-	}
-	for iRows.Next() {
+	`, args, func(rows rowScanner) error {
 		var bid, typ, val string
-		if err := iRows.Scan(&bid, &typ, &val); err != nil {
-			_ = iRows.Close()
-			return nil, err
+		if err := rows.Scan(&bid, &typ, &val); err != nil {
+			return err
 		}
 		if b, ok := out[bid]; ok {
 			b.Identifiers = append(b.Identifiers, IdentifierInput{Type: typ, Value: val})
 			out[bid] = b
 		}
-	}
-	if err := iRows.Close(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
@@ -246,29 +231,24 @@ func FindPossibleDuplicates(ctx context.Context, db *sql.DB, userID, title, auth
 		if t == "" || valNorm == "" {
 			continue
 		}
-		rows, err := db.QueryContext(ctx, `
+		var matchedIDs []string
+		if err := queryEach(ctx, db, `
 			SELECT bi.book_id, bi.value
 			FROM book_identifiers bi
 			INNER JOIN books b ON b.id = bi.book_id
 			INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
 			WHERE bi.type = ?
 			LIMIT 2000
-		`, userID, t)
-		if err != nil {
-			return nil, err
-		}
-		var matchedIDs []string
-		for rows.Next() {
+		`, []any{userID, t}, func(rows rowScanner) error {
 			var bid, val string
 			if err := rows.Scan(&bid, &val); err != nil {
-				_ = rows.Close()
-				return nil, err
+				return err
 			}
 			if normalizeDuplicateIdentifierValue(t, val) == normalizeDuplicateIdentifierValue(t, valNorm) {
 				matchedIDs = append(matchedIDs, bid)
 			}
-		}
-		if err := rows.Close(); err != nil {
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 		bookMap, err := loadBooksForCandidates(ctx, db, matchedIDs)
@@ -307,26 +287,14 @@ func FindPossibleDuplicates(ctx context.Context, db *sql.DB, userID, title, auth
 		return candidates, nil
 	}
 	likeArg := "%" + strings.ToLower(seed) + "%"
-	tRows, err := db.QueryContext(ctx, `
+	candIDs, err := queryList(ctx, db, `
 		SELECT b.id
 		FROM books b
 		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
 		WHERE LOWER(b.title) LIKE ?
 		LIMIT 50
-	`, userID, likeArg)
+	`, []any{userID, likeArg}, scanString)
 	if err != nil {
-		return nil, err
-	}
-	var candIDs []string
-	for tRows.Next() {
-		var id string
-		if err := tRows.Scan(&id); err != nil {
-			_ = tRows.Close()
-			return nil, err
-		}
-		candIDs = append(candIDs, id)
-	}
-	if err := tRows.Close(); err != nil {
 		return nil, err
 	}
 

@@ -416,11 +416,7 @@ func LoadExistingReading(ctx context.Context, q library.Queryable, userID string
 		return e
 	}
 	for i := 0; i < len(bookIDs); i += 400 {
-		end := i + 400
-		if end > len(bookIDs) {
-			end = len(bookIDs)
-		}
-		chunk := bookIDs[i:end]
+		chunk := bookIDs[i:min(i+400, len(bookIDs))]
 		args := make([]any, 0, len(chunk)+1)
 		args = append(args, userID)
 		for _, id := range chunk {
@@ -428,23 +424,17 @@ func LoadExistingReading(ctx context.Context, q library.Queryable, userID string
 		}
 		ph := sqlutil.Placeholders(len(chunk))
 
-		rows, err := q.QueryContext(ctx, `
+		if err := queryEach(ctx, q, `
 			SELECT book_id, status, started_at, finished_at, dnf_at, tbr_rank
 			FROM user_book_status WHERE user_id = ? AND book_id IN (`+ph+`)
-		`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		`, args, func(rows rowScanner) error {
 			var id, status string
 			var started, finished, dnf, rank sql.NullInt64
 			if err := rows.Scan(&id, &status, &started, &finished, &dnf, &rank); err != nil {
-				_ = rows.Close()
-				return nil, err
+				return err
 			}
 			e := get(id)
-			st := status
-			e.Status = &st
+			e.Status = &status
 			e.StartedAt = sqlutil.NullInt64Ptr(started)
 			if status == "finished" {
 				e.EndedAt = sqlutil.NullInt64Ptr(finished)
@@ -456,67 +446,51 @@ func LoadExistingReading(ctx context.Context, q library.Queryable, userID string
 				e.EndedDate = &d
 			}
 			e.TbrRank = sqlutil.NullInt64Ptr(rank)
-		}
-		if err := rows.Close(); err != nil {
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 
-		rows, err = q.QueryContext(ctx, `
+		if err := queryEach(ctx, q, `
 			SELECT book_id, rating FROM book_ratings WHERE user_id = ? AND book_id IN (`+ph+`)
-		`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		`, args, func(rows rowScanner) error {
 			var id string
 			var rating int
 			if err := rows.Scan(&id, &rating); err != nil {
-				_ = rows.Close()
-				return nil, err
+				return err
 			}
-			r := rating
-			get(id).Rating = &r
-		}
-		if err := rows.Close(); err != nil {
+			get(id).Rating = &rating
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 
-		rows, err = q.QueryContext(ctx, `
+		if err := queryEach(ctx, q, `
 			SELECT book_id, text FROM user_book_reviews WHERE user_id = ? AND book_id IN (`+ph+`)
-		`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		`, args, func(rows rowScanner) error {
 			var id, text string
 			if err := rows.Scan(&id, &text); err != nil {
-				_ = rows.Close()
-				return nil, err
+				return err
 			}
 			e := get(id)
 			e.Review = text
 			e.HasReview = strings.TrimSpace(text) != ""
-		}
-		if err := rows.Close(); err != nil {
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 
-		rows, err = q.QueryContext(ctx, `
+		if err := queryEach(ctx, q, `
 			SELECT book_id, text FROM book_notes WHERE user_id = ? AND book_id IN (`+ph+`)
-		`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		`, args, func(rows rowScanner) error {
 			var id, text string
 			if err := rows.Scan(&id, &text); err != nil {
-				_ = rows.Close()
-				return nil, err
+				return err
 			}
 			e := get(id)
 			e.NoteTexts = append(e.NoteTexts, text)
-		}
-		if err := rows.Close(); err != nil {
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -547,34 +521,25 @@ func ApplyImportedReading(ctx context.Context, db *sql.DB, userID string, items 
 
 	visiblePages := make(map[string]*int64, len(ids))
 	for i := 0; i < len(ids); i += 400 {
-		end := i + 400
-		if end > len(ids) {
-			end = len(ids)
-		}
-		chunk := ids[i:end]
+		chunk := ids[i:min(i+400, len(ids))]
 		args := make([]any, 0, len(chunk)+1)
 		args = append(args, userID)
 		for _, id := range chunk {
 			args = append(args, id)
 		}
-		rows, err := tx.QueryContext(ctx, `
+		if err := queryEach(ctx, tx, `
 			SELECT b.id, b.pages FROM books b
 			INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
 			WHERE b.id IN (`+sqlutil.Placeholders(len(chunk))+`)
-		`, args...)
-		if err != nil {
-			return result, err
-		}
-		for rows.Next() {
+		`, args, func(rows rowScanner) error {
 			var id string
 			var pages sql.NullInt64
 			if err := rows.Scan(&id, &pages); err != nil {
-				_ = rows.Close()
-				return result, err
+				return err
 			}
 			visiblePages[id] = sqlutil.NullInt64Ptr(pages)
-		}
-		if err := rows.Close(); err != nil {
+			return nil
+		}); err != nil {
 			return result, err
 		}
 	}
@@ -760,7 +725,12 @@ func rerankAfterImport(ctx context.Context, tx *sql.Tx, userID string, newlyQueu
 	for _, q := range newlyQueued {
 		isNew[q.bookID] = struct{}{}
 	}
-	rows, err := tx.QueryContext(ctx, `
+	type ranked struct {
+		id   string
+		rank int64
+	}
+	var kept []ranked
+	if err := queryEach(ctx, tx, `
 		SELECT ubs.book_id, ubs.tbr_rank
 		FROM user_book_status ubs
 		WHERE ubs.user_id = ? AND ubs.status = 'to_be_read'
@@ -768,32 +738,17 @@ func rerankAfterImport(ctx context.Context, tx *sql.Tx, userID string, newlyQueu
 			SELECT 1 FROM visible_books vb
 			WHERE vb.book_id = ubs.book_id AND vb.user_id = ?
 		  )
-	`, userID, userID)
-	if err != nil {
-		return err
-	}
-	type ranked struct {
-		id   string
-		rank int64
-	}
-	var kept []ranked
-	for rows.Next() {
+	`, []any{userID, userID}, func(rows rowScanner) error {
 		var id string
 		var rank sql.NullInt64
 		if err := rows.Scan(&id, &rank); err != nil {
-			_ = rows.Close()
 			return err
 		}
-		if _, ok := isNew[id]; ok {
-			continue
+		if _, ok := isNew[id]; !ok {
+			kept = append(kept, ranked{id: id, rank: nullInt64Or(rank, math.MaxInt64)})
 		}
-		r := int64(math.MaxInt64)
-		if rank.Valid {
-			r = rank.Int64
-		}
-		kept = append(kept, ranked{id: id, rank: r})
-	}
-	if err := rows.Close(); err != nil {
+		return nil
+	}); err != nil {
 		return err
 	}
 	sort.SliceStable(kept, func(i, j int) bool {

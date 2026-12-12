@@ -148,25 +148,21 @@ func (s *Service) dashboardLibraryFacts(ctx context.Context, visClause string, v
 	`, args...).Scan(&facts.Authors, &facts.Series, &facts.Genres, &facts.PhysicalCopies); err != nil {
 		return facts, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	err := queryEach(ctx, s.db, `
 		SELECT lower(bf.format), COUNT(DISTINCT bf.book_id)
 		FROM book_files bf JOIN books b ON b.id = bf.book_id
 		WHERE `+visClause+`
 		GROUP BY lower(bf.format)
-	`, visArgs...)
-	if err != nil {
-		return facts, err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
+	`, visArgs, func(rows rowScanner) error {
 		var format string
 		var count int
 		if err := rows.Scan(&format, &count); err != nil {
-			return facts, err
+			return err
 		}
 		facts.Formats[format] = count
-	}
-	return facts, rows.Err()
+		return nil
+	})
+	return facts, err
 }
 
 // dashboardYearInReading counts the visible books that the reader finished in

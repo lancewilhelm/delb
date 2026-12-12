@@ -23,8 +23,7 @@ var (
 		regexp.MustCompile(`^(\d{4})/(\d{1,2})(?:/(\d{1,2}))?$`),
 		regexp.MustCompile(`^(\d{4})\.(\d{1,2})(?:\.(\d{1,2}))?$`),
 	}
-	isoInstantRe = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})`)
-	hasDigitRe   = regexp.MustCompile(`\d`)
+	hasDigitRe = regexp.MustCompile(`\d`)
 )
 
 func normalizeSpaces(input string) string {
@@ -65,7 +64,7 @@ func ParsePublishedDate(raw string) *time.Time {
 		return nil
 	}
 	if m := yearOnlyRe.FindStringSubmatch(s); m != nil {
-		y, ok := parseYear(m[1])
+		y, ok := atoiInRange(m[1], 0, 9999)
 		if !ok {
 			return nil
 		}
@@ -77,8 +76,8 @@ func ParsePublishedDate(raw string) *time.Time {
 		if m == nil {
 			continue
 		}
-		y, ok1 := parseYear(m[1])
-		mo, ok2 := parseMonth(m[2])
+		y, ok1 := atoiInRange(m[1], 0, 9999)
+		mo, ok2 := atoiInRange(m[2], 1, 12)
 		if !ok1 || !ok2 {
 			return nil
 		}
@@ -86,20 +85,12 @@ func ParsePublishedDate(raw string) *time.Time {
 			t := time.Date(y, time.Month(mo), 1, 0, 0, 0, 0, time.UTC)
 			return &t
 		}
-		d, ok3 := parseDay(m[3])
+		d, ok3 := atoiInRange(m[3], 1, 31)
 		if !ok3 || !isValidDateParts(y, mo, d) {
 			return nil
 		}
 		t := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC)
 		return &t
-	}
-	if isoInstantRe.MatchString(s) {
-		for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
-			if t, err := time.Parse(layout, s); err == nil {
-				u := t.UTC()
-				return &u
-			}
-		}
 	}
 	if hasDigitRe.MatchString(s) && (strings.ContainsAny(s, "-/.T")) {
 		for _, layout := range []string{
@@ -130,28 +121,12 @@ func NormalizePublishedAtUnix(raw string) *int64 {
 	return &sec
 }
 
-func parseYear(s string) (int, bool) {
-	y, err := strconv.Atoi(s)
-	if err != nil || y < 0 || y > 9999 {
+func atoiInRange(s string, lo, hi int) (int, bool) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < lo || n > hi {
 		return 0, false
 	}
-	return y, true
-}
-
-func parseMonth(s string) (int, bool) {
-	m, err := strconv.Atoi(s)
-	if err != nil || m < 1 || m > 12 {
-		return 0, false
-	}
-	return m, true
-}
-
-func parseDay(s string) (int, bool) {
-	d, err := strconv.Atoi(s)
-	if err != nil || d < 1 || d > 31 {
-		return 0, false
-	}
-	return d, true
+	return n, true
 }
 
 func isValidDateParts(year, month, day int) bool {

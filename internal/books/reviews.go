@@ -148,27 +148,18 @@ func (s *Service) saveReview(ctx context.Context, userID, bookID, text string, s
 }
 
 func listNotes(ctx context.Context, db *sql.DB, userID, bookID string) ([]NoteDTO, error) {
-	rows, err := db.QueryContext(ctx, `
+	return queryList(ctx, db, `
 		SELECT id, text, created_at, updated_at
 		FROM book_notes WHERE user_id = ? AND book_id = ?
 		ORDER BY created_at ASC, id ASC
-	`, userID, bookID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := make([]NoteDTO, 0)
-	for rows.Next() {
+	`, []any{userID, bookID}, func(rows rowScanner) (NoteDTO, error) {
 		var n NoteDTO
 		var c, u int64
-		if err := rows.Scan(&n.ID, &n.Text, &c, &u); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&n.ID, &n.Text, &c, &u)
 		n.CreatedAt = formatUnixSecISO(c)
 		n.UpdatedAt = formatUnixSecISO(u)
-		out = append(out, n)
-	}
-	return out, rows.Err()
+		return n, err
+	})
 }
 
 var errInvalidNote = httpapi.NewError(http.StatusBadRequest, "A note must be text of 1 to 10,000 characters.")

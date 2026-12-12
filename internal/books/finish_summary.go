@@ -190,7 +190,6 @@ func ReadFinishSummary(ctx context.Context, db *sql.DB, userID, bookID string) (
 		Book: finishSummaryBook{
 			ID:             bookID,
 			Title:          title,
-			Authors:        []string{},
 			Pages:          sqlutil.NullInt64Ptr(pages),
 			CoverImagePath: sqlutil.NullStringPtr(cover),
 			UpdatedAt:      formatUnixSecISO(updatedAt),
@@ -205,25 +204,14 @@ func ReadFinishSummary(ctx context.Context, db *sql.DB, userID, bookID string) (
 	}
 	summary.Pages = summary.Book.Pages
 
-	aRows, err := db.QueryContext(ctx, `
+	summary.Book.Authors, err = queryList(ctx, db, `
 		SELECT a.name
 		FROM book_authors ba
 		INNER JOIN authors a ON a.id = ba.author_id
 		WHERE ba.book_id = ?
 		ORDER BY ba.position ASC, a.name ASC
-	`, bookID)
+	`, []any{bookID}, scanString)
 	if err != nil {
-		return nil, err
-	}
-	for aRows.Next() {
-		var name string
-		if err := aRows.Scan(&name); err != nil {
-			_ = aRows.Close()
-			return nil, err
-		}
-		summary.Book.Authors = append(summary.Book.Authors, name)
-	}
-	if err := aRows.Close(); err != nil {
 		return nil, err
 	}
 
@@ -322,26 +310,17 @@ func yearFinishOrdinal(ctx context.Context, db *sql.DB, userID, bookID string, f
 }
 
 func readFinishWindowLogs(ctx context.Context, db *sql.DB, userID, bookID, startDate, finishDate string) ([]finishLog, error) {
-	rows, err := db.QueryContext(ctx, `
+	return queryList(ctx, db, `
 		SELECT date(occurred_at, 'unixepoch', 'localtime') AS d, progress_percent
 		FROM user_book_progress_log
 		WHERE user_id = ? AND book_id = ?
 		  AND date(occurred_at, 'unixepoch', 'localtime') BETWEEN ? AND ?
 		ORDER BY occurred_at ASC, created_at ASC, id ASC
-	`, userID, bookID, startDate, finishDate)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	logs := make([]finishLog, 0)
-	for rows.Next() {
+	`, []any{userID, bookID, startDate, finishDate}, func(rows rowScanner) (finishLog, error) {
 		var l finishLog
-		if err := rows.Scan(&l.Date, &l.Percent); err != nil {
-			return nil, err
-		}
-		logs = append(logs, l)
-	}
-	return logs, rows.Err()
+		err := rows.Scan(&l.Date, &l.Percent)
+		return l, err
+	})
 }
 
 // GET /api/books/{id}/finish-summary
