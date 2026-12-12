@@ -130,10 +130,7 @@ func existsDir(absPath string) bool {
 
 // POST /api/settings/admin/health
 func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
-	swu, ok := s.requireAdminOrOwner(w, r)
-	if !ok {
-		return
-	}
+	swu := httpapi.SessionFromContext(r.Context())
 
 	var body struct {
 		Mode                json.RawMessage `json:"mode"`
@@ -966,10 +963,7 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 
 // POST /api/settings/admin/metadata-sync
 func (s *Service) handleAdminMetadataSync(w http.ResponseWriter, r *http.Request) {
-	swu, ok := s.requireAdminOrOwner(w, r)
-	if !ok {
-		return
-	}
+	swu := httpapi.SessionFromContext(r.Context())
 	if err := s.auth.ValidateCSRF(r); err != nil {
 		httpapi.WriteError(w, err.Status, err.Message)
 		return

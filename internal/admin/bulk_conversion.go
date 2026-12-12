@@ -37,10 +37,7 @@ func (s *Service) checkConversionCandidates(ctx context.Context, userID string, 
 }
 
 func (s *Service) handleAdminConvertEPUB(w http.ResponseWriter, r *http.Request) {
-	swu, ok := s.requireAdminOrOwner(w, r)
-	if !ok {
-		return
-	}
+	swu := httpapi.SessionFromContext(r.Context())
 	if err := s.auth.ValidateCSRF(r); err != nil {
 		httpapi.WriteError(w, err.Status, err.Message)
 		return

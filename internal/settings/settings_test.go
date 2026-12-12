@@ -122,6 +122,25 @@ func (e *settingsTestEnv) signup(name, email string) string {
 	return strings.Join(pairs, "; ")
 }
 
+func TestAdminSettingsRoutesRejectNonAdmins(t *testing.T) {
+	env := newSettingsTestEnv(t)
+	env.signup("Owner", "owner@example.invalid")
+	readerCookie := env.signup("Reader", "reader@example.invalid")
+
+	for _, path := range []string{
+		"/api/settings/global",
+		"/api/settings/admin/hardcover-token",
+		"/api/settings/admin/google-books-api-key",
+	} {
+		if code, body, _ := env.req(http.MethodPut, path, "", map[string]any{}, nil); code != http.StatusUnauthorized || body["message"] != "Unauthorized" {
+			t.Fatalf("unauth PUT %s = (%d, %v), want 401 Unauthorized", path, code, body)
+		}
+		if code, body, _ := env.req(http.MethodPut, path, readerCookie, map[string]any{}, nil); code != http.StatusForbidden || body["message"] != "Administrator access required" {
+			t.Fatalf("reader PUT %s = (%d, %v), want 403 Administrator access required", path, code, body)
+		}
+	}
+}
+
 func TestUserSettingsMillisecondOptimisticConcurrency(t *testing.T) {
 	env := newSettingsTestEnv(t)
 	ownerCookie := env.signup("Owner", "owner@example.invalid")
@@ -290,6 +309,10 @@ func TestGlobalSettingsHardcoverAndSpinePrompt(t *testing.T) {
 	code, body, _ = env.req(http.MethodGet, "/api/settings", ownerCookie, nil, nil)
 	if code != http.StatusOK || body["data"].(map[string]any)["capabilities"].(map[string]any)["hardcoverAvailable"] != false {
 		t.Fatalf("expected hardcoverAvailable=false after clear, got %v", body)
+	}
+	var storedToken string
+	if err := env.opened.DB.QueryRowContext(context.Background(), `SELECT value FROM global_secrets WHERE id = ?`, settings.HardcoverSecretID).Scan(&storedToken); err != nil || storedToken != "" {
+		t.Fatalf("cleared hardcover token row = (%q, %v), want empty value kept", storedToken, err)
 	}
 
 	// Spine prompt endpoint: auth, RBAC, Sec-Fetch-Site, method check, validation, CAS conflict

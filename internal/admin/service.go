@@ -69,32 +69,16 @@ func NewService(opts ServiceOptions) *Service {
 
 // RegisterRoutes mounts the admin routes onto mux.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/settings/admin/health", s.handleAdminHealth)
-	mux.HandleFunc("POST /api/settings/admin/metadata-sync", s.handleAdminMetadataSync)
-	mux.HandleFunc("POST /api/settings/admin/convert-epub", s.handleAdminConvertEPUB)
-	mux.HandleFunc("POST /api/settings/admin/calibre", s.handleAdminCalibre)
-	mux.HandleFunc("GET /api/settings/admin/logs", s.handleAdminLogs)
-	mux.HandleFunc("PUT /api/settings/admin/logs/level", s.handleAdminLogsLevel)
-	mux.HandleFunc("GET /api/settings/admin/logs/download", s.handleAdminLogsDownload)
-}
-
-func (s *Service) requireAdminOrOwner(w http.ResponseWriter, r *http.Request) (*auth.SessionWithUser, bool) {
-	swu, err := s.auth.Authenticate(w, r)
-	if err != nil {
-		s.logger.ErrorContext(r.Context(), "session lookup failed", "path", r.URL.Path, "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return nil, false
+	reqAdmin := func(h http.HandlerFunc) http.HandlerFunc {
+		return httpapi.RequireAdminFunc(s.auth, s.logger, h)
 	}
-	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Unauthorized")
-		return nil, false
-	}
-	logging.SetRequestUserID(r.Context(), swu.User.ID)
-	if swu.User.Role != "admin" && swu.User.Role != "owner" {
-		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
-		return nil, false
-	}
-	return swu, true
+	mux.HandleFunc("POST /api/settings/admin/health", reqAdmin(s.handleAdminHealth))
+	mux.HandleFunc("POST /api/settings/admin/metadata-sync", reqAdmin(s.handleAdminMetadataSync))
+	mux.HandleFunc("POST /api/settings/admin/convert-epub", reqAdmin(s.handleAdminConvertEPUB))
+	mux.HandleFunc("POST /api/settings/admin/calibre", reqAdmin(s.handleAdminCalibre))
+	mux.HandleFunc("GET /api/settings/admin/logs", reqAdmin(s.handleAdminLogs))
+	mux.HandleFunc("PUT /api/settings/admin/logs/level", rejectCrossSite(reqAdmin(s.handleAdminLogsLevel)))
+	mux.HandleFunc("GET /api/settings/admin/logs/download", reqAdmin(s.handleAdminLogsDownload))
 }
 
 func (s *Service) writeErr(w http.ResponseWriter, logMsg string, err error) {
