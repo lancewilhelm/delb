@@ -523,41 +523,30 @@ func (s *Service) readGlobalSecret(ctx context.Context, id string) (string, erro
 }
 
 func (s *Service) readSpineGenerationPrompt(ctx context.Context) (map[string]any, error) {
-	var val string
+	var saved *string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT value FROM system_state WHERE key = ? LIMIT 1
-	`, spinePromptStateKey).Scan(&val)
-	if errors.Is(err, sql.ErrNoRows) {
-		return map[string]any{
-			"prompt":        defaultSpineGenPromptStr,
-			"savedPrompt":   nil,
-			"defaultPrompt": defaultSpineGenPromptStr,
-		}, nil
-	}
-	if err != nil {
+	`, spinePromptStateKey).Scan(&saved)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
+	prompt := defaultSpineGenPromptStr
+	if saved != nil {
+		prompt = *saved
+	}
 	return map[string]any{
-		"prompt":        val,
-		"savedPrompt":   val,
+		"prompt":        prompt,
+		"savedPrompt":   saved,
 		"defaultPrompt": defaultSpineGenPromptStr,
 	}, nil
 }
 
 func (s *Service) saveSpineGenerationPrompt(ctx context.Context, prompt string, previous *string) (bool, error) {
-	if previous == nil {
-		res, err := s.db.ExecContext(ctx, `
-			INSERT INTO system_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING
-		`, spinePromptStateKey, prompt)
-		if err != nil {
-			return false, err
-		}
-		n, _ := res.RowsAffected()
-		return n > 0, nil
+	query, args := `INSERT INTO system_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`, []any{spinePromptStateKey, prompt}
+	if previous != nil {
+		query, args = `UPDATE system_state SET value = ? WHERE key = ? AND value = ?`, []any{prompt, spinePromptStateKey, *previous}
 	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE system_state SET value = ? WHERE key = ? AND value = ?
-	`, prompt, spinePromptStateKey, *previous)
+	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, err
 	}
