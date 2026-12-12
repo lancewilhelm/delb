@@ -32,6 +32,10 @@ async function navigation() {
     'onTouchEnd',
     'onBookClick',
     'centerBookshelf',
+    'clearSelection',
+    'gestureActive',
+    'shelfCanvasAt',
+    'bookcaseById',
   ];
   const declarations = ast.statements
     .filter(

@@ -395,6 +395,33 @@ function getItem(bookId: string) {
 function stopNotice() {
   notice.value = '';
 }
+function clearSelection() {
+  selected.value = null;
+  selectedBooks.value = new Set();
+  selectedPicture.value = null;
+}
+// True while a pointer gesture other than panning is in progress.
+function gestureActive() {
+  return Boolean(
+    drag.value ||
+    resizing.value ||
+    bookcaseDrag.value ||
+    pictureDrag.value ||
+    groupDrag.value ||
+    marquee.value,
+  );
+}
+function shelfCanvasAt(clientX: number, clientY: number) {
+  return document
+    .elementsFromPoint(clientX, clientY)
+    .find(
+      (el): el is HTMLElement =>
+        el instanceof HTMLElement && !!el.dataset.shelfCanvas,
+    );
+}
+function bookcaseById(id: string) {
+  return arrangement.value?.bookcases.find((entry) => entry.id === id);
+}
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'Please try again.';
 }
@@ -613,16 +640,7 @@ watch(
   },
 );
 function onWheel(event: WheelEvent) {
-  if (
-    resizing.value ||
-    drag.value ||
-    bookcaseDrag.value ||
-    pictureDrag.value ||
-    groupDrag.value ||
-    marquee.value
-  )
-    return;
-  if (!event.deltaY && !event.deltaX) return;
+  if (gestureActive() || (!event.deltaY && !event.deltaX)) return;
   event.preventDefault();
   if (event.shiftKey) {
     camera.y -= event.deltaY;
@@ -672,30 +690,12 @@ function startTouchPan(touch: Touch) {
 function onTouchStart(event: TouchEvent) {
   if (event.touches.length === 2) {
     touchPan = null;
-    if (
-      drag.value ||
-      resizing.value ||
-      bookcaseDrag.value ||
-      pan.value ||
-      pictureDrag.value ||
-      groupDrag.value ||
-      marquee.value
-    )
-      onCancel();
+    if (gestureActive() || pan.value) onCancel();
     const distance = touchDistance(event.touches);
     if (distance) pinch = { distance, zoom: zoom.value };
     return;
   }
-  if (
-    event.touches.length !== 1 ||
-    drag.value ||
-    resizing.value ||
-    bookcaseDrag.value ||
-    pictureDrag.value ||
-    groupDrag.value ||
-    marquee.value
-  )
-    return;
+  if (event.touches.length !== 1 || gestureActive()) return;
   const touch = event.touches.item(0);
   if (touch) startTouchPan(touch);
 }
@@ -711,17 +711,7 @@ function onTouchMove(event: TouchEvent) {
     );
     return;
   }
-  if (
-    !touchPan ||
-    event.touches.length !== 1 ||
-    drag.value ||
-    resizing.value ||
-    bookcaseDrag.value ||
-    pictureDrag.value ||
-    groupDrag.value ||
-    marquee.value
-  )
-    return;
+  if (!touchPan || event.touches.length !== 1 || gestureActive()) return;
   const touch = event.touches.item(0);
   if (!touch) return;
   if (Math.hypot(touch.clientX - touchPan.x, touch.clientY - touchPan.y) > 5)
@@ -748,20 +738,8 @@ function onTouchEnd(event: TouchEvent) {
 }
 function onKeyDown(event: KeyboardEvent) {
   if (event.key === 'Escape' && editing.value) {
-    if (
-      marquee.value ||
-      groupDrag.value ||
-      pictureDrag.value ||
-      resizing.value ||
-      drag.value ||
-      bookcaseDrag.value
-    )
-      onCancel();
-    else {
-      selected.value = null;
-      selectedBooks.value = new Set();
-      selectedPicture.value = null;
-    }
+    if (gestureActive()) onCancel();
+    else clearSelection();
     return;
   }
   if (event.code !== 'Space' || event.altKey || event.ctrlKey || event.metaKey)
@@ -822,11 +800,8 @@ function startPan(event: PointerEvent) {
     !spaceHeld.value &&
     event.target instanceof Element &&
     !event.target.closest('button, .shelf-picture')
-  ) {
-    selected.value = null;
-    selectedBooks.value = new Set();
-    selectedPicture.value = null;
-  }
+  )
+    clearSelection();
   if (event.pointerType === 'touch' && !touchPan) suppressPanClick = false;
   if (
     !wall.value ||
@@ -916,16 +891,12 @@ onBeforeUnmount(() => {
   window.removeEventListener('keyup', onKeyUp);
   window.removeEventListener('blur', onWindowBlur);
   if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
-  window.removeEventListener('pointermove', onMove);
-  window.removeEventListener('pointerup', onUp);
-  window.removeEventListener('pointercancel', onCancel);
+  detachPointerListeners();
 });
 
 function toggleEdit() {
   editing.value = !editing.value;
-  selected.value = null;
-  selectedBooks.value = new Set();
-  selectedPicture.value = null;
+  clearSelection();
 }
 async function addPicture(event: Event) {
   const input = event.target;
@@ -1428,12 +1399,7 @@ function planDrop(
   clientX: number,
   clientY: number,
 ): DropPlan | null {
-  const canvas = document
-    .elementsFromPoint(clientX, clientY)
-    .find(
-      (el): el is HTMLElement =>
-        el instanceof HTMLElement && !!el.dataset.shelfCanvas,
-    );
+  const canvas = shelfCanvasAt(clientX, clientY);
   const destination = canvas?.dataset.shelfCanvas
     ? getShelf(canvas.dataset.shelfCanvas)
     : undefined;
@@ -1534,9 +1500,7 @@ function onMove(event: PointerEvent) {
       state.original + (state.axis === 'height' ? -delta : delta),
     );
     if (state.axis === 'width') {
-      const bookcase = arrangement.value?.bookcases.find(
-        (entry) => entry.id === state.bookcaseId,
-      );
+      const bookcase = bookcaseById(state.bookcaseId);
       if (bookcase)
         bookcase.width = Math.max(
           minimumBookcaseWidth(bookcase),
@@ -1611,12 +1575,7 @@ function onUp(event: PointerEvent) {
     groupDrag.value = null;
     detachPointerListeners();
     if (!state.moved || !arrangement.value) return;
-    const canvas = document
-      .elementsFromPoint(event.clientX, event.clientY)
-      .find(
-        (el): el is HTMLElement =>
-          el instanceof HTMLElement && !!el.dataset.shelfCanvas,
-      );
+    const canvas = shelfCanvasAt(event.clientX, event.clientY);
     const moved =
       canvas?.dataset.shelfCanvas &&
       moveSelectedBooks(
@@ -1658,9 +1617,7 @@ function onUp(event: PointerEvent) {
     const state = resizing.value;
     const current =
       state.axis === 'width'
-        ? arrangement.value?.bookcases.find(
-            (entry) => entry.id === state.bookcaseId,
-          )?.width
+        ? bookcaseById(state.bookcaseId)?.width
         : getShelf(state.shelfId)?.height;
     resizing.value = null;
     if (current !== undefined && current !== state.original) changed();
@@ -1698,9 +1655,7 @@ function onCancel() {
   if (resizing.value) {
     const state = resizing.value;
     if (state.axis === 'width') {
-      const bookcase = arrangement.value?.bookcases.find(
-        (entry) => entry.id === state.bookcaseId,
-      );
+      const bookcase = bookcaseById(state.bookcaseId);
       if (bookcase) bookcase.width = state.original;
     } else {
       const shelf = getShelf(state.shelfId);
@@ -2368,7 +2323,8 @@ const lastOtherBookcaseId = computed(
   border: 1px solid #dfad56;
   background: #dfad5633;
 }
-.group-ghost {
+.group-ghost,
+.shelf-ghost {
   position: fixed;
   z-index: 9999;
   pointer-events: none;
@@ -2504,19 +2460,6 @@ const lastOtherBookcaseId = computed(
   outline-offset: 3px;
   border-radius: 8px;
 }
-.panel-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-.shelf-ghost {
-  position: fixed;
-  z-index: 9999;
-  pointer-events: none;
-  transform-origin: top left;
-  filter: drop-shadow(0 5px 7px #0005);
-}
 .shelf-ghost.invalid {
   filter: grayscale(0.6) drop-shadow(0 0 4px #b23535);
   opacity: 0.7;
@@ -2541,9 +2484,6 @@ const lastOtherBookcaseId = computed(
     flex-wrap: wrap;
   }
 }
-</style>
-
-<style scoped>
 .stack-hint {
   font-size: 12px;
   color: var(--contrast-text-color);
