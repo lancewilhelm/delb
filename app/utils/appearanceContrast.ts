@@ -23,16 +23,20 @@ export function appearanceContrastVariables(value: number) {
   };
 }
 
-export function appearanceContrastTarget(
-  background: string,
-): 'black' | 'white' {
-  const hex = normalizeHex(background) ?? defaultCustomTheme.bgColor;
-  const luminance = [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+/** WCAG relative luminance of a hex color; invalid colors use the default background. */
+export function relativeLuminance(color: string): number {
+  const hex = normalizeHex(color) ?? defaultCustomTheme.bgColor;
+  return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
     const start = index * 2 + 1;
     const channel = parseInt(hex.slice(start, start + 2), 16) / 255;
     const linear =
       channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
     return sum + linear * weight;
   }, 0);
-  return luminance > 0.179 ? 'black' : 'white';
+}
+
+export function appearanceContrastTarget(
+  background: string,
+): 'black' | 'white' {
+  return relativeLuminance(background) > 0.179 ? 'black' : 'white';
 }

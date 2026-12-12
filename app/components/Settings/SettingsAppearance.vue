@@ -42,6 +42,7 @@ import {
   DEFAULT_APPEARANCE_CONTRAST,
   MIN_APPEARANCE_CONTRAST,
   MAX_APPEARANCE_CONTRAST,
+  relativeLuminance,
 } from '~/utils/appearanceContrast';
 
 interface Theme {
@@ -234,7 +235,7 @@ const readerMinSpreadWidth = userSettingsStore.settingRef<number>(
 function compareThemes(a: Theme, b: Theme) {
   const order = sortedByName.value
     ? a.name.localeCompare(b.name)
-    : hexToLuminance(a.bgColor) - hexToLuminance(b.bgColor);
+    : relativeLuminance(a.bgColor) - relativeLuminance(b.bgColor);
   return reverseSort.value ? -order : order;
 }
 
@@ -256,23 +257,6 @@ const favoriteThemes = computed(() =>
     })
     .sort(compareThemes),
 );
-
-function hexToLuminance(hex: string) {
-  hex = hex.replace(/#/, '');
-  if (hex.length === 3) {
-    hex = hex
-      .split('')
-      .map((c) => c + c)
-      .join('');
-  }
-  const r = parseInt(hex.slice(0, 2), 16) / 255;
-  const g = parseInt(hex.slice(2, 4), 16) / 255;
-  const b = parseInt(hex.slice(4, 6), 16) / 255;
-  const toLinear = (c: number) => {
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  };
-  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-}
 
 const sortedByName = computed(
   () => userSettingsStore.activeSettings.themeSorting.sortedByName,
