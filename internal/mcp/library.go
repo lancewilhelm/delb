@@ -480,6 +480,14 @@ type listTbrResult struct {
 	Count      int       `json:"count"`
 }
 
+// tbrQueueWhere selects the actor's visible, ranked To be read books. It takes
+// the user ID twice and expects ubs to join user_book_status to b.
+const tbrQueueWhere = `
+	WHERE ubs.user_id = ?
+	  AND ubs.status = 'to_be_read'
+	  AND ubs.tbr_rank IS NOT NULL
+	  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)`
+
 func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, limit int) (*listTbrResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -496,10 +504,7 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 			SELECT b.id, ubs.tbr_rank
 			FROM books b
 			INNER JOIN user_book_status ubs ON ubs.book_id = b.id
-			WHERE ubs.user_id = ?
-			  AND ubs.status = 'to_be_read'
-			  AND ubs.tbr_rank IS NOT NULL
-			  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)
+			`+tbrQueueWhere+`
 			  AND b.id = ?
 			LIMIT 1
 		`, actor.UserID, actor.UserID, after).Scan(&cursorID, &rank)
@@ -518,10 +523,7 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 		SELECT COUNT(*)
 		FROM books b
 		INNER JOIN user_book_status ubs ON ubs.book_id = b.id
-		WHERE ubs.user_id = ?
-		  AND ubs.status = 'to_be_read'
-		  AND ubs.tbr_rank IS NOT NULL
-		  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)
+		`+tbrQueueWhere+`
 	`, actor.UserID, actor.UserID).Scan(&totalCount); err != nil {
 		return nil, err
 	}
@@ -546,11 +548,7 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 		FROM books b
 		INNER JOIN user_book_status ubs ON ubs.book_id = b.id
 		LEFT JOIN user_book_rationale ubr ON ubr.book_id = b.id AND ubr.user_id = ?
-		WHERE ubs.user_id = ?
-		  AND ubs.status = 'to_be_read'
-		  AND ubs.tbr_rank IS NOT NULL
-		  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)
-		`+cursorClause+`
+		`+tbrQueueWhere+cursorClause+`
 		ORDER BY ubs.tbr_rank ASC, b.id ASC
 		LIMIT ?
 	`, args...)
