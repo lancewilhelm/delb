@@ -358,65 +358,35 @@ func SetMetadata(input []byte, meta CatalogMetadata, opts MetadataMutationOption
 		el.Parent().RemoveChild(el)
 	}
 
-	removeAllByLocal := func(localName string) {
-		for _, el := range findAllByLocalName(doc.metadataElem, localName) {
+	// setDC replaces every element named tag with one per non-empty value.
+	setDC := func(tag string, values ...string) {
+		for _, el := range findAllByLocalName(doc.metadataElem, tag) {
 			removeAndTrack(el)
+		}
+		for _, text := range values {
+			if text != "" {
+				el := doc.metadataElem.CreateElement(tag)
+				el.Space = dcPrefix
+				el.SetText(text)
+			}
 		}
 	}
 
-	createDC := func(tag, text string) *etree.Element {
-		el := doc.metadataElem.CreateElement(tag)
-		el.Space = dcPrefix
-		el.SetText(text)
-		return el
-	}
-
-	// Title
-	removeAllByLocal("title")
 	title := strings.TrimSpace(meta.Title)
 	if title == "" {
 		title = "Untitled"
 	}
-	createDC("title", title)
-
-	// Authors
-	removeAllByLocal("creator")
-	for _, author := range normalizeAuthorsList(meta.Authors) {
-		createDC("creator", author)
-	}
-
-	// Description
-	removeAllByLocal("description")
-	if desc := NormalizeDescriptionText(meta.Description); desc != "" {
-		createDC("description", desc)
-	}
-
-	// Publisher
-	removeAllByLocal("publisher")
-	if pub := strings.TrimSpace(meta.Publisher); pub != "" {
-		createDC("publisher", pub)
-	}
-
-	// Published date
-	removeAllByLocal("date")
-	if pubDate := strings.TrimSpace(meta.Published); pubDate != "" {
-		createDC("date", pubDate)
-	}
-
-	// Language
+	setDC("title", title)
+	setDC("creator", normalizeAuthorsList(meta.Authors)...)
+	setDC("description", NormalizeDescriptionText(meta.Description))
+	setDC("publisher", strings.TrimSpace(meta.Publisher))
+	setDC("date", strings.TrimSpace(meta.Published))
 	if lang := strings.TrimSpace(meta.Language); lang != "" {
-		removeAllByLocal("language")
-		createDC("language", lang)
+		setDC("language", lang)
 	} else if firstTextByLocalName(doc.metadataElem, "language") == "" {
-		removeAllByLocal("language")
-		createDC("language", "en")
+		setDC("language", "en")
 	}
-
-	// Subjects
-	removeAllByLocal("subject")
-	for _, subj := range normalizeSubjectsList(meta.Subjects) {
-		createDC("subject", subj)
-	}
+	setDC("subject", normalizeSubjectsList(meta.Subjects)...)
 
 	// ISBN (preserve package unique-identifier)
 	updateISBNMetadata(doc, dcPrefix, meta.ISBN, removeAndTrack)
