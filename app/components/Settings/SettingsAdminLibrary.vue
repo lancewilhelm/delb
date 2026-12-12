@@ -2,6 +2,7 @@
 import BookMergeModal from '~/components/Books/BookMergeModal.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { $fetch } from '~/utils/apiFetch';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 import {
   formatBulkConversionSummary,
   type BulkConversionSummary,
@@ -101,23 +102,22 @@ type ImportSummary = {
 type OperationResponse<T> =
   { success: true; data: T } | { success: false; message?: string };
 
-function readOperationResponse<T>(
-  response: OperationResponse<T> | null | undefined,
+/** POSTs an admin operation and returns its data or a message to show. */
+async function postOperation<T>(
+  url: string,
+  body: Record<string, unknown>,
   fallback: string,
-): { data: T } | { error: string } {
-  if (response?.success === true) return { data: response.data };
-  return { error: response?.message || fallback };
-}
-
-function operationErrorMessage(error: unknown): string {
-  const e = error as {
-    data?: { message?: string };
-    statusMessage?: string;
-    message?: string;
-  };
-  return (
-    e?.data?.message || e?.statusMessage || e?.message || 'Unexpected error'
-  );
+): Promise<{ data: T } | { error: string }> {
+  try {
+    const response = await $fetch<OperationResponse<T> | null>(url, {
+      method: 'POST',
+      body,
+    });
+    if (response?.success === true) return { data: response.data };
+    return { error: response?.message || fallback };
+  } catch (err) {
+    return { error: extractFetchErrorMessage(err) ?? 'Unexpected error' };
+  }
 }
 
 const runBusy = ref(false);
@@ -209,25 +209,14 @@ async function runBulkConversion() {
   conversionBusy.value = true;
   conversionMessage.value = '';
   conversionError.value = '';
-  try {
-    const res = await $fetch<OperationResponse<BulkConversionSummary>>(
-      '/api/settings/admin/convert-epub',
-      { method: 'POST', body: {} },
-    );
-    const result = readOperationResponse(
-      res,
-      'Failed to queue EPUB conversions',
-    );
-    if ('error' in result) {
-      conversionError.value = result.error;
-      return;
-    }
-    conversionMessage.value = formatBulkConversionSummary(result.data);
-  } catch (err) {
-    conversionError.value = operationErrorMessage(err);
-  } finally {
-    conversionBusy.value = false;
-  }
+  const result = await postOperation<BulkConversionSummary>(
+    '/api/settings/admin/convert-epub',
+    {},
+    'Failed to queue EPUB conversions',
+  );
+  if ('error' in result) conversionError.value = result.error;
+  else conversionMessage.value = formatBulkConversionSummary(result.data);
+  conversionBusy.value = false;
 }
 
 function metadataOutOfSyncCount(check: HealthCheckResult): number {
@@ -256,28 +245,18 @@ async function runHealthChecks(mode: HealthMode) {
   metadataSyncMessage.value = null;
   metadataSyncError.value = null;
 
-  try {
-    const res = await $fetch<OperationResponse<HealthReport>>(
-      '/api/settings/admin/health',
-      {
-        method: 'POST',
-        body: { mode },
-      },
-    );
-
-    const result = readOperationResponse(res, 'Failed to run health checks');
-    if ('error' in result) {
-      healthErrorMessage.value = result.error;
-      return;
-    }
-
+  const result = await postOperation<HealthReport>(
+    '/api/settings/admin/health',
+    { mode },
+    'Failed to run health checks',
+  );
+  if ('error' in result) {
+    healthErrorMessage.value = result.error;
+  } else {
     healthReport.value = result.data;
     mergedBookIds.value.clear();
-  } catch (err) {
-    healthErrorMessage.value = operationErrorMessage(err);
-  } finally {
-    healthBusy.value = false;
   }
+  healthBusy.value = false;
 }
 
 async function runBulkMetadataSync() {
@@ -287,38 +266,25 @@ async function runBulkMetadataSync() {
   metadataSyncMessage.value = null;
   metadataSyncError.value = null;
 
-  try {
-    const res = await $fetch<OperationResponse<BulkMetadataSyncSummary>>(
-      '/api/settings/admin/metadata-sync',
-      {
-        method: 'POST',
-        body: {},
-      },
-    );
-
-    const result = readOperationResponse(
-      res,
-      'Failed to queue file metadata sync',
-    );
-    if ('error' in result) {
-      metadataSyncError.value = result.error;
-      return;
-    }
-
-    const { queued, unreadable } = result.data;
-    if (queued === 0) {
-      metadataSyncMessage.value =
-        unreadable > 0
-          ? `No book files were queued (${unreadable} unreadable).`
-          : 'All scanned book files are already in sync.';
-    } else {
-      const noun = queued === 1 ? 'book' : 'books';
-      metadataSyncMessage.value = `Queued ${queued} ${noun} for background file metadata sync.`;
-    }
-  } catch (err) {
-    metadataSyncError.value = operationErrorMessage(err);
-  } finally {
-    metadataSyncBusy.value = false;
+  const result = await postOperation<BulkMetadataSyncSummary>(
+    '/api/settings/admin/metadata-sync',
+    {},
+    'Failed to queue file metadata sync',
+  );
+  metadataSyncBusy.value = false;
+  if ('error' in result) {
+    metadataSyncError.value = result.error;
+    return;
+  }
+  const { queued, unreadable } = result.data;
+  if (queued === 0) {
+    metadataSyncMessage.value =
+      unreadable > 0
+        ? `No book files were queued (${unreadable} unreadable).`
+        : 'All scanned book files are already in sync.';
+  } else {
+    const noun = queued === 1 ? 'book' : 'books';
+    metadataSyncMessage.value = `Queued ${queued} ${noun} for background file metadata sync.`;
   }
 }
 
@@ -329,32 +295,14 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
   errorMessage.value = null;
   lastResult.value = null;
 
-  try {
-    const body: Record<string, unknown> = {
-      action: 'import',
-      dryRun: !!opts?.dryRun,
-    };
-
-    const res = await $fetch<OperationResponse<ImportSummary>>(
-      '/api/settings/admin/calibre',
-      {
-        method: 'POST',
-        body,
-      },
-    );
-
-    const result = readOperationResponse(res, 'Failed to run Calibre action');
-    if ('error' in result) {
-      errorMessage.value = result.error;
-      return;
-    }
-
-    lastResult.value = result.data;
-  } catch (err) {
-    errorMessage.value = operationErrorMessage(err);
-  } finally {
-    runBusy.value = false;
-  }
+  const result = await postOperation<ImportSummary>(
+    '/api/settings/admin/calibre',
+    { action: 'import', dryRun: !!opts?.dryRun },
+    'Failed to run Calibre action',
+  );
+  if ('error' in result) errorMessage.value = result.error;
+  else lastResult.value = result.data;
+  runBusy.value = false;
 }
 </script>
 
