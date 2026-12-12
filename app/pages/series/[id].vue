@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useHead } from '~/composables/useHead';
 import { $fetch } from '~/utils/apiFetch';
+import { fetchErrorText } from '~/utils/responseError';
 import { navigateTo } from '~/utils/navigation';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -9,12 +10,6 @@ import BookCover from '~/components/BookCover.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
 import { buildBookCoverUrl } from '~/utils/covers';
-
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
 
 type Book = {
   id: string;
@@ -93,12 +88,7 @@ async function refresh() {
       title: `${seriesName.value} · Series`,
     });
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to load series';
+    errorMessage.value = fetchErrorText(err, 'Failed to load series');
   } finally {
     loading.value = false;
   }

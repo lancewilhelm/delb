@@ -20,7 +20,10 @@ import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { clearDashboardCache } from '~/utils/dashboardCache';
 import { $fetch } from '~/utils/apiFetch';
-import { extractFetchErrorMessage } from '~/utils/responseError';
+import {
+  extractFetchErrorMessage,
+  fetchErrorText,
+} from '~/utils/responseError';
 import {
   computed,
   nextTick,
@@ -56,12 +59,6 @@ const { canEditCatalog } = useAuth();
 const selectionStore = useBookSelectionStore();
 const booksFiltersStore = useBooksIndexFiltersStore();
 const route = useRoute();
-
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
 
 type UserBookStatus = 'to_be_read' | 'reading' | 'finished' | 'dnf';
 
@@ -451,12 +448,7 @@ async function applyBulkStatus() {
     resetStatusModal();
     refreshBooksGrid();
   } catch (err: unknown) {
-    const e = err as FetchErrorLike;
-    statusError.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to apply status';
+    statusError.value = fetchErrorText(err, 'Failed to apply status');
   } finally {
     statusSubmitting.value = false;
   }

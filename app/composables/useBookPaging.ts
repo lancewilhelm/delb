@@ -3,6 +3,7 @@ import { useBookRangeSelection } from '~/composables/useBookRangeSelection';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import type { BooksSortKey } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
+import { fetchErrorText } from '~/utils/responseError';
 import type { BookViewBook } from '~/utils/bookFields';
 import { primeBookPreviews } from '~/utils/bookPreviewCache';
 import {
@@ -25,12 +26,6 @@ type BookPagingOptions = {
   isNearBottom: () => boolean;
   onError: (message: string) => void;
   debugLog: (message: string, data: Record<string, unknown>) => void;
-};
-
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
 };
 
 type BooksListResponse = {
@@ -189,12 +184,7 @@ export function useBookPaging({
       });
     } catch (err) {
       if (generation !== requestGeneration) return;
-      const e = err as FetchErrorLike;
-      const msg =
-        e?.data?.message ||
-        e?.statusMessage ||
-        e?.message ||
-        'Failed to load books';
+      const msg = fetchErrorText(err, 'Failed to load books');
       errorMessage.value = msg;
       onError(msg);
     } finally {

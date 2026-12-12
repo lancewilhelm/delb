@@ -10,6 +10,7 @@ import { useHead } from '~/composables/useHead';
 import { useShareCardStore } from '~/stores/shareCard';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
+import { fetchErrorText } from '~/utils/responseError';
 import { buildBookCoverUrl, buildSavedBookCoverUrl } from '~/utils/covers';
 import type { UserBookStatusValue as UserBookStatus } from '#shared/reading-status';
 import {
@@ -65,12 +66,6 @@ useHead({
 });
 
 type Book = CachedBookDetail;
-
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
 
 const route = useRoute();
 const bookId = computed(() => String(route.params.id || ''));
@@ -214,11 +209,6 @@ function applyStatusResponse(data?: ReadingStatusData) {
   syncStatusDateInputs();
 }
 
-function errorText(error: unknown, fallback: string) {
-  const e = error as FetchErrorLike;
-  return e?.data?.message || e?.statusMessage || e?.message || fallback;
-}
-
 function refreshDashboardAndProgressHistory() {
   clearDashboardCache();
   progressHistoryRevision.value++;
@@ -250,7 +240,7 @@ async function saveStatus(next: UserBookStatus | null) {
       });
     }
   } catch (err) {
-    statusErrorMessage.value = errorText(err, 'Failed to save status');
+    statusErrorMessage.value = fetchErrorText(err, 'Failed to save status');
   } finally {
     statusSaving.value = false;
   }
@@ -278,7 +268,7 @@ async function saveStatusMeta(
     invalidateBookDetail(bookId.value);
     if (refreshHistory) refreshDashboardAndProgressHistory();
   } catch (err) {
-    statusMetaErrorMessage.value = errorText(err, failureMessage);
+    statusMetaErrorMessage.value = fetchErrorText(err, failureMessage);
     syncStatusDateInputs();
   } finally {
     statusMetaSaving.value = false;
@@ -325,7 +315,7 @@ async function saveProgressSync(next: boolean) {
     syncProgressSyncValue();
     refreshDashboardAndProgressHistory();
   } catch (err) {
-    progressSyncErrorMessage.value = errorText(
+    progressSyncErrorMessage.value = fetchErrorText(
       err,
       'Failed to save progress sync',
     );
@@ -612,7 +602,7 @@ async function downloadBookFile(file?: BookFile | null) {
       filename || guessDownloadFilename(book.value, file ?? null),
     );
   } catch (err) {
-    errorMessage.value = errorText(err, 'Failed to download book');
+    errorMessage.value = fetchErrorText(err, 'Failed to download book');
   } finally {
     downloading.value = false;
   }
@@ -810,7 +800,7 @@ async function loadBook() {
     }
   } catch (err) {
     if (generation !== bookLoadGeneration) return;
-    errorMessage.value = errorText(err, 'Failed to load book');
+    errorMessage.value = fetchErrorText(err, 'Failed to load book');
     book.value = null;
     ratingValue.value = null;
     ratingHoverValue.value = null;

@@ -19,6 +19,16 @@ export async function readResponseError(
   }
 }
 
+/** The first message on a $fetch failure, untrimmed, or the fallback. */
+export function fetchErrorText(error: unknown, fallback: string): string {
+  const e = error as {
+    data?: { message?: string };
+    statusMessage?: string;
+    message?: string;
+  } | null;
+  return e?.data?.message || e?.statusMessage || e?.message || fallback;
+}
+
 /** Whether a $fetch failure is an HTTP 409 conflict. */
 export function isConflictError(error: unknown): boolean {
   return (
