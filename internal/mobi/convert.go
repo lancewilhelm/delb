@@ -393,9 +393,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 	var toc []*tocItem
 	if len(docs) > 0 {
 		var tocFilepos string
-		for _, ref := range collectElements(docs[0], func(n *html.Node) bool {
-			return n.Namespace == "" && n.Data == "reference"
-		}) {
+		for _, ref := range elementsByTag(docs[0], "reference") {
 			refType, _ := getAttr(ref, "type")
 			isTOC := false
 			for _, tok := range strings.Fields(refType) {
@@ -443,9 +441,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 
 	for _, doc := range docs {
 		// Remove <guide> early so guide <reference filepos> elements aren't turned into broken links.
-		for _, guide := range collectElements(doc, func(n *html.Node) bool {
-			return n.Namespace == "" && n.Data == "guide"
-		}) {
+		for _, guide := range elementsByTag(doc, "guide") {
 			removeNode(guide)
 		}
 
@@ -456,14 +452,11 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 		headEl.AppendChild(styleEl)
 
 		// Replace img[recindex], [mediarecindex], and [filepos].
-		for _, img := range collectElements(doc, func(n *html.Node) bool {
-			if n.Namespace != "" || n.Data != "img" {
-				return false
+		for _, img := range elementsByTag(doc, "img") {
+			recindex, ok := getAttr(img, "recindex")
+			if !ok {
+				continue
 			}
-			_, ok := getAttr(n, "recindex")
-			return ok
-		}) {
-			recindex, _ := getAttr(img, "recindex")
 			filename, err := loadRecindexAsset(recindex)
 			if err != nil {
 				warnings = append(warnings, fmt.Sprintf("failed to load image recindex %s: %v", recindex, err))
@@ -472,10 +465,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 			setAttr(img, "src", filename)
 		}
 
-		for _, media := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "mediarecindex")
-			return ok
-		}) {
+		for _, media := range elementsWithAttr(doc, "mediarecindex") {
 			mrec, _ := getAttr(media, "mediarecindex")
 			filename, err := loadRecindexAsset(mrec)
 			if err != nil {
@@ -492,10 +482,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 			}
 		}
 
-		for _, el := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "filepos")
-			return ok
-		}) {
+		for _, el := range elementsWithAttr(doc, "filepos") {
 			fp, _ := getAttr(el, "filepos")
 			setAttr(el, "href", "filepos:"+strings.TrimSpace(fp))
 		}
@@ -552,14 +539,6 @@ func getMOBI6Indent(el *html.Node) float64 {
 }
 
 func buildMOBI6TOC(doc *html.Node) []*tocItem {
-	links := collectElements(doc, func(n *html.Node) bool {
-		if n.Namespace != "" || n.Data != "a" {
-			return false
-		}
-		_, ok := getAttr(n, "filepos")
-		return ok
-	})
-
 	var root []*tocItem
 	var lastItem *tocItem
 	lastLevel := 0
@@ -567,8 +546,11 @@ func buildMOBI6TOC(doc *html.Node) []*tocItem {
 	lastLevelOfIndent := make(map[float64]int)
 	lastParentOfLevel := make(map[int]*tocItem)
 
-	for _, a := range links {
-		fp, _ := getAttr(a, "filepos")
+	for _, a := range elementsByTag(doc, "a") {
+		fp, ok := getAttr(a, "filepos")
+		if !ok {
+			continue
+		}
 		indent := getMOBI6Indent(a)
 		item := &tocItem{
 			Label: normalizeWhitespace(textContent(a)),
@@ -887,9 +869,7 @@ func (c *Container) convertKF8() (*convertedBook, error) {
 
 		// Inline SVG wrappers that reference external <image> elements.
 		if len(inlineSVGs) > 0 {
-			for _, img := range collectElements(doc, func(n *html.Node) bool {
-				return n.Namespace == "" && n.Data == "img"
-			}) {
+			for _, img := range elementsByTag(doc, "img") {
 				if src, ok := getAttr(img, "src"); ok {
 					if svgNode, isInline := inlineSVGs[src]; isInline {
 						replaceNode(img, cloneNode(svgNode))
@@ -1013,10 +993,7 @@ func convertNCXItems(items []ncxItem) []*tocItem {
 // which resolves as if from no section.
 func resolveBookHrefs(docs []*html.Node, toc []*tocItem, resolve func(href string, currentIdx int) (string, error)) error {
 	for idx, doc := range docs {
-		for _, el := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "href")
-			return ok
-		}) {
+		for _, el := range elementsWithAttr(doc, "href") {
 			href, _ := getAttr(el, "href")
 			resolved, err := resolve(href, idx)
 			if err != nil {
