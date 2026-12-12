@@ -229,13 +229,7 @@ func (s *Service) handlePutGlobalSettings(w http.ResponseWriter, r *http.Request
 	}
 
 	// Match Nitro: non-object settings coerce to empty object `{}`.
-	incoming := map[string]any{}
-	var decoded any
-	if err := json.Unmarshal(*body.Settings, &decoded); err == nil {
-		if m, ok := decoded.(map[string]any); ok {
-			incoming = m
-		}
-	}
+	incoming := decodeObject(*body.Settings)
 	serialized, err := json.Marshal(incoming)
 	if err != nil {
 		s.logger.Error("PUT /api/settings/global: marshal failed", "error", err)
@@ -496,16 +490,9 @@ func (s *Service) readGlobalSettings(ctx context.Context) (*globalSettingsRow, e
 	if err != nil {
 		return nil, err
 	}
-	settingsMap := map[string]any{}
-	var decoded any
-	if json.Unmarshal([]byte(raw), &decoded) == nil {
-		if m, ok := decoded.(map[string]any); ok {
-			settingsMap = m
-		}
-	}
 	return &globalSettingsRow{
 		ID:        id,
-		Settings:  settingsMap,
+		Settings:  decodeObject([]byte(raw)),
 		UpdatedAt: formatUnixAuto(updatedAt),
 	}, nil
 }
@@ -552,6 +539,15 @@ func (s *Service) saveSpineGenerationPrompt(ctx context.Context, prompt string, 
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// decodeObject decodes a JSON object, or returns an empty map for anything else.
+func decodeObject(raw []byte) map[string]any {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return map[string]any{}
+	}
+	return m
 }
 
 func normalizeHardcoverToken(raw string) string {
