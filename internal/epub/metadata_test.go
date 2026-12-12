@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -171,6 +172,54 @@ func TestDiffMetadataNormalization(t *testing.T) {
 	diffs := DiffMetadata(catalog, embedded)
 	if len(diffs) != 2 || diffs[0].Field != "title" || diffs[1].Field != "series" {
 		t.Fatalf("unexpected diffs: %+v", diffs)
+	}
+}
+
+func TestDiffMetadataReportsEveryFieldInOrder(t *testing.T) {
+	catalog := CatalogMetadata{
+		Title:       "  ",
+		Authors:     []string{" Ann Author ", "", "Ben Writer"},
+		Description: "<p>Catalog &amp; blurb</p>",
+		Publisher:   " Catalog Press ",
+		Published:   " 2001 ",
+		Language:    " en ",
+		Subjects:    []string{" Fantasy ", "Adventure"},
+		SeriesName:  " Saga ",
+		SeriesIndex: float64Ptr(2.5),
+		ISBN:        "978-0-00-000000-2",
+	}
+	embedded := CatalogMetadata{
+		Title:       " Old Title ",
+		Authors:     []string{"Ben Writer", "Ann Author"},
+		Description: "Embedded blurb",
+		Publisher:   "Embedded House",
+		Published:   "1999",
+		Language:    "fr",
+		Subjects:    []string{"Mystery"},
+		SeriesName:  "Saga",
+		ISBN:        "urn:isbn:9780000000019",
+	}
+
+	got := DiffMetadata(catalog, embedded)
+	want := []MetadataFieldDiff{
+		{Field: "title", Catalog: "Untitled", Embedded: "Old Title"},
+		{Field: "authors", Catalog: "Ann Author, Ben Writer", Embedded: "Ben Writer, Ann Author"},
+		{Field: "description", Catalog: "Catalog & blurb", Embedded: "Embedded blurb"},
+		{Field: "publisher", Catalog: "Catalog Press", Embedded: "Embedded House"},
+		{Field: "published", Catalog: "2001", Embedded: "1999"},
+		{Field: "language", Catalog: "en", Embedded: "fr"},
+		{Field: "subjects", Catalog: "Fantasy, Adventure", Embedded: "Mystery"},
+		{Field: "series", Catalog: "Saga #2.5", Embedded: "Saga"},
+		{Field: "isbn", Catalog: "9780000000002", Embedded: "9780000000019"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		gotJSON, _ := json.MarshalIndent(got, "", "  ")
+		t.Fatalf("unexpected diffs:\n%s", gotJSON)
+	}
+
+	same := DiffMetadata(embedded, embedded)
+	if same == nil || len(same) != 0 {
+		t.Fatalf("expected an empty non-nil slice for equal metadata, got %#v", same)
 	}
 }
 
