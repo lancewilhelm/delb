@@ -45,7 +45,6 @@ type Metadata struct {
 
 // CoverInspection mirrors packages/epub/src/types.ts CoverInspection.
 type CoverInspection struct {
-	EpubVersion   int
 	ImagePath     string
 	ImageID       string
 	MediaType     string
@@ -63,11 +62,10 @@ type CoverMutationOptions struct {
 
 // CoverMutationResult mirrors packages/epub/src/types.ts CoverMutationResult.
 type CoverMutationResult struct {
-	Data             []byte
-	Action           string
-	Cover            *CoverInspection
-	Warnings         []string
-	MimetypeRepaired bool
+	Data     []byte
+	Action   string
+	Cover    *CoverInspection
+	Warnings []string
 }
 
 type manifestItem struct {
@@ -388,11 +386,10 @@ func SetCover(input []byte, coverData []byte, mediaType string, opts CoverMutati
 		}
 	}
 	return &CoverMutationResult{
-		Data:             outData,
-		Action:           action,
-		Cover:            verified,
-		Warnings:         warnings,
-		MimetypeRepaired: doc.mimetypeRepaired,
+		Data:     outData,
+		Action:   action,
+		Cover:    verified,
+		Warnings: warnings,
 	}, nil
 }
 
@@ -706,7 +703,6 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 			return nil
 		}
 		return &CoverInspection{
-			EpubVersion:   doc.version,
 			ImagePath:     it.path,
 			ImageID:       it.id,
 			MediaType:     it.mediaType,

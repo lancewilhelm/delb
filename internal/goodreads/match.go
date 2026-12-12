@@ -48,7 +48,6 @@ type libraryBook struct {
 	authors      []string
 	titleTokens  []string
 	authorTokens []string
-	goodreadsID  string
 }
 
 type libraryIndex struct {
@@ -139,7 +138,6 @@ func loadLibrary(ctx context.Context, db *sql.DB, userID string) (*libraryIndex,
 		case "goodreads":
 			v := strings.TrimSpace(value)
 			if v != "" {
-				b.goodreadsID = v
 				idx.byGoodreads[v] = append(idx.byGoodreads[v], b)
 			}
 		case "isbn", "isbn10", "isbn13", "isbn_10", "isbn_13":

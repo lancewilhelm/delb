@@ -29,7 +29,6 @@ type Settings struct {
 type Config struct {
 	Enabled              bool
 	DropboxDirAbs        string
-	DropboxDirRel        string
 	FailedDirAbs         string
 	PollInterval         time.Duration
 	StablePassesRequired int
@@ -198,7 +197,6 @@ func resolveConfigFromSettings(baseDir string, root map[string]any) Config {
 	return Config{
 		Enabled:              enabled,
 		DropboxDirAbs:        abs,
-		DropboxDirRel:        rel,
 		FailedDirAbs:         filepath.Join(abs, "failed"),
 		PollInterval:         time.Duration(pollMs) * time.Millisecond,
 		StablePassesRequired: stablePasses,

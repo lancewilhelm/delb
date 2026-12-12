@@ -34,7 +34,6 @@ type ConvertResult struct {
 	Version     uint32
 	Compression uint16
 	IsKF8       bool
-	Layout      string
 	Sections    int
 	TOCEntries  int
 	AssetCount  int
@@ -121,7 +120,6 @@ func (c *Container) ConvertToEPUB(opts ConvertOptions) (*ConvertResult, error) {
 		Version:     c.Headers.Mobi.Version,
 		Compression: c.Headers.PalmDOC.Compression,
 		IsKF8:       c.IsKF8,
-		Layout:      layout,
 		Sections:    len(converted.docs),
 		TOCEntries:  tocCount,
 		AssetCount:  len(converted.assets.assets),

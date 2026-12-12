@@ -40,8 +40,7 @@ type MetadataMutationOptions struct {
 }
 
 type MetadataMutationResult struct {
-	Data             []byte
-	MimetypeRepaired bool
+	Data []byte
 }
 
 var (
@@ -458,8 +457,7 @@ func SetMetadata(input []byte, meta CatalogMetadata, opts MetadataMutationOption
 		return nil, err
 	}
 	return &MetadataMutationResult{
-		Data:             outData,
-		MimetypeRepaired: doc.mimetypeRepaired,
+		Data: outData,
 	}, nil
 }
 

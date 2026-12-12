@@ -24,12 +24,10 @@ const (
 type PalmDOCHeader struct {
 	Compression    uint16
 	NumTextRecords uint16
-	RecordSize     uint16
 	Encryption     uint16
 }
 
 type MobiHeader struct {
-	Magic          string
 	Length         uint32
 	Type           uint32
 	Encoding       uint32
@@ -52,10 +50,8 @@ type MobiHeader struct {
 type KF8Header struct {
 	ResourceStart uint32
 	FDST          uint32
-	NumFDST       uint32
 	Frag          uint32
 	Skel          uint32
-	Guide         uint32
 }
 
 type EXTHData struct {
@@ -435,7 +431,6 @@ func parsePalmDOCHeader(buf []byte) PalmDOCHeader {
 	return PalmDOCHeader{
 		Compression:    binary.BigEndian.Uint16(buf[0:2]),
 		NumTextRecords: binary.BigEndian.Uint16(buf[8:10]),
-		RecordSize:     binary.BigEndian.Uint16(buf[10:12]),
 		Encryption:     binary.BigEndian.Uint16(buf[12:14]),
 	}
 }
@@ -463,7 +458,6 @@ func parseHeaders(buf []byte) (Headers, error) {
 	headerEnd := int(headerEnd64)
 
 	mobi := MobiHeader{
-		Magic:         magic,
 		Length:        mobiLen,
 		ResourceStart: noOffset,
 		HuffCDIC:      noOffset,
@@ -529,20 +523,15 @@ func parseHeaders(buf []byte) (Headers, error) {
 			FDST:          noOffset,
 			Frag:          noOffset,
 			Skel:          noOffset,
-			Guide:         noOffset,
 		}
 		if headerEnd >= 200 {
 			kf8.FDST = binary.BigEndian.Uint32(buf[192:196])
-			kf8.NumFDST = binary.BigEndian.Uint32(buf[196:200])
 		}
 		if headerEnd >= 252 {
 			kf8.Frag = binary.BigEndian.Uint32(buf[248:252])
 		}
 		if headerEnd >= 256 {
 			kf8.Skel = binary.BigEndian.Uint32(buf[252:256])
-		}
-		if headerEnd >= 264 {
-			kf8.Guide = binary.BigEndian.Uint32(buf[260:264])
 		}
 	}
 
