@@ -22,7 +22,7 @@ type createJournal struct {
 
 // DBCreateDecision returns an OperationDecision backed by storage_operations for create ops.
 func DBCreateDecision(db *sql.DB) OperationDecision {
-	return operationDecisionByKind(db, "create")
+	return operationDecision(db, "kind = ?", "create")
 }
 
 func validateCreateJournal(root string, j createJournal) error {

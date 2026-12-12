@@ -38,7 +38,7 @@ type moveJournal struct {
 
 // DBMoveDecision returns an OperationDecision backed by storage_operations for move ops.
 func DBMoveDecision(db *sql.DB) OperationDecision {
-	return operationDecisionByKind(db, "move")
+	return operationDecision(db, "kind = ?", "move")
 }
 
 func validateMoveJournal(root string, j moveJournal) error {
