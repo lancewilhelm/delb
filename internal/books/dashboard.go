@@ -186,24 +186,11 @@ func (s *Service) dashboardYearInReading(ctx context.Context, userID, visClause 
 	return year, err
 }
 
-// dashboardSampleFilter limits a query to a random sample of up to limit
-// visible books that match filterSQL. Picking IDs first keeps the per-book
-// progress lookups off the books that are not chosen.
-func dashboardSampleFilter(userID, visClause string, visArgs []any, filterSQL string, limit int) (string, []any) {
-	args := append([]any{userID}, visArgs...)
-	args = append(args, limit)
-	return `b.id IN (
-		SELECT b.id FROM books b
-		LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
-		WHERE ` + visClause + ` AND ` + filterSQL + `
-		ORDER BY RANDOM()
-		LIMIT ?
-	)`, args
-}
-
 // queryDashboardBooks lists visible books matching filterSQL (with its
 // placeholder values in filterArgs) in orderSQL order, with the reader's
-// latest progress and finish date.
+// latest progress and finish date. filterSQL and orderSQL may refer to b,
+// ubs, and pos. It picks the page of IDs first, so the per-book progress,
+// author, spine, and file lookups run only for the books on the page.
 func (s *Service) queryDashboardBooks(
 	ctx context.Context,
 	userID, visClause string,
@@ -214,7 +201,7 @@ func (s *Service) queryDashboardBooks(
 	limit int,
 	offset int64,
 ) ([]dashboardBook, error) {
-	args := []any{userID, userID, userID, userID}
+	args := []any{userID, userID, userID, userID, userID, userID}
 	args = append(args, visArgs...)
 	args = append(args, filterArgs...)
 	args = append(args, limit, offset)
@@ -245,9 +232,15 @@ func (s *Service) queryDashboardBooks(
 			ORDER BY `+progressHistoryOrderSQL+`
 			LIMIT 1
 		)
-		WHERE `+visClause+` AND `+filterSQL+`
+		WHERE b.id IN (
+			SELECT b.id FROM books b
+			LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
+			LEFT JOIN user_book_reading_position pos ON pos.book_id = b.id AND pos.user_id = ?
+			WHERE `+visClause+` AND `+filterSQL+`
+			ORDER BY `+orderSQL+`
+			LIMIT ? OFFSET ?
+		)
 		ORDER BY `+orderSQL+`
-		LIMIT ? OFFSET ?
 	`, args...)
 	if err != nil {
 		return nil, err
@@ -410,8 +403,7 @@ func (s *Service) handleGetDashboardOverview(w http.ResponseWriter, r *http.Requ
 	}
 	// sample returns a random selection of the books matching filter, in random order.
 	sample := func(filter string, limit int) ([]dashboardBook, error) {
-		sampleSQL, sampleArgs := dashboardSampleFilter(userID, previewClause, previewArgs, filter, limit)
-		return s.queryDashboardBooks(ctx, userID, previewClause, previewArgs, sampleSQL, sampleArgs, `RANDOM()`, limit, 0)
+		return s.queryDashboardBooks(ctx, userID, previewClause, previewArgs, filter, nil, `RANDOM()`, limit, 0)
 	}
 	piles := make(map[string][]dashboardBook, len(dashboardStatusLists)+1)
 	piles["all"] = []dashboardBook{}
