@@ -24,15 +24,6 @@ const (
 	MetadataDRMError = "DRM-protected MOBI/AZW3 files cannot have metadata updated."
 )
 
-// ReadMetadata reads the embedded metadata, preferring KF8 in a combo file.
-func ReadMetadata(input []byte) (Metadata, error) {
-	c, err := Open(input)
-	if err != nil {
-		return Metadata{}, err
-	}
-	return c.Metadata(), nil
-}
-
 // InspectMetadata reads the catalog fields that MOBI and AZW3 can store.
 func InspectMetadata(input []byte) (epub.CatalogMetadata, error) {
 	c, err := openMetadataContainer(input)

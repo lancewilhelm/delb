@@ -82,7 +82,7 @@ export function rgbToOklab({ r, g, b }: Rgb): Oklab {
 }
 
 /** Converts to sRGB without clamping; channels may fall outside 0..255. */
-export function oklabToRgbUnclamped({ L, a, b }: Oklab): Rgb {
+function oklabToRgbUnclamped({ L, a, b }: Oklab): Rgb {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
@@ -100,7 +100,7 @@ export function oklabToOklch({ L, a, b }: Oklab): Oklch {
   return { L, C, h };
 }
 
-export function oklchToOklab({ L, C, h }: Oklch): Oklab {
+function oklchToOklab({ L, C, h }: Oklch): Oklab {
   const rad = (h * Math.PI) / 180;
   return { L, a: C * Math.cos(rad), b: C * Math.sin(rad) };
 }
@@ -234,7 +234,7 @@ export function extractSwatches(
 }
 
 /** The largest swatch with some color, or the largest swatch overall. */
-export function pickDominant(swatches: PaletteSwatch[]): Oklab {
+function pickDominant(swatches: PaletteSwatch[]): Oklab {
   const colorful = swatches.find(
     (s) => oklabToOklch(s.color).C >= 0.025 && s.weight >= 0.12,
   );

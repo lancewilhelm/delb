@@ -59,7 +59,7 @@ const FALLBACK_SPINE_COLORS = [
   '#83715f',
 ];
 
-export function hashedSpineColor(bookId: string): string {
+function hashedSpineColor(bookId: string): string {
   let hash = 0;
   for (const char of bookId) {
     hash = (hash * 31 + char.charCodeAt(0)) >>> 0;

@@ -42,8 +42,6 @@ The Books page exposes a filter dropdown for title search, personal reading stat
 
 Global search searches visible books and entities, including stored ISBNs. It is separate from the command palette and does not inherit every page filter. [Global search](global-search.md) names the relevant source files.
 
-The Sidebar component contains disabled shelf, tag multi-select, and rating placeholders marked coming soon. They are not active filtering capabilities.
-
 ## Selection
 
 Books selection supports explicit IDs and all-in-scope with exclusions. The client resolves the selection to explicit IDs before opening the metadata or delete dialog. Bulk actions on shared catalog data require the Editor, Admin, or Owner role. Bulk status changes affect only the reader's own data.
