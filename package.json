@@ -18,7 +18,9 @@
     "test:integration": "node review/run-api-regressions.mjs",
     "go:build": "CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w\" -o bin/delb ./cmd/delb",
     "go:test": "go test -count=1 ./...",
+    "go:deadcode": "node scripts/check-go-deadcode.mjs",
     "lint": "eslint .",
+    "lint:dead": "knip --no-config-hints",
     "format": "prettier --check .",
     "format:fix": "prettier --write ."
   },
@@ -65,6 +67,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-vue": "^10.11.1",
     "globals": "^14.0.0",
+    "knip": "6.55.0",
     "prettier": "^3.9.9",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",

@@ -23,8 +23,10 @@ jobs:
       - run: pnpm test
       - run: pnpm typecheck
       - run: pnpm lint
+      - run: pnpm lint:dead
       - run: pnpm build
       - run: go vet ./...
+      - run: pnpm go:deadcode
       - run: go test -count=1 ./...
       - name: Verify multi-arch static Go builds
         run: |
