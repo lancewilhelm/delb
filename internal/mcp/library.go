@@ -160,7 +160,14 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 		SELECT
 			b.id, b.title, b.published,
 			ubs.status, ubs.started_at, ubs.finished_at, ubs.dnf_at, ubs.tbr_rank,
-			ubr.text
+			ubr.text,
+			(SELECT json_group_array(name) FROM (
+				SELECT a.name AS name
+				FROM book_authors ba
+				INNER JOIN authors a ON a.id = ba.author_id
+				WHERE ba.book_id = b.id
+				ORDER BY ba.position ASC
+			))
 		FROM books b
 		LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
 		LEFT JOIN user_book_rationale ubr ON ubr.book_id = b.id AND ubr.user_id = ?
@@ -178,8 +185,14 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 			pub, status, note            sql.NullString
 			startedAt, finishedAt, dnfAt sql.NullInt64
 			tbrRank                      sql.NullInt64
+			authorsJSON                  string
+			authors                      []string
 		)
-		if err := rows.Scan(&id, &title, &pub, &status, &startedAt, &finishedAt, &dnfAt, &tbrRank, &note); err != nil {
+		if err := rows.Scan(&id, &title, &pub, &status, &startedAt, &finishedAt, &dnfAt, &tbrRank, &note, &authorsJSON); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(authorsJSON), &authors); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -193,7 +206,7 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 			DnfAt:      formatNullUnixSecISO(dnfAt),
 			TbrRank:    sqlutil.NullInt64Ptr(tbrRank),
 			Note:       sqlutil.NullStringPtr(note),
-			Authors:    []string{},
+			Authors:    authors,
 		})
 	}
 	if err := rows.Close(); err != nil {
@@ -207,26 +220,6 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 	page := rawItems
 	if hasMore {
 		page = rawItems[:input.Limit]
-	}
-
-	for i := range page {
-		aRows, err := s.db.QueryContext(ctx, bookAuthorNamesQuery, page[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		aList := make([]string, 0)
-		for aRows.Next() {
-			var name string
-			if err := aRows.Scan(&name); err != nil {
-				_ = aRows.Close()
-				return nil, err
-			}
-			aList = append(aList, name)
-		}
-		if err := aRows.Close(); err != nil {
-			return nil, err
-		}
-		page[i].Authors = aList
 	}
 
 	if page == nil {
