@@ -302,12 +302,9 @@ func (s *Service) serveSpineSlot(w http.ResponseWriter, r *http.Request, slot sp
 	var parsedSettings *MiniCoverSettings
 	if slot.acceptsSettings && upload.settings != nil && len(strings.TrimSpace(string(upload.settings.Data))) > 0 {
 		var rawSettings any
-		if json.Unmarshal(upload.settings.Data, &rawSettings) != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini cover settings")
-			return
-		}
+		uerr := json.Unmarshal(upload.settings.Data, &rawSettings)
 		sVal, sok := ParseMiniCoverSettings(rawSettings)
-		if !sok {
+		if uerr != nil || !sok {
 			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini cover settings")
 			return
 		}
