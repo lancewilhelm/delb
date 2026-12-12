@@ -536,23 +536,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 		return sectionFilename(targetIdx) + "#" + anchorID, nil
 	}
 
-	for idx, doc := range docs {
-		for _, el := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "href")
-			return ok
-		}) {
-			href, _ := getAttr(el, "href")
-			resolved, err := resolveFileposHref(href, idx)
-			if err != nil {
-				return nil, err
-			}
-			setAttr(el, "href", resolved)
-		}
-	}
-
-	if err := resolveTOCHrefs(toc, func(href string) (string, error) {
-		return resolveFileposHref(href, -1)
-	}); err != nil {
+	if err := resolveBookHrefs(docs, toc, resolveFileposHref); err != nil {
 		return nil, err
 	}
 
@@ -993,23 +977,7 @@ func (c *Container) convertKF8() (*convertedBook, error) {
 		return sectionFilename(info.sectionIdx) + "#" + anchorID, nil
 	}
 
-	for idx, doc := range docs {
-		for _, el := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "href")
-			return ok
-		}) {
-			href, _ := getAttr(el, "href")
-			resolved, err := resolveKF8Href(href, idx)
-			if err != nil {
-				return nil, err
-			}
-			setAttr(el, "href", resolved)
-		}
-	}
-
-	if err := resolveTOCHrefs(toc, func(href string) (string, error) {
-		return resolveKF8Href(href, -1)
-	}); err != nil {
+	if err := resolveBookHrefs(docs, toc, resolveKF8Href); err != nil {
 		return nil, err
 	}
 
@@ -1051,6 +1019,27 @@ func convertNCXItems(items []ncxItem) []*tocItem {
 		out = append(out, node)
 	}
 	return out
+}
+
+// resolveBookHrefs rewrites the links in every section and then in the TOC,
+// which resolves as if from no section.
+func resolveBookHrefs(docs []*html.Node, toc []*tocItem, resolve func(href string, currentIdx int) (string, error)) error {
+	for idx, doc := range docs {
+		for _, el := range collectElements(doc, func(n *html.Node) bool {
+			_, ok := getAttr(n, "href")
+			return ok
+		}) {
+			href, _ := getAttr(el, "href")
+			resolved, err := resolve(href, idx)
+			if err != nil {
+				return err
+			}
+			setAttr(el, "href", resolved)
+		}
+	}
+	return resolveTOCHrefs(toc, func(href string) (string, error) {
+		return resolve(href, -1)
+	})
 }
 
 func resolveTOCHrefs(items []*tocItem, resolver func(href string) (string, error)) error {
