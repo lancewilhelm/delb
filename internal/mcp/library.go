@@ -216,24 +216,25 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 		return nil, err
 	}
 
-	hasMore := len(rawItems) > input.Limit
-	page := rawItems
-	if hasMore {
-		page = rawItems[:input.Limit]
-	}
-
-	if page == nil {
-		page = []searchBookItem{}
-	}
-	var nextCursor *string
-	if hasMore && len(page) > 0 {
-		lastID := page[len(page)-1].ID
-		nextCursor = &lastID
-	}
+	page, nextCursor := trimPage(rawItems, input.Limit, func(it searchBookItem) string { return it.ID })
 	return &searchBooksResult{
 		Items:      page,
 		NextCursor: nextCursor,
 	}, nil
+}
+
+// trimPage cuts items fetched with LIMIT limit+1 down to limit. It returns a
+// non-nil page and, when more items remain, the last kept item's ID as the
+// next cursor.
+func trimPage[T any](items []T, limit int, id func(T) string) ([]T, *string) {
+	if items == nil {
+		items = []T{}
+	}
+	if len(items) <= limit || limit < 1 {
+		return items[:min(len(items), limit)], nil
+	}
+	last := id(items[limit-1])
+	return items[:limit], &last
 }
 
 type mcpIdentifier struct {
@@ -587,24 +588,10 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 		return nil, err
 	}
 
-	hasMore := len(all) > limit
-	page := all
-	if hasMore {
-		page = all[:limit]
-	}
-
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-
-	if page == nil {
-		page = []tbrItem{}
-	}
-	var nextCursor *string
-	if hasMore && len(page) > 0 {
-		lastID := page[len(page)-1].ID
-		nextCursor = &lastID
-	}
+	page, nextCursor := trimPage(all, limit, func(it tbrItem) string { return it.ID })
 	return &listTbrResult{
 		Items:      page,
 		NextCursor: nextCursor,
