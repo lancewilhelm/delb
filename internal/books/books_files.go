@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,10 @@ var (
 		"pdf":  "application/pdf",
 		"mobi": "application/x-mobipocket-ebook",
 		"azw3": "application/vnd.amazon.ebook",
+	}
+	// coverExtByFormat maps a sniffed cover format to its stored extension.
+	coverExtByFormat = map[string]string{
+		"jpeg": "jpg", "jpg": "jpg", "png": "png", "webp": "webp", "gif": "gif", "tiff": "tiff", "tif": "tiff",
 	}
 	coverSourceCandidates = []string{
 		"cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "cover.gif",
@@ -106,12 +111,7 @@ func ReadBoundedMultipart(r *http.Request, maxBytes int64) ([]MultipartPart, err
 }
 
 func IsSupportedBookFormat(ext string) bool {
-	for _, f := range supportedBookFormats {
-		if f == ext {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(supportedBookFormats, ext)
 }
 
 // POST /api/books/upload
@@ -560,20 +560,9 @@ func (s *Service) handleGetBookCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var coverImagePath sql.NullString
-	err := s.db.QueryRowContext(r.Context(), `
-		SELECT b.cover_image_path
-		FROM books b
-		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-		WHERE b.id = ?
-		LIMIT 1
-	`, userID, bookID).Scan(&coverImagePath)
-	if errors.Is(err, sql.ErrNoRows) || !coverImagePath.Valid || strings.TrimSpace(coverImagePath.String) == "" {
-		httpapi.WriteError(w, http.StatusNotFound, "Not found")
-		return
-	}
+	coverImagePath, err := visibleCoverImagePath(r.Context(), s.db, userID, bookID)
 	if err != nil {
-		s.writeErr(w, "GET /api/books/{id}/cover query failed", err)
+		httpapi.WriteHTTPError(w, err)
 		return
 	}
 
@@ -585,7 +574,25 @@ func (s *Service) handleGetBookCover(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(r.URL.Query().Get("v")) != "" {
 		cacheControl = "private, max-age=300, stale-while-revalidate=3600"
 	}
-	s.serveBookCover(w, r, bookID, coverImagePath.String, variant, cacheControl)
+	s.serveBookCover(w, r, bookID, coverImagePath, variant, cacheControl)
+}
+
+// visibleCoverImagePath returns the stored cover path of a book that userID
+// can see. A hidden book, a book without a cover, and a failed lookup are all
+// 404 Not found.
+func visibleCoverImagePath(ctx context.Context, db *sql.DB, userID, bookID string) (string, error) {
+	var coverImagePath sql.NullString
+	err := db.QueryRowContext(ctx, `
+		SELECT b.cover_image_path
+		FROM books b
+		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
+		WHERE b.id = ?
+		LIMIT 1
+	`, userID, bookID).Scan(&coverImagePath)
+	if err != nil || !coverImagePath.Valid || strings.TrimSpace(coverImagePath.String) == "" {
+		return "", httpapi.NewError(http.StatusNotFound, "Not found")
+	}
+	return coverImagePath.String, nil
 }
 
 // coverVariant reads the ?variant= query parameter, which defaults to thumb.
@@ -671,22 +678,11 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 // ResolveBookCoverSourcePath locates the absolute file path of a book's source
 // cover image if the book is visible to userID, mirroring server/utils/books/cover-delivery.ts.
 func ResolveBookCoverSourcePath(ctx context.Context, db *sql.DB, libraryDir, userID, bookID string) (string, error) {
-	var coverImagePath sql.NullString
-	err := db.QueryRowContext(ctx, `
-		SELECT b.cover_image_path
-		FROM books b
-		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
-		WHERE b.id = ?
-		LIMIT 1
-	`, userID, bookID).Scan(&coverImagePath)
-	if errors.Is(err, sql.ErrNoRows) || !coverImagePath.Valid || strings.TrimSpace(coverImagePath.String) == "" {
-		return "", httpapi.NewError(http.StatusNotFound, "Not found")
-	}
+	coverImagePath, err := visibleCoverImagePath(ctx, db, userID, bookID)
 	if err != nil {
 		return "", err
 	}
-
-	relFromLibrary := strings.TrimPrefix(storage.NormalizePosix(strings.TrimSpace(coverImagePath.String)), "library/")
+	relFromLibrary := strings.TrimPrefix(storage.NormalizePosix(strings.TrimSpace(coverImagePath)), "library/")
 	coverDirPosix := path.Dir(relFromLibrary)
 	return findBookCoverSource(libraryDir, coverDirPosix)
 }
@@ -760,15 +756,13 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var coverData []byte
-	foundFile := false
 	for _, p := range parts {
 		if p.Name == "file" && p.Data != nil {
 			coverData = p.Data
-			foundFile = true
 			break
 		}
 	}
-	if !foundFile {
+	if coverData == nil {
 		httpapi.WriteError(w, http.StatusBadRequest, "Missing cover file")
 		return
 	}
@@ -861,19 +855,8 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 			return httpapi.NewError(http.StatusRequestEntityTooLarge, "Cover image exceeds the 100 megapixel limit")
 		}
 
-		var ext string
-		switch meta.Format {
-		case "jpeg", "jpg":
-			ext = "jpg"
-		case "png":
-			ext = "png"
-		case "webp":
-			ext = "webp"
-		case "gif":
-			ext = "gif"
-		case "tiff", "tif":
-			ext = "tiff"
-		default:
+		ext, ok := coverExtByFormat[meta.Format]
+		if !ok {
 			return httpapi.NewError(http.StatusUnsupportedMediaType, "Unsupported cover image format")
 		}
 
@@ -1098,27 +1081,28 @@ func (s *Service) serveBookFile(w http.ResponseWriter, r *http.Request, bookID, 
 		}
 	}
 
-	var chosen *bookFileDTO
-	if requestedFileID != "" {
+	find := func(match func(f *bookFileDTO) bool) *bookFileDTO {
 		for i := range normalized {
-			if normalized[i].ID == requestedFileID {
-				chosen = &normalized[i]
-				break
+			if match(&normalized[i]) {
+				return &normalized[i]
 			}
 		}
+		return nil
+	}
+	withFormat := func(format string) *bookFileDTO {
+		return find(func(f *bookFileDTO) bool { return f.Format == format })
+	}
+
+	var chosen *bookFileDTO
+	if requestedFileID != "" {
+		chosen = find(func(f *bookFileDTO) bool { return f.ID == requestedFileID })
 		if chosen == nil {
 			httpapi.WriteError(w, http.StatusNotFound, "Book file not found")
 			return
 		}
 	}
 	if requestedFormat != "" {
-		var fromFormat *bookFileDTO
-		for i := range normalized {
-			if normalized[i].Format == requestedFormat {
-				fromFormat = &normalized[i]
-				break
-			}
-		}
+		fromFormat := withFormat(requestedFormat)
 		if fromFormat == nil {
 			httpapi.WriteError(w, http.StatusNotFound, "Book file not found")
 			return
@@ -1127,17 +1111,9 @@ func (s *Service) serveBookFile(w http.ResponseWriter, r *http.Request, bookID, 
 			chosen = fromFormat
 		}
 	}
-	if chosen == nil {
-		for _, pref := range preferredDownloadOrd {
-			for i := range normalized {
-				if normalized[i].Format == pref {
-					chosen = &normalized[i]
-					break
-				}
-			}
-			if chosen != nil {
-				break
-			}
+	for _, pref := range preferredDownloadOrd {
+		if chosen == nil {
+			chosen = withFormat(pref)
 		}
 	}
 	if chosen == nil && len(normalized) > 0 {
