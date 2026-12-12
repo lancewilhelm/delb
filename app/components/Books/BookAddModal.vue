@@ -3,6 +3,7 @@ import { useDropZone } from '@vueuse/core';
 import { useAddedBooksStore, type AddedBookAction } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 import { navigateTo } from '~/utils/navigation';
 import { computed, ref, watch } from 'vue';
 import BookMetadataSearchModal from '~/components/BookMetadataSearchModal.vue';
@@ -46,12 +47,6 @@ const MODES = {
 } as const;
 type Mode = keyof typeof MODES;
 
-type FetchErrorLike = {
-  data?: unknown;
-  statusMessage?: string;
-  message?: string;
-};
-
 const mode = ref<Mode>('upload');
 
 // Modal open/reset behavior
@@ -75,7 +70,6 @@ const metadataSearchOpen = ref(false);
 type PendingMetadataImport = {
   provider: MetadataProviderKey;
   item: unknown;
-  query: string;
   hasPhysicalCopy: boolean;
 };
 const pendingMetadataImport = ref<PendingMetadataImport | null>(null);
@@ -85,12 +79,6 @@ type PossibleDuplicatePayload = {
   message?: string;
   metadata?: { provider?: MetadataProviderKey; item?: unknown };
 };
-
-function extractFetchErrorMessage(err: FetchErrorLike): string | null {
-  const msg = (err.data as { message?: unknown } | null)?.message;
-  if (typeof msg === 'string' && msg.trim()) return msg;
-  return null;
-}
 
 function extractPossibleDuplicatePayload(
   err: unknown,
@@ -274,12 +262,7 @@ async function uploadBooks() {
 
     close();
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Upload failed';
+    errorMessage.value = extractFetchErrorMessage(err) ?? 'Upload failed';
   } finally {
     uploading.value = false;
   }
@@ -460,12 +443,7 @@ async function uploadReviewedFile(action: 'add' | 'replace') {
       close();
     }
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Upload failed';
+    errorMessage.value = extractFetchErrorMessage(err) ?? 'Upload failed';
   } finally {
     uploading.value = false;
   }
@@ -518,14 +496,11 @@ function finishMetadataAdd(
   }
 }
 
-function showMetadataDuplicateReview(
-  filename: string,
-  details: PossibleDuplicatePayload,
-) {
+function showMetadataDuplicateReview(details: PossibleDuplicatePayload) {
   duplicateReview.value = {
     kind: 'metadata',
     file: undefined,
-    filename,
+    filename: '',
     details,
   };
   selectedDuplicateBookId.value = defaultSelectedDuplicate(details);
@@ -593,23 +568,18 @@ async function resolveMetadataDuplicate(
           : 'added',
     );
   } catch (err) {
-    const e = err as FetchErrorLike;
     errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to resolve duplicate.';
+      extractFetchErrorMessage(err) ?? 'Failed to resolve duplicate.';
     successMessage.value = null;
   } finally {
     creating.value = false;
   }
 }
 
-async function createFromMetadataItem(opts: {
-  provider: MetadataProviderKey;
-  item: unknown;
-  sourceLabel: string;
-}) {
+async function importFromMetadata(
+  source: { query: string } | { provider: MetadataProviderKey; item: unknown },
+  messages: { addedUntitled: string; missingBook: string },
+) {
   if (creating.value) return;
 
   creating.value = true;
@@ -624,53 +594,46 @@ async function createFromMetadataItem(opts: {
       message?: string;
     }>('/api/books/metadata-import/create', {
       method: 'POST',
-      body: {
-        provider: opts.provider,
-        item: opts.item,
-        hasPhysicalCopy,
-      },
+      body: { ...source, hasPhysicalCopy },
     });
 
     const bookId = res?.data?.book?.id ?? '';
     const title = res?.data?.book?.title ?? '';
     if (!bookId) {
-      throw new Error(res?.message || 'Failed to add book from metadata.');
+      throw new Error(res?.message || messages.missingBook);
     }
 
-    successMessage.value = title
-      ? `Added “${title}”.`
-      : `Added book from ${opts.sourceLabel}.`;
+    successMessage.value = title ? `Added “${title}”.` : messages.addedUntitled;
 
     finishMetadataAdd({ id: bookId, title });
   } catch (err) {
     const dup = extractPossibleDuplicatePayload(err);
     if (dup) {
-      const provider = dup.metadata?.provider ?? opts.provider;
-      const item = dup.metadata?.item ?? opts.item;
-      pendingMetadataImport.value = {
-        provider,
-        item,
-        query: query.value.trim(),
-        hasPhysicalCopy,
-      };
-      showMetadataDuplicateReview(opts.sourceLabel, dup);
+      // A query import can only resolve the duplicate with the server's item.
+      const picked = 'item' in source ? source : undefined;
+      const item = dup.metadata?.item ?? picked?.item;
+      pendingMetadataImport.value = item
+        ? {
+            provider:
+              dup.metadata?.provider ?? picked?.provider ?? 'googleBooks',
+            item,
+            hasPhysicalCopy,
+          }
+        : null;
+      showMetadataDuplicateReview(dup);
       return;
     }
 
-    const e = err as FetchErrorLike;
     errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to add book from metadata.';
+      extractFetchErrorMessage(err) ?? 'Failed to add book from metadata.';
     successMessage.value = null;
+    if ('query' in source) focusMetadataInputSoon();
   } finally {
     creating.value = false;
   }
 }
-async function createFromMetadata() {
-  if (creating.value) return;
 
+function createFromMetadata() {
   const q = query.value.trim();
   if (!q) {
     errorMessage.value = 'Please enter a search query.';
@@ -678,72 +641,13 @@ async function createFromMetadata() {
     focusMetadataInputSoon();
     return;
   }
-
-  creating.value = true;
-  errorMessage.value = null;
-  successMessage.value = null;
-  const hasPhysicalCopy = markPhysicalCopy.value;
-
-  try {
-    const res = await $fetch<{
-      success: boolean;
-      data?: { book?: { id: string; title: string } };
-      message?: string;
-    }>('/api/books/metadata-import/create', {
-      method: 'POST',
-      body: {
-        query: q,
-        hasPhysicalCopy,
-      },
-    });
-
-    const bookId = res?.data?.book?.id ?? '';
-    const title = res?.data?.book?.title ?? '';
-
-    if (!bookId) {
-      throw new Error(res?.message || 'Failed to create book from metadata.');
-    }
-
-    successMessage.value = title
-      ? `Added “${title}”.`
-      : 'Book added successfully.';
-
-    finishMetadataAdd({ id: bookId, title });
-  } catch (err) {
-    const e = err as FetchErrorLike & {
-      data?: unknown;
-    };
-
-    const dup = extractPossibleDuplicatePayload(err);
-    if (dup) {
-      const provider = dup.metadata?.provider ?? 'googleBooks';
-      const item = dup.metadata?.item;
-
-      if (item) {
-        pendingMetadataImport.value = {
-          provider,
-          item,
-          query: q,
-          hasPhysicalCopy,
-        };
-      } else {
-        pendingMetadataImport.value = null;
-      }
-
-      showMetadataDuplicateReview(q, dup);
-      return;
-    }
-
-    errorMessage.value =
-      extractFetchErrorMessage(e) ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to add book from metadata.';
-    successMessage.value = null;
-    focusMetadataInputSoon();
-  } finally {
-    creating.value = false;
-  }
+  return importFromMetadata(
+    { query: q },
+    {
+      addedUntitled: 'Book added successfully.',
+      missingBook: 'Failed to create book from metadata.',
+    },
+  );
 }
 
 function onMetadataEnter(e: KeyboardEvent) {
@@ -779,11 +683,14 @@ function handleMetadataSearchSelect(
   selection: Pick<MetadataImportSelection, 'source' | 'item'>,
 ) {
   metadataSearchOpen.value = false;
-  createFromMetadataItem({
-    provider: selection.source,
-    item: selection.item,
-    sourceLabel: selection.source === 'hardcover' ? 'Hardcover' : 'Google',
-  });
+  const sourceLabel = selection.source === 'hardcover' ? 'Hardcover' : 'Google';
+  importFromMetadata(
+    { provider: selection.source, item: selection.item },
+    {
+      addedUntitled: `Added book from ${sourceLabel}.`,
+      missingBook: 'Failed to add book from metadata.',
+    },
+  );
 }
 
 function startManualEntry() {
