@@ -375,28 +375,17 @@ func (s *Service) executeConvertEPUBTask(ctx context.Context, task fileTaskRecor
 			id           string
 			relativePath string
 		}
-		rows, err := s.db.QueryContext(ctx, `
+		existingEPUBs, err := queryList(ctx, s.db, `
 			SELECT id, relative_path
 			FROM book_files
 			WHERE book_id = ? AND lower(format) = 'epub'
 			ORDER BY created_at ASC, id ASC
-		`, task.BookID)
-		if err != nil {
-			return err
-		}
-		var existingEPUBs []existingFile
-		for rows.Next() {
+		`, []any{task.BookID}, func(rows rowScanner) (existingFile, error) {
 			var ef existingFile
-			if err := rows.Scan(&ef.id, &ef.relativePath); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			existingEPUBs = append(existingEPUBs, ef)
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		if err := rows.Err(); err != nil {
+			err := rows.Scan(&ef.id, &ef.relativePath)
+			return ef, err
+		})
+		if err != nil {
 			return err
 		}
 
@@ -529,29 +518,24 @@ func (s *Service) executeConvertEPUBTask(ctx context.Context, task fileTaskRecor
 }
 
 func (s *Service) loadOrderedBookAuthors(ctx context.Context, bookID string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	var authors []string
+	err := queryEach(ctx, s.db, `
 		SELECT a.name
 		FROM book_authors ba
 		INNER JOIN authors a ON a.id = ba.author_id
 		WHERE ba.book_id = ?
 		ORDER BY COALESCE(ba.position, 2147483647) ASC, a.name ASC
-	`, bookID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var authors []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
+	`, []any{bookID}, func(rows rowScanner) error {
+		name, err := scanString(rows)
+		if err != nil {
+			return err
 		}
 		if trimmed := strings.TrimSpace(name); trimmed != "" {
 			authors = append(authors, trimmed)
 		}
-	}
-	return authors, rows.Err()
+		return nil
+	})
+	return authors, err
 }
 
 func (s *Service) loadBookCoverBytesForConversion(coverImagePath sql.NullString) []byte {
@@ -629,7 +613,7 @@ func insertFileTask(
 		replaceExisting, FileTaskStatusQueued, requestedBy, now, now))
 }
 
-func scanBookFileTaskDTO(scanner interface{ Scan(...any) error }) (BookFileTaskDTO, error) {
+func scanBookFileTaskDTO(scanner rowScanner) (BookFileTaskDTO, error) {
 	var dto BookFileTaskDTO
 	var sourceFileID, targetFormat, taskErr, requestedBy sql.NullString
 	var replaceInt int

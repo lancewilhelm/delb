@@ -154,32 +154,22 @@ func (s *Service) handleListShareLinks(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "GET /api/books/{id}/share-links role failed", err)
 		return
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	links, err := queryList(ctx, s.db, `
 		SELECT l.id, l.created_at, l.expires_at, u.name, l.created_by_user_id = ?
 		FROM book_share_links l
 		INNER JOIN users u ON u.id = l.created_by_user_id
 		WHERE l.book_id = ? AND (? OR l.created_by_user_id = ?) AND `+liveShareLinkFilter+`
 		ORDER BY l.expires_at ASC
-	`, userID, bookID, library.IsAdminRole(role), userID, time.Now().Unix())
-	if err != nil {
-		s.writeErr(w, "GET /api/books/{id}/share-links query failed", err)
-		return
-	}
-	defer func() { _ = rows.Close() }()
-	links := make([]shareLinkJSON, 0)
-	for rows.Next() {
+	`, []any{userID, bookID, library.IsAdminRole(role), userID, time.Now().Unix()}, func(rows rowScanner) (shareLinkJSON, error) {
 		var l shareLinkJSON
 		var createdAt, expiresAt int64
-		if err := rows.Scan(&l.ID, &createdAt, &expiresAt, &l.CreatedByName, &l.CreatedByYou); err != nil {
-			s.writeErr(w, "GET /api/books/{id}/share-links scan failed", err)
-			return
-		}
+		err := rows.Scan(&l.ID, &createdAt, &expiresAt, &l.CreatedByName, &l.CreatedByYou)
 		l.CreatedAt = formatUnixSecISO(createdAt)
 		l.ExpiresAt = formatUnixSecISO(expiresAt)
-		links = append(links, l)
-	}
-	if err := rows.Err(); err != nil {
-		s.writeErr(w, "GET /api/books/{id}/share-links rows failed", err)
+		return l, err
+	})
+	if err != nil {
+		s.writeErr(w, "GET /api/books/{id}/share-links query failed", err)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -275,7 +265,6 @@ func (s *Service) handleSharedBook(w http.ResponseWriter, r *http.Request) {
 		Language:    sqlutil.NullStringPtr(book.Language),
 		Pages:       sqlutil.NullInt64Ptr(book.Pages),
 		HasCover:    strings.TrimSpace(book.CoverImagePath.String) != "",
-		Authors:     make([]sharedNameJSON, 0),
 	}
 	var publisher, series sql.NullString
 	if err := s.db.QueryRowContext(ctx, `
@@ -290,26 +279,17 @@ func (s *Service) handleSharedBook(w http.ResponseWriter, r *http.Request) {
 	if series.Valid {
 		out.Series = &sharedSeries{Name: series.String, Index: sqlutil.NullFloat64Ptr(book.SeriesIndex)}
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	out.Authors, err = queryList(ctx, s.db, `
 		SELECT a.name FROM book_authors ba
 		INNER JOIN authors a ON a.id = ba.author_id
 		WHERE ba.book_id = ?
 		ORDER BY ba.position ASC, a.name ASC
-	`, shared.ID)
-	if err != nil {
-		s.writeErr(w, "GET /api/shared/{token} authors failed", err)
-		return
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
+	`, []any{shared.ID}, func(rows rowScanner) (sharedNameJSON, error) {
 		var a sharedNameJSON
-		if err := rows.Scan(&a.Name); err != nil {
-			s.writeErr(w, "GET /api/shared/{token} author scan failed", err)
-			return
-		}
-		out.Authors = append(out.Authors, a)
-	}
-	if err := rows.Err(); err != nil {
+		err := rows.Scan(&a.Name)
+		return a, err
+	})
+	if err != nil {
 		s.writeErr(w, "GET /api/shared/{token} authors failed", err)
 		return
 	}
