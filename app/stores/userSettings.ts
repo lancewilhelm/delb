@@ -39,7 +39,8 @@ import {
 
 export type BookDeleteMode = 'db_only' | 'everything';
 
-export type ReaderTheme = 'system' | 'light' | 'gray' | 'shadow' | 'app';
+const readerThemes = ['system', 'light', 'gray', 'shadow', 'app'] as const;
+export type ReaderTheme = (typeof readerThemes)[number];
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';
 export type BookshelfTexture = 'wood' | 'smooth';
 
@@ -246,42 +247,21 @@ function cloneValue<T>(value: T): T {
   return value;
 }
 
-function mergeRecord(
-  base: Record<string, unknown>,
-  overrides: Record<string, unknown>,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...base };
-
-  for (const [key, overrideValue] of Object.entries(overrides)) {
-    const baseValue = base[key];
-    if (isPlainObject(baseValue) && isPlainObject(overrideValue)) {
-      merged[key] = mergeRecord(baseValue, overrideValue);
-      continue;
-    }
-    merged[key] = overrideValue;
+function mergeRecord<T extends object>(base: T, overrides: object): T {
+  const merged = { ...base } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(overrides)) {
+    const baseValue = merged[key];
+    merged[key] =
+      isPlainObject(baseValue) && isPlainObject(value)
+        ? mergeRecord(baseValue, value)
+        : value;
   }
-
-  return merged;
-}
-
-function applyOverrides(
-  base: BaseUserSettings,
-  overrides: Partial<BaseUserSettings>,
-): BaseUserSettings {
-  return mergeRecord(
-    base as unknown as Record<string, unknown>,
-    overrides as unknown as Record<string, unknown>,
-  ) as unknown as BaseUserSettings;
+  return merged as T;
 }
 
 function normalizeReaderTheme(theme: unknown): ReaderTheme {
   if (theme === 'dark') return 'gray';
-  if (theme === 'system') return 'system';
-  if (theme === 'light') return 'light';
-  if (theme === 'gray') return 'gray';
-  if (theme === 'shadow') return 'shadow';
-  if (theme === 'app') return 'app';
-  return 'app';
+  return readerThemes.find((known) => known === theme) ?? 'app';
 }
 
 function normalizeProfileSettings(
@@ -391,38 +371,17 @@ function migrateIncoming(value: unknown): Partial<UserSettings> {
 function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
   const baseDefaults = getBaseDefaults();
   const defaults = getDefaultSettings();
-  const merged = mergeRecord(
-    defaults as unknown as Record<string, unknown>,
-    migrateIncoming(remote) as unknown as Record<string, unknown>,
-  ) as unknown as UserSettings;
-
+  const merged = mergeRecord(defaults, migrateIncoming(remote));
   const mobileBase = isPlainObject(merged.mobile)
     ? merged.mobile
     : defaults.mobile;
-
-  const base = getBaseSettings(merged);
-  const normalizedBase = normalizeProfileSettings(base);
-  const legacyOverrides = isPlainObject(
-    (mobileBase as unknown as Record<string, unknown>).overrides,
-  )
-    ? ((mobileBase as unknown as Record<string, unknown>)
-        .overrides as Partial<BaseUserSettings>)
-    : null;
-
-  const incomingMobile = isPlainObject(remote.mobile)
-    ? remote.mobile
-    : undefined;
-  const hasLegacyOverrides =
-    incomingMobile && isPlainObject(incomingMobile.overrides);
-  const mobileSettings =
-    !hasLegacyOverrides && isPlainObject(mobileBase.settings)
-      ? (mergeRecord(
-          cloneValue(baseDefaults) as unknown as Record<string, unknown>,
-          mobileBase.settings as unknown as Record<string, unknown>,
-        ) as unknown as BaseUserSettings)
-      : legacyOverrides
-        ? applyOverrides(normalizedBase, legacyOverrides)
-        : cloneValue(baseDefaults);
+  const normalizedBase = normalizeProfileSettings(getBaseSettings(merged));
+  const legacyOverrides = (mobileBase as { overrides?: unknown }).overrides;
+  const mobileSettings = isPlainObject(legacyOverrides)
+    ? mergeRecord(normalizedBase, legacyOverrides)
+    : isPlainObject(mobileBase.settings)
+      ? mergeRecord(cloneValue(baseDefaults), mobileBase.settings)
+      : cloneValue(baseDefaults);
 
   return {
     ...merged,
@@ -682,14 +641,7 @@ export const useUserSettingsStore = defineStore(
      * Debounced push to avoid spamming the API (e.g. sliders/range inputs).
      * Note: This only affects *network writes*; local state updates remain immediate.
      */
-    const debouncedPush = useDebounceFn(async () => {
-      try {
-        await push();
-      } catch (err) {
-        // Keep unsynced so a later pull/push can reconcile.
-        console.error('Failed to push user settings:', err);
-      }
-    }, 400);
+    const debouncedPush = useDebounceFn(flushPush, 400);
 
     /**
      * Force an immediate push (useful on "commit" style interactions).
@@ -732,37 +684,37 @@ export const useUserSettingsStore = defineStore(
       if (!synced.value) throw new Error('Could not save the Kindle email');
     }
 
-    function commitSettings(next: UserSettings) {
+    /**
+     * Apply a local edit right away, then push it now or after a debounce.
+     */
+    function edit(next: UserSettings, opts?: { immediate?: boolean }) {
+      editBase ??= cloneValue(settings.value);
       settings.value = normalizeSettings(next);
       updatedAt.value = nextSettingsRevision(updatedAt.value);
       synced.value = false;
+      if (opts?.immediate) return flushPush();
+      debouncedPush();
     }
 
     function setMobileEnabled(
       enabled: boolean,
       opts?: { immediate?: boolean },
     ) {
-      editBase ??= cloneValue(settings.value);
-      const baseSettings = getBaseSettings(settings.value);
-      const nextMobileSettings =
-        enabled && !settings.value.mobile.enabled
-          ? (cloneValue(baseSettings) as BaseUserSettings)
-          : settings.value.mobile.settings;
-
-      commitSettings({
-        ...settings.value,
-        mobile: {
-          ...settings.value.mobile,
-          enabled,
-          settings: nextMobileSettings,
+      const { mobile } = settings.value;
+      void edit(
+        {
+          ...settings.value,
+          mobile: {
+            ...mobile,
+            enabled,
+            settings:
+              enabled && !mobile.enabled
+                ? cloneValue(getBaseSettings(settings.value))
+                : mobile.settings,
+          },
         },
-      });
-
-      if (opts?.immediate) {
-        void flushPush();
-        return;
-      }
-      debouncedPush();
+        opts,
+      );
     }
 
     async function updateMobileSettingsPatch(
@@ -770,26 +722,17 @@ export const useUserSettingsStore = defineStore(
       opts?: { immediate?: boolean },
     ) {
       if (!updated || Object.keys(updated).length === 0) return;
-
-      editBase ??= cloneValue(settings.value);
-      const nextMobileSettings = mergeRecord(
-        settings.value.mobile.settings as unknown as Record<string, unknown>,
-        updated as unknown as Record<string, unknown>,
-      ) as unknown as BaseUserSettings;
-
-      commitSettings({
-        ...settings.value,
-        mobile: {
-          ...settings.value.mobile,
-          settings: nextMobileSettings,
+      const { mobile } = settings.value;
+      return edit(
+        {
+          ...settings.value,
+          mobile: {
+            ...mobile,
+            settings: mergeRecord(mobile.settings, updated),
+          },
         },
-      });
-
-      if (opts?.immediate) {
-        await flushPush();
-        return;
-      }
-      debouncedPush();
+        opts,
+      );
     }
 
     /**
@@ -799,42 +742,18 @@ export const useUserSettingsStore = defineStore(
       updated: Partial<BaseUserSettings>,
       opts?: { immediate?: boolean },
     ) {
-      if (!updated || Object.keys(updated).length === 0) return;
-
-      editBase ??= cloneValue(settings.value);
-      const baseSettings = getBaseSettings(settings.value);
-
-      const nextBaseSettings = usingMobileOverrides.value
-        ? baseSettings
-        : (mergeRecord(
-            baseSettings as unknown as Record<string, unknown>,
-            updated as unknown as Record<string, unknown>,
-          ) as unknown as BaseUserSettings);
-
-      const nextMobileSettings = usingMobileOverrides.value
-        ? (mergeRecord(
-            settings.value.mobile.settings as unknown as Record<
-              string,
-              unknown
-            >,
-            updated as unknown as Record<string, unknown>,
-          ) as unknown as BaseUserSettings)
-        : settings.value.mobile.settings;
-
-      commitSettings({
-        ...settings.value,
-        ...nextBaseSettings,
-        mobile: {
-          ...settings.value.mobile,
-          settings: nextMobileSettings,
-        },
-      });
-
-      if (opts?.immediate) {
-        await flushPush();
-        return;
+      if (usingMobileOverrides.value) {
+        return updateMobileSettingsPatch(updated, opts);
       }
-      debouncedPush();
+      if (!updated || Object.keys(updated).length === 0) return;
+      return edit(
+        {
+          ...settings.value,
+          ...mergeRecord(getBaseSettings(settings.value), updated),
+          mobile: settings.value.mobile,
+        },
+        opts,
+      );
     }
 
     function updateSettingAtPath(
