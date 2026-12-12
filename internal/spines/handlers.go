@@ -678,44 +678,27 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		images = append(images, normPrev)
 	}
 
-	var bookTitle string
-	err = s.db.QueryRowContext(r.Context(), `SELECT title FROM books WHERE id = ? LIMIT 1`, bookID).Scan(&bookTitle)
+	var bookTitle, authorsJSON string
+	err = s.db.QueryRowContext(r.Context(), `
+		SELECT title, (SELECT json_group_array(name) FROM (
+			SELECT a.name AS name
+			FROM book_authors ba
+			INNER JOIN authors a ON a.id = ba.author_id
+			WHERE ba.book_id = books.id
+			ORDER BY ba.position
+		))
+		FROM books WHERE id = ? LIMIT 1
+	`, bookID).Scan(&bookTitle, &authorsJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		httpapi.WriteError(w, http.StatusNotFound, "Book not found.")
 		return
 	}
+	var authorNames []string
+	if err == nil {
+		err = json.Unmarshal([]byte(authorsJSON), &authorNames)
+	}
 	if err != nil {
 		s.writeErr(w, "POST /api/books/{id}/spine-generate book query failed", err)
-		return
-	}
-
-	authorRows, err := s.db.QueryContext(r.Context(), `
-		SELECT a.name
-		FROM book_authors ba
-		INNER JOIN authors a ON a.id = ba.author_id
-		WHERE ba.book_id = ?
-		ORDER BY ba.position
-	`, bookID)
-	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate authors query failed", err)
-		return
-	}
-	authorNames := make([]string, 0)
-	for authorRows.Next() {
-		var name string
-		if err := authorRows.Scan(&name); err != nil {
-			_ = authorRows.Close()
-			s.writeErr(w, "POST /api/books/{id}/spine-generate authors scan failed", err)
-			return
-		}
-		authorNames = append(authorNames, name)
-	}
-	if err := authorRows.Close(); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate authors close failed", err)
-		return
-	}
-	if err := authorRows.Err(); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate authors err", err)
 		return
 	}
 
