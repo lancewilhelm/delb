@@ -68,3 +68,32 @@ func TestBookListKeepsNamedRelationsAcrossLibraryAndBrowse(t *testing.T) {
 		}
 	}
 }
+
+func TestListAuthorPositionTiesAndNulls(t *testing.T) {
+	e := newReadingEnv(t)
+	id := e.bookWithPages("Author order", 200)
+	if _, err := e.db.Exec("UPDATE book_authors SET position = NULL WHERE book_id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	check := func(first string) {
+		t.Helper()
+		var out struct {
+			Data struct {
+				Books []struct {
+					Author      string
+					AuthorNames []string
+				}
+			}
+		}
+		e.do(http.MethodGet, "/api/books", nil, &out)
+		b := out.Data.Books[0]
+		if b.Author != first || len(b.AuthorNames) != 2 || b.AuthorNames[0] != first {
+			t.Fatalf("unexpected authors: %+v", b)
+		}
+	}
+	check("Ada Example")
+	if _, err := e.db.Exec("UPDATE book_authors SET position = 1 WHERE book_id = ? AND author_id IN (SELECT id FROM authors WHERE name = 'Ben Sample')", id); err != nil {
+		t.Fatal(err)
+	}
+	check("Ben Sample")
+}

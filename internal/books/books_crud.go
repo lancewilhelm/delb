@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -213,32 +212,12 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		}
 	}
 
-	type aLink struct {
-		bookID   string
-		authorID string
-		position sql.NullInt64
-	}
-	bPh := sqlutil.Placeholders(len(bArgs))
-
-	linksByBook := make(map[string][]aLink)
-	authorSet := make(map[string]struct{})
-	if err := queryEach(ctx, db, `
-		SELECT book_id, author_id, position FROM book_authors WHERE book_id IN (`+bPh+`)
-	`, bArgs, func(rows rowScanner) error {
-		var l aLink
-		if err := rows.Scan(&l.bookID, &l.authorID, &l.position); err != nil {
-			return err
-		}
-		linksByBook[l.bookID] = append(linksByBook[l.bookID], l)
-		if l.authorID != "" {
-			authorSet[l.authorID] = struct{}{}
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-
-	authorByID, err := loadNamedRefsByID(ctx, db, "authors", authorSet)
+	authorsByBook, err := loadBookNamedRefs(ctx, db, `
+		SELECT ba.book_id, a.id, a.name
+		FROM book_authors ba JOIN authors a ON a.id = ba.author_id
+		WHERE ba.book_id IN (`+sqlutil.Placeholders(len(bArgs))+`) AND a.id <> '' AND a.name <> ''
+		ORDER BY ba.book_id, COALESCE(ba.position, 10000), ba.rowid
+	`, bArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -253,19 +232,13 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 
 	out := make([]bookListItemJSON, len(page))
 	for i, b := range page {
-		links := append([]aLink(nil), linksByBook[b.ID]...)
-		sort.SliceStable(links, func(a, c int) bool {
-			return nullInt64Or(links[a].position, 10000) < nullInt64Or(links[c].position, 10000)
-		})
-		authorNames := make([]string, 0, len(links))
-		authorsOut := make([]namedRef, 0, len(links))
-		for _, l := range links {
-			author, ok := authorByID[l.authorID]
-			if !ok || author.Name == "" {
-				continue
-			}
-			authorNames = append(authorNames, author.Name)
-			authorsOut = append(authorsOut, author)
+		authorsOut := authorsByBook[b.ID]
+		if authorsOut == nil {
+			authorsOut = []namedRef{}
+		}
+		authorNames := make([]string, len(authorsOut))
+		for j, author := range authorsOut {
+			authorNames[j] = author.Name
 		}
 		var primaryAuthor string
 		if len(authorNames) > 0 {
