@@ -144,6 +144,24 @@ func (m *CodexManager) decryptTokens(encoded string) (codexTokens, error) {
 	}, nil
 }
 
+// jwtClaims decodes the payload of a JWT without verifying it. It returns nil
+// when the token has no readable JSON object payload.
+func jwtClaims(token string) map[string]any {
+	parts := strings.Split(token, ".")
+	if len(parts) < 2 {
+		return nil
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil
+	}
+	var claims map[string]any
+	if json.Unmarshal(decoded, &claims) != nil {
+		return nil
+	}
+	return claims
+}
+
 func parseOAuthTokens(body []byte, existingRefresh string) (codexTokens, error) {
 	var raw map[string]any
 	if err := json.Unmarshal(body, &raw); err != nil || raw == nil {
@@ -164,24 +182,11 @@ func parseOAuthTokens(body []byte, existingRefresh string) (codexTokens, error) 
 	if expVal, ok := raw["expires_in"].(float64); ok && !math.IsNaN(expVal) && !math.IsInf(expVal, 0) {
 		expiresSec = expVal
 	}
-	if expiresSec < 0 {
-		expiresSec = 0
-	}
-	expiresAt := time.Now().UTC().UnixMilli() + int64(expiresSec*1000)
+	expiresAt := time.Now().UTC().UnixMilli() + int64(max(expiresSec, 0)*1000)
 
 	// Narrow expiry using JWT exp claim if present.
-	if parts := strings.Split(accessToken, "."); len(parts) >= 2 {
-		if decoded, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
-			var claims map[string]any
-			if json.Unmarshal(decoded, &claims) == nil && claims != nil {
-				if expClaim, ok := claims["exp"].(float64); ok && !math.IsNaN(expClaim) && !math.IsInf(expClaim, 0) {
-					jwtExpMs := int64(expClaim * 1000)
-					if jwtExpMs < expiresAt {
-						expiresAt = jwtExpMs
-					}
-				}
-			}
-		}
+	if expClaim, ok := jwtClaims(accessToken)["exp"].(float64); ok && !math.IsNaN(expClaim) && !math.IsInf(expClaim, 0) {
+		expiresAt = min(expiresAt, int64(expClaim*1000))
 	}
 
 	return codexTokens{
@@ -279,12 +284,7 @@ func (m *CodexManager) StartConnection(ctx context.Context, userID, sessionID st
 				interval = parsed
 			}
 		}
-		if interval < 3 {
-			interval = 3
-		}
-		if interval > 60 {
-			interval = 60
-		}
+		interval = min(max(interval, 3), 60)
 	}
 
 	if err := authorize(); err != nil {
@@ -316,7 +316,6 @@ func (m *CodexManager) StartConnection(ctx context.Context, userID, sessionID st
 		expiresAt:  nowMs + 15*60*1000,
 		nextPoll:   nowMs + int64(interval)*1000,
 		interval:   interval,
-		busy:       false,
 	}
 	m.mu.Unlock()
 

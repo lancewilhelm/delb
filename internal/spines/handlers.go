@@ -62,20 +62,8 @@ func (s *Service) authenticate(w http.ResponseWriter, r *http.Request, route, un
 }
 
 func accountHeadersFromJWT(token string) map[string]string {
-	parts := strings.Split(token, ".")
-	if len(parts) < 2 {
-		return nil
-	}
-	decoded, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return nil
-	}
-	var claims map[string]any
-	if err := json.Unmarshal(decoded, &claims); err != nil || claims == nil {
-		return nil
-	}
-	authData, ok := claims["https://api.openai.com/auth"].(map[string]any)
-	if !ok || authData == nil {
+	authData, ok := jwtClaims(token)["https://api.openai.com/auth"].(map[string]any)
+	if !ok {
 		return nil
 	}
 	headers := map[string]string{}
