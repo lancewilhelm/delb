@@ -499,12 +499,10 @@ function attachRenditionHandlers(
     },
   );
 
-  rendition.on('click', onRenditionClick);
+  rendition.on('click', showFullscreenTemporarily);
 
   // Re-apply theme after sections render (prevents "black text" after mode switch)
-  rendition.on('rendered', () => {
-    applyReaderSettings();
-  });
+  rendition.on('rendered', applyReaderSettings);
 }
 
 /**
@@ -840,7 +838,7 @@ onBeforeUnmount(() => {
   if (fullscreenHideTimeout) clearTimeout(fullscreenHideTimeout);
   (
     renditionRef.value as { off?: (event: string, handler: () => void) => void }
-  )?.off?.('click', onRenditionClick);
+  )?.off?.('click', showFullscreenTemporarily);
   renditionRef.value?.destroy();
   bookInstance?.destroy();
 });
@@ -860,10 +858,6 @@ function showFullscreenTemporarily() {
   }, 2000);
 }
 
-const onRenditionClick = () => {
-  showFullscreenTemporarily();
-};
-
 async function toggleFullscreen() {
   isSettingsOpen.value = false;
   isTocOpen.value = false;
@@ -872,9 +866,7 @@ async function toggleFullscreen() {
   await refreshRenditionLayout();
 }
 
-watch([readerFontSize, readerLineHeight, readerTheme], () => {
-  applyReaderSettings();
-});
+watch([readerFontSize, readerLineHeight, readerTheme], applyReaderSettings);
 
 watch(readerDisplayMode, async () => {
   // Preserve current location while switching modes (the container width changes
