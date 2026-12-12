@@ -70,15 +70,6 @@ func personalWriteAnnotations() *sdkmcp.ToolAnnotations {
 	}
 }
 
-func nonIdempotentWriteAnnotations() *sdkmcp.ToolAnnotations {
-	return &sdkmcp.ToolAnnotations{
-		ReadOnlyHint:    false,
-		DestructiveHint: boolPtr(false),
-		IdempotentHint:  false,
-		OpenWorldHint:   boolPtr(false),
-	}
-}
-
 func utf16Len(s string) int {
 	return len(utf16.Encode([]rune(s)))
 }
@@ -331,7 +322,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			},
 			"required": []string{"bookId"},
 		},
-		Annotations: nonIdempotentWriteAnnotations(),
+		Annotations: personalWriteAnnotations(),
 	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
 		bookID, err := parseBookID(args["bookId"])
 		if err != nil {
