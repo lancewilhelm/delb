@@ -898,6 +898,10 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 			if err := validateExistingDest(tx, selectedExistingBookID); err != nil {
 				return err
 			}
+			previous, err := linkedEntityIDs(r.Context(), tx, selectedExistingBookID)
+			if err != nil {
+				return err
+			}
 
 			var publisherID, seriesID *string
 			var serIdxVal *float64
@@ -958,6 +962,11 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 			}
 			for _, ident := range industryIdentifiers {
 				if _, err := tx.ExecContext(r.Context(), `INSERT INTO book_identifiers (book_id, type, value) VALUES (?, ?, ?)`, selectedExistingBookID, ident.Type, ident.Value); err != nil {
+					return err
+				}
+			}
+			for _, e := range previous {
+				if err := deleteEntityIfUnreferenced(r.Context(), tx, e.kind, e.id); err != nil {
 					return err
 				}
 			}

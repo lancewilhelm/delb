@@ -106,7 +106,7 @@ func TestBookWritersLinkEachNameOnce(t *testing.T) {
 	}, nil)
 	env.expectLinks("replace existing", imported.Data.Book.ID,
 		[]string{"Dee Writer@1", "Ann Writer@2"}, nil, []string{"Cozy", "Pulp"})
-	if got := env.entityCount("authors", "Ben Writer"); got != 1 {
-		t.Fatalf("replace existing changed orphan cleanup: Ben Writer count = %d", got)
+	if got := env.entityCount("authors", "Ben Writer"); got != 0 {
+		t.Fatalf("replace existing left orphan author Ben Writer: count = %d", got)
 	}
 }
