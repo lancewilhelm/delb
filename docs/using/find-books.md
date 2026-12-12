@@ -41,8 +41,6 @@ Select **Browse all books** on the dashboard to clear status, date-added, finish
 
 Clear applied filters when a book seems to be missing. Empty results can mean that no books match, or that an administrator hid the book from your account with [tag visibility rules](library-access.md#tag-visibility-rules).
 
-The sidebar's shelf, tag multi-select, and rating controls marked **coming soon** are disabled placeholders. They are not active filters.
-
 ## Merge duplicate books
 
 Editors, Admins, and Owners can merge entries for the same book.

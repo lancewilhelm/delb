@@ -92,7 +92,7 @@ func TestNormalizeArchivePathAndLimits(t *testing.T) {
 	}
 
 	data := makeMinimalEPUB(t, "3.0", true, false)
-	err := ValidateArchiveLimits(data, &ArchiveLimits{MaxEntries: 2})
+	_, err := ReadArchive(data, &ArchiveLimits{MaxEntries: 2})
 	var epubErr *Error
 	if !errors.As(err, &epubErr) || epubErr.Code != ErrArchiveLimitExceeded {
 		t.Fatalf("expected ARCHIVE_LIMIT_EXCEEDED, got %v", err)

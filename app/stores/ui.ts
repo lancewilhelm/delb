@@ -82,29 +82,6 @@ export const useUiStore = defineStore(
     }
 
     /**
-     * Left sidebar UI state.
-     * Stored in pixels and persisted via Pinia persist.
-     */
-    const leftSidebarWidthPx = ref(260);
-    const leftSidebarCollapsed = ref(false);
-
-    function setLeftSidebarWidthPx(widthPx: number) {
-      // Clamp to a reasonable range to avoid breaking layout.
-      const min = 200;
-      const max = 520;
-      const next = Math.max(min, Math.min(max, Math.round(widthPx)));
-      leftSidebarWidthPx.value = next;
-    }
-
-    function setLeftSidebarCollapsed(collapsed: boolean) {
-      leftSidebarCollapsed.value = collapsed;
-    }
-
-    function toggleLeftSidebarCollapsed() {
-      leftSidebarCollapsed.value = !leftSidebarCollapsed.value;
-    }
-
-    /**
      * Unified "Add book" modal visibility.
      * This replaces the separate upload + add-by-metadata modals.
      */
@@ -121,8 +98,6 @@ export const useUiStore = defineStore(
       booksSortDirection.value = 'desc';
       booksViewMode.value = 'grid';
       bookshelfActive.value = false;
-      leftSidebarWidthPx.value = 260;
-      leftSidebarCollapsed.value = false;
       addBookModalVisible.value = false;
       globalSearchVisible.value = false;
     }
@@ -146,13 +121,6 @@ export const useUiStore = defineStore(
       setBooksViewMode,
       bookshelfActive,
       setBookshelfActive,
-
-      leftSidebarWidthPx,
-      setLeftSidebarWidthPx,
-
-      leftSidebarCollapsed,
-      setLeftSidebarCollapsed,
-      toggleLeftSidebarCollapsed,
 
       // Unified add-book modal state (use this everywhere going forward)
       addBookModalVisible,

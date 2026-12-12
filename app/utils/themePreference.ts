@@ -7,7 +7,7 @@ const knownThemeNames = new Set<string>([
   ...themes.map((theme) => theme.name),
 ]);
 
-export function isKnownThemeName(value: unknown): value is string {
+function isKnownThemeName(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     themeNamePattern.test(value) &&
