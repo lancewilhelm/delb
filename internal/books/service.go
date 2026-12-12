@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,12 +25,7 @@ const iso8601Millis = "2006-01-02T15:04:05.000Z"
 var userBookStatuses = []string{"to_be_read", "reading", "finished", "dnf"}
 
 func isValidBookStatus(s string) bool {
-	for _, st := range userBookStatuses {
-		if st == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(userBookStatuses, s)
 }
 
 // ServiceOptions configures the Books/Catalog/ReadingState/TBR/Dashboard/Search service.

@@ -2,6 +2,7 @@ package books
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -203,27 +204,21 @@ func (s *Service) LoadBookCatalogMetadata(ctx context.Context, bookID string) (e
 }
 
 func (s *Service) loadPrimaryBookISBN(ctx context.Context, bookID string) (string, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	var isbn13, isbnGeneric, isbn10 string
+	normReplacer := strings.NewReplacer("-", "", "_", "", " ", "")
+	err := queryEach(ctx, s.db, `
 		SELECT type, value
 		FROM book_identifiers
 		WHERE book_id = ?
 		ORDER BY type ASC, value ASC
-	`, bookID)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var isbn13, isbnGeneric, isbn10 string
-	normReplacer := strings.NewReplacer("-", "", "_", "", " ", "")
-	for rows.Next() {
+	`, []any{bookID}, func(rows rowScanner) error {
 		var typ, val string
 		if err := rows.Scan(&typ, &val); err != nil {
-			return "", err
+			return err
 		}
 		cleanedVal := strings.TrimSpace(val)
 		if cleanedVal == "" {
-			continue
+			return nil
 		}
 		switch normReplacer.Replace(strings.ToLower(strings.TrimSpace(typ))) {
 		case "isbn13":
@@ -239,17 +234,12 @@ func (s *Service) loadPrimaryBookISBN(ctx context.Context, bookID string) (strin
 				isbn10 = cleanedVal
 			}
 		}
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return "", err
 	}
-	if isbn13 != "" {
-		return isbn13, nil
-	}
-	if isbnGeneric != "" {
-		return isbnGeneric, nil
-	}
-	return isbn10, nil
+	return cmp.Or(isbn13, isbnGeneric, isbn10), nil
 }
 
 // InspectBookMetadataSync compares a book's authoritative catalog metadata
