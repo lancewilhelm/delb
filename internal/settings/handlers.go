@@ -396,33 +396,16 @@ func (s *Service) handleSpinePrompt(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
+	// A missing prompt or previous key leaves a nil value that fails to decode.
 	var fields map[string]json.RawMessage
-	if len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Enter a prompt of at most 12,000 characters containing all four required placeholders.")
-		return
-	}
-
-	promptRaw, hasPrompt := fields["prompt"]
-	prevRaw, hasPrev := fields["previous"]
-	if !hasPrompt || !hasPrev {
-		httpapi.WriteError(w, http.StatusBadRequest, "Enter a prompt of at most 12,000 characters containing all four required placeholders.")
-		return
-	}
-
 	var promptStr string
-	if json.Unmarshal(promptRaw, &promptStr) != nil || !validSpineGenerationPrompt(promptStr) {
+	var previous *string
+	invalid := len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil ||
+		json.Unmarshal(fields["prompt"], &promptStr) != nil || !validSpineGenerationPrompt(promptStr) ||
+		json.Unmarshal(fields["previous"], &previous) != nil || (previous != nil && utf16Len(*previous) > maxSpinePromptLength)
+	if invalid {
 		httpapi.WriteError(w, http.StatusBadRequest, "Enter a prompt of at most 12,000 characters containing all four required placeholders.")
 		return
-	}
-
-	var previous *string
-	if strings.TrimSpace(string(prevRaw)) != "null" {
-		var prevStr string
-		if json.Unmarshal(prevRaw, &prevStr) != nil || utf16Len(prevStr) > maxSpinePromptLength {
-			httpapi.WriteError(w, http.StatusBadRequest, "Enter a prompt of at most 12,000 characters containing all four required placeholders.")
-			return
-		}
-		previous = &prevStr
 	}
 
 	// Re-verify session and admin role after reading body, matching Nitro.
