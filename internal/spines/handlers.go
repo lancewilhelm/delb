@@ -37,15 +37,6 @@ const (
 
 var strictBase64Re = regexp.MustCompile(`^[A-Za-z0-9+/]*={0,2}$`)
 
-func rejectCrossSite(w http.ResponseWriter, r *http.Request) bool {
-	sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
-	if sfs == "cross-site" || sfs == "same-site" {
-		httpapi.WriteError(w, http.StatusForbidden, "Cross-site requests are not allowed.")
-		return true
-	}
-	return false
-}
-
 func assertAdminDB(ctx context.Context, q library.Queryable, userID string) error {
 	var role string
 	err := q.QueryRowContext(ctx, `SELECT role FROM users WHERE id = ? LIMIT 1`, userID).Scan(&role)
@@ -445,7 +436,7 @@ func (s *Service) serveSpineSlot(w http.ResponseWriter, r *http.Request, slot sp
 
 // /api/settings/admin/chatgpt-image (GET, POST, DELETE, else 405)
 func (s *Service) handleAdminChatGPTImage(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && rejectCrossSite(w, r) {
+	if r.Method != http.MethodGet && httpapi.RejectCrossSite(w, r) {
 		return
 	}
 	swu, err := s.auth.Authenticate(w, r)
@@ -592,7 +583,7 @@ func (s *Service) handleSpineGenerateSeriesReferences(w http.ResponseWriter, r *
 
 // POST /api/books/{id}/spine-generate
 func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
-	if rejectCrossSite(w, r) {
+	if httpapi.RejectCrossSite(w, r) {
 		return
 	}
 	swu, err := s.auth.Authenticate(w, r)

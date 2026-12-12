@@ -353,12 +353,8 @@ func (s *Service) putGlobalSecret(w http.ResponseWriter, r *http.Request, body a
 }
 
 func (s *Service) handleSpinePrompt(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		secFetchSite := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
-		if secFetchSite == "cross-site" || secFetchSite == "same-site" {
-			httpapi.WriteError(w, http.StatusForbidden, "Cross-site requests are not allowed.")
-			return
-		}
+	if r.Method != http.MethodGet && httpapi.RejectCrossSite(w, r) {
+		return
 	}
 
 	swu, err := s.auth.Authenticate(w, r)

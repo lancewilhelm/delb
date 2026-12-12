@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/logging"
@@ -20,6 +21,17 @@ func WithSession(ctx context.Context, swu *auth.SessionWithUser) context.Context
 func SessionFromContext(ctx context.Context) *auth.SessionWithUser {
 	swu, _ := ctx.Value(sessionContextKey{}).(*auth.SessionWithUser)
 	return swu
+}
+
+// RejectCrossSite answers 403 and returns true when the browser marks the
+// request as cross-site or same-site.
+func RejectCrossSite(w http.ResponseWriter, r *http.Request) bool {
+	sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
+	if sfs == "cross-site" || sfs == "same-site" {
+		WriteError(w, http.StatusForbidden, "Cross-site requests are not allowed.")
+		return true
+	}
+	return false
 }
 
 // RequireSessionFunc validates the delb.session_token cookie (refreshing it on the

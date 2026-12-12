@@ -110,12 +110,9 @@ func (s *Service) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
 // rejectCrossSite refuses cross-site and same-site requests before next runs.
 func rejectCrossSite(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		secFetchSite := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
-		if secFetchSite == "cross-site" || secFetchSite == "same-site" {
-			httpapi.WriteError(w, http.StatusForbidden, "Cross-site requests are not allowed.")
-			return
+		if !httpapi.RejectCrossSite(w, r) {
+			next(w, r)
 		}
-		next(w, r)
 	}
 }
 
