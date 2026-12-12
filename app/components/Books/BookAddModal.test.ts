@@ -474,6 +474,41 @@ test('upload duplicate opens the review, and skip closes it', async (t) => {
   assert.equal(view.fetchCalls.length, 1);
 });
 
+test('upload duplicate review summarizes the incoming book', async (t) => {
+  const view = await openModal(t);
+  await view.pickFiles([new File(['x'], 'dup.epub', { type: '' })]);
+  view.responders.push(() => ({
+    success: true,
+    data: {
+      results: [
+        {
+          success: false,
+          code: 'possible_duplicate',
+          details: {
+            ...duplicateDetails,
+            incoming: {
+              title: 'Incoming Title',
+              identifiers: [
+                { type: 'isbn13', value: '9780000000002' },
+                { type: '', value: '' },
+                'not an identifier',
+                { value: '42' },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  }));
+  await view.click('Upload');
+  const texts = view
+    .find((n) => n.type === 'div' && !!n.parent)
+    .map((n) => view.textOf(n).trim());
+  assert.ok(texts.includes('Incoming Title'));
+  assert.ok(texts.includes('Unknown Author'));
+  assert.ok(texts.includes('isbn13:9780000000002, :42'));
+});
+
 for (const action of ['Upload anyway', 'Replace selected'] as const) {
   test(`upload duplicate "${action}" re-uploads with the review choice`, async (t) => {
     const view = await openModal(t);
