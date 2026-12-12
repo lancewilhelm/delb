@@ -962,15 +962,6 @@ func decodeBodyObject(r *http.Request) (map[string]json.RawMessage, error) {
 	return m, nil
 }
 
-func insertBookGenreLinkIfMissing(ctx context.Context, tx *sql.Tx, bookID, genreID string) error {
-	_, err := tx.ExecContext(ctx, `
-		INSERT INTO book_genres (book_id, genre_id)
-		VALUES (?, ?)
-		ON CONFLICT(book_id, genre_id) DO NOTHING
-	`, bookID, genreID)
-	return err
-}
-
 // POST /api/books
 func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
@@ -1112,46 +1103,12 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for pos, name := range authorsOpt.values {
-		aid, err := findOrCreateEntityByName(r.Context(), tx, entityAuthors, name)
-		if err != nil {
-			s.writeErr(w, "POST /api/books author failed", err)
-			return
-		}
-		if _, err := tx.ExecContext(r.Context(), `
-			INSERT INTO book_authors (book_id, author_id, position)
-			VALUES (?, ?, ?)
-			ON CONFLICT(book_id, author_id) DO NOTHING
-		`, bookID, aid, pos+1); err != nil {
-			s.writeErr(w, "POST /api/books link author failed", err)
-			return
-		}
-	}
-
-	for _, name := range tagsOpt.values {
-		tid, err := findOrCreateEntityByName(r.Context(), tx, entityTags, name)
-		if err != nil {
-			s.writeErr(w, "POST /api/books tag failed", err)
-			return
-		}
-		if _, err := tx.ExecContext(r.Context(), `
-			INSERT INTO book_tags (book_id, tag_id)
-			VALUES (?, ?)
-			ON CONFLICT(book_id, tag_id) DO NOTHING
-		`, bookID, tid); err != nil {
-			s.writeErr(w, "POST /api/books link tag failed", err)
-			return
-		}
-	}
-
-	for _, name := range genresOpt.values {
-		gid, err := findOrCreateEntityByName(r.Context(), tx, entityGenres, name)
-		if err != nil {
-			s.writeErr(w, "POST /api/books genre failed", err)
-			return
-		}
-		if err := insertBookGenreLinkIfMissing(r.Context(), tx, bookID, gid); err != nil {
-			s.writeErr(w, "POST /api/books link genre failed", err)
+	for _, links := range []struct {
+		kind  entityKind
+		names []string
+	}{{entityAuthors, authorsOpt.values}, {entityTags, tagsOpt.values}, {entityGenres, genresOpt.values}} {
+		if _, err := linkBookNames(r.Context(), tx, bookID, links.kind, links.names); err != nil {
+			s.writeErr(w, "POST /api/books link "+string(links.kind)+" failed", err)
 			return
 		}
 	}
@@ -1848,69 +1805,35 @@ func (s *Service) UpdateBookMetadata(
 			}
 		}
 
-		if hasAuthorMutation {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM book_authors WHERE book_id = ?`, bookID); err != nil {
+		for _, links := range []struct {
+			kind               entityKind
+			set                bool
+			names, previousIDs []string
+		}{
+			{entityAuthors, hasAuthorMutation, newAuthors, prevAuthorIDs},
+			{entityTags, tagsOpt.set, tagsOpt.values, prevTagIDs},
+			{entityGenres, genresOpt.set, genresOpt.values, prevGenreIDs},
+		} {
+			if !links.set {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+entityConfigs[links.kind].link+` WHERE book_id = ?`, bookID); err != nil {
 				return err
 			}
-			currentAuthorIDs := make(map[string]struct{}, len(newAuthors))
-			for i, name := range newAuthors {
-				aid, err := findOrCreateEntityByName(ctx, tx, entityAuthors, name)
-				if err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, ?)
-				`, bookID, aid, i+1); err != nil {
-					return err
-				}
-				currentAuthorIDs[aid] = struct{}{}
+			kept, err := linkBookNames(ctx, tx, bookID, links.kind, links.names)
+			if err != nil {
+				return err
 			}
-			shouldMoveStorage = true
-			for _, oldID := range dedupeStrings(prevAuthorIDs) {
-				if _, kept := currentAuthorIDs[oldID]; !kept {
-					if err := deleteEntityIfUnreferenced(ctx, tx, entityAuthors, oldID); err != nil {
+			for _, id := range dedupeStrings(links.previousIDs) {
+				if _, ok := kept[id]; !ok {
+					if err := deleteEntityIfUnreferenced(ctx, tx, links.kind, id); err != nil {
 						return err
 					}
 				}
 			}
 		}
-
-		replaceLinks := func(kind entityKind, names, previousIDs []string) error {
-			cfg := entityConfigs[kind]
-			if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.link+` WHERE book_id = ?`, bookID); err != nil {
-				return err
-			}
-			currentIDs := make(map[string]struct{}, len(names))
-			for _, name := range names {
-				id, err := findOrCreateEntityByName(ctx, tx, kind, name)
-				if err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `INSERT INTO `+cfg.link+` (book_id, `+cfg.column+`) VALUES (?, ?)`, bookID, id); err != nil {
-					return err
-				}
-				currentIDs[id] = struct{}{}
-			}
-			for _, id := range dedupeStrings(previousIDs) {
-				if _, kept := currentIDs[id]; kept {
-					continue
-				}
-				if err := deleteEntityIfUnreferenced(ctx, tx, kind, id); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-
-		if tagsOpt.set {
-			if err := replaceLinks(entityTags, tagsOpt.values, prevTagIDs); err != nil {
-				return err
-			}
-		}
-		if genresOpt.set {
-			if err := replaceLinks(entityGenres, genresOpt.values, prevGenreIDs); err != nil {
-				return err
-			}
+		if hasAuthorMutation {
+			shouldMoveStorage = true
 		}
 
 		if hasIdentMutation {
