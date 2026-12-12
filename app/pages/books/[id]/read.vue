@@ -92,6 +92,8 @@ type TocItem = {
   subitems?: TocItem[];
 };
 
+type ReaderFileRow = { id?: string; format?: string | null };
+
 type FlatTocItem = {
   label: string;
   href: string;
@@ -562,25 +564,13 @@ async function loadReadingPosition() {
   if (!tracking) return null;
 
   const res = await fetch(tracking.position, { method: 'GET' });
-
-  if (!res.ok) {
-    return { location: null, progress: null };
-  }
+  if (!res.ok) return null;
 
   const json = (await res.json().catch(() => null)) as {
     success?: boolean;
     data?: { location?: string | null; progress?: number | null };
-    message?: string;
   } | null;
-
-  if (!json?.success) {
-    return { location: null, progress: null };
-  }
-
-  return {
-    location: json?.data?.location ?? null,
-    progress: json?.data?.progress ?? null,
-  };
+  return json?.success ? json.data : null;
 }
 
 async function loadLatestProgressLog() {
@@ -622,24 +612,10 @@ async function loadBookMetadata() {
       data?: {
         book?: {
           title?: string;
-          authors?: Array<{ name?: string }> | string[];
-          publisher?: { name?: string } | null;
-          series?: { name?: string; index?: number | null } | null;
-          published?: string | null;
-          language?: string | null;
-          pages?: number | null;
           userProgressSyncEnabled?: boolean | null;
-          files?: Array<{
-            id?: string;
-            format?: string | null;
-            relativePath?: string;
-          }>;
+          files?: ReaderFileRow[];
         };
-        files?: Array<{
-          id?: string;
-          format?: string | null;
-          relativePath?: string;
-        }>;
+        files?: ReaderFileRow[];
       };
     } | null;
 
@@ -652,10 +628,7 @@ async function loadBookMetadata() {
       useHead({ title: `Reading · ${title}` });
     }
 
-    const files = (json?.data?.files ?? book?.files ?? []) as Array<{
-      id?: string;
-      format?: string | null;
-    }>;
+    const files = json?.data?.files ?? book?.files ?? [];
 
     const selected = selectReaderFile(
       files.filter(
