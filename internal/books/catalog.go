@@ -436,78 +436,22 @@ func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, 
 
 	_, joinSQL, ref := cfg.bookJoin()
 
-	args := make([]any, 0, 8)
+	var args []any
 	if sortKey == SortDateFinished {
 		joinSQL += FinishedJoinSQL
 		args = append(args, userID)
 	}
-	args = append(args, entityID, userID)
-	where := []string{
-		ref + " = ?",
-		library.VisibleBookFilter("b"),
-	}
-	if ordering.WhereSQL != "" {
-		where = append(where, ordering.WhereSQL)
-		args = append(args, ordering.WhereArgs...)
-	}
-	args = append(args, limit+1)
-
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT `+bookSelectColumns+`
-		FROM books b `+joinSQL+`
-		WHERE `+strings.Join(where, " AND ")+`
-		GROUP BY b.id
-		ORDER BY `+ordering.OrderSQL+`
-		LIMIT ?
-	`, args...)
+	where := []string{ref + " = ?", library.VisibleBookFilter("b")}
+	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, joinSQL, where, append(args, entityID, userID))
 	if err != nil {
 		s.writeErrWithFallback(w, "entity books query failed", "Failed to fetch "+visKind+" books", err)
 		return
 	}
-	var found []bookRow
-	for rows.Next() {
-		b, err := scanBookRow(rows)
-		if err != nil {
-			_ = rows.Close()
-			s.writeErrWithFallback(w, "entity books scan failed", "Failed to fetch "+visKind+" books", err)
-			return
-		}
-		found = append(found, b)
-	}
-	_ = rows.Close()
-
-	if len(found) == 0 {
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data": map[string]any{
-				visKind:      entity,
-				"books":      []any{},
-				"nextCursor": nil,
-			},
-		})
-		return
-	}
-
-	hasMore := len(found) > limit
-	page := found
-	if hasMore {
-		page = found[:limit]
-	}
-
-	withRel, err := attachBookListRelations(r.Context(), s.db, page)
-	if err != nil {
-		s.writeErrWithFallback(w, "entity books relations failed", "Failed to fetch "+visKind+" books", err)
-		return
-	}
-	enriched, err := enrichBookViewPage(r.Context(), s.db, withRel, userID)
+	enriched, err := enrichBookViewPage(r.Context(), s.db, page, userID)
 	if err != nil {
 		s.writeErrWithFallback(w, "entity books enrich failed", "Failed to fetch "+visKind+" books", err)
 		return
 	}
-
-	last := page[len(page)-1]
-	nextCursor := NextBookCursor(sortKey, hasMore, last.ID, last.CreatedAt, last.SortTitle, sqlutil.NullInt64Ptr(last.PublishedAt), sqlutil.NullInt64Ptr(last.Pages),
-		finishedAtForCursor(r.Context(), s.db, sortKey, userID, last.ID))
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
