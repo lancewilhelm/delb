@@ -441,8 +441,10 @@ function onShare() {
   });
 }
 
-function close() {
-  store.close();
+function optionClass(selected: boolean) {
+  return selected
+    ? 'border-(--contrast-main-color) text-(--contrast-main-color)'
+    : 'border-(--contrast-border-color)';
 }
 </script>
 
@@ -451,7 +453,7 @@ function close() {
     :open="open"
     width-full
     aria-labelledby="share-card-title"
-    @close="close"
+    @close="store.close()"
   >
     <div class="flex flex-col gap-4 max-h-[calc(100dvh-4rem)] overflow-y-auto">
       <div class="flex items-center justify-between gap-2">
@@ -470,7 +472,7 @@ function close() {
           type="button"
           class="p-1 rounded-md hover:bg-(--sub-alt-color)"
           aria-label="Close"
-          @click="close"
+          @click="store.close()"
         >
           <Icon name="lucide:x" class="w-5 h-5" />
         </button>
@@ -515,11 +517,7 @@ function close() {
                 :key="p.value"
                 type="button"
                 class="px-2 py-1.5 rounded-md border text-left"
-                :class="
-                  preset === p.value
-                    ? 'border-(--contrast-main-color) text-(--contrast-main-color)'
-                    : 'border-(--contrast-border-color)'
-                "
+                :class="optionClass(preset === p.value)"
                 :aria-pressed="preset === p.value"
                 @click="preset = p.value"
               >
@@ -536,11 +534,7 @@ function close() {
                 :key="f.value"
                 type="button"
                 class="flex-1 px-2 py-1.5 rounded-md border"
-                :class="
-                  format === f.value
-                    ? 'border-(--contrast-main-color) text-(--contrast-main-color)'
-                    : 'border-(--contrast-border-color)'
-                "
+                :class="optionClass(format === f.value)"
                 :aria-pressed="format === f.value"
                 :title="`${f.width} × ${f.height}`"
                 @click="format = f.value"
@@ -561,11 +555,7 @@ function close() {
                 :key="b.value"
                 type="button"
                 class="flex-1 px-2 py-1.5 rounded-md border"
-                :class="
-                  background === b.value
-                    ? 'border-(--contrast-main-color) text-(--contrast-main-color)'
-                    : 'border-(--contrast-border-color)'
-                "
+                :class="optionClass(background === b.value)"
                 :aria-pressed="background === b.value"
                 @click="background = b.value"
               >
