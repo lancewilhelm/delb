@@ -92,6 +92,8 @@ type TocItem = {
   subitems?: TocItem[];
 };
 
+type ReaderFileRow = { id?: string; format?: string | null };
+
 type FlatTocItem = {
   label: string;
   href: string;
@@ -499,12 +501,10 @@ function attachRenditionHandlers(
     },
   );
 
-  rendition.on('click', onRenditionClick);
+  rendition.on('click', showFullscreenTemporarily);
 
   // Re-apply theme after sections render (prevents "black text" after mode switch)
-  rendition.on('rendered', () => {
-    applyReaderSettings();
-  });
+  rendition.on('rendered', applyReaderSettings);
 }
 
 /**
@@ -548,11 +548,7 @@ async function recreateRendition({
   applyReaderSettings();
 
   // Display the requested location (or default)
-  if (displayCfi) {
-    await rendition.display(displayCfi);
-  } else {
-    await rendition.display();
-  }
+  await rendition.display(displayCfi || undefined);
 }
 
 /**
@@ -564,25 +560,13 @@ async function loadReadingPosition() {
   if (!tracking) return null;
 
   const res = await fetch(tracking.position, { method: 'GET' });
-
-  if (!res.ok) {
-    return { location: null, progress: null };
-  }
+  if (!res.ok) return null;
 
   const json = (await res.json().catch(() => null)) as {
     success?: boolean;
     data?: { location?: string | null; progress?: number | null };
-    message?: string;
   } | null;
-
-  if (!json?.success) {
-    return { location: null, progress: null };
-  }
-
-  return {
-    location: json?.data?.location ?? null,
-    progress: json?.data?.progress ?? null,
-  };
+  return json?.success ? json.data : null;
 }
 
 async function loadLatestProgressLog() {
@@ -624,24 +608,10 @@ async function loadBookMetadata() {
       data?: {
         book?: {
           title?: string;
-          authors?: Array<{ name?: string }> | string[];
-          publisher?: { name?: string } | null;
-          series?: { name?: string; index?: number | null } | null;
-          published?: string | null;
-          language?: string | null;
-          pages?: number | null;
           userProgressSyncEnabled?: boolean | null;
-          files?: Array<{
-            id?: string;
-            format?: string | null;
-            relativePath?: string;
-          }>;
+          files?: ReaderFileRow[];
         };
-        files?: Array<{
-          id?: string;
-          format?: string | null;
-          relativePath?: string;
-        }>;
+        files?: ReaderFileRow[];
       };
     } | null;
 
@@ -654,10 +624,7 @@ async function loadBookMetadata() {
       useHead({ title: `Reading · ${title}` });
     }
 
-    const files = (json?.data?.files ?? book?.files ?? []) as Array<{
-      id?: string;
-      format?: string | null;
-    }>;
+    const files = json?.data?.files ?? book?.files ?? [];
 
     const selected = selectReaderFile(
       files.filter(
@@ -840,7 +807,7 @@ onBeforeUnmount(() => {
   if (fullscreenHideTimeout) clearTimeout(fullscreenHideTimeout);
   (
     renditionRef.value as { off?: (event: string, handler: () => void) => void }
-  )?.off?.('click', onRenditionClick);
+  )?.off?.('click', showFullscreenTemporarily);
   renditionRef.value?.destroy();
   bookInstance?.destroy();
 });
@@ -860,10 +827,6 @@ function showFullscreenTemporarily() {
   }, 2000);
 }
 
-const onRenditionClick = () => {
-  showFullscreenTemporarily();
-};
-
 async function toggleFullscreen() {
   isSettingsOpen.value = false;
   isTocOpen.value = false;
@@ -872,9 +835,7 @@ async function toggleFullscreen() {
   await refreshRenditionLayout();
 }
 
-watch([readerFontSize, readerLineHeight, readerTheme], () => {
-  applyReaderSettings();
-});
+watch([readerFontSize, readerLineHeight, readerTheme], applyReaderSettings);
 
 watch(readerDisplayMode, async () => {
   // Preserve current location while switching modes (the container width changes

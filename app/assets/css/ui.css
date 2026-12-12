@@ -148,11 +148,6 @@
     --btn-bg: color-mix(in oklab, var(--ui-error-fill) 86%, black);
   }
 
-  .ui-btn--icon {
-    width: var(--ui-ctl-height);
-    padding: 0;
-  }
-
   .ui-btn--sm {
     min-height: var(--ui-ctl-height-sm);
     padding: 0 9px;

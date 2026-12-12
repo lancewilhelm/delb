@@ -205,17 +205,14 @@ let statusBeforeEdit: UserBookStatus | null | undefined;
 const selectedStatusValue = computed<string>({
   get() {
     // v-model on <select> works best with strings; use empty string for null
-    const s = book.value?.userStatus ?? null;
-    return s ?? '';
+    return book.value?.userStatus ?? '';
   },
   set(v) {
     // local optimistic update; commit happens via saveStatus()
     if (!book.value) return;
     chosenView.value ??= view.value;
     statusBeforeEdit = book.value.userStatus ?? null;
-    book.value.userStatus = (
-      v ? (v as UserBookStatus) : null
-    ) as UserBookStatus | null;
+    book.value.userStatus = (v || null) as UserBookStatus | null;
   },
 });
 
@@ -230,24 +227,24 @@ type ReadingStatusData = {
 type ReadingStatusPatch = Partial<Record<StatusDateKey, string | null>> &
   Pick<ReadingStatusData, 'status' | 'tbrRank'>;
 
-async function postReadingStatus({
-  id,
-  payload,
-  failureMessage,
-}: {
-  id: string;
-  payload: ReadingStatusPatch;
-  failureMessage: string;
-}): Promise<ReadingStatusData | undefined> {
-  const res = await fetch(`/api/books/${encodeURIComponent(id)}/status`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+async function sendBookJson<T>(
+  path: 'status' | 'progress-sync',
+  method: 'POST' | 'PUT',
+  payload: unknown,
+  failureMessage: string,
+): Promise<T | undefined> {
+  const res = await fetch(
+    `/api/books/${encodeURIComponent(bookId.value)}/${path}`,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
   const text = await res.text().catch(() => '');
   const json: {
     success?: boolean;
-    data?: ReadingStatusData;
+    data?: T;
     message?: string;
   } | null = text ? JSON.parse(text) : null;
 
@@ -272,7 +269,7 @@ function applyStatusResponse(data?: ReadingStatusData) {
   syncStatusDateInputs();
 }
 
-function readingMutationErrorMessage(error: unknown, fallback: string) {
+function errorText(error: unknown, fallback: string) {
   const e = error as FetchErrorLike;
   return e?.data?.message || e?.statusMessage || e?.message || fallback;
 }
@@ -291,11 +288,12 @@ async function saveStatus(next: UserBookStatus | null) {
   statusErrorMessage.value = null;
 
   try {
-    const data = await postReadingStatus({
-      id: bookId.value,
-      payload: { status: next },
-      failureMessage: 'Failed to save status',
-    });
+    const data = await sendBookJson<ReadingStatusData>(
+      'status',
+      'POST',
+      { status: next } satisfies ReadingStatusPatch,
+      'Failed to save status',
+    );
 
     applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
@@ -307,10 +305,7 @@ async function saveStatus(next: UserBookStatus | null) {
       });
     }
   } catch (err) {
-    statusErrorMessage.value = readingMutationErrorMessage(
-      err,
-      'Failed to save status',
-    );
+    statusErrorMessage.value = errorText(err, 'Failed to save status');
   } finally {
     statusSaving.value = false;
   }
@@ -327,20 +322,18 @@ async function saveStatusMeta(
   statusMetaErrorMessage.value = null;
 
   try {
-    const data = await postReadingStatus({
-      id: bookId.value,
+    const data = await sendBookJson<ReadingStatusData>(
+      'status',
+      'POST',
       payload,
       failureMessage,
-    });
+    );
 
     applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
     if (refreshHistory) refreshDashboardAndProgressHistory();
   } catch (err) {
-    statusMetaErrorMessage.value = readingMutationErrorMessage(
-      err,
-      failureMessage,
-    );
+    statusMetaErrorMessage.value = errorText(err, failureMessage);
     syncStatusDateInputs();
   } finally {
     statusMetaSaving.value = false;
@@ -374,37 +367,20 @@ async function saveProgressSync(next: boolean) {
   progressSyncErrorMessage.value = null;
 
   try {
-    const res = await fetch(
-      `/api/books/${encodeURIComponent(bookId.value)}/progress-sync`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: next }),
-      },
+    const data = await sendBookJson<{ progressSyncEnabled?: boolean }>(
+      'progress-sync',
+      'PUT',
+      { enabled: next },
+      'Failed to save progress sync',
     );
-
-    const text = await res.text().catch(() => '');
-    const json = (text ? JSON.parse(text) : null) as {
-      success?: boolean;
-      data?: { progressSyncEnabled?: boolean };
-      message?: string;
-    } | null;
-
-    if (!res.ok || json?.success === false) {
-      throw new Error(
-        json?.message || `Failed to save progress sync (${res.status})`,
-      );
-    }
-
     if (book.value) {
-      book.value.userProgressSyncEnabled =
-        json?.data?.progressSyncEnabled ?? false;
+      book.value.userProgressSyncEnabled = data?.progressSyncEnabled ?? false;
     }
     invalidateBookDetail(bookId.value);
     syncProgressSyncValue();
     refreshDashboardAndProgressHistory();
   } catch (err) {
-    progressSyncErrorMessage.value = readingMutationErrorMessage(
+    progressSyncErrorMessage.value = errorText(
       err,
       'Failed to save progress sync',
     );
@@ -515,10 +491,6 @@ function onRatingMouseMove(e: MouseEvent, starIndex: number) {
   const v = computeHalfStarValueFromPointer(e, starIndex);
   if (v == null) return;
   ratingHoverValue.value = v;
-}
-
-function onRatingMouseLeave() {
-  ratingHoverValue.value = null;
 }
 
 async function setRating(newRating: number | null) {
@@ -661,14 +633,6 @@ const downloading = ref(false);
 
 const downloadDropdownOpen = ref(false);
 
-function closeDownloadDropdown() {
-  downloadDropdownOpen.value = false;
-}
-
-function toggleDownloadDropdown() {
-  downloadDropdownOpen.value = !downloadDropdownOpen.value;
-}
-
 type BookFile = NonNullable<Book['files']>[number];
 
 const downloadChoices = computed(() =>
@@ -691,7 +655,7 @@ async function downloadBookFile(file?: BookFile | null) {
   if (!book.value || !downloadUrl.value || downloading.value) return;
 
   downloading.value = true;
-  closeDownloadDropdown();
+  downloadDropdownOpen.value = false;
 
   try {
     const { blob, filename } = await fetchBookDownload({
@@ -703,12 +667,7 @@ async function downloadBookFile(file?: BookFile | null) {
       filename || guessDownloadFilename(book.value, file ?? null),
     );
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to download book';
+    errorMessage.value = errorText(err, 'Failed to download book');
   } finally {
     downloading.value = false;
   }
@@ -723,7 +682,7 @@ function onDownloadClick() {
     return;
   }
 
-  toggleDownloadDropdown();
+  downloadDropdownOpen.value = !downloadDropdownOpen.value;
 }
 
 const userSettingsStore = useUserSettingsStore();
@@ -930,12 +889,7 @@ async function loadBook() {
     }
   } catch (err) {
     if (generation !== bookLoadGeneration) return;
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to load book';
+    errorMessage.value = errorText(err, 'Failed to load book');
     book.value = null;
     ratingValue.value = null;
     ratingHoverValue.value = null;
@@ -1394,7 +1348,6 @@ const { copy } = useClipboard();
             <div v-if="editing" id="edit-tools" class="fields"></div>
             <div v-if="canEditBook && !editing">
               <button
-                v-if="canEditBook"
                 v-tooltip="'Delete book'"
                 class="bd-btn quiet small edition-delete"
                 type="button"
@@ -1627,7 +1580,7 @@ const { copy } = useClipboard();
                     class="flex gap-0.125 select-none"
                     role="group"
                     aria-label="Your rating"
-                    @mouseleave="onRatingMouseLeave"
+                    @mouseleave="ratingHoverValue = null"
                   >
                     <button
                       v-for="starIndex in 5"
@@ -2195,22 +2148,6 @@ progress::-moz-progress-bar {
 }
 #edit-title :deep(input) {
   padding: 2px 0px 2px 2px;
-}
-#edit-description :deep(.description-toolbar-btn) {
-  min-width: 34px;
-  height: 34px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--bd-sub);
-  font-size: 0.84rem;
-  font-weight: 650;
-}
-#edit-description :deep(.description-toolbar-btn:hover),
-#edit-description :deep(.description-toolbar-btn-active) {
-  background: var(--bd-well);
-  color: var(--contrast-text-color);
 }
 #edit-jacket {
   width: calc(var(--cover-width) + 32px);
