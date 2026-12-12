@@ -85,10 +85,7 @@ func (c *Container) ConvertToEPUB(opts ConvertOptions) (*ConvertResult, error) {
 		return nil, newError(ErrUnsupportedFormat, "legacy PalmDOC files are not supported for conversion", nil)
 	}
 
-	meta, err := c.resolveConvertMetadata(opts.Metadata)
-	if err != nil {
-		return nil, err
-	}
+	meta := c.resolveConvertMetadata(opts.Metadata)
 
 	modified := opts.Modified.UTC()
 	if modified.IsZero() {
@@ -101,6 +98,7 @@ func (c *Container) ConvertToEPUB(opts ConvertOptions) (*ConvertResult, error) {
 	}
 
 	var converted *convertedBook
+	var err error
 	if c.IsKF8 {
 		converted, err = c.convertKF8()
 	} else {
@@ -131,14 +129,7 @@ func (c *Container) ConvertToEPUB(opts ConvertOptions) (*ConvertResult, error) {
 	}, nil
 }
 
-type resolvedMetadata struct {
-	Title    string
-	Authors  []string
-	Language string
-	Cover    []byte
-}
-
-func (c *Container) resolveConvertMetadata(override ConvertMetadata) (resolvedMetadata, error) {
+func (c *Container) resolveConvertMetadata(override ConvertMetadata) ConvertMetadata {
 	src := c.Metadata()
 
 	title := strings.TrimSpace(override.Title)
@@ -156,11 +147,8 @@ func (c *Container) resolveConvertMetadata(override ConvertMetadata) (resolvedMe
 		}
 	}
 	if len(authors) == 0 {
-		for _, a := range src.Authors {
-			if trimmed := strings.TrimSpace(a); trimmed != "" {
-				authors = append(authors, trimmed)
-			}
-		}
+		// Container metadata already trims authors and drops empty names.
+		authors = src.Authors
 	}
 
 	lang := strings.TrimSpace(override.Language)
@@ -178,12 +166,12 @@ func (c *Container) resolveConvertMetadata(override ConvertMetadata) (resolvedMe
 		cover = srcCover.Data
 	}
 
-	return resolvedMetadata{
+	return ConvertMetadata{
 		Title:    title,
 		Authors:  authors,
 		Language: lang,
 		Cover:    cover,
-	}, nil
+	}
 }
 
 type tocItem struct {
@@ -1118,7 +1106,7 @@ func generateFallbackTOC(docs []*html.Node) []*tocItem {
 	return items
 }
 
-func buildEPUBPackage(c *Container, book *convertedBook, meta resolvedMetadata, layout string, modified time.Time) ([]byte, int, error) {
+func buildEPUBPackage(c *Container, book *convertedBook, meta ConvertMetadata, layout string, modified time.Time) ([]byte, int, error) {
 	files := make(map[string][]byte, len(book.docs)+len(book.assets.assets)+5)
 	files["mimetype"] = []byte("application/epub+zip")
 	files["META-INF/container.xml"] = []byte(`<?xml version="1.0" encoding="utf-8"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
