@@ -272,3 +272,67 @@ test('command palette sets the wall drift speed', () => {
   slider.model = 6;
   assert.equal(settings.dashboard.wallDriftSpeed, 6);
 });
+
+function key(name: string) {
+  let prevented = false;
+  return {
+    event: {
+      key: name,
+      preventDefault: () => {
+        prevented = true;
+      },
+      stopPropagation: () => {},
+    } as unknown as KeyboardEvent,
+    prevented: () => prevented,
+  };
+}
+
+test('arrow keys wrap through options and Enter opens the highlighted one', async () => {
+  const { palette } = createPalette();
+  const count = palette.filteredOptions.value.length;
+  assert.equal(palette.highlightedIndex.value, 0);
+  const up = key('ArrowUp');
+  palette.handleInputKeydown(up.event);
+  assert.ok(up.prevented());
+  assert.equal(palette.highlightedIndex.value, count - 1);
+  palette.handleInputKeydown(key('ArrowDown').event);
+  assert.equal(palette.highlightedIndex.value, 0);
+  palette.handleInputKeydown(key('ArrowDown').event);
+  palette.handleInputKeydown(key('ArrowDown').event);
+  const highlighted = palette.filteredOptions.value[2]?.option.label;
+  const enter = key('Enter');
+  palette.handleInputKeydown(enter.event);
+  assert.ok(enter.prevented());
+  assert.equal(palette.selectedOption.value?.label, highlighted);
+  palette.handleInputKeydown(key('Escape').event);
+  assert.equal(palette.selectedOption.value, undefined);
+  await nextTick();
+});
+
+test('arrow keys preview themes, Delete removes a favorite, Enter selects', async () => {
+  const { palette, settings } = createPalette();
+  settings.favoriteThemes = ['night', 'paper'] as never;
+  palette.selectOption(
+    palette.filteredOptions.value.find(
+      (item) => item.option.label === 'favorite themes',
+    )?.option,
+  );
+  await nextTick();
+  assert.equal(
+    palette.filteredThemes.value.map((theme) => theme.name).join(),
+    'night,paper',
+  );
+  palette.highlightedIndex.value = 0;
+  palette.handleInputKeydown(key('ArrowDown').event);
+  assert.equal(palette.highlightedIndex.value, 1);
+  assert.equal(palette.hoveredTheme.value, 'paper');
+  palette.handleInputKeydown(key('ArrowUp').event);
+  assert.equal(palette.highlightedIndex.value, 0);
+  assert.equal(palette.hoveredTheme.value, 'night');
+  palette.handleInputKeydown(key('Delete').event);
+  assert.equal(settings.favoriteThemes.join(), 'paper');
+  await nextTick();
+  palette.highlightedIndex.value = 0;
+  palette.handleInputKeydown(key('Enter').event);
+  assert.equal(settings.themePreference.fixed, 'paper');
+});
