@@ -57,6 +57,6 @@ func RecordKOSyncProgress(ctx context.Context, tx *sql.Tx, userID, bookID string
 	}
 
 	status := "reading"
-	_, err = applyBookStatusChanges(ctx, tx, userID, []string{bookID}, statusChange{statusSet: true, status: &status}, now)
+	_, err = applyBookStatusChanges(ctx, tx, userID, []string{bookID}, StatusChange{StatusSet: true, Status: &status}, now)
 	return err
 }

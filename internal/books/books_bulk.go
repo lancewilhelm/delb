@@ -199,10 +199,10 @@ func (s *Service) handleBulkStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := transitionBookStatuses(r.Context(), s.db, userID, bookIDs, statusChange{
-		statusSet: true,
-		status:    status,
-	}, time.Now())
+	res, err := TransitionBookStatuses(r.Context(), s.db, userID, bookIDs, StatusChange{
+		StatusSet: true,
+		Status:    status,
+	}, time.Now(), nil)
 	if err != nil {
 		s.writeErrWithFallback(w, "POST /api/books/bulk/status failed", "Failed to apply bulk status", err)
 		return
@@ -212,10 +212,10 @@ func (s *Service) handleBulkStatus(w http.ResponseWriter, r *http.Request) {
 		"success": true,
 		"data": map[string]any{
 			"requested":         len(bookIDs),
-			"visible":           res.visible,
-			"updated":           res.updated,
-			"cleared":           res.cleared,
-			"ignoredNotVisible": len(bookIDs) - res.visible,
+			"visible":           res.Visible,
+			"updated":           res.Updated,
+			"cleared":           res.Cleared,
+			"ignoredNotVisible": len(bookIDs) - res.Visible,
 			"status":            status,
 		},
 	})

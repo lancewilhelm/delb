@@ -512,16 +512,16 @@ func (s *Service) loadKindleBook(r *http.Request, userID string) (string, any, e
 // as POST /api/books/{id}/status, which also keeps the reading dates and the
 // To be read queue in order.
 func (s *Service) kindleSaveStatus(r *http.Request, userID string) (kindleNotice, error) {
-	var change statusChange
-	change.statusSet = true
+	var change StatusChange
+	change.StatusSet = true
 	if value := r.PostForm.Get("status"); value != "" {
 		if !isValidBookStatus(value) {
 			return "", httpapi.NewError(http.StatusBadRequest, "Choose a reading status")
 		}
-		change.status = &value
+		change.Status = &value
 	}
-	result, err := transitionBookStatuses(r.Context(), s.db, userID, []string{r.PathValue("id")}, change, time.Now())
-	if err == nil && len(result.rows) == 0 {
+	result, err := TransitionBookStatuses(r.Context(), s.db, userID, []string{r.PathValue("id")}, change, time.Now(), nil)
+	if err == nil && len(result.Rows) == 0 {
 		err = httpapi.NewError(http.StatusNotFound, "Book not found")
 	}
 	return kindleStatusSaved, err

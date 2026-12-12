@@ -445,7 +445,7 @@ type setStatusResult struct {
 }
 
 func (s *Service) setStatus(ctx context.Context, actor *Actor, bookID string, change books.StatusChange) (*setStatusResult, error) {
-	rows, err := books.TransitionBookStatuses(
+	res, err := books.TransitionBookStatuses(
 		ctx, s.db, actor.UserID, []string{bookID}, change, time.Now(),
 		func(tx *sql.Tx) error {
 			return authorizeWrite(ctx, tx, actor, "personal")
@@ -454,10 +454,10 @@ func (s *Service) setStatus(ctx context.Context, actor *Actor, bookID string, ch
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
+	if len(res.Rows) == 0 {
 		return nil, httpapi.NewError(http.StatusNotFound, "Book not found.")
 	}
-	row := rows[0]
+	row := res.Rows[0]
 	return &setStatusResult{
 		BookID:     row.BookID,
 		Status:     row.Status,
