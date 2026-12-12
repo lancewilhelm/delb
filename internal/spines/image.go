@@ -29,13 +29,7 @@ type SpineEdits struct {
 }
 
 func DefaultSpineEdits() SpineEdits {
-	return SpineEdits{
-		Left:    0,
-		Right:   0,
-		Top:     0,
-		Bottom:  0,
-		Stretch: false,
-	}
+	return SpineEdits{}
 }
 
 func validPercent(v any) (float64, bool) {
@@ -52,27 +46,12 @@ func ParseSpineEdits(raw any) (*SpineEdits, bool) {
 	if !ok || m == nil {
 		return nil, false
 	}
-	left, ok := validPercent(m["left"])
-	if !ok {
-		return nil, false
-	}
-	right, ok := validPercent(m["right"])
-	if !ok {
-		return nil, false
-	}
-	top, ok := validPercent(m["top"])
-	if !ok {
-		return nil, false
-	}
-	bottom, ok := validPercent(m["bottom"])
-	if !ok {
-		return nil, false
-	}
-	stretch, ok := m["stretch"].(bool)
-	if !ok {
-		return nil, false
-	}
-	if left+right > 95 || top+bottom > 95 {
+	left, okLeft := validPercent(m["left"])
+	right, okRight := validPercent(m["right"])
+	top, okTop := validPercent(m["top"])
+	bottom, okBottom := validPercent(m["bottom"])
+	stretch, okStretch := m["stretch"].(bool)
+	if !okLeft || !okRight || !okTop || !okBottom || !okStretch || left+right > 95 || top+bottom > 95 {
 		return nil, false
 	}
 	return &SpineEdits{
