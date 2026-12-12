@@ -99,7 +99,7 @@ export function buildSpaBootScript(): string {
         var err = normHex(src.errorColor, defaultCustom.errorColor);
         var styleEl = document.createElement('style');
         styleEl.id = 'currentTheme';
-        styleEl.textContent = ':root{--bg-color:' + bg + ';--text-color:' + text + ';--main-color:' + main + ';--sub-color:' + sub + ';--sub-alt-color:' + subAlt + ';--error-color:' + err + ';--caret-color:' + main + ';--error-extra-color:' + err + ';--colorful-error-color:' + err + ';--colorful-error-extra-color:' + err + ';}';
+        styleEl.textContent = ':root{--bg-color:' + bg + ';--text-color:' + text + ';--main-color:' + main + ';--sub-color:' + sub + ';--sub-alt-color:' + subAlt + ';--error-color:' + err + ';}';
         head.appendChild(styleEl);
       } else {
         var linkEl = document.createElement('link');

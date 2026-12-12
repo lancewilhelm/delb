@@ -58,12 +58,6 @@ export function customThemeCss(value: unknown): string {
   const declarations = themeColorRoles.map(
     ({ key, variable }) => `${variable}:${palette[key]};`,
   );
-  declarations.push(
-    `--caret-color:${palette.mainColor};`,
-    `--error-extra-color:${palette.errorColor};`,
-    `--colorful-error-color:${palette.errorColor};`,
-    `--colorful-error-extra-color:${palette.errorColor};`,
-  );
   return `:root{${declarations.join('')}}`;
 }
 

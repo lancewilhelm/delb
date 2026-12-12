@@ -28,7 +28,7 @@ test('palette normalization accepts opaque hex and repairs missing or unsafe col
   assert.deepEqual(normalizeCustomTheme(null), defaultCustomTheme);
 });
 
-test('CSS includes six roles and derived legacy colors using validated values', () => {
+test('CSS includes the six roles using validated values', () => {
   const css = customThemeCss({
     ...defaultCustomTheme,
     mainColor: '#123456',
@@ -36,9 +36,9 @@ test('CSS includes six roles and derived legacy colors using validated values', 
     bgColor: '</style>',
   });
   assert.ok(css.includes('--bg-color:#dddddd;'));
-  assert.ok(css.includes('--caret-color:#123456;'));
-  assert.ok(css.includes('--colorful-error-extra-color:#abcdef;'));
-  assert.equal((css.match(/--[a-z-]+:/g) ?? []).length, 10);
+  assert.ok(css.includes('--main-color:#123456;'));
+  assert.ok(css.includes('--error-color:#abcdef;'));
+  assert.equal((css.match(/--[a-z-]+:/g) ?? []).length, 6);
   assert.ok(!css.includes('</style>'));
 });
 
