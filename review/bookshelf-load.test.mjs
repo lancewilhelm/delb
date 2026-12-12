@@ -19,14 +19,14 @@ async function matcher() {
   );
   assert.ok(declaration);
   const calls = [];
-  let request = async () => [{ id: 'b' }];
+  let request = async () => ['b'];
   const state = {
     props: { endpoint: '/api/books', personalShelfId: undefined },
     catalog: ref([{ id: 'a' }, { id: 'b' }]),
     matches: ref(new Set()),
     notice: ref(''),
     errorText: (error) => error.message,
-    fetchAll: (...args) => {
+    fetchBookIds: (...args) => {
       calls.push(args);
       return request();
     },
@@ -80,7 +80,7 @@ test('a late filtered response cannot override cleared filters', async () => {
   const old = load();
   state.props.endpoint = '/api/books';
   await load();
-  pending.resolve([{ id: 'b' }]);
+  pending.resolve(['b']);
   await old;
   assert.deepEqual([...state.matches.value], ['a', 'b']);
 });

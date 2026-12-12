@@ -10,6 +10,7 @@ import {
 } from '../../../review/vue-test-harness';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
 import * as bulkConversionSummary from '../../utils/bulkConversionSummary';
+import * as fetchBookIds from '../../utils/fetchBookIds';
 import * as responseError from '../../utils/responseError';
 import * as addedBooks from '../../stores/addedBooks';
 import * as bookSelection from '../../stores/bookSelection';
@@ -78,6 +79,7 @@ function mountLibrary(opts: {
     },
     '~/utils/bulkConversionSummary': bulkConversionSummary,
     '~/utils/bookReadingStatus': bookReadingStatus,
+    '~/utils/fetchBookIds': fetchBookIds,
     '~/utils/responseError': responseError,
     '~/utils/apiFetch': { $fetch: async () => ({}) },
     '~/utils/dashboardCache': { clearDashboardCache: () => {} },
