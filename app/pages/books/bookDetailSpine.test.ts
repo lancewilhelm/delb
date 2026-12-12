@@ -31,6 +31,7 @@ function mountBookDetail(opts: {
   showDetailSpine: boolean;
   spineRevision: string | null;
   canEdit?: boolean;
+  book?: Record<string, unknown>;
 }) {
   const source = readFileSync(
     new URL('./[id]/index.vue', import.meta.url),
@@ -77,6 +78,7 @@ function mountBookDetail(opts: {
     createdAt: '2026-01-01T00:00:00.000Z',
     authors: [{ id: 'author-1', name: 'Frank Herbert' }],
     files: [],
+    ...opts.book,
   };
 
   const modules: Record<string, unknown> = {
@@ -165,8 +167,16 @@ function mountBookDetail(opts: {
       value: '',
       checked: false,
       style: { display: '' },
-      addEventListener() {},
+      listeners: {} as Record<string, (event: unknown) => void>,
+      addEventListener(
+        this: { listeners: Record<string, (event: unknown) => void> },
+        type: string,
+        listener: (event: unknown) => void,
+      ) {
+        this.listeners[type] = listener;
+      },
       removeEventListener() {},
+      getRootNode: () => null,
     }),
   });
   const app = renderer.createApp({
@@ -329,4 +339,306 @@ test('book detail mounts file metadata sync only while editing', async (t) => {
   view.route.query.edit = '';
   await vue.nextTick();
   assert.equal(metadataSync().length, 0);
+});
+
+type StatusPost = { url: string; body: Record<string, unknown> };
+
+function mockStatusApi(
+  t: test.TestContext,
+  respond: (body: Record<string, unknown>) => Response,
+) {
+  const posts: StatusPost[] = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === 'POST' && url.endsWith('/status')) {
+        const body = JSON.parse(init.body ?? '{}');
+        posts.push({ url, body });
+        return respond(body);
+      }
+      return Response.json({ data: {} });
+    },
+  );
+  return posts;
+}
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vue.nextTick();
+  }
+}
+
+function textOf(node: VueTestNode): string {
+  return (node.text + node.children.map(textOf).join('')).trim();
+}
+
+type BookDetailView = ReturnType<typeof mountBookDetail>;
+
+function dateRows(view: BookDetailView) {
+  return view
+    .findAll((n) => n.type === 'ui-date-input')
+    .map((input) => ({
+      label: textOf(input.parent!.children[0]!),
+      ariaLabel: input.props['aria-label'],
+      value: input.props.modelValue,
+      clearable: input.props.clearable,
+      input,
+    }));
+}
+
+function rowFor(view: BookDetailView, label: string) {
+  const row = dateRows(view).find((r) => r.label === label);
+  assert.ok(row, `expected a ${label} date row`);
+  return row;
+}
+
+async function editDate(view: BookDetailView, label: string, value: string) {
+  const { input } = rowFor(view, label);
+  (input.props['onUpdate:modelValue'] as (v: string) => void)(value);
+  await vue.nextTick();
+  (input.props.onCommit as (v: string) => void)(value);
+  await settle();
+}
+
+function progressRefreshKey(view: BookDetailView) {
+  const [history] = view.findAll((n) => n.type === 'book-progress-history');
+  return history?.props['refresh-key'] ?? history?.props.refreshKey;
+}
+
+function hasText(view: BookDetailView, text: string) {
+  return view.findAll((n) => n.type !== '#text' && textOf(n) === text).length;
+}
+
+const STARTED = '2026-03-04T12:00:00';
+const FINISHED = '2026-04-05T12:00:00';
+const DNF = '2026-05-06T12:00:00';
+
+test('book detail shows the reading date rows that match the status', async (t) => {
+  mockStatusApi(t, () => Response.json({ data: {} }));
+  const cases: Array<{
+    book: Record<string, unknown>;
+    rows: Array<[string, string, string]>;
+  }> = [
+    {
+      book: { userStatus: 'reading', userStatusStartedAt: STARTED },
+      rows: [['Started', 'Started date', '2026-03-04']],
+    },
+    {
+      book: {
+        userStatus: 'finished',
+        userStatusStartedAt: STARTED,
+        userStatusFinishedAt: FINISHED,
+      },
+      rows: [
+        ['Started', 'Started date', '2026-03-04'],
+        ['Finished', 'Finished date', '2026-04-05'],
+      ],
+    },
+    {
+      book: { userStatus: 'dnf', userStatusDnfAt: DNF },
+      rows: [
+        ['Started', 'Started date', ''],
+        ['DNF', 'DNF date', '2026-05-06'],
+      ],
+    },
+    { book: { userStatus: 'to_be_read' }, rows: [] },
+    { book: { userStatus: null }, rows: [] },
+    {
+      book: { userStatus: 'to_be_read', userStatusFinishedAt: FINISHED },
+      rows: [['Finished', 'Finished date', '2026-04-05']],
+    },
+    {
+      book: {
+        userStatus: null,
+        userStatusStartedAt: STARTED,
+        userStatusDnfAt: DNF,
+      },
+      rows: [
+        ['Started', 'Started date', '2026-03-04'],
+        ['DNF', 'DNF date', '2026-05-06'],
+      ],
+    },
+  ];
+
+  for (const { book, rows } of cases) {
+    const view = mountBookDetail({
+      showDetailSpine: false,
+      spineRevision: null,
+      book,
+    });
+    try {
+      await settle();
+      const rendered = dateRows(view);
+      assert.deepEqual(
+        rendered.map((r) => [r.label, r.ariaLabel, r.value]),
+        rows,
+        JSON.stringify(book),
+      );
+      assert.ok(rendered.every((r) => r.clearable === ''));
+      assert.equal(hasText(view, 'Dates'), rows.length ? 1 : 0);
+    } finally {
+      view.app.unmount();
+    }
+  }
+});
+
+const dateCases = [
+  [
+    'Started',
+    'startedAt',
+    { userStatus: 'reading', userStatusStartedAt: STARTED },
+  ],
+  [
+    'Finished',
+    'finishedAt',
+    { userStatus: 'finished', userStatusFinishedAt: FINISHED },
+  ],
+  ['DNF', 'dnfAt', { userStatus: 'dnf', userStatusDnfAt: DNF }],
+] as const;
+
+for (const [label, key, book] of dateCases) {
+  test(`book detail saves, clears, and restores the ${label} date`, async (t) => {
+    let reply: (body: Record<string, unknown>) => Response = (body) =>
+      Response.json({ data: body });
+    const posts = mockStatusApi(t, (body) => reply(body));
+    const view = mountBookDetail({
+      showDetailSpine: false,
+      spineRevision: null,
+      book,
+    });
+    t.after(() => view.app.unmount());
+    await settle();
+    assert.notEqual(rowFor(view, label).value, '');
+    const refreshBefore = Number(progressRefreshKey(view));
+
+    reply = () =>
+      Response.json({ success: true, data: { [key]: '2026-07-09T12:00:00' } });
+    await editDate(view, label, '2026-07-08');
+    assert.deepEqual(posts.at(-1), {
+      url: '/api/books/book-1/status',
+      body: { [key]: '2026-07-08' },
+    });
+    assert.equal(rowFor(view, label).value, '2026-07-09');
+    assert.equal(progressRefreshKey(view), refreshBefore + 1);
+
+    reply = () => Response.json({ success: true, data: { [key]: null } });
+    await editDate(view, label, '');
+    assert.deepEqual(posts.at(-1)?.body, { [key]: null });
+    assert.equal(rowFor(view, label).value, '');
+
+    reply = () =>
+      Response.json(
+        { success: false, message: 'Date is not allowed' },
+        { status: 400 },
+      );
+    await editDate(view, label, '2026-08-01');
+    assert.deepEqual(posts.at(-1)?.body, { [key]: '2026-08-01' });
+    assert.equal(rowFor(view, label).value, '');
+    assert.ok(hasText(view, 'Date is not allowed') > 0);
+    assert.equal(progressRefreshKey(view), refreshBefore + 2);
+  });
+}
+
+test('book detail hides a date row once clearing leaves no status for it', async (t) => {
+  const posts = mockStatusApi(t, () =>
+    Response.json({ data: { finishedAt: null } }),
+  );
+  const view = mountBookDetail({
+    showDetailSpine: false,
+    spineRevision: null,
+    book: { userStatus: null, userStatusFinishedAt: FINISHED },
+  });
+  t.after(() => view.app.unmount());
+  await settle();
+  assert.deepEqual(
+    dateRows(view).map((r) => r.label),
+    ['Finished'],
+  );
+
+  await editDate(view, 'Finished', '');
+  assert.deepEqual(posts.at(-1)?.body, { finishedAt: null });
+  assert.deepEqual(dateRows(view), []);
+  assert.equal(hasText(view, 'Dates'), 0);
+});
+
+test('book detail saves the To be read position without refreshing progress history', async (t) => {
+  let reply: (body: Record<string, unknown>) => Response = (body) =>
+    Response.json({ data: body });
+  const posts = mockStatusApi(t, (body) => reply(body));
+  // v-model on the rank input checks focus with `instanceof Document`.
+  const domGlobals = globalThis as { Document?: unknown; ShadowRoot?: unknown };
+  const { Document, ShadowRoot } = domGlobals;
+  domGlobals.Document ??= class {};
+  domGlobals.ShadowRoot ??= class {};
+  t.after(() => Object.assign(domGlobals, { Document, ShadowRoot }));
+  const view = mountBookDetail({
+    showDetailSpine: false,
+    spineRevision: null,
+    book: { userStatus: 'to_be_read', userStatusTbrRank: 3 },
+  });
+  t.after(() => view.app.unmount());
+  await settle();
+  const rankInput = () => {
+    const [input] = view.findAll((n) => n.props.id === 'tbr-order');
+    assert.ok(input);
+    return input;
+  };
+  const button = (label: string) => {
+    const [node] = view.findAll((n) => n.props['aria-label'] === label);
+    assert.ok(node);
+    return node;
+  };
+  const typeRank = async (value: string) => {
+    const input = rankInput() as VueTestNode & {
+      listeners: Record<string, (e: unknown) => void>;
+    };
+    input.value = value;
+    input.listeners.input?.({ target: input });
+    (input.props.onChange as () => void)();
+    await settle();
+  };
+  const refreshBefore = progressRefreshKey(view);
+  assert.equal(String(rankInput().value), '3');
+
+  (button('Move down the queue').props.onClick as () => void)();
+  await settle();
+  assert.deepEqual(posts.at(-1), {
+    url: '/api/books/book-1/status',
+    body: { tbrRank: 4 },
+  });
+  assert.equal(String(rankInput().value), '4');
+
+  (button('Move up the queue').props.onClick as () => void)();
+  await settle();
+  assert.deepEqual(posts.at(-1)?.body, { tbrRank: 3 });
+  assert.equal(String(rankInput().value), '3');
+
+  await typeRank('7');
+  assert.deepEqual(posts.at(-1)?.body, { tbrRank: 7 });
+  assert.equal(String(rankInput().value), '7');
+
+  await typeRank('');
+  assert.deepEqual(posts.at(-1)?.body, { tbrRank: null });
+  assert.equal(String(rankInput().value), '');
+
+  reply = () => Response.json({ data: { tbrRank: 2 } });
+  await typeRank('5');
+  assert.deepEqual(posts.at(-1)?.body, { tbrRank: 5 });
+  assert.equal(String(rankInput().value), '2');
+
+  const postsBefore = posts.length;
+  await typeRank('2.5');
+  assert.equal(posts.length, postsBefore);
+  assert.equal(String(rankInput().value), '2');
+  assert.ok(hasText(view, 'TBR rank must be a whole number.') > 0);
+
+  reply = () =>
+    Response.json({ message: 'Rank is out of range' }, { status: 500 });
+  await typeRank('99');
+  assert.deepEqual(posts.at(-1)?.body, { tbrRank: 99 });
+  assert.equal(String(rankInput().value), '2');
+  assert.ok(hasText(view, 'Rank is out of range') > 0);
+  assert.equal(progressRefreshKey(view), refreshBefore);
 });
