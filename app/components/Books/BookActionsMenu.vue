@@ -31,7 +31,10 @@ import {
 } from '~/utils/bookReadingStatus';
 import { clampFixedPosition } from '~/utils/floatingPosition';
 import { navigateTo } from '~/utils/navigation';
-import type { UserBookStatusValue } from '~~/shared/reading-status';
+import {
+  USER_BOOK_STATUSES,
+  type UserBookStatusValue,
+} from '~~/shared/reading-status';
 
 type StatusResponse =
   | { success: true; data: { status: UserBookStatusValue | null } }
@@ -107,15 +110,7 @@ const hasKindleEmail = computed(() =>
 function normalizeStatus(
   value: string | null | undefined,
 ): UserBookStatusValue | null {
-  if (
-    value === 'to_be_read' ||
-    value === 'reading' ||
-    value === 'finished' ||
-    value === 'dnf'
-  ) {
-    return value;
-  }
-  return null;
+  return USER_BOOK_STATUSES.find((status) => status === value) ?? null;
 }
 
 function guessDownloadFilename(title: string, file?: CachedBookFile | null) {
@@ -405,21 +400,7 @@ defineExpose({ openAt });
         <span class="truncate">Add to shelf…</span>
       </button>
 
-      <template v-if="filesLoaded && downloadChoices.length === 1">
-        <button
-          type="button"
-          role="menuitem"
-          class="ui-menu-item"
-          @click="onDownload(downloadChoices[0]!.file)"
-        >
-          <span class="ui-menu-slot" aria-hidden="true">
-            <Icon name="lucide:download" class="text-sm" />
-          </span>
-          <span class="truncate">Download</span>
-        </button>
-      </template>
-
-      <template v-else-if="filesLoaded && downloadChoices.length > 1">
+      <template v-if="filesLoaded">
         <button
           v-for="choice in downloadChoices"
           :key="choice.file.id"
@@ -431,7 +412,11 @@ defineExpose({ openAt });
           <span class="ui-menu-slot" aria-hidden="true">
             <Icon name="lucide:download" class="text-sm" />
           </span>
-          <span class="truncate">Download {{ choice.label }}</span>
+          <span class="truncate">{{
+            downloadChoices.length === 1
+              ? 'Download'
+              : `Download ${choice.label}`
+          }}</span>
         </button>
       </template>
 
