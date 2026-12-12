@@ -3,6 +3,7 @@ package spines
 import (
 	"errors"
 	"math"
+	"slices"
 
 	"github.com/lancewilhelm/delb/internal/books"
 )
@@ -94,30 +95,31 @@ func RenderMiniSpine(raw []byte, edits SpineEdits) (webpBytes []byte, contentTyp
 	return renderSpineWithTarget(raw, edits, MiniSpineStretchWidth, MiniSpineStretchHeight)
 }
 
-func renderSpineWithTarget(raw []byte, edits SpineEdits, stretchW, stretchH int) (webpBytes []byte, contentType string, err error) {
+// checkStaticImage returns the sniffed format of raw when raw is a static
+// image in one of formats and within the spine byte and pixel limits.
+func checkStaticImage(raw []byte, formats ...string) (string, error) {
 	if len(raw) == 0 || len(raw) > SpineMaxBytes {
-		return nil, "", errors.New("Invalid image size")
+		return "", errors.New("Invalid image size")
 	}
 	meta, err := books.SniffImageMeta(raw)
-	if err != nil {
-		return nil, "", errors.New("Unsupported image")
-	}
-	switch meta.Format {
-	case "jpeg":
-		contentType = "image/jpeg"
-	case "png":
-		contentType = "image/png"
-	case "webp":
-		contentType = "image/webp"
-	default:
-		return nil, "", errors.New("Unsupported image")
+	if err != nil || !slices.Contains(formats, meta.Format) {
+		return "", errors.New("Unsupported image")
 	}
 	if meta.Width <= 0 || meta.Height <= 0 || int64(meta.Width)*int64(meta.Height) > SpineMaxPixels {
-		return nil, "", errors.New("Image exceeds pixel limit")
+		return "", errors.New("Image exceeds pixel limit")
 	}
 	if books.IsAnimatedImage(raw, meta.Format) {
-		return nil, "", errors.New("Unsupported animated image")
+		return "", errors.New("Unsupported animated image")
 	}
+	return meta.Format, nil
+}
+
+func renderSpineWithTarget(raw []byte, edits SpineEdits, stretchW, stretchH int) (webpBytes []byte, contentType string, err error) {
+	format, err := checkStaticImage(raw, "jpeg", "png", "webp")
+	if err != nil {
+		return nil, "", err
+	}
+	contentType = "image/" + format
 
 	img, _, err := books.DecodeImageAndOrient(raw)
 	if err != nil {
@@ -155,23 +157,8 @@ func renderSpineWithTarget(raw []byte, edits SpineEdits, stretchW, stretchH int)
 
 // NormalizeReferenceImage mirrors normalize() in server/api/books/[id]/spine-generate/index.post.ts.
 func NormalizeReferenceImage(raw []byte) ([]byte, error) {
-	if len(raw) == 0 || len(raw) > SpineMaxBytes {
-		return nil, errors.New("Image too large")
-	}
-	meta, err := books.SniffImageMeta(raw)
-	if err != nil {
-		return nil, errors.New("Unsupported image")
-	}
-	switch meta.Format {
-	case "jpeg", "png", "webp", "tiff", "gif":
-	default:
-		return nil, errors.New("Unsupported image")
-	}
-	if meta.Width <= 0 || meta.Height <= 0 || int64(meta.Width)*int64(meta.Height) > SpineMaxPixels {
-		return nil, errors.New("Image exceeds pixel limit")
-	}
-	if books.IsAnimatedImage(raw, meta.Format) {
-		return nil, errors.New("Unsupported animated image")
+	if _, err := checkStaticImage(raw, "jpeg", "png", "webp", "tiff", "gif"); err != nil {
+		return nil, err
 	}
 
 	img, _, err := books.DecodeImageAndOrient(raw)
