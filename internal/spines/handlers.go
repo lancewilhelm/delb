@@ -142,10 +142,6 @@ var bookSpineSlot = spineSlot{
 func (s *Service) serveSpineSlot(w http.ResponseWriter, r *http.Request, slot spineSlot) {
 	swu := httpapi.SessionFromContext(r.Context())
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
-		return
-	}
 
 	if err := library.AssertBookVisible(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, slot.route+" visibility failed", err)
@@ -562,10 +558,6 @@ func (s *Service) handleSpineGenerateConnection(w http.ResponseWriter, r *http.R
 		return
 	}
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book.")
-		return
-	}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "GET /api/books/{id}/spine-generate/connection editor check failed", err)
 		return
@@ -584,10 +576,6 @@ func (s *Service) handleSpineGenerateConnection(w http.ResponseWriter, r *http.R
 func (s *Service) handleSpineGenerateSeriesReferences(w http.ResponseWriter, r *http.Request) {
 	swu := httpapi.SessionFromContext(r.Context())
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book.")
-		return
-	}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "GET /api/books/{id}/spine-generate/series-references editor check failed", err)
 		return
@@ -618,10 +606,6 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book.")
-		return
-	}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "POST /api/books/{id}/spine-generate editor check failed", err)
 		return

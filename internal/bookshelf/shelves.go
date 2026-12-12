@@ -572,10 +572,6 @@ func (s *Service) handleCreateShelf(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleGetShelf(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	shelfID := r.PathValue("id")
-	if shelfID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Shelf required")
-		return
-	}
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -647,10 +643,6 @@ func (s *Service) handlePatchShelf(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleDeleteShelf(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	shelfID := r.PathValue("id")
-	if shelfID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Shelf required")
-		return
-	}
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -692,12 +684,7 @@ func (s *Service) handlePutShelf(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
-	const invalidRequest = "Invalid Shelf arrangement"
-	if shelfID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, invalidRequest)
-		return
-	}
-	save, err := parseBookshelfSaveRequest(raw, invalidRequest, "Invalid Shelf arrangement.")
+	save, err := parseBookshelfSaveRequest(raw, "Invalid Shelf arrangement", "Invalid Shelf arrangement.")
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
@@ -1006,7 +993,7 @@ func (s *Service) handlePostShelfBooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var fields map[string]json.RawMessage
-	if shelfID == "" || len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
+	if len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
 		httpapi.WriteError(w, http.StatusBadRequest, "Choose valid books")
 		return
 	}
@@ -1045,10 +1032,6 @@ func (s *Service) handlePostShelfBooks(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleGetBookShelves(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book.")
-		return
-	}
 
 	var found string
 	err := s.db.QueryRowContext(r.Context(), `

@@ -320,12 +320,11 @@ func (s *Service) readPicture(ctx context.Context, userID string, scope PictureS
 func (s *Service) handleBookshelfPictures(w http.ResponseWriter, r *http.Request) {
 	swu := httpapi.SessionFromContext(r.Context())
 	kind := r.PathValue("scope")
-	id := r.PathValue("id")
-	if (kind != "library" && kind != "personal") || id == "" {
+	if kind != "library" && kind != "personal" {
 		httpapi.WriteError(w, http.StatusNotFound, "Shelf not found")
 		return
 	}
-	scope := PictureScope{Kind: kind, ID: id}
+	scope := PictureScope{Kind: kind, ID: r.PathValue("id")}
 
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

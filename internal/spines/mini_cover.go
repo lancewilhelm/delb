@@ -171,10 +171,6 @@ func (s *Service) existingAbsPaths(relPaths ...string) []string {
 func (s *Service) handleBookMiniCover(w http.ResponseWriter, r *http.Request) {
 	swu := httpapi.SessionFromContext(r.Context())
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
-		return
-	}
 
 	if err := library.AssertBookVisible(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "/api/books/{id}/mini-cover visibility failed", err)
