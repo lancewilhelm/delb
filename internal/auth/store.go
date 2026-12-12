@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 )
 
 const (
@@ -148,18 +150,9 @@ func (s *Store) FindSessionByToken(ctx context.Context, token string) (*SessionW
 	sess.ExpiresAt = formatTimestamp(sessExpiresAt)
 	sess.CreatedAt = formatTimestamp(sessCreatedAt)
 	sess.UpdatedAt = formatTimestamp(sessUpdatedAt)
-	if sessIP.Valid {
-		v := sessIP.String
-		sess.IPAddress = &v
-	}
-	if sessUA.Valid {
-		v := sessUA.String
-		sess.UserAgent = &v
-	}
-	if sessImpersonated.Valid {
-		v := sessImpersonated.String
-		sess.ImpersonatedBy = &v
-	}
+	sess.IPAddress = sqlutil.NullStringPtr(sessIP)
+	sess.UserAgent = sqlutil.NullStringPtr(sessUA)
+	sess.ImpersonatedBy = sqlutil.NullStringPtr(sessImpersonated)
 
 	var banExpTime *time.Time
 	if usr.banExpires.Valid {
@@ -191,23 +184,11 @@ func createSessionQ(ctx context.Context, q queryable, userID, ipAddress, userAge
 	now := time.Now().UTC().Unix()
 	expiresAt := now + SessionExpiresInSecs
 
-	var ipPtr, uaPtr any
-	var ipOut, uaOut *string
-	if ipAddress != "" {
-		ipPtr = ipAddress
-		v := ipAddress
-		ipOut = &v
-	}
-	if userAgent != "" {
-		uaPtr = userAgent
-		v := userAgent
-		uaOut = &v
-	}
-
+	ipOut, uaOut := nonEmptyPtr(ipAddress), nonEmptyPtr(userAgent)
 	_, err = q.ExecContext(ctx, `
 		INSERT INTO sessions (id, expires_at, token, created_at, updated_at, ip_address, user_agent, user_id, impersonated_by)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
-	`, id, expiresAt, token, now, now, ipPtr, uaPtr, userID)
+	`, id, expiresAt, token, now, now, ipOut, uaOut, userID)
 	if err != nil {
 		return Session{}, fmt.Errorf("insert session: %w", err)
 	}
@@ -295,11 +276,7 @@ func (s *Store) SignUpWithEmail(ctx context.Context, p SignUpParams) (User, Sess
 		return User{}, Session{}, false, err
 	}
 	if existing != nil {
-		return User{}, Session{}, false, &APIError{
-			Status:  http.StatusUnprocessableEntity,
-			Code:    "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
-			Message: "User already exists. Use another email.",
-		}
+		return User{}, Session{}, false, userExistsError(http.StatusUnprocessableEntity)
 	}
 
 	userID, err := generateRandomID(32)
@@ -314,11 +291,7 @@ func (s *Store) SignUpWithEmail(ctx context.Context, p SignUpParams) (User, Sess
 
 	if err := insertUserTx(ctx, tx, userID, p.Name, email, "reader", p.Image, now); err != nil {
 		if isUniqueConstraintError(err) {
-			return User{}, Session{}, false, &APIError{
-				Status:  http.StatusUnprocessableEntity,
-				Code:    "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
-				Message: "User already exists. Use another email.",
-			}
+			return User{}, Session{}, false, userExistsError(http.StatusUnprocessableEntity)
 		}
 		return User{}, Session{}, false, fmt.Errorf("insert user: %w", err)
 	}
@@ -353,7 +326,6 @@ type AdminCreateUserParams struct {
 	Email        string
 	PasswordHash string
 	Role         string
-	Image        *string
 }
 
 func (s *Store) AdminCreateUser(ctx context.Context, p AdminCreateUserParams) (User, error) {
@@ -365,27 +337,13 @@ func (s *Store) AdminCreateUser(ctx context.Context, p AdminCreateUserParams) (U
 		_ = tx.Rollback()
 	}()
 
-	var userCount int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&userCount); err != nil {
-		return User{}, err
-	}
-
 	email := strings.ToLower(strings.TrimSpace(p.Email))
 	existing, err := findUserByEmailQ(ctx, tx, email)
 	if err != nil {
 		return User{}, err
 	}
 	if existing != nil {
-		return User{}, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
-			Message: "User already exists. Use another email.",
-		}
-	}
-
-	role := "reader"
-	if p.Role == "admin" || p.Role == "editor" || p.Role == "reader" {
-		role = p.Role
+		return User{}, userExistsError(http.StatusBadRequest)
 	}
 
 	userID, err := generateRandomID(32)
@@ -394,13 +352,10 @@ func (s *Store) AdminCreateUser(ctx context.Context, p AdminCreateUserParams) (U
 	}
 	now := time.Now().UTC().Unix()
 
-	if err := insertUserTx(ctx, tx, userID, p.Name, email, role, p.Image, now); err != nil {
+	// The handler has already clamped Role to reader, editor, or admin.
+	if err := insertUserTx(ctx, tx, userID, p.Name, email, p.Role, nil, now); err != nil {
 		if isUniqueConstraintError(err) {
-			return User{}, &APIError{
-				Status:  http.StatusBadRequest,
-				Code:    "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
-				Message: "User already exists. Use another email.",
-			}
+			return User{}, userExistsError(http.StatusBadRequest)
 		}
 		return User{}, fmt.Errorf("insert user: %w", err)
 	}
@@ -431,14 +386,10 @@ func (s *Store) AdminCreateUser(ctx context.Context, p AdminCreateUserParams) (U
 }
 
 func insertUserTx(ctx context.Context, tx *sql.Tx, userID, name, email, role string, image *string, now int64) error {
-	var imgArg any
-	if image != nil {
-		imgArg = *image
-	}
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO users (id, name, email, email_verified, image, created_at, updated_at, role, banned, ban_reason, ban_expires)
 		VALUES (?, ?, ?, 0, ?, ?, ?, ?, 0, NULL, NULL)
-	`, userID, name, email, imgArg, now, now, role)
+	`, userID, name, email, image, now, now, role)
 	return err
 }
 
@@ -486,55 +437,44 @@ func claimBootstrapOwnerTx(ctx context.Context, tx *sql.Tx, userID string, now i
 }
 
 func (s *Store) ChangePassword(ctx context.Context, userID, currentToken, newHash string, revokeOthers bool, ipAddress, userAgent string) (*string, User, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, User{}, err
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	now := time.Now().UTC().Unix()
-	res, err := tx.ExecContext(ctx, `
-		UPDATE accounts SET password = ?, updated_at = ?
-		WHERE user_id = ? AND provider_id = 'credential' AND account_id = ?
-	`, newHash, now, userID, userID)
-	if err != nil {
-		return nil, User{}, fmt.Errorf("update password: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, User{}, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "CREDENTIAL_ACCOUNT_NOT_FOUND",
-			Message: "Credential account not found",
-		}
-	}
-
 	var rotatedToken *string
-	if revokeOthers {
+	usr, err := s.updateUserTx(ctx, userID, "reload user after password change", func(tx *sql.Tx) error {
+		now := time.Now().UTC().Unix()
+		res, err := tx.ExecContext(ctx, `
+			UPDATE accounts SET password = ?, updated_at = ?
+			WHERE user_id = ? AND provider_id = 'credential' AND account_id = ?
+		`, newHash, now, userID, userID)
+		if err != nil {
+			return fmt.Errorf("update password: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return &APIError{
+				Status:  http.StatusBadRequest,
+				Code:    "CREDENTIAL_ACCOUNT_NOT_FOUND",
+				Message: "Credential account not found",
+			}
+		}
+		if !revokeOthers {
+			return nil
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
-			return nil, User{}, fmt.Errorf("revoke sessions: %w", err)
+			return fmt.Errorf("revoke sessions: %w", err)
 		}
 		newSess, err := createSessionQ(ctx, tx, userID, ipAddress, userAgent)
 		if err != nil {
-			return nil, User{}, err
+			return err
 		}
-		t := newSess.Token
-		rotatedToken = &t
-	}
-
-	usr, err := findUserByIDQ(ctx, tx, userID)
-	if err != nil || usr == nil {
-		return nil, User{}, fmt.Errorf("reload user after password change: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
+		rotatedToken = &newSess.Token
+		return nil
+	})
+	if err != nil {
 		return nil, User{}, err
 	}
-	return rotatedToken, *usr, nil
+	return rotatedToken, usr, nil
 }
 
-func (s *Store) ChangeEmail(ctx context.Context, userID, newEmail string) (User, error) {
+// updateUserTx runs fn in a transaction and returns userID's row as fn left it.
+func (s *Store) updateUserTx(ctx context.Context, userID, reloadMsg string, fn func(tx *sql.Tx) error) (User, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return User{}, err
@@ -543,41 +483,46 @@ func (s *Store) ChangeEmail(ctx context.Context, userID, newEmail string) (User,
 		_ = tx.Rollback()
 	}()
 
-	normalized := strings.ToLower(strings.TrimSpace(newEmail))
-	existing, err := findUserByEmailQ(ctx, tx, normalized)
-	if err != nil {
+	if err := fn(tx); err != nil {
 		return User{}, err
 	}
-	if existing != nil && existing.ID != userID {
-		return User{}, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "COULDNT_UPDATE_YOUR_EMAIL",
-			Message: "Email already in use",
-		}
-	}
-
-	now := time.Now().UTC().Unix()
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE users SET email = ?, email_verified = 0, updated_at = ? WHERE id = ?
-	`, normalized, now, userID); err != nil {
-		if isUniqueConstraintError(err) {
-			return User{}, &APIError{
-				Status:  http.StatusBadRequest,
-				Code:    "COULDNT_UPDATE_YOUR_EMAIL",
-				Message: "Email already in use",
-			}
-		}
-		return User{}, fmt.Errorf("update email: %w", err)
-	}
-
 	usr, err := findUserByIDQ(ctx, tx, userID)
 	if err != nil || usr == nil {
-		return User{}, fmt.Errorf("reload user after email change: %w", err)
+		return User{}, fmt.Errorf("%s: %w", reloadMsg, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return User{}, err
 	}
 	return *usr, nil
+}
+
+func (s *Store) ChangeEmail(ctx context.Context, userID, newEmail string) (User, error) {
+	emailInUse := &APIError{
+		Status:  http.StatusBadRequest,
+		Code:    "COULDNT_UPDATE_YOUR_EMAIL",
+		Message: "Email already in use",
+	}
+	return s.updateUserTx(ctx, userID, "reload user after email change", func(tx *sql.Tx) error {
+		normalized := strings.ToLower(strings.TrimSpace(newEmail))
+		existing, err := findUserByEmailQ(ctx, tx, normalized)
+		if err != nil {
+			return err
+		}
+		if existing != nil && existing.ID != userID {
+			return emailInUse
+		}
+
+		now := time.Now().UTC().Unix()
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE users SET email = ?, email_verified = 0, updated_at = ? WHERE id = ?
+		`, normalized, now, userID); err != nil {
+			if isUniqueConstraintError(err) {
+				return emailInUse
+			}
+			return fmt.Errorf("update email: %w", err)
+		}
+		return nil
+	})
 }
 
 func (s *Store) UpdateUserProfile(ctx context.Context, userID string, name *string, hasImage bool, image *string) error {
@@ -590,11 +535,7 @@ func (s *Store) UpdateUserProfile(ctx context.Context, userID string, name *stri
 	}
 	if hasImage {
 		sets = append(sets, "image = ?")
-		if image == nil {
-			args = append(args, nil)
-		} else {
-			args = append(args, *image)
-		}
+		args = append(args, image)
 	}
 	if len(sets) == 0 {
 		return nil
@@ -768,122 +709,93 @@ func (s *Store) AdminRemoveUser(ctx context.Context, actorID, targetUserID strin
 }
 
 func (s *Store) AdminSetRole(ctx context.Context, targetUserID, newRole string) (User, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return User{}, err
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
+	return s.updateUserTx(ctx, targetUserID, "reload user after set-role", func(tx *sql.Tx) error {
+		target, err := loadAdminTarget(ctx, tx, targetUserID)
+		if err != nil {
+			return err
+		}
+		if err := checkRoleChange(target, newRole); err != nil {
+			return err
+		}
+		now := time.Now().UTC().Unix()
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, updated_at = ? WHERE id = ?`, newRole, now, targetUserID); err != nil {
+			return fmt.Errorf("update user role: %w", err)
+		}
+		return nil
+	})
+}
 
-	target, err := loadAdminTarget(ctx, tx, targetUserID)
-	if err != nil {
-		return User{}, err
-	}
+func checkRoleChange(target *User, newRole string) error {
 	if target.Role == "owner" || roleIncludesOwner(newRole) {
-		return User{}, &APIError{
+		return &APIError{
 			Status:  http.StatusForbidden,
 			Message: "The system owner role cannot be changed.",
 		}
 	}
-
-	now := time.Now().UTC().Unix()
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, updated_at = ? WHERE id = ?`, newRole, now, targetUserID); err != nil {
-		return User{}, fmt.Errorf("update user role: %w", err)
-	}
-	updated, err := findUserByIDQ(ctx, tx, targetUserID)
-	if err != nil || updated == nil {
-		return User{}, fmt.Errorf("reload user after set-role: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return User{}, err
-	}
-	return *updated, nil
+	return nil
 }
 
-func (s *Store) AdminBanUser(ctx context.Context, actorID, targetUserID, reason string, banExpiresIn *int64) (User, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return User{}, err
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	target, err := loadAdminTarget(ctx, tx, targetUserID)
-	if err != nil {
-		return User{}, err
-	}
-	if targetUserID == actorID {
-		return User{}, &APIError{
+func checkBanTarget(actorID string, target *User) error {
+	if target.ID == actorID {
+		return &APIError{
 			Status:  http.StatusBadRequest,
 			Code:    "YOU_CANNOT_BAN_YOURSELF",
 			Message: "You cannot ban yourself",
 		}
 	}
 	if target.Role == "owner" {
-		return User{}, &APIError{
+		return &APIError{
 			Status:  http.StatusForbidden,
 			Message: "The system owner cannot be banned.",
 		}
 	}
+	return nil
+}
 
-	now := time.Now().UTC().Unix()
-	if strings.TrimSpace(reason) == "" {
-		reason = "No reason"
-	}
-	var expiresArg any
-	if banExpiresIn != nil && *banExpiresIn > 0 {
-		expiresArg = now + *banExpiresIn
-	}
+func (s *Store) AdminBanUser(ctx context.Context, actorID, targetUserID, reason string, banExpiresIn *int64) (User, error) {
+	return s.updateUserTx(ctx, targetUserID, "reload banned user", func(tx *sql.Tx) error {
+		target, err := loadAdminTarget(ctx, tx, targetUserID)
+		if err != nil {
+			return err
+		}
+		if err := checkBanTarget(actorID, target); err != nil {
+			return err
+		}
 
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE users SET banned = 1, ban_reason = ?, ban_expires = ?, updated_at = ? WHERE id = ?
-	`, reason, expiresArg, now, targetUserID); err != nil {
-		return User{}, fmt.Errorf("ban user: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, targetUserID); err != nil {
-		return User{}, fmt.Errorf("delete banned user sessions: %w", err)
-	}
+		now := time.Now().UTC().Unix()
+		if strings.TrimSpace(reason) == "" {
+			reason = "No reason"
+		}
+		var expiresArg any
+		if banExpiresIn != nil && *banExpiresIn > 0 {
+			expiresArg = now + *banExpiresIn
+		}
 
-	updated, err := findUserByIDQ(ctx, tx, targetUserID)
-	if err != nil || updated == nil {
-		return User{}, fmt.Errorf("reload banned user: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return User{}, err
-	}
-	return *updated, nil
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE users SET banned = 1, ban_reason = ?, ban_expires = ?, updated_at = ? WHERE id = ?
+		`, reason, expiresArg, now, targetUserID); err != nil {
+			return fmt.Errorf("ban user: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, targetUserID); err != nil {
+			return fmt.Errorf("delete banned user sessions: %w", err)
+		}
+		return nil
+	})
 }
 
 func (s *Store) AdminUnbanUser(ctx context.Context, targetUserID string) (User, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return User{}, err
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	if _, err := loadAdminTarget(ctx, tx, targetUserID); err != nil {
-		return User{}, err
-	}
-
-	now := time.Now().UTC().Unix()
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE users SET banned = 0, ban_reason = NULL, ban_expires = NULL, updated_at = ? WHERE id = ?
-	`, now, targetUserID); err != nil {
-		return User{}, fmt.Errorf("unban user: %w", err)
-	}
-
-	updated, err := findUserByIDQ(ctx, tx, targetUserID)
-	if err != nil || updated == nil {
-		return User{}, fmt.Errorf("reload unbanned user: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return User{}, err
-	}
-	return *updated, nil
+	return s.updateUserTx(ctx, targetUserID, "reload unbanned user", func(tx *sql.Tx) error {
+		if _, err := loadAdminTarget(ctx, tx, targetUserID); err != nil {
+			return err
+		}
+		now := time.Now().UTC().Unix()
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE users SET banned = 0, ban_reason = NULL, ban_expires = NULL, updated_at = ? WHERE id = ?
+		`, now, targetUserID); err != nil {
+			return fmt.Errorf("unban user: %w", err)
+		}
+		return nil
+	})
 }
 
 type AdminUpdateUserFields struct {
@@ -904,138 +816,88 @@ type AdminUpdateUserFields struct {
 }
 
 func (s *Store) AdminUpdateUser(ctx context.Context, actorID, targetUserID string, f AdminUpdateUserFields) (User, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return User{}, err
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	target, err := loadAdminTarget(ctx, tx, targetUserID)
-	if err != nil {
-		return User{}, err
-	}
-
-	if f.HasRole && (target.Role == "owner" || roleIncludesOwner(f.Role)) {
-		return User{}, &APIError{
-			Status:  http.StatusForbidden,
-			Message: "The system owner role cannot be changed.",
-		}
-	}
-	if f.HasBanned && f.Banned {
-		if targetUserID == actorID {
-			return User{}, &APIError{
-				Status:  http.StatusBadRequest,
-				Code:    "YOU_CANNOT_BAN_YOURSELF",
-				Message: "You cannot ban yourself",
-			}
-		}
-		if target.Role == "owner" {
-			return User{}, &APIError{
-				Status:  http.StatusForbidden,
-				Message: "The system owner cannot be banned.",
-			}
-		}
-	}
-
-	var sets []string
-	var args []any
-
-	if f.HasName {
-		sets = append(sets, "name = ?")
-		args = append(args, f.Name)
-	}
-	if f.HasEmail {
-		normalized := strings.ToLower(strings.TrimSpace(f.Email))
-		existing, err := findUserByEmailQ(ctx, tx, normalized)
+	return s.updateUserTx(ctx, targetUserID, "reload user after admin update", func(tx *sql.Tx) error {
+		target, err := loadAdminTarget(ctx, tx, targetUserID)
 		if err != nil {
-			return User{}, err
+			return err
 		}
-		if existing != nil && existing.ID != targetUserID {
-			return User{}, &APIError{
-				Status:  http.StatusBadRequest,
-				Code:    "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
-				Message: "User already exists. Use another email.",
+		if f.HasRole {
+			if err := checkRoleChange(target, f.Role); err != nil {
+				return err
 			}
 		}
-		sets = append(sets, "email = ?")
-		args = append(args, normalized)
-	}
-	if f.HasRole {
-		sets = append(sets, "role = ?")
-		args = append(args, f.Role)
-	}
-	if f.HasImage {
-		sets = append(sets, "image = ?")
-		if f.Image == nil {
-			args = append(args, nil)
-		} else {
-			args = append(args, *f.Image)
+		if f.HasBanned && f.Banned {
+			if err := checkBanTarget(actorID, target); err != nil {
+				return err
+			}
 		}
-	}
-	if f.HasBanned {
-		sets = append(sets, "banned = ?")
+
+		var sets []string
+		var args []any
+		set := func(has bool, column string, value any) {
+			if has {
+				sets = append(sets, column+" = ?")
+				args = append(args, value)
+			}
+		}
+
+		set(f.HasName, "name", f.Name)
+		if f.HasEmail {
+			normalized := strings.ToLower(strings.TrimSpace(f.Email))
+			existing, err := findUserByEmailQ(ctx, tx, normalized)
+			if err != nil {
+				return err
+			}
+			if existing != nil && existing.ID != targetUserID {
+				return userExistsError(http.StatusBadRequest)
+			}
+			set(true, "email", normalized)
+		}
+		set(f.HasRole, "role", f.Role)
+		// database/sql binds a nil pointer as NULL and dereferences any other pointer.
+		set(f.HasImage, "image", f.Image)
+		banned := 0
 		if f.Banned {
-			args = append(args, 1)
-		} else {
-			args = append(args, 0)
+			banned = 1
 		}
-	}
-	if f.HasBanReason {
-		sets = append(sets, "ban_reason = ?")
-		if f.BanReason == nil {
-			args = append(args, nil)
-		} else {
-			args = append(args, *f.BanReason)
-		}
-	}
-	if f.HasBanExpires {
-		sets = append(sets, "ban_expires = ?")
-		if f.BanExpires == nil {
-			args = append(args, nil)
-		} else {
-			args = append(args, *f.BanExpires)
-		}
-	}
+		set(f.HasBanned, "banned", banned)
+		set(f.HasBanReason, "ban_reason", f.BanReason)
+		set(f.HasBanExpires, "ban_expires", f.BanExpires)
 
-	if len(sets) == 0 {
-		return User{}, &APIError{
-			Status:  http.StatusBadRequest,
-			Code:    "NO_DATA_TO_UPDATE",
-			Message: "No data to update",
-		}
-	}
-
-	now := time.Now().UTC().Unix()
-	sets = append(sets, "updated_at = ?")
-	args = append(args, now, targetUserID)
-
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...); err != nil {
-		if isUniqueConstraintError(err) {
-			return User{}, &APIError{
+		if len(sets) == 0 {
+			return &APIError{
 				Status:  http.StatusBadRequest,
-				Code:    "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
-				Message: "User already exists. Use another email.",
+				Code:    "NO_DATA_TO_UPDATE",
+				Message: "No data to update",
 			}
 		}
-		return User{}, fmt.Errorf("admin update user: %w", err)
-	}
 
-	if f.HasBanned && f.Banned {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, targetUserID); err != nil {
-			return User{}, fmt.Errorf("delete banned user sessions: %w", err)
+		now := time.Now().UTC().Unix()
+		sets = append(sets, "updated_at = ?")
+		args = append(args, now, targetUserID)
+
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...); err != nil {
+			if isUniqueConstraintError(err) {
+				return userExistsError(http.StatusBadRequest)
+			}
+			return fmt.Errorf("admin update user: %w", err)
 		}
-	}
 
-	updated, err := findUserByIDQ(ctx, tx, targetUserID)
-	if err != nil || updated == nil {
-		return User{}, fmt.Errorf("reload user after admin update: %w", err)
+		if f.HasBanned && f.Banned {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, targetUserID); err != nil {
+				return fmt.Errorf("delete banned user sessions: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+func userExistsError(status int) *APIError {
+	return &APIError{
+		Status:  status,
+		Code:    "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+		Message: "User already exists. Use another email.",
 	}
-	if err := tx.Commit(); err != nil {
-		return User{}, err
-	}
-	return *updated, nil
 }
 
 func (s *Store) AdminSetUserPassword(ctx context.Context, targetUserID, newHash string) error {
@@ -1064,11 +926,8 @@ func (s *Store) AdminSetUserPassword(ctx context.Context, targetUserID, newHash 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO accounts (id, account_id, provider_id, user_id, password, created_at, updated_at)
-			VALUES (?, ?, 'credential', ?, ?, ?, ?)
-		`, accountID, targetUserID, targetUserID, newHash, now, now); err != nil {
-			return fmt.Errorf("create credential account: %w", err)
+		if err := insertCredentialAccountTx(ctx, tx, accountID, targetUserID, newHash, now); err != nil {
+			return err
 		}
 	}
 
@@ -1115,17 +974,11 @@ func (r *userRow) scanTargets() []any {
 func (r *userRow) decode() User {
 	u := r.user
 	u.EmailVerified = r.emailVerified != 0
-	if r.image.Valid {
-		v := r.image.String
-		u.Image = &v
-	}
+	u.Image = sqlutil.NullStringPtr(r.image)
 	u.CreatedAt = formatTimestamp(r.createdAt)
 	u.UpdatedAt = formatTimestamp(r.updatedAt)
 	u.Banned = r.banned.Valid && r.banned.Int64 != 0
-	if r.banReason.Valid {
-		v := r.banReason.String
-		u.BanReason = &v
-	}
+	u.BanReason = sqlutil.NullStringPtr(r.banReason)
 	if r.banExpires.Valid {
 		v := formatTimestamp(r.banExpires.Int64)
 		u.BanExpires = &v
@@ -1140,6 +993,13 @@ func roleIncludesOwner(role string) bool {
 		}
 	}
 	return false
+}
+
+func nonEmptyPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func isUniqueConstraintError(err error) bool {
