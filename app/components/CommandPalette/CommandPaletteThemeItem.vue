@@ -14,7 +14,6 @@ const props = defineProps<{
   };
   selected?: boolean;
   highlighted?: boolean;
-  favoriteContext?: boolean;
 }>();
 const emit = defineEmits<{
   (e: 'select', theme: typeof props.theme): void;
