@@ -6,6 +6,7 @@ import {
   createVueTestHost,
   type VueTestNode,
 } from '../../../review/vue-test-harness';
+import * as bookMetadata from '../../utils/bookMetadata';
 import * as responseError from '../../utils/responseError';
 
 const code = compileVueTestComponent(
@@ -70,6 +71,7 @@ function mountModal() {
     '~/utils/covers': {
       buildBookCoverUrl: ({ bookId }: { bookId: string }) => `/cover/${bookId}`,
     },
+    '~/utils/bookMetadata': bookMetadata,
     '~/utils/responseError': responseError,
     '~/components/BookMetadataSearchModal.vue': {
       __esModule: true,

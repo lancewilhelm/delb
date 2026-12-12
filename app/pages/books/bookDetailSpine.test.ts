@@ -8,10 +8,12 @@ import {
   createVueTestHost,
   type VueTestNode,
 } from '../../../review/vue-test-harness';
+import * as bookLabels from '../../utils/bookLabels';
 import * as bookDownload from '../../utils/bookDownload';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
 import * as covers from '../../utils/covers';
 import * as dateInput from '../../utils/dateInput';
+import * as responseError from '../../utils/responseError';
 
 function stubComponent(tag: string) {
   return vue.defineComponent({
@@ -116,6 +118,8 @@ function mountBookDetail(opts: {
     '~/utils/dashboardCache': { clearDashboardCache: () => {} },
     '~/utils/bookDownload': bookDownload,
     '~/utils/descriptionHtml': { sanitizeDescriptionHtml: (s: string) => s },
+    '~/utils/bookLabels': bookLabels,
+    '~/utils/responseError': responseError,
     '~/components/Books/BookProgressLog.vue': stubModule('book-progress-log'),
     '~/components/Books/BookConvertEpub.vue': stubModule('book-convert-epub'),
     '~/components/Books/BookFileUpload.vue': stubModule('book-file-upload'),

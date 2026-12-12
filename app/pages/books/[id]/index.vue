@@ -50,6 +50,7 @@ import {
   getBookDownloadChoices,
   saveDownloadBlob,
 } from '~/utils/bookDownload';
+import { fileSizeLabel, languageLabel } from '~/utils/bookLabels';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
 
 const BookEditor = defineAsyncComponent(
@@ -752,7 +753,6 @@ const statusLabel = computed(
 function fileName(relativePath: string) {
   return relativePath.split('/').pop() || relativePath;
 }
-const languageNames = new Intl.DisplayNames(undefined, { type: 'language' });
 const identifierLabels = new Map([
   ['isbn13', 'ISBN-13'],
   ['isbn10', 'ISBN-10'],
@@ -761,14 +761,6 @@ const identifierLabels = new Map([
   ['hardcover', 'Hardcover ID'],
   ['goodreads', 'Goodreads ID'],
 ]);
-
-function languageLabel(code: string) {
-  try {
-    return languageNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 function dateLabel(value: string | number | Date) {
   if (typeof value === 'string' && /^\d{4}$/.test(value)) return value;
@@ -787,22 +779,7 @@ function dateLabel(value: string | number | Date) {
 }
 function fileSummary(file: CachedBookFile) {
   const parts = [file.format.toUpperCase()];
-  if (file.sizeBytes != null) {
-    const divisor =
-      file.sizeBytes >= 1024 ** 2
-        ? 1024 ** 2
-        : file.sizeBytes >= 1024
-          ? 1024
-          : 1;
-    const units = divisor === 1 ? 'B' : divisor === 1024 ? 'KB' : 'MB';
-    parts.push(
-      new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(
-        file.sizeBytes / divisor,
-      ) +
-        ' ' +
-        units,
-    );
-  }
+  if (file.sizeBytes != null) parts.push(fileSizeLabel(file.sizeBytes));
   if (file.createdAt) parts.push('added ' + dateLabel(file.createdAt));
   return parts.join(' · ');
 }
