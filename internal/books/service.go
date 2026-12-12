@@ -302,6 +302,31 @@ func findOrCreateEntityByName(ctx context.Context, q library.Queryable, kind ent
 	return id, nil
 }
 
+// linkBookNames finds or creates each named entity and links it to the book.
+// Authors take positions 1, 2, and so on in name order. A name that resolves
+// to an entity the book already links is skipped. It returns the linked ids.
+func linkBookNames(ctx context.Context, tx *sql.Tx, bookID string, kind entityKind, names []string) (map[string]struct{}, error) {
+	cfg := entityConfigs[kind]
+	ids := make(map[string]struct{}, len(names))
+	for i, name := range names {
+		id, err := findOrCreateEntityByName(ctx, tx, kind, name)
+		if err != nil {
+			return nil, err
+		}
+		insert := `INSERT INTO ` + cfg.link + ` (book_id, ` + cfg.column + `) VALUES (?, ?)`
+		args := []any{bookID, id}
+		if kind == entityAuthors {
+			insert = `INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, ?)`
+			args = append(args, i+1)
+		}
+		if _, err := tx.ExecContext(ctx, insert+` ON CONFLICT(book_id, `+cfg.column+`) DO NOTHING`, args...); err != nil {
+			return nil, err
+		}
+		ids[id] = struct{}{}
+	}
+	return ids, nil
+}
+
 // deleteEntityIfUnreferenced removes an entity that no book uses. A tag that
 // a tag visibility rule uses stays, so that removing the last tagged book
 // never widens what a restricted account can see.
