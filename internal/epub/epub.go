@@ -138,24 +138,14 @@ func parseUploadMetadata(metaElem *etree.Element, fallbackTitle string) Metadata
 	var out Metadata
 	if metaElem != nil {
 		out.Title = firstTextByLocalName(metaElem, "title")
-		out.Author = firstCreator(metaElem)
+		if out.Author = firstTextByLocalName(metaElem, "creator"); out.Author == "" {
+			out.Author = firstTextByLocalName(metaElem, "author")
+		}
 		out.Description = firstTextByLocalName(metaElem, "description")
 		out.Language = firstTextByLocalName(metaElem, "language")
 		out.Publisher = firstTextByLocalName(metaElem, "publisher")
 		out.Subject = firstTextByLocalName(metaElem, "subject")
-		seenSubj := make(map[string]struct{})
-		for _, el := range findAllByLocalName(metaElem, "subject") {
-			val := strings.TrimSpace(el.Text())
-			if val == "" {
-				continue
-			}
-			key := strings.ToLower(val)
-			if _, ok := seenSubj[key]; ok {
-				continue
-			}
-			seenSubj[key] = struct{}{}
-			out.Subjects = append(out.Subjects, val)
-		}
+		out.Subjects = normalizeSubjectsList(textsByLocalName(metaElem, "subject"))
 		out.Published = firstTextByLocalName(metaElem, "date")
 
 		for _, el := range findAllByLocalName(metaElem, "identifier") {
@@ -1099,18 +1089,12 @@ func firstTextByLocalName(parent *etree.Element, localName string) string {
 	return ""
 }
 
-func firstCreator(metaElem *etree.Element) string {
-	for _, el := range findAllByLocalName(metaElem, "creator") {
-		if t := strings.TrimSpace(el.Text()); t != "" {
-			return t
-		}
+func textsByLocalName(parent *etree.Element, localName string) []string {
+	var out []string
+	for _, el := range findAllByLocalName(parent, localName) {
+		out = append(out, el.Text())
 	}
-	for _, el := range findAllByLocalName(metaElem, "author") {
-		if t := strings.TrimSpace(el.Text()); t != "" {
-			return t
-		}
-	}
-	return ""
+	return out
 }
 
 func attrByLocalName(el *etree.Element, localName string) string {

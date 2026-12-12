@@ -80,32 +80,12 @@ func inspectDocumentMetadata(doc *epubDocument) CatalogMetadata {
 	}
 
 	out.Title = firstTextByLocalName(metaElem, "title")
-
-	for _, el := range findAllByLocalName(metaElem, "creator") {
-		if t := strings.TrimSpace(el.Text()); t != "" {
-			out.Authors = append(out.Authors, t)
-		}
-	}
-
+	out.Authors = normalizeAuthorsList(textsByLocalName(metaElem, "creator"))
 	out.Description = firstTextByLocalName(metaElem, "description")
 	out.Publisher = firstTextByLocalName(metaElem, "publisher")
 	out.Published = firstTextByLocalName(metaElem, "date")
 	out.Language = firstTextByLocalName(metaElem, "language")
-
-	seenSubj := make(map[string]struct{})
-	for _, el := range findAllByLocalName(metaElem, "subject") {
-		val := strings.TrimSpace(el.Text())
-		if val == "" {
-			continue
-		}
-		key := strings.ToLower(val)
-		if _, ok := seenSubj[key]; ok {
-			continue
-		}
-		seenSubj[key] = struct{}{}
-		out.Subjects = append(out.Subjects, val)
-	}
-
+	out.Subjects = normalizeSubjectsList(textsByLocalName(metaElem, "subject"))
 	out.SeriesName, out.SeriesIndex = inspectSeriesMetadata(metaElem)
 	out.ISBN = inspectISBNMetadata(metaElem)
 	return out
@@ -248,7 +228,7 @@ func inspectISBNMetadata(metaElem *etree.Element) string {
 }
 
 func normalizeAuthorsList(in []string) []string {
-	out := make([]string, 0, len(in))
+	var out []string
 	for _, a := range in {
 		if trimmed := strings.TrimSpace(a); trimmed != "" {
 			out = append(out, trimmed)
@@ -259,7 +239,7 @@ func normalizeAuthorsList(in []string) []string {
 
 func normalizeSubjectsList(in []string) []string {
 	seen := make(map[string]struct{}, len(in))
-	out := make([]string, 0, len(in))
+	var out []string
 	for _, s := range in {
 		trimmed := strings.TrimSpace(s)
 		if trimmed == "" {
