@@ -2,6 +2,7 @@ package bookshelf
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -73,6 +74,41 @@ func TestParsePlacement(t *testing.T) {
 		}
 		if string(got) != want {
 			t.Errorf("ParsePlacement(%q) = %s, want %s", raw, got, want)
+		}
+	}
+}
+
+func TestComposeBookshelfLayoutDisplacedBooks(t *testing.T) {
+	geometry := EmptyBookshelf()
+	raw, err := json.Marshal(geometry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caseID, rowID := geometry.Bookcases[0].ID, geometry.Bookcases[0].Shelves[0].ID
+	member := func(id string, bookX int, change func(*BookPlacementAnchor)) BookLayoutEntry {
+		p := &BookPlacementAnchor{CaseID: caseID, ShelfID: rowID, StackID: "stack", X: 10, BookX: intPtr(bookX), Horizontal: true, Order: bookX, Width: intPtr(30), Height: intPtr(200)}
+		if change != nil {
+			change(p)
+		}
+		return BookLayoutEntry{Book: ShelfBook{ID: id, Width: 30, Height: 200}, Placement: p}
+	}
+	changes := map[string]func(*BookPlacementAnchor){
+		"none":    func(*BookPlacementAnchor) {},
+		"awake":   func(p *BookPlacementAnchor) { p.Dormant = new(bool) },
+		"dormant": func(p *BookPlacementAnchor) { p.Dormant = new(bool); *p.Dormant = true },
+		"width":   func(p *BookPlacementAnchor) { p.Width = intPtr(31) },
+		"height":  func(p *BookPlacementAnchor) { p.Height = intPtr(199) },
+		"unknown": func(p *BookPlacementAnchor) { p.Width, p.Height = nil, nil },
+	}
+	want := map[string]string{"none": "a,b", "awake": "a,b", "unknown": "a,b", "dormant": "b", "width": "b", "height": "b"}
+	for name, change := range changes {
+		members := []BookLayoutEntry{member("a", 10, nil), member("b", ShelfWidth, change)}
+		_, adjustments, err := ComposeBookshelfLayout(raw, members, "shelf")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Join(adjustments, ","); got != want[name] {
+			t.Errorf("%s: adjustments = %q, want %q", name, got, want[name])
 		}
 	}
 }
