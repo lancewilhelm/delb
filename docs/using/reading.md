@@ -212,7 +212,7 @@ A reading status card is an image of a book with its cover and your reading deta
 5. Under **Show**, clear anything that you want to leave off. Unavailable items for your current status—such as finish pace on a To be read book—are disabled with an explanation.
 6. Select **Download PNG**, **Copy image**, or **Share**. **Copy image** and **Share** appear only when your browser supports them.
 
-The card shows only details that you recorded. For **Currently reading** and **DNF**, it can include your latest progress percentage, reading days, and a pace chart once you have logged progress on at least three different days. The card never includes a link to your library, your review, or your notes.
+The card shows only details that you recorded. For **Currently reading** and **DNF**, it can include your latest progress percentage, reading days, and a pace chart once you have logged progress on at least three different days. These two charts use your latest 50 progress entries. Finished cards use all entries between your start and finish dates. The card never includes a link to your library, your review, or your notes.
 
 To stop the notice after you finish a book, select **Don't ask again** in it. To turn it back on, use **Offer a share card when I finish a book** under **Settings → General → Share cards**. See the [share cards reference](../developing/reference/share-cards.md) for how stats and colors are calculated.
 

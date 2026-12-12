@@ -129,21 +129,24 @@ func roundTo(v float64, places int) float64 {
 	return math.Round(v*f) / f
 }
 
-// FinishSummary is the reader's personal summary of one finished book.
+// FinishSummary is the reader's personal summary of one book.
 type FinishSummary struct {
-	Book              finishSummaryBook    `json:"book"`
-	Status            *string              `json:"status"`
-	StartedAt         *string              `json:"startedAt"`
-	FinishedAt        *string              `json:"finishedAt"`
-	StartedDate       *string              `json:"startedDate"`
-	FinishedDate      *string              `json:"finishedDate"`
-	DurationDays      *int                 `json:"durationDays"`
-	Pages             *int64               `json:"pages"`
-	PagesPerDay       *float64             `json:"pagesPerDay"`
-	Rating            *int64               `json:"rating"`
-	FinishYear        *int                 `json:"finishYear"`
-	YearFinishOrdinal *int                 `json:"yearFinishOrdinal"`
-	Progress          FinishProgressSeries `json:"progress"`
+	DnfDate                *string              `json:"dnfDate"`
+	TbrRank                *int64               `json:"tbrRank"`
+	CurrentProgressPercent *float64             `json:"currentProgressPercent"`
+	Book                   finishSummaryBook    `json:"book"`
+	Status                 *string              `json:"status"`
+	StartedAt              *string              `json:"startedAt"`
+	FinishedAt             *string              `json:"finishedAt"`
+	StartedDate            *string              `json:"startedDate"`
+	FinishedDate           *string              `json:"finishedDate"`
+	DurationDays           *int                 `json:"durationDays"`
+	Pages                  *int64               `json:"pages"`
+	PagesPerDay            *float64             `json:"pagesPerDay"`
+	Rating                 *int64               `json:"rating"`
+	FinishYear             *int                 `json:"finishYear"`
+	YearFinishOrdinal      *int                 `json:"yearFinishOrdinal"`
+	Progress               FinishProgressSeries `json:"progress"`
 }
 
 type finishSummaryBook struct {
@@ -161,27 +164,34 @@ type finishSummarySeries struct {
 	Index *float64 `json:"index"`
 }
 
-// ReadFinishSummary returns the finish summary for a book that userID can see.
+// readFinishSummary returns the finish summary for a book that userID can see.
 // It returns sql.ErrNoRows when the book does not exist or is not visible.
 // Only the reader's own status, rating, and progress logs are read; reviews
 // and notes are never included.
-func ReadFinishSummary(ctx context.Context, db *sql.DB, userID, bookID string) (*FinishSummary, error) {
+func readFinishSummary(ctx context.Context, db *sql.DB, userID, bookID, timeZone string) (*FinishSummary, error) {
 	var (
-		title      string
-		pages      sql.NullInt64
-		cover      sql.NullString
-		updatedAt  int64
-		seriesName sql.NullString
-		seriesIdx  sql.NullFloat64
+		title                        string
+		pages                        sql.NullInt64
+		cover                        sql.NullString
+		updatedAt                    int64
+		seriesName                   sql.NullString
+		seriesIdx                    sql.NullFloat64
+		rating, rank                 sql.NullInt64
+		startedAt, finishedAt, dnfAt sql.NullInt64
+		status                       sql.NullString
 	)
 	err := db.QueryRowContext(ctx, `
-		SELECT b.title, b.pages, b.cover_image_path, b.updated_at, s.name, b.series_index
+		SELECT b.title, b.pages, b.cover_image_path, b.updated_at, s.name, b.series_index,
+		       r.rating, st.status, st.started_at, st.finished_at, st.dnf_at, st.tbr_rank
 		FROM books b
 		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
 		LEFT JOIN series s ON s.id = b.series_id
+		LEFT JOIN book_ratings r ON r.book_id = b.id AND r.user_id = vb.user_id
+		LEFT JOIN user_book_status st ON st.book_id = b.id AND st.user_id = vb.user_id
 		WHERE b.id = ?
 		LIMIT 1
-	`, userID, bookID).Scan(&title, &pages, &cover, &updatedAt, &seriesName, &seriesIdx)
+	`, userID, bookID).Scan(&title, &pages, &cover, &updatedAt, &seriesName, &seriesIdx,
+		&rating, &status, &startedAt, &finishedAt, &dnfAt, &rank)
 	if err != nil {
 		return nil, err
 	}
@@ -215,35 +225,23 @@ func ReadFinishSummary(ctx context.Context, db *sql.DB, userID, bookID string) (
 		return nil, err
 	}
 
-	var rating sql.NullInt64
-	err = db.QueryRowContext(ctx, `
-		SELECT rating FROM book_ratings WHERE user_id = ? AND book_id = ? LIMIT 1
-	`, userID, bookID).Scan(&rating)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
 	summary.Rating = sqlutil.NullInt64Ptr(rating)
-
-	var (
-		statusRaw  string
-		startedAt  sql.NullInt64
-		finishedAt sql.NullInt64
-	)
-	err = db.QueryRowContext(ctx, `
-		SELECT status, started_at, finished_at
-		FROM user_book_status
-		WHERE user_id = ? AND book_id = ?
-		LIMIT 1
-	`, userID, bookID).Scan(&statusRaw, &startedAt, &finishedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return summary, nil
+	if isValidBookStatus(status.String) {
+		summary.Status = &status.String
 	}
-	if err != nil {
-		return nil, err
+	if status.String == "to_be_read" {
+		summary.TbrRank = sqlutil.NullInt64Ptr(rank)
 	}
-	if isValidBookStatus(statusRaw) {
-		st := statusRaw
-		summary.Status = &st
+	if status.String == "dnf" && dnfAt.Valid {
+		// The card previously formatted this timestamp in the browser's zone.
+		loc := time.Local
+		if timeZone != "" {
+			if zone, err := time.LoadLocation(timeZone); err == nil {
+				loc = zone
+			}
+		}
+		date := time.Unix(dnfAt.Int64, 0).In(loc).Format(time.DateOnly)
+		summary.DnfDate = &date
 	}
 	summary.StartedAt = formatNullUnixSecISO(startedAt)
 	summary.FinishedAt = formatNullUnixSecISO(finishedAt)
@@ -266,6 +264,17 @@ func ReadFinishSummary(ctx context.Context, db *sql.DB, userID, bookID string) (
 		}
 	}
 
+	if status.String == "reading" || status.String == "dnf" {
+		state, err := loadReadingProgress(ctx, db, userID, bookID, progressHistoryLimit)
+		if err != nil {
+			return nil, err
+		}
+		if state.latest != nil {
+			summary.CurrentProgressPercent = &state.latest.ProgressPercent
+		}
+		summary.Progress = activeProgressSeries(state.history, summary)
+		return summary, nil
+	}
 	if summary.StartedDate == nil || summary.FinishedDate == nil {
 		return summary, nil
 	}
@@ -285,6 +294,28 @@ func ReadFinishSummary(ctx context.Context, db *sql.DB, userID, bookID string) (
 	}
 	summary.Progress = buildFinishProgressSeries(*summary.StartedDate, *summary.FinishedDate, logs, summary.Pages)
 	return summary, nil
+}
+
+// Unfinished cards include every recent checkpoint, even outside the recorded dates.
+func activeProgressSeries(history []progressLogRow, summary *FinishSummary) FinishProgressSeries {
+	if len(history) == 0 {
+		return FinishProgressSeries{Days: []FinishProgressDay{}}
+	}
+	start := calendarDateLocal(history[0].occurredAtSec)
+	end := start
+	logs := make([]finishLog, len(history))
+	for i, row := range history {
+		date := calendarDateLocal(row.occurredAtSec)
+		start, end = min(start, date), max(end, date)
+		logs[i] = finishLog{Date: date, Percent: row.progressPercent}
+	}
+	if summary.StartedDate != nil {
+		start = min(start, *summary.StartedDate)
+	}
+	if summary.DnfDate != nil {
+		end = max(end, *summary.DnfDate)
+	}
+	return buildFinishProgressSeries(start, end, logs, summary.Pages)
 }
 
 // yearFinishOrdinal counts the visible books that the reader finished in the
@@ -332,7 +363,7 @@ func (s *Service) handleGetFinishSummary(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	summary, err := ReadFinishSummary(r.Context(), s.db, userID, bookID)
+	summary, err := readFinishSummary(r.Context(), s.db, userID, bookID, r.URL.Query().Get("timeZone"))
 	if errors.Is(err, sql.ErrNoRows) {
 		httpapi.WriteError(w, http.StatusNotFound, "Book not found")
 		return

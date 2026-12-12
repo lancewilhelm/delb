@@ -114,7 +114,7 @@ The Started, Finished, and DNF fields on the book details page use `UiDateInput`
 
 ## Finish summary
 
-`GET /api/books/{id}/finish-summary` returns the reader's finish stats and a daily progress series without the 50- or 200-entry limits above. Share cards draw from it. See the [share cards reference](share-cards.md#finish-summary-endpoint) for its fields and rules.
+`GET /api/books/{id}/finish-summary` uses the full reading window for finished books and the latest 50 entries for Currently reading and DNF books. Share cards draw from it. See the [share cards reference](share-cards.md#finish-summary-endpoint) for its fields and rules.
 
 ## Displayed progress
 

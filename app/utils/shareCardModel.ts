@@ -18,8 +18,7 @@ export type FinishProgressDay = {
   hasCheckpoint: boolean;
 };
 
-/** Response data of `GET /api/books/{id}/finish-summary`, optionally enriched
- *  on the client with status-specific details (DNF date, TBR rank, live progress). */
+/** Response data of GET /api/books/{id}/finish-summary. */
 export type FinishSummary = {
   book: {
     id: string;
@@ -263,75 +262,6 @@ function inclusiveDaySpanYmd(
   const endUtc = Date.UTC(e.year, e.month - 1, e.day);
   if (endUtc < startUtc) return null;
   return Math.round((endUtc - startUtc) / 86_400_000) + 1;
-}
-
-/**
- * Builds a daily progress series on the client from `/api/books/{id}/progress`
- * history entries for in-progress (`reading`) or `dnf` books.
- */
-export function buildProgressSeriesFromHistory(
-  entries: { occurredDate: string; progressPercent: number }[],
-  pages: number | null,
-  startDate?: string | null,
-  endDate?: string | null,
-): FinishSummary['progress'] {
-  const valid = entries.filter((e) => parseYmd(e.occurredDate) != null);
-  if (!valid.length) return { checkpointCount: 0, days: [] };
-
-  const best = new Map<string, number>();
-  for (const e of valid) {
-    const pct = Math.max(0, Math.min(100, e.progressPercent));
-    const prev = best.get(e.occurredDate);
-    if (prev == null || pct > prev) best.set(e.occurredDate, pct);
-  }
-  const sortedDates = Array.from(best.keys()).sort();
-  const firstDate =
-    startDate && parseYmd(startDate) && startDate <= sortedDates[0]!
-      ? startDate
-      : sortedDates[0]!;
-  const lastLogDate = sortedDates[sortedDates.length - 1]!;
-  const lastDate =
-    endDate && parseYmd(endDate) && endDate >= lastLogDate
-      ? endDate
-      : lastLogDate;
-
-  const span = inclusiveDaySpanYmd(firstDate, lastDate);
-  if (!span || span <= 0 || span > 3660) {
-    return { checkpointCount: 0, days: [] };
-  }
-
-  const startParts = parseYmd(firstDate)!;
-  const startUtc = Date.UTC(
-    startParts.year,
-    startParts.month - 1,
-    startParts.day,
-  );
-  const days: FinishProgressDay[] = [];
-  let cumulative = 0;
-  let prevPages = 0;
-  for (let i = 0; i < span; i++) {
-    const d = new Date(startUtc + i * 86_400_000);
-    const ymd = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-    const pct = best.get(ymd);
-    const hasCheckpoint = pct != null;
-    const before = cumulative;
-    if (hasCheckpoint && pct > cumulative) cumulative = pct;
-    const curPages =
-      pages != null && pages > 0
-        ? Math.round((cumulative / 100) * pages)
-        : null;
-    const pagesRead = curPages != null ? curPages - prevPages : null;
-    if (curPages != null) prevPages = curPages;
-    days.push({
-      date: ymd,
-      percent: Math.round(cumulative * 100) / 100,
-      deltaPercent: Math.round((cumulative - before) * 100) / 100,
-      pages: curPages,
-      pagesRead,
-      hasCheckpoint,
-    });
-  }
-  return { checkpointCount: best.size, days };
 }
 
 function effectiveDurationDays(

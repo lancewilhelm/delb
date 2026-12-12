@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { loadImage, sampleImagePixels } from '~/utils/browserImage';
-import { formatLocalYmd } from '~/utils/dateInput';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import { useShareCardStore } from '~/stores/shareCard';
 import { $fetch } from '~/utils/apiFetch';
-import { fetchBookDetail } from '~/utils/bookPreviewCache';
 import { buildBookCoverUrl } from '~/utils/covers';
 import { canCopyImage } from '~/utils/pngExport';
 import {
@@ -17,7 +15,6 @@ import {
 import { formatSize } from '~/utils/shareCardLayout';
 import {
   availableShareCardToggles,
-  buildProgressSeriesFromHistory,
   buildShareCardModel,
   DEFAULT_SHARE_CARD_TOGGLES,
   SHARE_CARD_BACKGROUNDS,
@@ -237,15 +234,6 @@ async function loadFonts() {
   );
 }
 
-function formatOptionalLocalYmd(
-  value: string | number | Date | null | undefined,
-) {
-  if (!value) return null;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return null;
-  return formatLocalYmd(d);
-}
-
 let loadToken = 0;
 async function load(bookId: string) {
   const token = ++loadToken;
@@ -260,55 +248,10 @@ async function load(bookId: string) {
   try {
     const res = await $fetch<{ success: boolean; data: FinishSummary }>(
       `/api/books/${encodeURIComponent(bookId)}/finish-summary`,
+      { query: { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
     );
     if (token !== loadToken) return;
-    const data: FinishSummary = { ...res.data };
-
-    // Enrich non-finished books with status-specific details (TBR rank, DNF date,
-    // and live progress/history for Currently Reading and DNF cards).
-    if (data.status !== 'finished') {
-      const [detail, progressRes] = await Promise.all([
-        fetchBookDetail(bookId).catch(() => null) as Promise<{
-          userStatusDnfAt?: string | number | Date | null;
-          userStatusTbrRank?: number | null;
-        } | null>,
-        data.status === 'reading' || data.status === 'dnf'
-          ? $fetch<{
-              data?: {
-                latest?: { progressPercent?: number } | null;
-                history?: { occurredDate: string; progressPercent: number }[];
-              };
-            }>(`/api/books/${encodeURIComponent(bookId)}/progress`).catch(
-              () => null,
-            )
-          : Promise.resolve(null),
-      ]);
-      if (token !== loadToken) return;
-
-      if (detail) {
-        data.dnfDate = formatOptionalLocalYmd(detail.userStatusDnfAt);
-        data.tbrRank =
-          typeof detail.userStatusTbrRank === 'number'
-            ? detail.userStatusTbrRank
-            : null;
-      }
-      if (progressRes?.data) {
-        const latestPct = progressRes.data.latest?.progressPercent;
-        if (typeof latestPct === 'number' && Number.isFinite(latestPct)) {
-          data.currentProgressPercent = latestPct;
-        }
-        const history = progressRes.data.history ?? [];
-        if (history.length) {
-          data.progress = buildProgressSeriesFromHistory(
-            history,
-            data.pages,
-            data.startedDate,
-            data.status === 'dnf' ? data.dnfDate : null,
-          );
-        }
-      }
-    }
-
+    const data = res.data;
     summary.value = data;
     toggles.value = { ...DEFAULT_SHARE_CARD_TOGGLES };
 

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   availableShareCardToggles,
-  buildProgressSeriesFromHistory,
   buildShareCardChart,
   buildShareCardModel,
   DEFAULT_SHARE_CARD_TOGGLES,
@@ -166,15 +165,14 @@ test('non-finished statuses adapt labels, available toggles, and stats', () => {
     finishYear: null,
     yearFinishOrdinal: null,
     currentProgressPercent: 42.4,
-    progress: buildProgressSeriesFromHistory(
-      [
-        { occurredDate: '2026-11-20', progressPercent: 10 },
-        { occurredDate: '2026-11-22', progressPercent: 25 },
-        { occurredDate: '2026-11-25', progressPercent: 42.4 },
+    progress: {
+      checkpointCount: 3,
+      days: [
+        day('2026-11-20', 10, 41, true),
+        day('2026-11-22', 25, 62, true),
+        day('2026-11-25', 42.4, 72, true),
       ],
-      412,
-      '2026-11-20',
-    ),
+    },
   });
   const readingAvail = availableShareCardToggles(readingSummary, '2026-11-27');
   assert.equal(readingAvail.rating, false);
