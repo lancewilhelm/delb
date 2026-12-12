@@ -2196,22 +2196,6 @@ progress::-moz-progress-bar {
 #edit-title :deep(input) {
   padding: 2px 0px 2px 2px;
 }
-#edit-description :deep(.description-toolbar-btn) {
-  min-width: 34px;
-  height: 34px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--bd-sub);
-  font-size: 0.84rem;
-  font-weight: 650;
-}
-#edit-description :deep(.description-toolbar-btn:hover),
-#edit-description :deep(.description-toolbar-btn-active) {
-  background: var(--bd-well);
-  color: var(--contrast-text-color);
-}
 #edit-jacket {
   width: calc(var(--cover-width) + 32px);
   max-width: 100%;
