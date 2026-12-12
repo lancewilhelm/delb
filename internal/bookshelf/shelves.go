@@ -98,8 +98,6 @@ func ownedPersonalShelf(ctx context.Context, q library.Queryable, userID, shelfI
 		if merr != nil {
 			return nil, merr
 		}
-		row.HasLayout = false
-		row.Revision = 0
 		row.Geometry = string(geomBytes)
 	}
 	return &row, nil
@@ -167,10 +165,7 @@ func visiblePersonalShelfBooks(ctx context.Context, q library.Queryable, userID,
 			v := int(pages.Int64)
 			r.Pages = &v
 		}
-		if spineRev.Valid {
-			v := spineRev.String
-			r.SpineRevision = &v
-		}
+		r.SpineRevision = sqlutil.NullStringPtr(spineRev)
 		var names []string
 		if err := json.Unmarshal([]byte(authorJSON), &names); err != nil || names == nil {
 			names = []string{}
@@ -285,6 +280,12 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 	}
 	var writes []placementWrite
 	dormantFalse := false
+	bookX := func(it ShelfItem, bk ShelfBook) int {
+		if bk.OffsetX != nil {
+			return it.X + *bk.OffsetX
+		}
+		return it.X
+	}
 
 	for _, bc := range layout.Bookcases {
 		for _, sh := range bc.Shelves {
@@ -297,15 +298,11 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 				preserveStack := first != nil
 				if preserveStack {
 					for idx, p := range anchors {
-						ox := 0
-						if it.Books[idx].OffsetX != nil {
-							ox = *it.Books[idx].OffsetX
-						}
 						if p == nil ||
 							p.StackID != first.StackID ||
 							p.CaseID != bc.ID ||
 							p.ShelfID != sh.ID ||
-							placementBookX(p) != it.X+ox ||
+							placementBookX(p) != bookX(it, it.Books[idx]) ||
 							p.Horizontal != it.Horizontal ||
 							(idx > 0 && p.Order <= anchors[idx-1].Order) {
 							preserveStack = false
@@ -318,11 +315,7 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 					stackID = first.StackID
 				}
 				for order, bk := range it.Books {
-					ox := 0
-					if bk.OffsetX != nil {
-						ox = *bk.OffsetX
-					}
-					bx := it.X + ox
+					bx := bookX(it, bk)
 					ord := order
 					if preserveStack {
 						ord = anchors[order].Order
@@ -355,12 +348,7 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 	}
 
 	nowMs := time.Now().UTC().UnixMilli()
-	for i := 0; i < len(writes); i += 100 {
-		end := i + 100
-		if end > len(writes) {
-			end = len(writes)
-		}
-		batch := writes[i:end]
+	for batch := range slices.Chunk(writes, 100) {
 		values := make([]string, len(batch))
 		args := make([]any, 0, len(batch)*4)
 		for j, w := range batch {
@@ -384,11 +372,7 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 	if err != nil {
 		return err
 	}
-	type dormantUpdate struct {
-		bookID    string
-		placement string
-	}
-	var dormantUpdates []dormantUpdate
+	var dormantUpdates []placementWrite
 	dormantTrue := true
 	for allRows.Next() {
 		var (
@@ -413,7 +397,7 @@ func persistVisiblePlacements(ctx context.Context, q library.Queryable, shelfID 
 				_ = allRows.Close()
 				return err
 			}
-			dormantUpdates = append(dormantUpdates, dormantUpdate{bookID: bookID, placement: string(enc)})
+			dormantUpdates = append(dormantUpdates, placementWrite{bookID: bookID, placement: string(enc)})
 		}
 	}
 	if err := allRows.Close(); err != nil {
@@ -559,10 +543,7 @@ func (s *Service) listShelvesWithPreviews(ctx context.Context, userID string, pr
 			shown := len(vis)
 			previewCount = &shown
 		}
-		limit := len(vis)
-		if limit > previewLimit {
-			limit = previewLimit
-		}
+		limit := min(len(vis), previewLimit)
 		previews := make([]ShelfPreviewDTO, limit)
 		for i := 0; i < limit; i++ {
 			previews[i] = shelfPreview(vis[i])
@@ -626,23 +607,26 @@ func (s *Service) handleListShelves(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// POST /api/shelves
-func (s *Service) handleCreateShelf(w http.ResponseWriter, r *http.Request) {
-	userID := httpapi.SessionFromContext(r.Context()).User.ID
-
+// readShelfName decodes and validates the name field of a create or rename request.
+func readShelfName(r *http.Request) (string, error) {
 	var body struct {
 		Name json.RawMessage `json:"name"`
 	}
 	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
+		return "", err
 	}
 	var nameRaw string
 	if len(body.Name) == 0 || string(body.Name) == "null" || json.Unmarshal(body.Name, &nameRaw) != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Shelf name required")
-		return
+		return "", httpapi.NewError(http.StatusBadRequest, "Shelf name required")
 	}
-	clean, err := validateShelfName(nameRaw)
+	return validateShelfName(nameRaw)
+}
+
+// POST /api/shelves
+func (s *Service) handleCreateShelf(w http.ResponseWriter, r *http.Request) {
+	userID := httpapi.SessionFromContext(r.Context()).User.ID
+
+	clean, err := readShelfName(r)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
@@ -702,19 +686,7 @@ func (s *Service) handlePatchShelf(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	shelfID := r.PathValue("id")
 
-	var body struct {
-		Name json.RawMessage `json:"name"`
-	}
-	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	var nameRaw string
-	if shelfID == "" || len(body.Name) == 0 || string(body.Name) == "null" || json.Unmarshal(body.Name, &nameRaw) != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Shelf name required")
-		return
-	}
-	clean, err := validateShelfName(nameRaw)
+	clean, err := readShelfName(r)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
@@ -774,21 +746,16 @@ func (s *Service) handleDeleteShelf(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "DELETE /api/shelves/{id} auth failed", err)
 		return
 	}
-	if _, err := tx.ExecContext(r.Context(), `DELETE FROM personal_shelf_books WHERE shelf_id = ?`, shelfID); err != nil {
-		s.writeErr(w, "DELETE /api/shelves/{id} delete books failed", err)
-		return
-	}
-	if _, err := tx.ExecContext(r.Context(), `DELETE FROM bookshelf_layouts WHERE scope_kind = 'personal' AND scope_id = ?`, shelfID); err != nil {
-		s.writeErr(w, "DELETE /api/shelves/{id} delete layout failed", err)
-		return
-	}
-	if _, err := tx.ExecContext(r.Context(), `DELETE FROM shelf_picture_assets WHERE scope_kind = 'personal' AND scope_id = ?`, shelfID); err != nil {
-		s.writeErr(w, "DELETE /api/shelves/{id} delete pictures failed", err)
-		return
-	}
-	if _, err := tx.ExecContext(r.Context(), `DELETE FROM personal_shelves WHERE id = ?`, shelfID); err != nil {
-		s.writeErr(w, "DELETE /api/shelves/{id} delete shelf failed", err)
-		return
+	for _, step := range []struct{ what, query string }{
+		{"books", `DELETE FROM personal_shelf_books WHERE shelf_id = ?`},
+		{"layout", `DELETE FROM bookshelf_layouts WHERE scope_kind = 'personal' AND scope_id = ?`},
+		{"pictures", `DELETE FROM shelf_picture_assets WHERE scope_kind = 'personal' AND scope_id = ?`},
+		{"shelf", `DELETE FROM personal_shelves WHERE id = ?`},
+	} {
+		if _, err := tx.ExecContext(r.Context(), step.query, shelfID); err != nil {
+			s.writeErr(w, "DELETE /api/shelves/{id} delete "+step.what+" failed", err)
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		s.writeErr(w, "DELETE /api/shelves/{id} commit failed", err)
@@ -985,12 +952,7 @@ func (s *Service) ChangeShelfBooks(
 	}
 
 	authorized := make(map[string]struct{}, len(unique))
-	for i := 0; i < len(unique); i += 400 {
-		end := i + 400
-		if end > len(unique) {
-			end = len(unique)
-		}
-		chunk := unique[i:end]
+	for chunk := range slices.Chunk(unique, 400) {
 		args := make([]any, 0, len(chunk)+1)
 		args = append(args, userID)
 		for _, id := range chunk {
@@ -1025,12 +987,6 @@ func (s *Service) ChangeShelfBooks(
 	}
 
 	if action == "add" {
-		var existingCount int
-		if err := tx.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM personal_shelf_books WHERE shelf_id = ?
-		`, shelfID).Scan(&existingCount); err != nil {
-			return nil, err
-		}
 		prevRows, err := tx.QueryContext(ctx, `
 			SELECT book_id FROM personal_shelf_books WHERE shelf_id = ?
 		`, shelfID)
@@ -1059,16 +1015,12 @@ func (s *Service) ChangeShelfBooks(
 				additions = append(additions, id)
 			}
 		}
-		if existingCount+len(additions) > BookshelfMaxBooks {
+		// prevSet holds every member row, since (shelf_id, book_id) is unique.
+		if len(prevSet)+len(additions) > BookshelfMaxBooks {
 			return nil, httpapi.NewError(http.StatusBadRequest, "This Shelf has too many books.")
 		}
 		nowMs := time.Now().UTC().UnixMilli()
-		for i := 0; i < len(additions); i += 100 {
-			end := i + 100
-			if end > len(additions) {
-				end = len(additions)
-			}
-			batch := additions[i:end]
+		for batch := range slices.Chunk(additions, 100) {
 			values := make([]string, len(batch))
 			args := make([]any, 0, len(batch)*3)
 			for j, bid := range batch {
@@ -1084,12 +1036,7 @@ func (s *Service) ChangeShelfBooks(
 			}
 		}
 	} else {
-		for i := 0; i < len(unique); i += 400 {
-			end := i + 400
-			if end > len(unique) {
-				end = len(unique)
-			}
-			chunk := unique[i:end]
+		for chunk := range slices.Chunk(unique, 400) {
 			args := make([]any, 0, len(chunk)+1)
 			args = append(args, shelfID)
 			for _, id := range chunk {
