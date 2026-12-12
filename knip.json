@@ -1,0 +1,32 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "app/main.ts",
+    "app/**/*.test.ts",
+    "shared/**/*.test.ts",
+    "scripts/*.mjs",
+    "review/**/*.{mjs,cjs}"
+  ],
+  "project": ["app/**/*.{ts,vue,css}", "shared/**/*.ts", "scripts/*.mjs"],
+  "ignore": [
+    ".pnpm-store/**",
+    "data/**",
+    "library/**",
+    "calibre/**",
+    "dropbox/**",
+    ".agents/**",
+    ".claude/**",
+    "review/audits/**",
+    "review/book-conversion/**"
+  ],
+  "ignoreBinaries": ["go"],
+  "include": [
+    "files",
+    "exports",
+    "dependencies",
+    "unlisted",
+    "unresolved",
+    "binaries",
+    "duplicates"
+  ]
+}

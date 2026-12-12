@@ -59,8 +59,10 @@ pnpm docs:check
 pnpm test
 pnpm typecheck
 pnpm lint
+pnpm lint:dead
 pnpm build
 go vet ./...
+pnpm go:deadcode
 go test -count=1 ./...
 pnpm test:integration
 ```
