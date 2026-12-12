@@ -59,9 +59,7 @@ export function useLongPressContextMenu(options: {
     if (options.disabled?.()) return;
     if (event.pointerType !== 'touch' || event.button !== 0) return;
 
-    clearPressTimer();
-    clearSuppressTimer();
-    suppressNextClick = false;
+    cleanup();
 
     const coords = { x: event.clientX, y: event.clientY };
     touchStart = coords;
@@ -89,14 +87,6 @@ export function useLongPressContextMenu(options: {
     ) {
       clearPressTimer();
     }
-  }
-
-  function onPointerUp() {
-    clearPressTimer();
-  }
-
-  function onPointerCancel() {
-    clearPressTimer();
   }
 
   function onClickCapture(event: MouseEvent) {
@@ -142,8 +132,8 @@ export function useLongPressContextMenu(options: {
   return {
     onPointerDown,
     onPointerMove,
-    onPointerUp,
-    onPointerCancel,
+    onPointerUp: clearPressTimer,
+    onPointerCancel: clearPressTimer,
     onClickCapture,
     onContextMenu,
     onKeydown,
