@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
@@ -401,9 +400,7 @@ func (s *Service) EnqueueMetadataSync(ctx context.Context, bookID, requestedBy s
 	}
 
 	existingRow := tx.QueryRowContext(ctx, `
-		SELECT id, book_id, kind, source_file_id, target_format,
-		       replace_existing, status, error, requested_by,
-		       created_at, started_at, finished_at, updated_at
+		SELECT `+bookFileTaskColumns+`
 		FROM book_file_tasks
 		WHERE book_id = ? AND kind = ? AND status = ?
 		ORDER BY created_at ASC, rowid ASC
@@ -416,23 +413,12 @@ func (s *Service) EnqueueMetadataSync(ctx context.Context, bookID, requestedBy s
 		return nil, false, err
 	}
 
-	now := time.Now().UTC().Unix()
-	taskID := uuid.NewString()
-	var reqByVal any
-	var reqByPtr *string
+	var reqBy *string
 	if trimmed := strings.TrimSpace(requestedBy); trimmed != "" {
-		reqByVal = trimmed
-		reqByPtr = &trimmed
+		reqBy = &trimmed
 	}
-
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO book_file_tasks (
-			id, book_id, kind, source_file_id, target_format,
-			replace_existing, status, error, requested_by,
-			created_at, started_at, finished_at, updated_at
-		) VALUES (?, ?, ?, NULL, NULL, 0, ?, NULL, ?, ?, NULL, NULL, ?)
-	`, taskID, bookID, FileTaskKindSyncMetadata,
-		FileTaskStatusQueued, reqByVal, now, now); err != nil {
+	task, err := insertFileTask(ctx, tx, bookID, FileTaskKindSyncMetadata, nil, nil, false, reqBy)
+	if err != nil {
 		return nil, false, err
 	}
 
@@ -441,23 +427,7 @@ func (s *Service) EnqueueMetadataSync(ctx context.Context, bookID, requestedBy s
 	}
 
 	s.notifyFileTasks()
-
-	nowISO := formatUnixSecISO(now)
-	dto := BookFileTaskDTO{
-		ID:              taskID,
-		BookID:          bookID,
-		Kind:            FileTaskKindSyncMetadata,
-		SourceFileID:    nil,
-		ReplaceExisting: false,
-		Status:          FileTaskStatusQueued,
-		Error:           nil,
-		RequestedBy:     reqByPtr,
-		CreatedAt:       nowISO,
-		StartedAt:       nil,
-		FinishedAt:      nil,
-		UpdatedAt:       nowISO,
-	}
-	return &dto, true, nil
+	return &task, true, nil
 }
 
 func (s *Service) executeSyncMetadataTask(ctx context.Context, task fileTaskRecord) error {

@@ -1,11 +1,11 @@
 export const SHELF_WIDTH = 340;
 export const SHELF_CASE_GAP = 10;
-export const SHELF_MIN_WIDTH = 120;
+const SHELF_MIN_WIDTH = 120;
 export const SHELF_MAX_WIDTH = 700;
 export const SHELF_FLOOR = 14;
-export const SHELF_MIN_HEIGHT = 120;
+const SHELF_MIN_HEIGHT = 120;
 export const SHELF_MAX_HEIGHT = 500;
-export const BOOKSHELF_MAX_BOOKS = 20000;
+const BOOKSHELF_MAX_BOOKS = 20000;
 
 export type ShelfBook = {
   id: string;
@@ -120,7 +120,7 @@ export function emptyBookshelf(): Bookshelf {
     ],
   };
 }
-export function packShelf(
+function packShelf(
   items: ShelfItem[],
   moving: ShelfItem,
   requestedX: number,

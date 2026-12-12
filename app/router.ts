@@ -35,7 +35,7 @@ const guestOnly = {
   },
 };
 
-export const routes: RouteRecordRaw[] = [
+const routes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'index',

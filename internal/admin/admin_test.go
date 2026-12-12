@@ -140,21 +140,6 @@ func makeSamplePNG(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-func TestNukeEndpoint(t *testing.T) {
-	env := newAdminTestEnv(t)
-	owner := env.signUp("Owner", "owner@example.invalid")
-
-	status, _ := env.doJSON(nil, http.MethodGet, "/api/nuke", nil)
-	if status != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated GET /api/nuke = %d, want 401", status)
-	}
-
-	status, body := env.doJSON(&owner, http.MethodGet, "/api/nuke", nil)
-	if status != http.StatusOK || body["success"] != true {
-		t.Fatalf("authenticated GET /api/nuke = %d body=%v", status, body)
-	}
-}
-
 func TestAdminHealthQuickAndDeep(t *testing.T) {
 	env := newAdminTestEnv(t)
 	owner := env.signUp("Owner", "owner@example.invalid")

@@ -205,11 +205,6 @@ func uniqueArchivePath(files map[string][]byte, preferred string) string {
 	}
 }
 
-// ValidateArchiveLimits mirrors packages/epub/src/archive.ts validateArchiveLimits.
-func ValidateArchiveLimits(input []byte, overrides *ArchiveLimits) error {
-	return preflightArchive(input, resolveLimits(overrides))
-}
-
 func preflightArchive(input []byte, limits ArchiveLimits) error {
 	minSearch := len(input) - 65557
 	if minSearch < 0 {

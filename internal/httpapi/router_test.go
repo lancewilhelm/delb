@@ -125,7 +125,6 @@ func TestRouterPhase2AOwnedAndUnportedProxied(t *testing.T) {
 		{http.MethodPut, "/api/settings/admin/hardcover-token", http.StatusUnauthorized},
 		{http.MethodPut, "/api/settings/admin/google-books-api-key", http.StatusUnauthorized},
 		{http.MethodGet, "/api/settings/admin/spine-prompt", http.StatusUnauthorized},
-		{http.MethodDelete, "/api/users/delete", http.StatusUnauthorized},
 		{http.MethodGet, "/api/settings/admin/users/u1/tag-rules", http.StatusUnauthorized},
 		{http.MethodPut, "/api/settings/admin/users/u1/tag-rules", http.StatusUnauthorized},
 		// Phase 2B Go-owned routes
@@ -206,7 +205,6 @@ func TestRouterPhase2AOwnedAndUnportedProxied(t *testing.T) {
 		// Phase 2D Go-owned routes
 		{http.MethodPost, "/api/settings/admin/health", http.StatusUnauthorized},
 		{http.MethodPost, "/api/settings/admin/calibre", http.StatusUnauthorized},
-		{http.MethodGet, "/api/nuke", http.StatusUnauthorized},
 		{http.MethodGet, "/api/mcp-connections", http.StatusUnauthorized},
 		{http.MethodPost, "/api/mcp-connections", http.StatusForbidden},
 		{http.MethodPatch, "/api/mcp-connections", http.StatusForbidden},
@@ -217,7 +215,9 @@ func TestRouterPhase2AOwnedAndUnportedProxied(t *testing.T) {
 		// Unknown /api/* routes return Go JSON 404 without hitting upstream
 		{http.MethodGet, "/api/settings/admin/health", http.StatusNotFound},
 		{http.MethodGet, "/api/settings/admin/calibre", http.StatusNotFound},
+		{http.MethodGet, "/api/nuke", http.StatusNotFound},
 		{http.MethodPost, "/api/nuke", http.StatusNotFound},
+		{http.MethodDelete, "/api/users/delete", http.StatusNotFound},
 		{http.MethodGet, "/api/does-not-exist", http.StatusNotFound},
 		{http.MethodPost, "/api/unknown/nested/route", http.StatusNotFound},
 	} {

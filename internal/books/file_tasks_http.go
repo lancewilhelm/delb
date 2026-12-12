@@ -7,9 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 )
@@ -171,7 +169,7 @@ func (s *Service) enqueueEPUBConversion(
 		)
 	}
 
-	taskID, now, err := insertEPUBConversion(ctx, tx, userID, bookID, sourceFileID, input.ReplaceExisting)
+	task, err := insertEPUBConversion(ctx, tx, userID, bookID, sourceFileID, input.ReplaceExisting)
 	if err != nil {
 		return BookFileTaskDTO{}, err
 	}
@@ -179,26 +177,7 @@ func (s *Service) enqueueEPUBConversion(
 	if err := tx.Commit(); err != nil {
 		return BookFileTaskDTO{}, err
 	}
-
-	srcCopy := sourceFileID
-	targetCopy := "epub"
-	userCopy := userID
-	nowISO := formatUnixSecISO(now)
-	return BookFileTaskDTO{
-		ID:              taskID,
-		BookID:          bookID,
-		Kind:            FileTaskKindConvertEPUB,
-		SourceFileID:    &srcCopy,
-		TargetFormat:    &targetCopy,
-		ReplaceExisting: input.ReplaceExisting,
-		Status:          FileTaskStatusQueued,
-		Error:           nil,
-		RequestedBy:     &userCopy,
-		CreatedAt:       nowISO,
-		StartedAt:       nil,
-		FinishedAt:      nil,
-		UpdatedAt:       nowISO,
-	}, nil
+	return task, nil
 }
 
 func conversionPending(ctx context.Context, tx *sql.Tx, bookID string) (bool, error) {
@@ -212,24 +191,14 @@ func conversionPending(ctx context.Context, tx *sql.Tx, bookID string) (bool, er
 	return pending, err
 }
 
-func insertEPUBConversion(ctx context.Context, tx *sql.Tx, userID, bookID, sourceFileID string, replaceExisting bool) (string, int64, error) {
-	now := time.Now().UTC().Unix()
-	taskID := uuid.NewString()
-	_, err := tx.ExecContext(ctx, `
-		INSERT INTO book_file_tasks (
-			id, book_id, kind, source_file_id, target_format,
-			replace_existing, status, requested_by, created_at, updated_at
-		) VALUES (?, ?, ?, ?, 'epub', ?, ?, ?, ?, ?)
-	`, taskID, bookID, FileTaskKindConvertEPUB, sourceFileID,
-		replaceExisting, FileTaskStatusQueued, userID, now, now)
-	return taskID, now, err
+func insertEPUBConversion(ctx context.Context, tx *sql.Tx, userID, bookID, sourceFileID string, replaceExisting bool) (BookFileTaskDTO, error) {
+	targetFormat := "epub"
+	return insertFileTask(ctx, tx, bookID, FileTaskKindConvertEPUB, &sourceFileID, &targetFormat, replaceExisting, &userID)
 }
 
 func (s *Service) listRecentBookFileTasks(ctx context.Context, bookID string, limit int) ([]BookFileTaskDTO, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, book_id, kind, source_file_id, target_format,
-		       replace_existing, status, error, requested_by,
-		       created_at, started_at, finished_at, updated_at
+		SELECT `+bookFileTaskColumns+`
 		FROM book_file_tasks
 		WHERE book_id = ?
 		ORDER BY created_at DESC, rowid DESC
@@ -253,9 +222,7 @@ func (s *Service) listRecentBookFileTasks(ctx context.Context, bookID string, li
 
 func (s *Service) latestBookFileTaskByKind(ctx context.Context, bookID, kind string) (*BookFileTaskDTO, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, book_id, kind, source_file_id, target_format,
-		       replace_existing, status, error, requested_by,
-		       created_at, started_at, finished_at, updated_at
+		SELECT `+bookFileTaskColumns+`
 		FROM book_file_tasks
 		WHERE book_id = ? AND kind = ?
 		ORDER BY created_at DESC, rowid DESC

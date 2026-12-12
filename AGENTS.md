@@ -23,6 +23,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow that every change follo
 | Frontend unit tests                     | `pnpm test`                                               |
 | Go tests                                | `go test -count=1 ./...` and `go vet ./...`               |
 | Types, lint, and formatting             | `pnpm typecheck`, `pnpm lint`, `pnpm format`              |
+| Dead code                               | `pnpm lint:dead` and `pnpm go:deadcode`                   |
 | Build the web app and `bin/delb`        | `pnpm build`                                              |
 | API integration suite                   | `pnpm test:integration` (needs `bin/delb` from the build) |
 | Documentation links and anchors         | `pnpm docs:check`                                         |

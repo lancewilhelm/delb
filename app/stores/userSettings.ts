@@ -39,8 +39,7 @@ import {
 
 export type BookDeleteMode = 'db_only' | 'everything';
 
-export const funboxModes = ['confetti', 'snow'];
-export type FunboxMode = (typeof funboxModes)[number];
+export type FunboxMode = string;
 
 export type ReaderTheme = 'system' | 'light' | 'gray' | 'shadow' | 'app';
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';

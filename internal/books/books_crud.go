@@ -908,6 +908,70 @@ func parseOptStringArrayField(m map[string]json.RawMessage, key string, dedupeLo
 	return optStringArray{set: true, values: cleaned}, nil
 }
 
+// bookFieldsInput holds the metadata fields that POST /api/books and
+// PUT /api/books/{id} accept. Create leaves the update-only fields unset.
+type bookFieldsInput struct {
+	title, description, published, language, coverImagePath       optString
+	publisherName, publisherID, seriesName, seriesID, identifiers optString
+
+	seriesIndex           optFloat
+	pages                 optInt
+	authors, tags, genres optStringArray
+}
+
+// parseBookFields returns the first invalid field's error. For update it also
+// dedupes lists case-insensitively, reads the update-only fields, and uses the
+// single "author" field when "authors" is absent.
+func parseBookFields(body map[string]json.RawMessage, update bool) (bookFieldsInput, error) {
+	var f bookFieldsInput
+	var err error
+	str := func(dst *optString, key string) {
+		if err == nil {
+			*dst, err = parseOptStringField(body, key)
+		}
+	}
+	list := func(dst *optStringArray, key string) {
+		if err == nil {
+			*dst, err = parseOptStringArrayField(body, key, update)
+		}
+	}
+	var author optString
+	str(&f.title, "title")
+	str(&f.description, "description")
+	str(&f.published, "published")
+	str(&f.language, "language")
+	str(&f.publisherName, "publisherName")
+	str(&f.seriesName, "seriesName")
+	if update {
+		str(&f.coverImagePath, "coverImagePath")
+		str(&f.publisherID, "publisherId")
+		str(&f.seriesID, "seriesId")
+	}
+	if err == nil {
+		f.seriesIndex, err = parseOptFloatField(body, "seriesIndex")
+	}
+	if err == nil {
+		f.pages, err = parseOptNonNegIntField(body, "pages")
+	}
+	list(&f.tags, "tags")
+	list(&f.genres, "genres")
+	str(&f.identifiers, "identifiers")
+	if update {
+		str(&author, "author")
+	}
+	list(&f.authors, "authors")
+	if err != nil {
+		return bookFieldsInput{}, err
+	}
+	if !f.authors.set && author.set {
+		f.authors.set = true
+		if author.value != nil {
+			f.authors.values = []string{*author.value}
+		}
+	}
+	return f, nil
+}
+
 func UpsertBookIdentifier(ctx context.Context, tx *sql.Tx, bookID string, identifier IdentifierInput) error {
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO book_identifiers (book_id, type, value)
@@ -1017,61 +1081,17 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	descOpt, err := parseOptStringField(body, "description")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	pubOpt, err := parseOptStringField(body, "published")
+	f, err := parseBookFields(body, false)
 	if err != nil {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
 	var publishedAt *int64
-	if pubOpt.value != nil {
-		publishedAt = NormalizePublishedAtUnix(*pubOpt.value)
+	if f.published.value != nil {
+		publishedAt = NormalizePublishedAtUnix(*f.published.value)
 	}
-	langOpt, err := parseOptStringField(body, "language")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	pagesOpt, err := parseOptNonNegIntField(body, "pages")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	pubNameOpt, err := parseOptStringField(body, "publisherName")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	serNameOpt, err := parseOptStringField(body, "seriesName")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	serIdxOpt, err := parseOptFloatField(body, "seriesIndex")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	tagsOpt, err := parseOptStringArrayField(body, "tags", false)
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	genresOpt, err := parseOptStringArrayField(body, "genres", false)
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	identsRawOpt, err := parseOptStringField(body, "identifiers")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	_, idents := parseIdentifiersString(identsRawOpt)
+	tagsOpt, genresOpt := f.tags, f.genres
+	_, idents := parseIdentifiersString(f.identifiers)
 
 	now := time.Now().UTC().Unix()
 	bookID := uuid.NewString()
@@ -1089,8 +1109,8 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var publisherID *string
-	if pubNameOpt.value != nil {
-		pid, err := findOrCreateEntityByName(r.Context(), tx, entityPublishers, *pubNameOpt.value)
+	if f.publisherName.value != nil {
+		pid, err := findOrCreateEntityByName(r.Context(), tx, entityPublishers, *f.publisherName.value)
 		if err != nil {
 			s.writeErr(w, "POST /api/books publisher failed", err)
 			return
@@ -1098,8 +1118,8 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 		publisherID = &pid
 	}
 	var seriesID *string
-	if serNameOpt.value != nil {
-		sid, err := findOrCreateEntityByName(r.Context(), tx, entitySeries, *serNameOpt.value)
+	if f.seriesName.value != nil {
+		sid, err := findOrCreateEntityByName(r.Context(), tx, entitySeries, *f.seriesName.value)
 		if err != nil {
 			s.writeErr(w, "POST /api/books series failed", err)
 			return
@@ -1115,8 +1135,8 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 			created_by_user_id, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, bookID, userID, now,
-		title, MakeTitleSortKey(title), descOpt.value, pubOpt.value, publishedAt,
-		langOpt.value, pagesOpt.value, publisherID, seriesID, serIdxOpt.value,
+		title, MakeTitleSortKey(title), f.description.value, f.published.value, publishedAt,
+		f.language.value, f.pages.value, publisherID, seriesID, f.seriesIndex.value,
 		userID, now, now); err != nil {
 		s.writeErr(w, "POST /api/books insert failed", err)
 		return
@@ -1658,87 +1678,16 @@ func (s *Service) UpdateBookMetadata(
 			return err
 		}
 
-		titleOpt, err := parseOptStringField(body, "title")
+		f, err := parseBookFields(body, true)
 		if err != nil {
 			return err
 		}
-		descOpt, err := parseOptStringField(body, "description")
-		if err != nil {
-			return err
-		}
-		pubOpt, err := parseOptStringField(body, "published")
-		if err != nil {
-			return err
-		}
-		langOpt, err := parseOptStringField(body, "language")
-		if err != nil {
-			return err
-		}
-		coverOpt, err := parseOptStringField(body, "coverImagePath")
-		if err != nil {
-			return err
-		}
-		pubNameOpt, err := parseOptStringField(body, "publisherName")
-		if err != nil {
-			return err
-		}
-		pubIDOpt, err := parseOptStringField(body, "publisherId")
-		if err != nil {
-			return err
-		}
-		serNameOpt, err := parseOptStringField(body, "seriesName")
-		if err != nil {
-			return err
-		}
-		serIDOpt, err := parseOptStringField(body, "seriesId")
-		if err != nil {
-			return err
-		}
-		serIdxOpt, err := parseOptFloatField(body, "seriesIndex")
-		if err != nil {
-			return err
-		}
-		pagesOpt, err := parseOptNonNegIntField(body, "pages")
-		if err != nil {
-			return err
-		}
-		tagsOpt, err := parseOptStringArrayField(body, "tags", true)
-		if err != nil {
-			return err
-		}
-		genresOpt, err := parseOptStringArrayField(body, "genres", true)
-		if err != nil {
-			return err
-		}
-		identsRawOpt, err := parseOptStringField(body, "identifiers")
-		if err != nil {
-			return err
-		}
-		hasIdentMutation, newIdents := parseIdentifiersString(identsRawOpt)
-
-		authorSingleOpt, err := parseOptStringField(body, "author")
-		if err != nil {
-			return err
-		}
-		authorsListOpt, err := parseOptStringArrayField(body, "authors", true)
-		if err != nil {
-			return err
-		}
-
-		var hasAuthorMutation bool
-		var newAuthors []string
-		if authorsListOpt.set {
-			hasAuthorMutation = true
-			newAuthors = authorsListOpt.values
-		} else if authorSingleOpt.set {
-			hasAuthorMutation = true
-			if authorSingleOpt.value != nil {
-				newAuthors = []string{*authorSingleOpt.value}
-			}
-		}
+		hasAuthorMutation, newAuthors := f.authors.set, f.authors.values
 		if hasAuthorMutation && len(newAuthors) == 0 {
 			return httpapi.NewError(http.StatusBadRequest, "At least one author is required")
 		}
+		tagsOpt, genresOpt := f.tags, f.genres
+		hasIdentMutation, newIdents := parseIdentifiersString(f.identifiers)
 
 		shouldMoveStorage := false
 
@@ -1788,36 +1737,36 @@ func (s *Service) UpdateBookMetadata(
 		setArgs := make([]any, 0, 14)
 		now := time.Now().UTC().Unix()
 
-		if titleOpt.set {
-			if titleOpt.value == nil {
+		if f.title.set {
+			if f.title.value == nil {
 				return httpapi.NewError(http.StatusBadRequest, "Title is required")
 			}
 			setClauses = append(setClauses, "title = ?", "sort_title = ?")
-			setArgs = append(setArgs, *titleOpt.value, MakeTitleSortKey(*titleOpt.value))
+			setArgs = append(setArgs, *f.title.value, MakeTitleSortKey(*f.title.value))
 			shouldMoveStorage = true
 		}
-		if descOpt.set {
+		if f.description.set {
 			setClauses = append(setClauses, "description = ?")
-			setArgs = append(setArgs, descOpt.value)
+			setArgs = append(setArgs, f.description.value)
 		}
-		if pubOpt.set {
+		if f.published.set {
 			var pubAt *int64
-			if pubOpt.value != nil {
-				pubAt = NormalizePublishedAtUnix(*pubOpt.value)
+			if f.published.value != nil {
+				pubAt = NormalizePublishedAtUnix(*f.published.value)
 			}
 			setClauses = append(setClauses, "published = ?", "published_at = ?")
-			setArgs = append(setArgs, pubOpt.value, pubAt)
+			setArgs = append(setArgs, f.published.value, pubAt)
 		}
-		if langOpt.set {
+		if f.language.set {
 			setClauses = append(setClauses, "language = ?")
-			setArgs = append(setArgs, langOpt.value)
+			setArgs = append(setArgs, f.language.value)
 		}
-		if coverOpt.set {
+		if f.coverImagePath.set {
 			setClauses = append(setClauses, "cover_image_path = ?")
-			setArgs = append(setArgs, coverOpt.value)
+			setArgs = append(setArgs, f.coverImagePath.value)
 		}
 
-		publisher, err := resolveBookRelation(ctx, tx, entityPublishers, pubNameOpt, pubIDOpt)
+		publisher, err := resolveBookRelation(ctx, tx, entityPublishers, f.publisherName, f.publisherID)
 		if err != nil {
 			return err
 		}
@@ -1826,7 +1775,7 @@ func (s *Service) UpdateBookMetadata(
 			setArgs = append(setArgs, publisher.value)
 		}
 
-		series, err := resolveBookRelation(ctx, tx, entitySeries, serNameOpt, serIDOpt)
+		series, err := resolveBookRelation(ctx, tx, entitySeries, f.seriesName, f.seriesID)
 		if err != nil {
 			return err
 		}
@@ -1835,13 +1784,13 @@ func (s *Service) UpdateBookMetadata(
 			setArgs = append(setArgs, series.value)
 		}
 
-		if serIdxOpt.set {
+		if f.seriesIndex.set {
 			setClauses = append(setClauses, "series_index = ?")
-			setArgs = append(setArgs, serIdxOpt.value)
+			setArgs = append(setArgs, f.seriesIndex.value)
 		}
-		if pagesOpt.set {
+		if f.pages.set {
 			setClauses = append(setClauses, "pages = ?")
-			setArgs = append(setArgs, pagesOpt.value)
+			setArgs = append(setArgs, f.pages.value)
 		}
 
 		if len(setClauses) == 0 && !hasAuthorMutation && !tagsOpt.set && !genresOpt.set && !hasIdentMutation {

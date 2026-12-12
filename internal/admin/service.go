@@ -14,7 +14,7 @@ import (
 
 const iso8601Millis = "2006-01-02T15:04:05.000Z"
 
-// ServiceOptions configures the Admin Operations service (health, Calibre import/rescan, nuke, logs).
+// ServiceOptions configures the Admin Operations service (health, Calibre import/rescan, logs).
 type ServiceOptions struct {
 	DB           *sql.DB
 	AuthService  *auth.Service
@@ -79,7 +79,6 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/settings/admin/logs", reqAdmin(s.handleAdminLogs))
 	mux.HandleFunc("PUT /api/settings/admin/logs/level", rejectCrossSite(reqAdmin(s.handleAdminLogsLevel)))
 	mux.HandleFunc("GET /api/settings/admin/logs/download", reqAdmin(s.handleAdminLogsDownload))
-	mux.HandleFunc("GET /api/nuke", s.handleNuke)
 }
 
 func (s *Service) writeErr(w http.ResponseWriter, logMsg string, err error) {
