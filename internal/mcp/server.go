@@ -602,22 +602,12 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 }
 
 func parseStrictIntRange(raw json.RawMessage, minVal, maxVal int64) (int64, bool) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return 0, false
-	}
 	var f float64
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return 0, false
-	}
-	if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+	if strings.TrimSpace(string(raw)) == "null" || json.Unmarshal(raw, &f) != nil || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
 		return 0, false
 	}
 	n := int64(f)
-	if n < minVal || n > maxVal {
-		return 0, false
-	}
-	return n, true
+	return n, n >= minVal && n <= maxVal
 }
 
 func validateAndConvertMetadataChanges(changes map[string]json.RawMessage) (map[string]json.RawMessage, error) {
