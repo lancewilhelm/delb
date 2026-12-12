@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useUserSettingsStore } from '~/stores/userSettings';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import SettingsUITheme from '~/components/Settings/UI/SettingsUITheme.vue';
 import { whenThemeReady } from '~/utils/theme';
 import {
@@ -111,29 +118,25 @@ watch(
   },
 );
 
-function commitHsv() {
-  const color = hsvToHex(hsv.value.h, hsv.value.s, hsv.value.v);
-  hexInput.value = color;
+function saveColor(color: string) {
   void store.updateSettings({
     customTheme: { ...palette.value, [selected.value]: color },
   });
+}
+function commitHsv() {
+  const color = hsvToHex(hsv.value.h, hsv.value.s, hsv.value.v);
+  hexInput.value = color;
+  saveColor(color);
 }
 function editHex(event: Event) {
   hexInput.value = (event.target as HTMLInputElement).value;
   const color = normalizeHex(hexInput.value);
   // Wait for all six digits while typing; three-digit hex is accepted on blur.
-  if (color && hexInput.value.trim().length === 7) {
-    void store.updateSettings({
-      customTheme: { ...palette.value, [selected.value]: color },
-    });
-  }
+  if (color && hexInput.value.trim().length === 7) saveColor(color);
 }
 function finishHex() {
   const color = normalizeHex(hexInput.value);
-  if (color)
-    void store.updateSettings({
-      customTheme: { ...palette.value, [selected.value]: color },
-    });
+  if (color) saveColor(color);
   hexInput.value = palette.value[selected.value];
 }
 function position(event: PointerEvent) {
@@ -302,10 +305,6 @@ function keydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.custom-theme-chip {
-  justify-content: space-between;
-  border-radius: 999px;
-}
 input:focus-visible {
   outline: 2px solid var(--main-color);
   outline-offset: 3px;
