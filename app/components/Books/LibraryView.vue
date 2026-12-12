@@ -91,29 +91,9 @@ function toggleSelectMode() {
   selectionStore.setMode({ enabled: true, scope: { kind: 'all' } });
 }
 
-function getExplicitSelectedBookIds(): string[] {
-  return Array.from(selectionStore.selectedBookIds);
-}
-
-function getExcludedBookIds(): string[] {
-  return Array.from(selectionStore.excludedBookIds);
-}
-
-function selectionIsEmpty(): boolean {
-  if (!selectionStore.selectMode) return true;
-  if (selectionStore.allSelectedInScope) return false;
-  return selectionStore.selectedBookIds.size === 0;
-}
-
 function toggleSelectAllInScope() {
   if (!selectionStore.selectMode) return;
-
-  if (selectionStore.allSelectedInScope) {
-    selectionStore.setSelectedAllInScope(false);
-    return;
-  }
-
-  selectionStore.setSelectedAllInScope(true);
+  selectionStore.setSelectedAllInScope(!selectionStore.allSelectedInScope);
 }
 
 const selectedCountLabel = computed(() => {
@@ -139,9 +119,9 @@ const showActions = computed(() => {
 });
 
 async function resolveSelectedBookIds() {
-  let ids = getExplicitSelectedBookIds();
+  let ids = Array.from(selectionStore.selectedBookIds);
   if (selectionStore.allSelectedInScope) {
-    const excluded = new Set(getExcludedBookIds());
+    const excluded = new Set(selectionStore.excludedBookIds);
     const endpoint = booksEndpoint.value;
     const sort = booksSortKey.value;
     const sortDir = booksSortDir.value;
@@ -455,7 +435,7 @@ async function applyBulkStatus() {
 
   statusError.value = null;
 
-  if (selectionIsEmpty()) {
+  if (!showActions.value) {
     statusError.value = 'Select at least one book.';
     return;
   }
@@ -492,98 +472,15 @@ async function applyBulkStatus() {
   }
 }
 
-const errorMessage = ref<string | null>(null);
-
-// Books grid error handler (keeps page-level message in sync)
-function handleBooksGridError(message: string) {
-  errorMessage.value = message;
-}
-
 // ------------------------------
-// Books filters (Added date range)
+// Books filters
 // ------------------------------
 const filtersOpen = ref(false);
-
-const filtersHydrated = ref(false);
 const titleFilter = ref('');
 
 watch(titleFilter, () => {
   selectionStore.clearSelection();
 });
-
-// Avoid SSR hydration mismatches for persisted localStorage state by rendering defaults
-// until the client has mounted (unless the URL explicitly deep-links a status filter).
-const hasStatusDeepLink = computed(() => {
-  const raw = route.query.status;
-  const v = Array.isArray(raw) ? raw[0] : raw;
-  return typeof v === 'string' && Boolean(v.trim());
-});
-
-const shouldApplyPersistedFilters = computed(() => {
-  return filtersHydrated.value || hasStatusDeepLink.value;
-});
-
-const addedStart = computed<string>({
-  get: () =>
-    shouldApplyPersistedFilters.value ? booksFiltersStore.addedStart : '',
-  set: (v) => {
-    booksFiltersStore.addedStart = v;
-  },
-});
-
-const addedEnd = computed<string>({
-  get: () =>
-    shouldApplyPersistedFilters.value ? booksFiltersStore.addedEnd : '',
-  set: (v) => {
-    booksFiltersStore.addedEnd = v;
-  },
-});
-
-const finishedStart = computed<string>({
-  get: () =>
-    shouldApplyPersistedFilters.value ? booksFiltersStore.finishedStart : '',
-  set: (v) => {
-    booksFiltersStore.finishedStart = v;
-  },
-});
-
-const finishedEnd = computed<string>({
-  get: () =>
-    shouldApplyPersistedFilters.value ? booksFiltersStore.finishedEnd : '',
-  set: (v) => {
-    booksFiltersStore.finishedEnd = v;
-  },
-});
-
-// ------------------------------
-// Books filters (Status)
-// ------------------------------
-const includeNoStatus = computed<boolean>(() => {
-  return shouldApplyPersistedFilters.value
-    ? booksFiltersStore.includeNoStatus
-    : false;
-});
-
-const filesFilter = computed<'any' | 'has' | 'none'>({
-  get: () =>
-    shouldApplyPersistedFilters.value ? booksFiltersStore.filesFilter : 'any',
-  set: (v) => {
-    booksFiltersStore.filesFilter = v;
-  },
-});
-
-function isStatusSelected(status: UserBookStatus) {
-  if (!shouldApplyPersistedFilters.value) return false;
-  return booksFiltersStore.selectedStatuses.includes(status);
-}
-
-function toggleStatusSelected(status: UserBookStatus) {
-  booksFiltersStore.toggleStatusSelected(status);
-}
-
-function toggleNoStatus() {
-  booksFiltersStore.toggleNoStatus();
-}
 
 function clearFilters() {
   booksFiltersStore.clearAll();
@@ -620,10 +517,9 @@ watch(
   { immediate: true },
 );
 
-const isFiltersApplied = computed(() => {
-  if (!shouldApplyPersistedFilters.value) return false;
-  return booksFiltersStore.isApplied || Boolean(titleFilter.value.trim());
-});
+const isFiltersApplied = computed(
+  () => booksFiltersStore.isApplied || Boolean(titleFilter.value.trim()),
+);
 
 // ------------------------------
 // UI helpers
@@ -633,11 +529,6 @@ const booksGridKey = ref(0);
 
 const booksSortKey = computed(() => uiStore.booksSortKey);
 const booksSortDir = computed(() => uiStore.booksSortDirection);
-const booksViewMode = computed(() => uiStore.booksViewMode);
-const hydrated = ref(false);
-const bookshelfActive = computed(
-  () => hydrated.value && uiStore.bookshelfActive,
-);
 const bookshelfView = ref<{
   canLeave: () => Promise<boolean>;
   refreshCatalog: () => Promise<void>;
@@ -647,7 +538,7 @@ watch(() => addedBooks.revision, refreshBooksGrid);
 async function setBookshelfActive(active: boolean, nextMode?: 'grid' | 'list') {
   if (
     !active &&
-    bookshelfActive.value &&
+    uiStore.bookshelfActive &&
     bookshelfView.value &&
     !(await bookshelfView.value.canLeave())
   )
@@ -656,16 +547,19 @@ async function setBookshelfActive(active: boolean, nextMode?: 'grid' | 'list') {
   uiStore.setBookshelfActive(active);
 }
 async function canLeave(): Promise<boolean> {
-  if (!bookshelfActive.value || !bookshelfView.value) return true;
+  if (!uiStore.bookshelfActive || !bookshelfView.value) return true;
   return bookshelfView.value.canLeave();
 }
 defineExpose({ canLeave, refreshBooksGrid });
-watch(bookshelfActive, (active) => {
-  if (active) selectionStore.setMode({ enabled: false });
-});
+watch(
+  () => uiStore.bookshelfActive,
+  (active) => {
+    if (active) selectionStore.setMode({ enabled: false });
+  },
+  { immediate: true },
+);
 onMounted(() => {
   if (props.shelfId) selectionStore.setMode({ enabled: false });
-  hydrated.value = true;
 });
 watch(
   () => props.shelfId,
@@ -673,13 +567,6 @@ watch(
 );
 onBeforeUnmount(() => {
   if (props.shelfId) selectionStore.setMode({ enabled: false });
-});
-const effectiveBooksViewMode = computed(() =>
-  hydrated.value ? booksViewMode.value : 'grid',
-);
-
-onMounted(() => {
-  filtersHydrated.value = true;
 });
 </script>
 
@@ -703,8 +590,8 @@ onMounted(() => {
               class="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 whitespace-nowrap"
             >
               <BooksViewToggle
-                :show-bookshelf="!!shelfId || hydrated"
-                :bookshelf="bookshelfActive"
+                :show-bookshelf="true"
+                :bookshelf="uiStore.bookshelfActive"
                 @bookshelf="setBookshelfActive"
               />
 
@@ -1138,8 +1025,8 @@ onMounted(() => {
                   <div class="text-sm font-medium opacity-90">Added date</div>
 
                   <LibraryDateRange
-                    v-model:start="addedStart"
-                    v-model:end="addedEnd"
+                    v-model:start="booksFiltersStore.addedStart"
+                    v-model:end="booksFiltersStore.addedEnd"
                     label="Added"
                   />
 
@@ -1154,8 +1041,8 @@ onMounted(() => {
                     </div>
                   </div>
                   <LibraryDateRange
-                    v-model:start="finishedStart"
-                    v-model:end="finishedEnd"
+                    v-model:start="booksFiltersStore.finishedStart"
+                    v-model:end="booksFiltersStore.finishedEnd"
                     label="Finished"
                   />
 
@@ -1165,17 +1052,21 @@ onMounted(() => {
 
                   <div class="flex flex-col gap-2">
                     <UiCheckbox
-                      :model-value="includeNoStatus"
+                      :model-value="booksFiltersStore.includeNoStatus"
                       label="No status"
-                      @update:model-value="toggleNoStatus"
+                      @update:model-value="booksFiltersStore.toggleNoStatus()"
                     />
 
                     <UiCheckbox
                       v-for="opt in readingStatusOptions"
                       :key="opt.value"
-                      :model-value="isStatusSelected(opt.value)"
+                      :model-value="
+                        booksFiltersStore.selectedStatuses.includes(opt.value)
+                      "
                       :label="opt.label"
-                      @update:model-value="toggleStatusSelected(opt.value)"
+                      @update:model-value="
+                        booksFiltersStore.toggleStatusSelected(opt.value)
+                      "
                     />
                   </div>
 
@@ -1184,7 +1075,7 @@ onMounted(() => {
                   <label class="flex justify-between items-center gap-2 text-sm"
                     >Files
                     <select
-                      v-model="filesFilter"
+                      v-model="booksFiltersStore.filesFilter"
                       class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
                     >
                       <option value="any">Any</option>
@@ -1220,7 +1111,7 @@ onMounted(() => {
                 </div>
               </UiPopover>
 
-              <BooksSortDropdown v-if="!bookshelfActive" />
+              <BooksSortDropdown v-if="!uiStore.bookshelfActive" />
             </div>
           </div>
         </div>
@@ -1372,17 +1263,13 @@ onMounted(() => {
           <div class="flex flex-col flex-1 min-h-0">
             <!-- Only the books grid scrolls (BooksInfiniteGrid owns the scroller) -->
             <component
-              v-if="
-                !bookshelfActive &&
-                (effectiveBooksViewMode === 'grid' ||
-                  effectiveBooksViewMode === 'list')
-              "
+              v-if="!uiStore.bookshelfActive"
               :is="
-                effectiveBooksViewMode === 'grid'
+                uiStore.booksViewMode === 'grid'
                   ? BooksInfiniteGrid
                   : BooksInfiniteList
               "
-              :key="`${effectiveBooksViewMode}-${booksGridKey}-${booksSortKey}-${booksSortDir}-${effectiveBooksViewMode}`"
+              :key="`${uiStore.booksViewMode}-${booksGridKey}-${booksSortKey}-${booksSortDir}`"
               :sort="booksSortKey"
               :sort-dir="booksSortDir"
               :endpoint="booksEndpoint"
@@ -1395,7 +1282,6 @@ onMounted(() => {
               "
               :selection-enabled="true"
               class="flex-1 min-h-0"
-              @error="handleBooksGridError"
             />
             <BookshelfView
               v-else
