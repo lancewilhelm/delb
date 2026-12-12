@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { watchEffect } from 'vue';
+import { defineAsyncComponent, ref, watch, watchEffect } from 'vue';
 import { RouterView } from 'vue-router';
 import CommandPalette from '~/components/CommandPalette/CommandPalette.vue';
 import GlobalSearchModal from '~/components/GlobalSearch/GlobalSearchModal.vue';
-import MiniCoverModal from '~/components/MiniCover/MiniCoverModal.vue';
-import ShareCardModal from '~/components/ShareCard/ShareCardModal.vue';
 import ShareCardToast from '~/components/ShareCard/ShareCardToast.vue';
 import AppToastStack from '~/components/AppToastStack.vue';
 import BooksAddedToast from '~/components/Books/BooksAddedToast.vue';
@@ -14,6 +12,33 @@ import { useAuth } from '~/composables/useAuth';
 import { useConfirmDialogState } from '~/composables/useConfirmDialog';
 import { useDynamicFavicon } from '~/composables/useDynamicFavicon';
 import { headElement } from '~/composables/useHead';
+import { useMiniCoverStore } from '~/stores/miniCover';
+import { useShareCardStore } from '~/stores/shareCard';
+
+// The two studios load on first open and then stay mounted, so each keeps
+// its state between opens.
+const ShareCardModal = defineAsyncComponent(
+  () => import('~/components/ShareCard/ShareCardModal.vue'),
+);
+const MiniCoverModal = defineAsyncComponent(
+  () => import('~/components/MiniCover/MiniCoverModal.vue'),
+);
+const shareCard = useShareCardStore();
+const miniCover = useMiniCoverStore();
+const shareCardOpened = ref(false);
+const miniCoverOpened = ref(false);
+watch(
+  () => shareCard.openBookId,
+  (id) => {
+    if (id) shareCardOpened.value = true;
+  },
+);
+watch(
+  () => miniCover.openBookId,
+  (id) => {
+    if (id) miniCoverOpened.value = true;
+  },
+);
 
 const favicon = useDynamicFavicon();
 // Library search needs a session. Temporary links open without one.
@@ -40,8 +65,8 @@ watchEffect(() => {
     </RouterView>
     <CommandPalette />
     <GlobalSearchModal v-if="loggedIn" />
-    <ShareCardModal />
-    <MiniCoverModal />
+    <ShareCardModal v-if="shareCardOpened" />
+    <MiniCoverModal v-if="miniCoverOpened" />
     <BookQuickActionsHost v-if="loggedIn" />
     <UiConfirmDialog
       :open="Boolean(confirmState)"
