@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,19 +55,33 @@ func ParseMiniCoverSettings(raw any) (*MiniCoverSettings, bool) {
 	}
 	out := DefaultMiniCoverSettings()
 
-	if v, ok := m["spineSource"]; ok {
-		s, ok := v.(string)
-		if !ok || (s != "mini" && s != "book" && s != "plain") {
-			return nil, false
+	// set reads m[key] into dst and reports whether it has dst's type and, for
+	// strings, an allowed value. A missing key keeps the default.
+	set := func(key string, dst any, allowed ...string) bool {
+		v, ok := m[key]
+		if !ok {
+			return true
 		}
-		out.SpineSource = s
+		switch d := dst.(type) {
+		case *string:
+			s, ok := v.(string)
+			*d = s
+			return ok && slices.Contains(allowed, s)
+		case *bool:
+			b, ok := v.(bool)
+			*d = b
+			return ok
+		}
+		return false
 	}
-	if v, ok := m["spineFit"]; ok {
-		s, ok := v.(string)
-		if !ok || (s != "crop" && s != "fit" && s != "stretch") {
-			return nil, false
-		}
-		out.SpineFit = s
+	if !set("spineSource", &out.SpineSource, "mini", "book", "plain") ||
+		!set("spineFit", &out.SpineFit, "crop", "fit", "stretch") ||
+		!set("backStyle", &out.BackStyle, "same", "solid", "blur") ||
+		!set("orientation", &out.Orientation, "ltr", "rtl") ||
+		!set("resolution", &out.Resolution, "standard", "high") ||
+		!set("foldMarks", &out.FoldMarks) ||
+		!set("trimMarks", &out.TrimMarks) {
+		return nil, false
 	}
 	if v, ok := m["spineOffset"]; ok {
 		f, ok := v.(float64)
@@ -74,27 +89,6 @@ func ParseMiniCoverSettings(raw any) (*MiniCoverSettings, bool) {
 			return nil, false
 		}
 		out.SpineOffset = math.Round(f*100) / 100
-	}
-	if v, ok := m["backStyle"]; ok {
-		s, ok := v.(string)
-		if !ok || (s != "same" && s != "solid" && s != "blur") {
-			return nil, false
-		}
-		out.BackStyle = s
-	}
-	if v, ok := m["orientation"]; ok {
-		s, ok := v.(string)
-		if !ok || (s != "ltr" && s != "rtl") {
-			return nil, false
-		}
-		out.Orientation = s
-	}
-	if v, ok := m["resolution"]; ok {
-		s, ok := v.(string)
-		if !ok || (s != "standard" && s != "high") {
-			return nil, false
-		}
-		out.Resolution = s
 	}
 	if v, ok := m["bleedMm"]; ok {
 		f, ok := v.(float64)
@@ -106,20 +100,6 @@ func ParseMiniCoverSettings(raw any) (*MiniCoverSettings, bool) {
 			return nil, false
 		}
 		out.BleedMm = b
-	}
-	if v, ok := m["foldMarks"]; ok {
-		b, ok := v.(bool)
-		if !ok {
-			return nil, false
-		}
-		out.FoldMarks = b
-	}
-	if v, ok := m["trimMarks"]; ok {
-		b, ok := v.(bool)
-		if !ok {
-			return nil, false
-		}
-		out.TrimMarks = b
 	}
 	return &out, true
 }
