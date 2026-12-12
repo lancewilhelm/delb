@@ -25,6 +25,7 @@ export type CachedBookDetail = {
   canEdit?: boolean;
   hasPhysicalCopy?: boolean;
   hasAudiobookCopy?: boolean;
+  /** Integer half-stars (1..10 => 0.5..5.0), or null if unset. */
   userRating?: number | null;
   userStatus?: UserBookStatusValue | null;
   userStatusStartedAt?: string | number | Date | null;
@@ -34,6 +35,7 @@ export type CachedBookDetail = {
   userProgressSyncEnabled?: boolean | null;
   authors?: CachedBookAuthor[];
   tags?: CachedBookTag[];
+  genres?: { id: string; name: string }[];
   publisher?: { id: string; name: string } | null;
   series?: { id: string; name: string; index?: number | null } | null;
   identifiers?: CachedBookIdentifier[];

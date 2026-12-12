@@ -11,7 +11,9 @@ import { useShareCardStore } from '~/stores/shareCard';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import { buildBookCoverUrl, buildSavedBookCoverUrl } from '~/utils/covers';
+import type { UserBookStatusValue as UserBookStatus } from '#shared/reading-status';
 import {
+  type CachedBookDetail,
   type CachedBookFile,
   fetchBookDetail,
   getBookPreview,
@@ -62,65 +64,7 @@ useHead({
   title: 'Book',
 });
 
-type UserBookStatus = 'to_be_read' | 'reading' | 'finished' | 'dnf';
-
-type Book = {
-  id: string;
-  title: string;
-  coverImagePath?: string | null;
-  spineRevision?: string | null;
-  updatedAt?: string | number | Date;
-  createdByUserId?: string | null;
-  canEdit?: boolean;
-  hasPhysicalCopy?: boolean;
-  hasAudiobookCopy?: boolean;
-
-  /**
-   * Per-user rating for this book.
-   * Stored as integer half-stars (1..10 => 0.5..5.0), or null if unset.
-   */
-  userRating?: number | null;
-
-  /**
-   * Per-user reading status for this book.
-   * Mutually exclusive. Null means "unset".
-   */
-  userStatus?: UserBookStatus | null;
-  userStatusStartedAt?: string | number | Date | null;
-  userStatusFinishedAt?: string | number | Date | null;
-  userStatusDnfAt?: string | number | Date | null;
-  userStatusTbrRank?: number | null;
-  userProgressSyncEnabled?: boolean | null;
-
-  // New schema: authors are related entities (many-to-many)
-  authors?: { id: string; name: string }[];
-
-  // New schema: tags are related entities (many-to-many)
-  tags?: { id: string; name: string }[];
-
-  // Shared bibliographic genres (many-to-many)
-  genres?: { id: string; name: string }[];
-
-  // New schema: publisher is a related entity; API returns denormalized for now
-  publisher?: { id: string; name: string } | null;
-
-  // New schema: series is a related entity; API returns denormalized for now
-  series?: { id: string; name: string; index?: number | null } | null;
-
-  // New schema: identifiers (multiple possible types)
-  identifiers?: { type: string; value: string }[];
-
-  // New schema: files (multiple formats possible); API returns denormalized for now
-  files?: CachedBookFile[];
-
-  // Extended metadata (best-effort; may be null/undefined)
-  description?: string | null;
-  published?: string | null;
-  language?: string | null;
-  pages?: number | null;
-
-  createdAt: string | number | Date;
-};
+type Book = CachedBookDetail;
 
 type FetchErrorLike = {
   data?: { message?: string };
@@ -832,7 +776,7 @@ function applyLoadedBook(loaded: Book | null) {
 
 function hydratePreview(id: string): boolean {
   if (!id) return false;
-  const preview = getBookPreview(id) as Book | null;
+  const preview = getBookPreview(id);
   if (!preview) return false;
   applyLoadedBook(preview);
   return true;
@@ -856,7 +800,7 @@ async function loadBook() {
   loading.value = !hasWarmBook;
 
   try {
-    const loaded = (await fetchBookDetail(id)) as Book | null;
+    const loaded = await fetchBookDetail(id);
     if (generation !== bookLoadGeneration) return;
 
     applyLoadedBook(loaded);
