@@ -23,6 +23,7 @@ import {
   defineAsyncComponent,
   nextTick,
   onMounted,
+  reactive,
   ref,
   watch,
 } from 'vue';
@@ -143,9 +144,29 @@ const statusErrorMessage = ref<string | null>(null);
 const statusMetaSaving = ref(false);
 const statusMetaErrorMessage = ref<string | null>(null);
 
-const startedAtInput = ref('');
-const finishedAtInput = ref('');
-const dnfAtInput = ref('');
+const STATUS_DATES = [
+  {
+    key: 'startedAt',
+    label: 'Started',
+    field: 'userStatusStartedAt',
+    statuses: ['reading', 'finished', 'dnf'],
+  },
+  {
+    key: 'finishedAt',
+    label: 'Finished',
+    field: 'userStatusFinishedAt',
+    statuses: ['finished'],
+  },
+  { key: 'dnfAt', label: 'DNF', field: 'userStatusDnfAt', statuses: ['dnf'] },
+] as const;
+
+type StatusDateKey = (typeof STATUS_DATES)[number]['key'];
+
+const dateInputs = reactive<Record<StatusDateKey, string>>({
+  startedAt: '',
+  finishedAt: '',
+  dnfAt: '',
+});
 const tbrRankInput = ref('');
 
 const progressSyncSaving = ref(false);
@@ -163,9 +184,9 @@ function formatDateInput(value?: string | number | Date | null): string {
 }
 
 function syncStatusDateInputs() {
-  startedAtInput.value = formatDateInput(book.value?.userStatusStartedAt);
-  finishedAtInput.value = formatDateInput(book.value?.userStatusFinishedAt);
-  dnfAtInput.value = formatDateInput(book.value?.userStatusDnfAt);
+  for (const { key, field } of STATUS_DATES) {
+    dateInputs[key] = formatDateInput(book.value?.[field]);
+  }
   const rawRank = book.value?.userStatusTbrRank;
   tbrRankInput.value =
     typeof rawRank === 'number' && Number.isFinite(rawRank)
@@ -206,13 +227,7 @@ type ReadingStatusData = {
   tbrRank?: number | null;
 };
 
-type ReadingStatusDates = {
-  startedAt?: string | null;
-  finishedAt?: string | null;
-  dnfAt?: string | null;
-};
-
-type ReadingStatusPatch = ReadingStatusDates &
+type ReadingStatusPatch = Partial<Record<StatusDateKey, string | null>> &
   Pick<ReadingStatusData, 'status' | 'tbrRank'>;
 
 async function postReadingStatus({
@@ -248,14 +263,8 @@ function applyStatusResponse(data?: ReadingStatusData) {
   if (data && 'status' in data) {
     book.value.userStatus = (data?.status ?? null) as UserBookStatus | null;
   }
-  if (data && 'startedAt' in data) {
-    book.value.userStatusStartedAt = data?.startedAt ?? null;
-  }
-  if (data && 'finishedAt' in data) {
-    book.value.userStatusFinishedAt = data?.finishedAt ?? null;
-  }
-  if (data && 'dnfAt' in data) {
-    book.value.userStatusDnfAt = data?.dnfAt ?? null;
+  for (const { key, field } of STATUS_DATES) {
+    if (data && key in data) book.value[field] = data[key] ?? null;
   }
   if (data && 'tbrRank' in data) {
     book.value.userStatusTbrRank = data?.tbrRank ?? null;
@@ -307,7 +316,11 @@ async function saveStatus(next: UserBookStatus | null) {
   }
 }
 
-async function saveStatusDates(payload: ReadingStatusDates) {
+async function saveStatusMeta(
+  payload: ReadingStatusPatch,
+  failureMessage: string,
+  { refreshHistory }: { refreshHistory: boolean },
+) {
   if (!bookId.value) return;
 
   statusMetaSaving.value = true;
@@ -317,16 +330,16 @@ async function saveStatusDates(payload: ReadingStatusDates) {
     const data = await postReadingStatus({
       id: bookId.value,
       payload,
-      failureMessage: 'Failed to save status dates',
+      failureMessage,
     });
 
     applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
-    refreshDashboardAndProgressHistory();
+    if (refreshHistory) refreshDashboardAndProgressHistory();
   } catch (err) {
     statusMetaErrorMessage.value = readingMutationErrorMessage(
       err,
-      'Failed to save status dates',
+      failureMessage,
     );
     syncStatusDateInputs();
   } finally {
@@ -334,44 +347,24 @@ async function saveStatusDates(payload: ReadingStatusDates) {
   }
 }
 
-async function saveTbrRank(next: string) {
-  if (!bookId.value) return;
+function saveStatusDate(key: StatusDateKey, value: string) {
+  const payload = { [key]: value || null };
+  return saveStatusMeta(payload, 'Failed to save status dates', {
+    refreshHistory: true,
+  });
+}
 
-  statusMetaSaving.value = true;
-  statusMetaErrorMessage.value = null;
-
-  try {
-    const trimmed = (typeof next === 'string' ? next : (next ?? ''))
-      .toString()
-      .trim();
-    const payload: { tbrRank?: number | null } = {};
-    if (!trimmed) {
-      payload.tbrRank = null;
-    } else {
-      const parsed = Number(trimmed);
-      if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) {
-        throw new Error('TBR rank must be a whole number.');
-      }
-      payload.tbrRank = parsed;
-    }
-
-    const data = await postReadingStatus({
-      id: bookId.value,
-      payload,
-      failureMessage: 'Failed to save TBR rank',
-    });
-
-    applyStatusResponse(data);
-    invalidateBookDetail(bookId.value);
-  } catch (err) {
-    statusMetaErrorMessage.value = readingMutationErrorMessage(
-      err,
-      'Failed to save TBR rank',
-    );
+function saveTbrRank(next: string | number) {
+  const trimmed = String(next).trim();
+  const tbrRank = trimmed ? Number(trimmed) : null;
+  if (tbrRank !== null && !Number.isInteger(tbrRank)) {
+    statusMetaErrorMessage.value = 'TBR rank must be a whole number.';
     syncStatusDateInputs();
-  } finally {
-    statusMetaSaving.value = false;
+    return;
   }
+  return saveStatusMeta({ tbrRank }, 'Failed to save TBR rank', {
+    refreshHistory: false,
+  });
 }
 
 async function saveProgressSync(next: boolean) {
@@ -421,25 +414,13 @@ async function saveProgressSync(next: boolean) {
   }
 }
 
-const showStartedAt = computed(() => {
-  const status = book.value?.userStatus ?? null;
-  return (
-    status === 'reading' ||
-    status === 'finished' ||
-    status === 'dnf' ||
-    Boolean(book.value?.userStatusStartedAt)
-  );
-});
-
-const showFinishedAt = computed(() => {
-  const status = book.value?.userStatus ?? null;
-  return status === 'finished' || Boolean(book.value?.userStatusFinishedAt);
-});
-
-const showDnfAt = computed(() => {
-  const status = book.value?.userStatus ?? null;
-  return status === 'dnf' || Boolean(book.value?.userStatusDnfAt);
-});
+const visibleStatusDates = computed(() =>
+  STATUS_DATES.filter(
+    ({ field, statuses }) =>
+      (statuses as readonly unknown[]).includes(book.value?.userStatus) ||
+      Boolean(book.value?.[field]),
+  ),
+);
 
 const canEditBook = computed(() => Boolean(book.value?.canEdit));
 const copiesSaving = ref(false);
@@ -1550,7 +1531,9 @@ const { copy } = useClipboard();
                 :book-id="bookId"
                 :refresh-key="progressHistoryRevision"
                 :pages="book.pages"
-                :started="book.userStatus === 'reading' ? startedAtInput : ''"
+                :started="
+                  book.userStatus === 'reading' ? dateInputs.startedAt : ''
+                "
                 :status-label="statusLabel"
                 @latest="latestProgress = $event"
               >
@@ -1698,63 +1681,28 @@ const { copy } = useClipboard();
             />
             <!-- Reading dates -->
             <div
-              v-if="showStartedAt || showFinishedAt || showDnfAt"
+              v-if="visibleStatusDates.length"
               class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2"
             >
               <div class="font-semibold">Dates</div>
 
               <div class="flex flex-col items-end gap-2">
-                <div v-if="showStartedAt" class="flex items-center gap-2">
+                <div
+                  v-for="date in visibleStatusDates"
+                  :key="date.key"
+                  class="flex items-center gap-2"
+                >
                   <div
                     class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
                   >
-                    Started
+                    {{ date.label }}
                   </div>
                   <UiDateInput
-                    v-model="startedAtInput"
+                    v-model="dateInputs[date.key]"
                     input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                    aria-label="Started date"
+                    :aria-label="`${date.label} date`"
                     clearable
-                    @commit="
-                      (value: string) =>
-                        saveStatusDates({ startedAt: value || null })
-                    "
-                  />
-                </div>
-
-                <div v-if="showFinishedAt" class="flex items-center gap-2">
-                  <div
-                    class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
-                  >
-                    Finished
-                  </div>
-                  <UiDateInput
-                    v-model="finishedAtInput"
-                    input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                    aria-label="Finished date"
-                    clearable
-                    @commit="
-                      (value: string) =>
-                        saveStatusDates({ finishedAt: value || null })
-                    "
-                  />
-                </div>
-
-                <div v-if="showDnfAt" class="flex items-center gap-2">
-                  <div
-                    class="text-xs uppercase tracking-wide opacity-60 w-20 text-right"
-                  >
-                    DNF
-                  </div>
-                  <UiDateInput
-                    v-model="dnfAtInput"
-                    input-class="px-2 py-1.5 rounded-md border border-(--contrast-border-color) bg-(--bg-color) text-sm"
-                    aria-label="DNF date"
-                    clearable
-                    @commit="
-                      (value: string) =>
-                        saveStatusDates({ dnfAt: value || null })
-                    "
+                    @commit="(value: string) => saveStatusDate(date.key, value)"
                   />
                 </div>
 
