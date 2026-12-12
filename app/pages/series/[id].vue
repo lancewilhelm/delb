@@ -19,20 +19,11 @@ type FetchErrorLike = {
 type Book = {
   id: string;
   title: string;
-  coverImagePath?: string | null;
   updatedAt?: string | number | Date;
-
-  // List API denormalized fields (best-effort)
   authors?: { id: string; name: string }[];
-  authorNames?: string[];
-  author?: string;
-
-  publisher?: { id: string; name: string } | null;
   series?: { id: string; name: string } | null;
   seriesIndex?: number | null;
-
   description?: string | null;
-
   createdAt: string | number | Date;
 };
 
@@ -41,8 +32,6 @@ type SeriesBooksResponse = {
     series?: { id: string; name: string } | null;
     books?: Book[];
   };
-  success?: boolean;
-  message?: string;
 };
 
 const route = useRoute();
@@ -78,14 +67,8 @@ async function refresh() {
   errorMessage.value = null;
 
   try {
-    const query: Record<string, string> = {};
-
     const res = await $fetch<SeriesBooksResponse>(
       `/api/series/${encodeURIComponent(seriesId.value)}/books`,
-      {
-        method: 'GET',
-        query,
-      },
     );
 
     const list = res?.data?.books ?? [];
@@ -123,9 +106,7 @@ async function refresh() {
 
 onMounted(refresh);
 
-watch(seriesId, () => {
-  refresh();
-});
+watch(seriesId, refresh);
 </script>
 
 <template>
