@@ -197,27 +197,13 @@ func insertEPUBConversion(ctx context.Context, tx *sql.Tx, userID, bookID, sourc
 }
 
 func (s *Service) listRecentBookFileTasks(ctx context.Context, bookID string, limit int) ([]BookFileTaskDTO, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	return queryList(ctx, s.db, `
 		SELECT `+bookFileTaskColumns+`
 		FROM book_file_tasks
 		WHERE book_id = ?
 		ORDER BY created_at DESC, rowid DESC
 		LIMIT ?
-	`, bookID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	out := make([]BookFileTaskDTO, 0)
-	for rows.Next() {
-		dto, err := scanBookFileTaskDTO(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, dto)
-	}
-	return out, rows.Err()
+	`, []any{bookID, limit}, scanBookFileTaskDTO)
 }
 
 func (s *Service) latestBookFileTaskByKind(ctx context.Context, bookID, kind string) (*BookFileTaskDTO, error) {

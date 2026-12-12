@@ -4,7 +4,6 @@ const model = defineModel<boolean>();
 defineProps<{
   title?: string;
   description?: string;
-  disabled?: boolean;
 }>();
 
 function toggle() {
@@ -28,7 +27,6 @@ function toggle() {
     <button
       type="button"
       role="switch"
-      :disabled="disabled"
       :aria-label="title"
       :aria-checked="Boolean(model)"
       class="ui-switch-track col-start-2 row-span-2"

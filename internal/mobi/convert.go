@@ -34,7 +34,6 @@ type ConvertResult struct {
 	Version     uint32
 	Compression uint16
 	IsKF8       bool
-	Layout      string
 	Sections    int
 	TOCEntries  int
 	AssetCount  int
@@ -85,10 +84,7 @@ func (c *Container) ConvertToEPUB(opts ConvertOptions) (*ConvertResult, error) {
 		return nil, newError(ErrUnsupportedFormat, "legacy PalmDOC files are not supported for conversion", nil)
 	}
 
-	meta, err := c.resolveConvertMetadata(opts.Metadata)
-	if err != nil {
-		return nil, err
-	}
+	meta := c.resolveConvertMetadata(opts.Metadata)
 
 	modified := opts.Modified.UTC()
 	if modified.IsZero() {
@@ -101,6 +97,7 @@ func (c *Container) ConvertToEPUB(opts ConvertOptions) (*ConvertResult, error) {
 	}
 
 	var converted *convertedBook
+	var err error
 	if c.IsKF8 {
 		converted, err = c.convertKF8()
 	} else {
@@ -123,7 +120,6 @@ func (c *Container) ConvertToEPUB(opts ConvertOptions) (*ConvertResult, error) {
 		Version:     c.Headers.Mobi.Version,
 		Compression: c.Headers.PalmDOC.Compression,
 		IsKF8:       c.IsKF8,
-		Layout:      layout,
 		Sections:    len(converted.docs),
 		TOCEntries:  tocCount,
 		AssetCount:  len(converted.assets.assets),
@@ -131,14 +127,7 @@ func (c *Container) ConvertToEPUB(opts ConvertOptions) (*ConvertResult, error) {
 	}, nil
 }
 
-type resolvedMetadata struct {
-	Title    string
-	Authors  []string
-	Language string
-	Cover    []byte
-}
-
-func (c *Container) resolveConvertMetadata(override ConvertMetadata) (resolvedMetadata, error) {
+func (c *Container) resolveConvertMetadata(override ConvertMetadata) ConvertMetadata {
 	src := c.Metadata()
 
 	title := strings.TrimSpace(override.Title)
@@ -156,11 +145,8 @@ func (c *Container) resolveConvertMetadata(override ConvertMetadata) (resolvedMe
 		}
 	}
 	if len(authors) == 0 {
-		for _, a := range src.Authors {
-			if trimmed := strings.TrimSpace(a); trimmed != "" {
-				authors = append(authors, trimmed)
-			}
-		}
+		// Container metadata already trims authors and drops empty names.
+		authors = src.Authors
 	}
 
 	lang := strings.TrimSpace(override.Language)
@@ -178,12 +164,12 @@ func (c *Container) resolveConvertMetadata(override ConvertMetadata) (resolvedMe
 		cover = srcCover.Data
 	}
 
-	return resolvedMetadata{
+	return ConvertMetadata{
 		Title:    title,
 		Authors:  authors,
 		Language: lang,
 		Cover:    cover,
-	}, nil
+	}
 }
 
 type tocItem struct {
@@ -405,9 +391,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 	var toc []*tocItem
 	if len(docs) > 0 {
 		var tocFilepos string
-		for _, ref := range collectElements(docs[0], func(n *html.Node) bool {
-			return n.Namespace == "" && n.Data == "reference"
-		}) {
+		for _, ref := range elementsByTag(docs[0], "reference") {
 			refType, _ := getAttr(ref, "type")
 			isTOC := false
 			for _, tok := range strings.Fields(refType) {
@@ -455,9 +439,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 
 	for _, doc := range docs {
 		// Remove <guide> early so guide <reference filepos> elements aren't turned into broken links.
-		for _, guide := range collectElements(doc, func(n *html.Node) bool {
-			return n.Namespace == "" && n.Data == "guide"
-		}) {
+		for _, guide := range elementsByTag(doc, "guide") {
 			removeNode(guide)
 		}
 
@@ -468,14 +450,11 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 		headEl.AppendChild(styleEl)
 
 		// Replace img[recindex], [mediarecindex], and [filepos].
-		for _, img := range collectElements(doc, func(n *html.Node) bool {
-			if n.Namespace != "" || n.Data != "img" {
-				return false
+		for _, img := range elementsByTag(doc, "img") {
+			recindex, ok := getAttr(img, "recindex")
+			if !ok {
+				continue
 			}
-			_, ok := getAttr(n, "recindex")
-			return ok
-		}) {
-			recindex, _ := getAttr(img, "recindex")
 			filename, err := loadRecindexAsset(recindex)
 			if err != nil {
 				warnings = append(warnings, fmt.Sprintf("failed to load image recindex %s: %v", recindex, err))
@@ -484,10 +463,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 			setAttr(img, "src", filename)
 		}
 
-		for _, media := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "mediarecindex")
-			return ok
-		}) {
+		for _, media := range elementsWithAttr(doc, "mediarecindex") {
 			mrec, _ := getAttr(media, "mediarecindex")
 			filename, err := loadRecindexAsset(mrec)
 			if err != nil {
@@ -504,10 +480,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 			}
 		}
 
-		for _, el := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "filepos")
-			return ok
-		}) {
+		for _, el := range elementsWithAttr(doc, "filepos") {
 			fp, _ := getAttr(el, "filepos")
 			setAttr(el, "href", "filepos:"+strings.TrimSpace(fp))
 		}
@@ -536,23 +509,7 @@ func (c *Container) convertMOBI6() (*convertedBook, error) {
 		return sectionFilename(targetIdx) + "#" + anchorID, nil
 	}
 
-	for idx, doc := range docs {
-		for _, el := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "href")
-			return ok
-		}) {
-			href, _ := getAttr(el, "href")
-			resolved, err := resolveFileposHref(href, idx)
-			if err != nil {
-				return nil, err
-			}
-			setAttr(el, "href", resolved)
-		}
-	}
-
-	if err := resolveTOCHrefs(toc, func(href string) (string, error) {
-		return resolveFileposHref(href, -1)
-	}); err != nil {
+	if err := resolveBookHrefs(docs, toc, resolveFileposHref); err != nil {
 		return nil, err
 	}
 
@@ -580,14 +537,6 @@ func getMOBI6Indent(el *html.Node) float64 {
 }
 
 func buildMOBI6TOC(doc *html.Node) []*tocItem {
-	links := collectElements(doc, func(n *html.Node) bool {
-		if n.Namespace != "" || n.Data != "a" {
-			return false
-		}
-		_, ok := getAttr(n, "filepos")
-		return ok
-	})
-
 	var root []*tocItem
 	var lastItem *tocItem
 	lastLevel := 0
@@ -595,8 +544,11 @@ func buildMOBI6TOC(doc *html.Node) []*tocItem {
 	lastLevelOfIndent := make(map[float64]int)
 	lastParentOfLevel := make(map[int]*tocItem)
 
-	for _, a := range links {
-		fp, _ := getAttr(a, "filepos")
+	for _, a := range elementsByTag(doc, "a") {
+		fp, ok := getAttr(a, "filepos")
+		if !ok {
+			continue
+		}
 		indent := getMOBI6Indent(a)
 		item := &tocItem{
 			Label: normalizeWhitespace(textContent(a)),
@@ -915,9 +867,7 @@ func (c *Container) convertKF8() (*convertedBook, error) {
 
 		// Inline SVG wrappers that reference external <image> elements.
 		if len(inlineSVGs) > 0 {
-			for _, img := range collectElements(doc, func(n *html.Node) bool {
-				return n.Namespace == "" && n.Data == "img"
-			}) {
+			for _, img := range elementsByTag(doc, "img") {
 				if src, ok := getAttr(img, "src"); ok {
 					if svgNode, isInline := inlineSVGs[src]; isInline {
 						replaceNode(img, cloneNode(svgNode))
@@ -993,23 +943,7 @@ func (c *Container) convertKF8() (*convertedBook, error) {
 		return sectionFilename(info.sectionIdx) + "#" + anchorID, nil
 	}
 
-	for idx, doc := range docs {
-		for _, el := range collectElements(doc, func(n *html.Node) bool {
-			_, ok := getAttr(n, "href")
-			return ok
-		}) {
-			href, _ := getAttr(el, "href")
-			resolved, err := resolveKF8Href(href, idx)
-			if err != nil {
-				return nil, err
-			}
-			setAttr(el, "href", resolved)
-		}
-	}
-
-	if err := resolveTOCHrefs(toc, func(href string) (string, error) {
-		return resolveKF8Href(href, -1)
-	}); err != nil {
+	if err := resolveBookHrefs(docs, toc, resolveKF8Href); err != nil {
 		return nil, err
 	}
 
@@ -1051,6 +985,24 @@ func convertNCXItems(items []ncxItem) []*tocItem {
 		out = append(out, node)
 	}
 	return out
+}
+
+// resolveBookHrefs rewrites the links in every section and then in the TOC,
+// which resolves as if from no section.
+func resolveBookHrefs(docs []*html.Node, toc []*tocItem, resolve func(href string, currentIdx int) (string, error)) error {
+	for idx, doc := range docs {
+		for _, el := range elementsWithAttr(doc, "href") {
+			href, _ := getAttr(el, "href")
+			resolved, err := resolve(href, idx)
+			if err != nil {
+				return err
+			}
+			setAttr(el, "href", resolved)
+		}
+	}
+	return resolveTOCHrefs(toc, func(href string) (string, error) {
+		return resolve(href, -1)
+	})
 }
 
 func resolveTOCHrefs(items []*tocItem, resolver func(href string) (string, error)) error {
@@ -1129,7 +1081,7 @@ func generateFallbackTOC(docs []*html.Node) []*tocItem {
 	return items
 }
 
-func buildEPUBPackage(c *Container, book *convertedBook, meta resolvedMetadata, layout string, modified time.Time) ([]byte, int, error) {
+func buildEPUBPackage(c *Container, book *convertedBook, meta ConvertMetadata, layout string, modified time.Time) ([]byte, int, error) {
 	files := make(map[string][]byte, len(book.docs)+len(book.assets.assets)+5)
 	files["mimetype"] = []byte("application/epub+zip")
 	files["META-INF/container.xml"] = []byte(`<?xml version="1.0" encoding="utf-8"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)

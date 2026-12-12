@@ -17,14 +17,14 @@ async function loadEditor(
     ts.ScriptTarget.Latest,
     true,
   );
-  const wanted = ['uploadPendingCoverIfAny', 'updateBook'];
+  const wanted = ['uploadPendingCoverIfAny', 'updateBookFields', 'save'];
   const funcs = ast.statements
     .filter(
       (s) => ts.isFunctionDeclaration(s) && wanted.includes(s.name?.text ?? ''),
     )
     .map((s) => s.getText(ast))
     .join('\n');
-  assert.ok(funcs.includes('async function updateBook'));
+  assert.ok(funcs.includes('async function save'));
   const seen: string[] = [];
   const requests: string[] = [];
   let cleared = false;
@@ -33,6 +33,7 @@ async function loadEditor(
   const values = {
     readResponseError,
     book: { value: { id: 'synthetic' } },
+    isCreateMode: { value: false },
     coverUploading: { value: false },
     coverResetPending: { value: reset },
     selectedCoverFile: {
@@ -68,7 +69,7 @@ async function loadEditor(
   const js = ts.transpileModule(funcs, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  await new Function(...Object.keys(values), `${js};return updateBook;`)(
+  await new Function(...Object.keys(values), `${js};return save;`)(
     ...Object.values(values),
   )();
   return { seen, requests, values, cleared, navigated, reloaded };

@@ -144,6 +144,24 @@ func (m *CodexManager) decryptTokens(encoded string) (codexTokens, error) {
 	}, nil
 }
 
+// jwtClaims decodes the payload of a JWT without verifying it. It returns nil
+// when the token has no readable JSON object payload.
+func jwtClaims(token string) map[string]any {
+	parts := strings.Split(token, ".")
+	if len(parts) < 2 {
+		return nil
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil
+	}
+	var claims map[string]any
+	if json.Unmarshal(decoded, &claims) != nil {
+		return nil
+	}
+	return claims
+}
+
 func parseOAuthTokens(body []byte, existingRefresh string) (codexTokens, error) {
 	var raw map[string]any
 	if err := json.Unmarshal(body, &raw); err != nil || raw == nil {
@@ -164,24 +182,11 @@ func parseOAuthTokens(body []byte, existingRefresh string) (codexTokens, error) 
 	if expVal, ok := raw["expires_in"].(float64); ok && !math.IsNaN(expVal) && !math.IsInf(expVal, 0) {
 		expiresSec = expVal
 	}
-	if expiresSec < 0 {
-		expiresSec = 0
-	}
-	expiresAt := time.Now().UTC().UnixMilli() + int64(expiresSec*1000)
+	expiresAt := time.Now().UTC().UnixMilli() + int64(max(expiresSec, 0)*1000)
 
 	// Narrow expiry using JWT exp claim if present.
-	if parts := strings.Split(accessToken, "."); len(parts) >= 2 {
-		if decoded, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
-			var claims map[string]any
-			if json.Unmarshal(decoded, &claims) == nil && claims != nil {
-				if expClaim, ok := claims["exp"].(float64); ok && !math.IsNaN(expClaim) && !math.IsInf(expClaim, 0) {
-					jwtExpMs := int64(expClaim * 1000)
-					if jwtExpMs < expiresAt {
-						expiresAt = jwtExpMs
-					}
-				}
-			}
-		}
+	if expClaim, ok := jwtClaims(accessToken)["exp"].(float64); ok && !math.IsNaN(expClaim) && !math.IsInf(expClaim, 0) {
+		expiresAt = min(expiresAt, int64(expClaim*1000))
 	}
 
 	return codexTokens{
@@ -191,33 +196,24 @@ func parseOAuthTokens(body []byte, existingRefresh string) (codexTokens, error) 
 	}, nil
 }
 
-func (m *CodexManager) providerPost(ctx context.Context, targetURL string, payload []byte, contentType string) (*http.Response, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, targetURL, bytes.NewReader(payload))
+// providerPost sends payload and returns the response status with up to 1 MiB
+// of its body. A failed request returns status 0; a failed body read returns
+// the real status with the read error.
+func (m *CodexManager) providerPost(ctx context.Context, targetURL string, payload []byte, contentType string) (int, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(payload))
 	if err != nil {
-		cancel()
-		return nil, err
+		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", contentType)
 	resp, err := m.client.Do(req)
 	if err != nil {
-		cancel()
-		return nil, err
+		return 0, nil, err
 	}
-	// Wrap body so cancel runs when body closes.
-	resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, cancel: cancel}
-	return resp, nil
-}
-
-type cancelOnCloseBody struct {
-	io.ReadCloser
-	cancel context.CancelFunc
-}
-
-func (c *cancelOnCloseBody) Close() error {
-	err := c.ReadCloser.Close()
-	c.cancel()
-	return err
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, body, err
 }
 
 func (m *CodexManager) ConnectionStatus(ctx context.Context) (ConnectionStatusResult, error) {
@@ -262,20 +258,12 @@ func (m *CodexManager) StartConnection(ctx context.Context, userID, sessionID st
 	}
 
 	reqBody, _ := json.Marshal(map[string]string{"client_id": codexClientID})
-	resp, err := m.providerPost(ctx, m.authBaseURL+"/api/accounts/deviceauth/usercode", reqBody, "application/json")
-	if err != nil {
+	status, rawBytes, err := m.providerPost(ctx, m.authBaseURL+"/api/accounts/deviceauth/usercode", reqBody, "application/json")
+	if status < 200 || status >= 300 {
 		return nil, httpapi.NewError(http.StatusBadGateway, "Could not start ChatGPT sign-in. Try again.")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, httpapi.NewError(http.StatusBadGateway, "Could not start ChatGPT sign-in. Try again.")
-	}
-	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, httpapi.NewError(http.StatusBadGateway, "ChatGPT returned an invalid sign-in response.")
 	}
 	var raw map[string]any
-	if err := json.Unmarshal(rawBytes, &raw); err != nil || raw == nil {
+	if err != nil || json.Unmarshal(rawBytes, &raw) != nil || raw == nil {
 		return nil, httpapi.NewError(http.StatusBadGateway, "ChatGPT returned an invalid sign-in response.")
 	}
 	deviceAuthID, ok1 := raw["device_auth_id"].(string)
@@ -296,12 +284,7 @@ func (m *CodexManager) StartConnection(ctx context.Context, userID, sessionID st
 				interval = parsed
 			}
 		}
-		if interval < 3 {
-			interval = 3
-		}
-		if interval > 60 {
-			interval = 60
-		}
+		interval = min(max(interval, 3), 60)
 	}
 
 	if err := authorize(); err != nil {
@@ -333,7 +316,6 @@ func (m *CodexManager) StartConnection(ctx context.Context, userID, sessionID st
 		expiresAt:  nowMs + 15*60*1000,
 		nextPoll:   nowMs + int64(interval)*1000,
 		interval:   interval,
-		busy:       false,
 	}
 	m.mu.Unlock()
 
@@ -381,16 +363,11 @@ func (m *CodexManager) PollConnection(ctx context.Context, userID, sessionID, at
 		"device_auth_id": deviceID,
 		"user_code":      code,
 	})
-	resp, err := m.providerPost(ctx, m.authBaseURL+"/api/accounts/deviceauth/token", pollPayload, "application/json")
-	if err != nil {
-		return failPoll()
-	}
-	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	_ = resp.Body.Close()
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound {
+	status, respBody, err := m.providerPost(ctx, m.authBaseURL+"/api/accounts/deviceauth/token", pollPayload, "application/json")
+	if status == http.StatusForbidden || status == http.StatusNotFound {
 		return false, nil
 	}
-	if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	if err != nil || status < 200 || status >= 300 {
 		return failPoll()
 	}
 
@@ -415,13 +392,8 @@ func (m *CodexManager) PollConnection(ctx context.Context, userID, sessionID, at
 	form.Set("redirect_uri", codexDisplayIssuer+"/deviceauth/callback")
 	form.Set("client_id", codexClientID)
 
-	exResp, err := m.providerPost(ctx, m.authBaseURL+"/oauth/token", []byte(form.Encode()), "application/x-www-form-urlencoded")
-	if err != nil {
-		return failPoll()
-	}
-	exBody, exReadErr := io.ReadAll(io.LimitReader(exResp.Body, 1<<20))
-	_ = exResp.Body.Close()
-	if exReadErr != nil || exResp.StatusCode < 200 || exResp.StatusCode >= 300 {
+	exStatus, exBody, err := m.providerPost(ctx, m.authBaseURL+"/oauth/token", []byte(form.Encode()), "application/x-www-form-urlencoded")
+	if err != nil || exStatus < 200 || exStatus >= 300 {
 		return failPoll()
 	}
 
@@ -500,13 +472,8 @@ func (m *CodexManager) GetConnection(ctx context.Context) (*ActiveConnection, er
 	form.Set("refresh_token", tokens.RefreshToken)
 	form.Set("client_id", codexClientID)
 
-	resp, err := m.providerPost(ctx, m.authBaseURL+"/oauth/token", []byte(form.Encode()), "application/x-www-form-urlencoded")
-	if err != nil {
-		return nil, renewErr
-	}
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	_ = resp.Body.Close()
-	if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	status, body, err := m.providerPost(ctx, m.authBaseURL+"/oauth/token", []byte(form.Encode()), "application/x-www-form-urlencoded")
+	if err != nil || status < 200 || status >= 300 {
 		return nil, renewErr
 	}
 	refreshed, err := parseOAuthTokens(body, tokens.RefreshToken)

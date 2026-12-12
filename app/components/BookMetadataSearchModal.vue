@@ -4,6 +4,7 @@ import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import {
   createMetadataImportFields,
+  googleThumbnail,
   mapHardcoverResult,
   type GoogleBookItem,
   type HardcoverSearchResponse,
@@ -83,13 +84,10 @@ const providerState = reactive<Record<MetadataProviderKey, boolean>>({
 
 function hydrateProvidersFromUserSettings() {
   const saved = userSettingsStore.activeSettings.metadataSearch?.providers;
-  if (Array.isArray(saved) && saved.length) {
-    providerState.googleBooks = saved.includes('googleBooks');
-    providerState.hardcover = saved.includes('hardcover');
-  } else {
-    providerState.googleBooks = true;
-    providerState.hardcover = false;
-  }
+  const providers =
+    Array.isArray(saved) && saved.length ? saved : ['googleBooks'];
+  providerState.googleBooks = providers.includes('googleBooks');
+  providerState.hardcover = providers.includes('hardcover');
 }
 
 function ensureProviderValidity() {
@@ -107,15 +105,8 @@ function ensureProviderValidity() {
 }
 
 async function persistProvidersToUserSettings() {
-  const providers: MetadataProviderKey[] = [
-    ...(providerState.googleBooks ? (['googleBooks'] as const) : []),
-    ...(providerState.hardcover ? (['hardcover'] as const) : []),
-  ];
-
   await userSettingsStore.updateSettings({
-    metadataSearch: {
-      providers,
-    },
+    metadataSearch: { providers: activeProviders() },
   });
 }
 
@@ -190,24 +181,11 @@ async function performSearch() {
     searchResults.value = [];
   }
 
-  const providers = activeProviders();
-
   try {
-    const tasks: Array<{ name: string; request: Promise<SearchResult[]> }> = [];
-
-    if (providers.includes('googleBooks')) {
-      tasks.push({
-        name: 'Google Books',
-        request: searchGoogleBooks(searchQuery.value),
-      });
-    }
-
-    if (providers.includes('hardcover')) {
-      tasks.push({
-        name: 'Hardcover',
-        request: searchHardcover(searchQuery.value),
-      });
-    }
+    const tasks = activeProviders().map((key) => ({
+      name: providerSearches[key].name,
+      request: providerSearches[key].search(searchQuery.value),
+    }));
 
     const resultsByProvider = await Promise.allSettled(
       tasks.map((task) => task.request),
@@ -253,6 +231,14 @@ async function performSearch() {
   }
 }
 
+const providerSearches: Record<
+  MetadataProviderKey,
+  { name: string; search: (q: string) => Promise<SearchResult[]> }
+> = {
+  googleBooks: { name: 'Google Books', search: searchGoogleBooks },
+  hardcover: { name: 'Hardcover', search: searchHardcover },
+};
+
 async function searchGoogleBooks(q: string): Promise<SearchResult[]> {
   const items = await fetchGoogleBooksItems(q);
   return items.map((item) => ({
@@ -269,7 +255,7 @@ async function searchGoogleBooks(q: string): Promise<SearchResult[]> {
       type: (x.type ?? '').toString(),
       identifier: (x.identifier ?? '').toString(),
     })),
-    imageUrl: getThumbnail(item),
+    imageUrl: googleThumbnail(item),
     googleItem: item,
   }));
 }
@@ -304,12 +290,6 @@ async function searchHardcover(q: string): Promise<SearchResult[]> {
     });
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
-    performSearch();
-  }
-}
-
 function resultKey(item: SearchResult): string {
   // stable key for field selection + rendering
   return `${item.source}:${item.id}`;
@@ -318,18 +298,15 @@ function resultKey(item: SearchResult): string {
 function availableFields(item: GoogleBookItem): MetadataImportFields {
   return {
     title: !!item.volumeInfo.title,
-    authors: !!(item.volumeInfo.authors && item.volumeInfo.authors.length),
+    authors: !!item.volumeInfo.authors?.length,
     description: !!item.volumeInfo.description,
     publisher: !!item.volumeInfo.publisher,
     published: !!item.volumeInfo.publishedDate,
     language: !!item.volumeInfo.language,
-    genres: !!(item.volumeInfo.categories && item.volumeInfo.categories.length),
-    cover: !!getThumbnail(item),
+    genres: !!item.volumeInfo.categories?.length,
+    cover: !!googleThumbnail(item),
 
-    identifiers: !!(
-      item.volumeInfo.industryIdentifiers &&
-      item.volumeInfo.industryIdentifiers.length
-    ),
+    identifiers: !!item.volumeInfo.industryIdentifiers?.length,
     series: !!item.volumeInfo.series,
     seriesIndex: typeof item.volumeInfo.seriesIndex === 'number',
     pages: typeof item.volumeInfo.pageCount === 'number',
@@ -344,8 +321,7 @@ function getFields(itemKey: string): MetadataImportFields {
 }
 
 function hasAnyFieldSelected(itemKey: string): boolean {
-  const fields = getFields(itemKey);
-  return Object.values(fields).some((selected) => selected);
+  return Object.values(getFields(itemKey)).some(Boolean);
 }
 
 function importMetadata(result: SearchResult) {
@@ -354,27 +330,13 @@ function importMetadata(result: SearchResult) {
     return;
   }
 
-  const item = result.googleItem;
-  const fields = fullMode.value
-    ? createMetadataImportFields(true)
-    : getFields(resultKey(result));
-  const selectedData: MetadataImportSelection = {
+  emit('select', {
     source: result.source,
-    item,
-    fields,
-  };
-
-  // Emit the selection with field info
-  emit('select', selectedData);
-
-  // console.log('Importing metadata:', {
-  //   source: result.source,
-  //   book: item.volumeInfo.title,
-  //   selectedFields: Object.entries(fields)
-  //     .filter(([_, selected]) => selected)
-  //     .map(([field]) => field),
-  //   data: item,
-  // });
+    item: result.googleItem,
+    fields: fullMode.value
+      ? createMetadataImportFields(true)
+      : getFields(resultKey(result)),
+  });
 }
 
 function selectAllFields(itemKey: string, item: GoogleBookItem) {
@@ -383,14 +345,6 @@ function selectAllFields(itemKey: string, item: GoogleBookItem) {
 
 function clearAllFields(itemKey: string) {
   Object.assign(getFields(itemKey), createMetadataImportFields(false));
-}
-
-function getThumbnail(item: GoogleBookItem): string {
-  const thumb =
-    item.volumeInfo.imageLinks?.thumbnail ||
-    item.volumeInfo.imageLinks?.smallThumbnail ||
-    '';
-  return thumb.replace('&edge=curl', '');
 }
 </script>
 
@@ -416,7 +370,7 @@ function getThumbnail(item: GoogleBookItem): string {
           type="text"
           placeholder="Search by title, author, ISBN..."
           class="ui-input flex-1"
-          @keydown="handleKeydown"
+          @keydown.enter="performSearch"
         />
         <button
           type="button"
@@ -615,7 +569,9 @@ function getThumbnail(item: GoogleBookItem): string {
 
                   <!-- Cover Checkbox -->
                   <MetadataFieldChoice
-                    v-if="result.googleItem && getThumbnail(result.googleItem)"
+                    v-if="
+                      result.googleItem && googleThumbnail(result.googleItem)
+                    "
                     v-model="getFields(resultKey(result)).cover"
                     class="items-center text-xs"
                   >
@@ -653,10 +609,7 @@ function getThumbnail(item: GoogleBookItem): string {
 
                   <!-- Authors -->
                   <MetadataFieldChoice
-                    v-if="
-                      result.googleItem?.volumeInfo.authors &&
-                      result.googleItem.volumeInfo.authors.length
-                    "
+                    v-if="result.googleItem?.volumeInfo.authors?.length"
                     v-model="getFields(resultKey(result)).authors"
                     class="items-center"
                     offset-indicator
@@ -694,7 +647,7 @@ function getThumbnail(item: GoogleBookItem): string {
                   </MetadataFieldChoice>
 
                   <div
-                    v-else-if="result.authors && result.authors.length"
+                    v-else-if="result.authors?.length"
                     class="text-sm opacity-70 truncate"
                   >
                     {{ result.authors.join(', ') }}
@@ -746,8 +699,7 @@ function getThumbnail(item: GoogleBookItem): string {
                   <!-- Identifiers (industryIdentifiers[]) -->
                   <MetadataFieldChoice
                     v-if="
-                      result.googleItem?.volumeInfo.industryIdentifiers &&
-                      result.googleItem?.volumeInfo.industryIdentifiers.length
+                      result.googleItem?.volumeInfo.industryIdentifiers?.length
                     "
                     v-model="getFields(resultKey(result)).identifiers"
                     class="items-center text-xs"
@@ -791,10 +743,7 @@ function getThumbnail(item: GoogleBookItem): string {
 
                   <!-- Genres -->
                   <MetadataFieldChoice
-                    v-if="
-                      result.googleItem?.volumeInfo.categories &&
-                      result.googleItem.volumeInfo.categories.length
-                    "
+                    v-if="result.googleItem?.volumeInfo.categories?.length"
                     v-model="getFields(resultKey(result)).genres"
                     class="items-center text-xs"
                     offset-indicator

@@ -82,19 +82,15 @@ func ResolveBookStorageDir(ctx context.Context, db *sql.DB, libraryRoot, bookID 
 	}
 
 	// 3. Existing spine or mini-cover spine folder.
-	if relDirPosix == "" {
-		var imgPath, origPath string
-		if err := db.QueryRowContext(ctx, `SELECT image_path, original_path FROM book_spines WHERE book_id = ? LIMIT 1`, bookID).Scan(&imgPath, &origPath); err == nil {
-			if imgPath != "" {
-				relDirPosix = dirnamePosix(imgPath)
-			} else if origPath != "" {
-				relDirPosix = dirnamePosix(origPath)
-			}
+	for _, query := range []string{
+		`SELECT image_path, original_path FROM book_spines WHERE book_id = ? LIMIT 1`,
+		`SELECT spine_image_path, spine_source_path FROM book_mini_covers WHERE book_id = ? LIMIT 1`,
+	} {
+		if relDirPosix != "" {
+			break
 		}
-	}
-	if relDirPosix == "" {
 		var imgPath, srcPath string
-		if err := db.QueryRowContext(ctx, `SELECT spine_image_path, spine_source_path FROM book_mini_covers WHERE book_id = ? LIMIT 1`, bookID).Scan(&imgPath, &srcPath); err == nil {
+		if err := db.QueryRowContext(ctx, query, bookID).Scan(&imgPath, &srcPath); err == nil {
 			if imgPath != "" {
 				relDirPosix = dirnamePosix(imgPath)
 			} else if srcPath != "" {

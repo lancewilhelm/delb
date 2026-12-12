@@ -43,46 +43,31 @@ func (s *Service) handleBulkCopies(w http.ResponseWriter, r *http.Request) {
 	}
 	ids = dedupeStrings(ids)
 
-	var physical *bool
-	if rawPhys, exists := body["physical"]; exists {
-		var b bool
-		if json.Unmarshal(rawPhys, &b) != nil || strings.TrimSpace(string(rawPhys)) == "null" {
-			httpapi.WriteError(w, http.StatusBadRequest, "Choose books and at least one copy change")
-			return
-		}
-		physical = &b
-	}
-	var audiobook *bool
-	if rawAudio, exists := body["audiobook"]; exists {
-		var b bool
-		if json.Unmarshal(rawAudio, &b) != nil || strings.TrimSpace(string(rawAudio)) == "null" {
-			httpapi.WriteError(w, http.StatusBadRequest, "Choose books and at least one copy change")
-			return
-		}
-		audiobook = &b
-	}
-	if physical == nil && audiobook == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Choose books and at least one copy change")
-		return
-	}
-
 	setClauses := make([]string, 0, 2)
 	baseArgs := make([]any, 0, 2)
-	if physical != nil {
+	for _, copyField := range []struct{ key, column string }{
+		{"physical", "has_physical_copy"},
+		{"audiobook", "has_audiobook_copy"},
+	} {
+		raw, exists := body[copyField.key]
+		if !exists {
+			continue
+		}
+		var marked bool
+		if json.Unmarshal(raw, &marked) != nil || strings.TrimSpace(string(raw)) == "null" {
+			httpapi.WriteError(w, http.StatusBadRequest, "Choose books and at least one copy change")
+			return
+		}
 		v := 0
-		if *physical {
+		if marked {
 			v = 1
 		}
-		setClauses = append(setClauses, "has_physical_copy = ?")
+		setClauses = append(setClauses, copyField.column+" = ?")
 		baseArgs = append(baseArgs, v)
 	}
-	if audiobook != nil {
-		v := 0
-		if *audiobook {
-			v = 1
-		}
-		setClauses = append(setClauses, "has_audiobook_copy = ?")
-		baseArgs = append(baseArgs, v)
+	if len(setClauses) == 0 {
+		httpapi.WriteError(w, http.StatusBadRequest, "Choose books and at least one copy change")
+		return
 	}
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
@@ -99,11 +84,7 @@ func (s *Service) handleBulkCopies(w http.ResponseWriter, r *http.Request) {
 
 	updated := 0
 	for offset := 0; offset < len(ids); offset += 400 {
-		end := offset + 400
-		if end > len(ids) {
-			end = len(ids)
-		}
-		chunk := ids[offset:end]
+		chunk := ids[offset:min(offset+400, len(ids))]
 		args := make([]any, 0, len(baseArgs)+len(chunk)+1)
 		args = append(args, baseArgs...)
 		for _, id := range chunk {

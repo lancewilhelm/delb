@@ -1,5 +1,7 @@
-export type CachedUserBookStatus =
-  'to_be_read' | 'reading' | 'finished' | 'dnf';
+import {
+  USER_BOOK_STATUSES,
+  type UserBookStatusValue,
+} from '#shared/reading-status';
 
 export type CachedBookAuthor = { id: string; name: string };
 export type CachedBookTag = { id: string; name: string };
@@ -23,8 +25,9 @@ export type CachedBookDetail = {
   canEdit?: boolean;
   hasPhysicalCopy?: boolean;
   hasAudiobookCopy?: boolean;
+  /** Integer half-stars (1..10 => 0.5..5.0), or null if unset. */
   userRating?: number | null;
-  userStatus?: CachedUserBookStatus | null;
+  userStatus?: UserBookStatusValue | null;
   userStatusStartedAt?: string | number | Date | null;
   userStatusFinishedAt?: string | number | Date | null;
   userStatusDnfAt?: string | number | Date | null;
@@ -32,6 +35,7 @@ export type CachedBookDetail = {
   userProgressSyncEnabled?: boolean | null;
   authors?: CachedBookAuthor[];
   tags?: CachedBookTag[];
+  genres?: { id: string; name: string }[];
   publisher?: { id: string; name: string } | null;
   series?: { id: string; name: string; index?: number | null } | null;
   identifiers?: CachedBookIdentifier[];
@@ -108,16 +112,8 @@ function touchLru<V>(
   }
 }
 
-function toUserBookStatus(value?: string | null): CachedUserBookStatus | null {
-  switch (value) {
-    case 'to_be_read':
-    case 'reading':
-    case 'finished':
-    case 'dnf':
-      return value;
-    default:
-      return null;
-  }
+function toUserBookStatus(value?: string | null): UserBookStatusValue | null {
+  return USER_BOOK_STATUSES.find((status) => status === value) ?? null;
 }
 
 function normalizePreview(input: BookPreviewInput): CachedBookDetail | null {

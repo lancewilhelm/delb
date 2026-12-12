@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 import { useAuth } from '~/composables/useAuth';
 import { $fetch } from '~/utils/apiFetch';
+import { saveDownloadBlob } from '~/utils/bookDownload';
 import {
   buildAdminLogsDownloadUrl,
   buildAdminLogsQueryParams,
@@ -69,10 +70,7 @@ const runtimeLevelOptions: Array<{ value: AdminLogLevel; label: string }> = [
 const levelFilterOptions: Array<{ value: AdminLogLevelFilter; label: string }> =
   [
     { value: '', label: 'All levels' },
-    { value: 'debug', label: 'Debug' },
-    { value: 'info', label: 'Info' },
-    { value: 'warn', label: 'Warn' },
-    { value: 'error', label: 'Error' },
+    ...runtimeLevelOptions,
     { value: 'info+', label: 'Info & above' },
     { value: 'warn+', label: 'Warn & Error' },
   ];
@@ -105,11 +103,7 @@ function isExpanded(key: string): boolean {
 
 function toggleExpanded(key: string) {
   const next = new Set(expandedIds.value);
-  if (next.has(key)) {
-    next.delete(key);
-  } else {
-    next.add(key);
-  }
+  if (!next.delete(key)) next.add(key);
   expandedIds.value = next;
 }
 
@@ -248,15 +242,7 @@ async function downloadLogs(format: AdminLogDownloadFormat) {
       response.headers.get('Content-Disposition'),
       `delb-logs.${ext}`,
     );
-
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    saveDownloadBlob(blob, filename);
   } catch (err: unknown) {
     downloadError.value =
       err instanceof Error ? err.message : 'Failed to download logs.';
@@ -275,10 +261,6 @@ function clearFilters() {
 
 function filterByComponent(comp: string) {
   componentFilter.value = componentFilter.value === comp ? '' : comp;
-}
-
-function filterByRequestId(reqId: string) {
-  requestIdFilter.value = reqId;
 }
 
 async function copyRequestId(reqId: string) {
@@ -709,7 +691,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-(--contrast-border-color) bg-(--bg-color) cursor-pointer hover:border-(--main-color)"
-                  @click.stop="filterByRequestId(entry.requestId)"
+                  @click.stop="requestIdFilter = entry.requestId"
                 >
                   <Icon name="lucide:filter" class="w-3 h-3" />
                   <span>Filter request</span>
@@ -719,8 +701,7 @@ onBeforeUnmount(() => {
               <div v-if="entry.attrs && Object.keys(entry.attrs).length > 0">
                 <pre
                   class="p-2.5 rounded-lg bg-(--bg-color) border border-(--contrast-border-color) font-mono text-[11px] overflow-x-auto whitespace-pre-wrap break-all"
-                  >{{ formatAttrsJSON(entry.attrs) }}</pre
-                >
+                  >{{ formatAttrsJSON(entry.attrs) }}</pre>
               </div>
             </div>
           </div>

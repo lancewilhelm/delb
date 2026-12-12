@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -375,6 +376,38 @@ func TestMCPConnectionsAndServerParity(t *testing.T) {
 		"startedAt": "2024-02-31",
 	})
 
+	// Argument validation messages for statuses, dates, and integers.
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"set_reading_status", map[string]any{"status": "paused"}, "Invalid status."},
+		{"set_reading_status", map[string]any{"status": 3}, "Invalid status."},
+		{"set_reading_status", map[string]any{"finishedAt": 20240101}, "Invalid finishedAt date."},
+		{"set_reading_status", map[string]any{"dnfAt": "2024-13-01"}, "Invalid dnfAt date."},
+		{"set_reading_status", map[string]any{"tbrRank": 1.5}, "Invalid tbrRank."},
+		{"set_reading_status", map[string]any{"tbrRank": nil}, "Invalid tbrRank."},
+		{"set_reading_status", map[string]any{"tbrRank": 0}, "Invalid tbrRank."},
+		{"set_reading_status", map[string]any{}, "Choose a status, date, or TBR rank to change."},
+		{"log_reading_progress", map[string]any{"pageNumber": -1}, "Invalid pageNumber."},
+		{"log_reading_progress", map[string]any{"pageNumber": "5"}, "Invalid pageNumber."},
+		{"log_reading_progress", map[string]any{"progressPercent": 101}, "Invalid progressPercent."},
+		{"log_reading_progress", map[string]any{"pageNumber": 5, "progressPercent": 5}, "Provide either a percentage or a page number."},
+		{"log_reading_progress", map[string]any{"pageNumber": 5, "occurredAt": "2024-02-30"}, "Invalid occurredAt date."},
+		{"log_reading_progress", map[string]any{"pageNumber": 5, "occurredAt": false}, "Invalid occurredAt date."},
+		{"search_books", map[string]any{"statuses": []string{"reading", "lost"}}, "Invalid status value."},
+		{"search_books", map[string]any{"statuses": []string{}}, "Invalid statuses filter."},
+	} {
+		if tc.tool != "search_books" {
+			tc.args["bookId"] = bookID
+		}
+		if got := callToolExpectErr(t, rwClient, tc.tool, tc.args); got != tc.want {
+			t.Errorf("%s %v = %q, want %q", tc.tool, tc.args, got, tc.want)
+		}
+	}
+	callToolJSON(t, rwClient, "search_books", map[string]any{"statuses": []string{"none", "dnf"}})
+
 	// Progress logging & page conversion
 	logOut := callToolJSON(t, rwClient, "log_reading_progress", map[string]any{
 		"bookId":     bookID,
@@ -516,5 +549,47 @@ func TestMCPConnectionsAndServerParity(t *testing.T) {
 	}
 	if _, err := rwClient.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "list_my_shelves"}); err == nil {
 		t.Fatal("revoked token should be rejected with 401")
+	}
+}
+
+func TestMCPBookListsKeepAuthorOrder(t *testing.T) {
+	env := newMCPEnv(t)
+	owner := env.signUp("Owner", "owner@example.invalid")
+	_, bookRaw := env.reqJSON(&owner, http.MethodPost, "/api/books", map[string]any{
+		"title":   "Ordered Authors",
+		"authors": []string{"Zed Writer", "Amy Writer"},
+	})
+	var bookOut struct {
+		Data struct {
+			Book struct{ ID string } `json:"book"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(bookRaw, &bookOut)
+	_, connRaw := env.reqJSON(&owner, http.MethodPost, "/api/mcp-connections", map[string]any{"name": "Writer", "canWrite": true})
+	var conn struct{ Token string }
+	_ = json.Unmarshal(connRaw, &conn)
+	client := env.connectMCP(conn.Token)
+	callToolJSON(t, client, "set_reading_status", map[string]any{"bookId": bookOut.Data.Book.ID, "status": "to_be_read"})
+
+	search := callToolJSON(t, client, "search_books", map[string]any{"query": "Ordered"})
+	items := search["items"].([]any)
+	if len(items) != 1 || !reflect.DeepEqual(items[0].(map[string]any)["authors"], []any{"Zed Writer", "Amy Writer"}) {
+		t.Fatalf("search_books authors = %v", search)
+	}
+	tbr := callToolJSON(t, client, "list_my_tbr", map[string]any{})
+	items = tbr["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("list_my_tbr = %v", tbr)
+	}
+	var names []any
+	for _, a := range items[0].(map[string]any)["authors"].([]any) {
+		ref := a.(map[string]any)
+		if ref["id"] == "" || len(ref) != 2 {
+			t.Fatalf("list_my_tbr author ref = %v", ref)
+		}
+		names = append(names, ref["name"])
+	}
+	if !reflect.DeepEqual(names, []any{"Zed Writer", "Amy Writer"}) {
+		t.Fatalf("list_my_tbr authors = %v", tbr)
 	}
 }

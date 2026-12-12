@@ -7,6 +7,7 @@ import {
 } from '~/utils/spineCrop';
 import SpineSeriesReferenceList from '~/components/Books/SpineSeriesReferenceList.vue';
 import { $fetch } from '~/utils/apiFetch';
+import { isConflictError } from '~/utils/responseError';
 import {
   getSpineGenerationErrorMessage,
   requestSpineGeneration,
@@ -361,12 +362,7 @@ async function save() {
     baseline.value = { ...edits.value };
     reset();
   } catch (cause: unknown) {
-    const conflict =
-      typeof cause === 'object' &&
-      cause !== null &&
-      'statusCode' in cause &&
-      cause.statusCode === 409;
-    error.value = conflict
+    error.value = isConflictError(cause)
       ? 'This spine changed elsewhere. Reload the editor before saving your changes.'
       : 'The spine could not be saved. Your pending changes are still here.';
     throw new Error(error.value);
@@ -821,8 +817,8 @@ defineExpose({
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   border-radius: 11px;
   color: var(--contrast-main-color);
   background: color-mix(in srgb, var(--main-color) 12%, var(--bg-color));
@@ -860,10 +856,6 @@ defineExpose({
   max-width: 210px;
   font-size: 12px;
   opacity: 0.75;
-}
-.empty-icon {
-  width: 42px;
-  height: 42px;
 }
 .preview-viewport {
   display: flex;

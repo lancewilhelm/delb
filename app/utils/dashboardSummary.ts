@@ -7,11 +7,6 @@ function part(count: number, one: string, many = `${one}s`): SummaryPart {
   return { value: count.toLocaleString(), label: count === 1 ? one : many };
 }
 
-/** Joins parts into plain text, for labels and tests. */
-export function partsText(parts: SummaryPart[]): string {
-  return parts.map((p) => `${p.value} ${p.label}`).join(' · ');
-}
-
 /**
  * The Library view shows authors and series with nonzero counts.
  */
@@ -48,13 +43,6 @@ export function yearInReadingRuns(
   return runs;
 }
 
-/** The Reading view's year line as plain text. */
-export function yearInReadingLine(year: DashboardYear | undefined): string {
-  return yearInReadingRuns(year)
-    .map((run) => run.text)
-    .join('');
-}
-
 const DAY_MS = 86_400_000;
 
 /**
@@ -63,16 +51,6 @@ const DAY_MS = 86_400_000;
  * two weeks.
  */
 export function relativeDay(iso: string, now: Date = new Date()): string {
-  return relativeDayPhrase(iso, now);
-}
-
-/** `relativeDay`, capitalized to stand alone ("Today", "3 days ago"). */
-export function relativeDayLabel(iso: string, now: Date = new Date()): string {
-  const phrase = relativeDayPhrase(iso, now);
-  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
-}
-
-function relativeDayPhrase(iso: string, now: Date): string {
   const then = new Date(iso);
   if (Number.isNaN(then.getTime())) return '';
   const startOf = (date: Date) =>
@@ -87,4 +65,10 @@ function relativeDayPhrase(iso: string, now: Date): string {
     day: 'numeric',
     ...(then.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
   }).format(then);
+}
+
+/** `relativeDay`, capitalized to stand alone ("Today", "3 days ago"). */
+export function relativeDayLabel(iso: string, now: Date = new Date()): string {
+  const phrase = relativeDay(iso, now);
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 }

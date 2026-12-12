@@ -11,6 +11,7 @@ import * as spineArtwork from '../../../shared/spine-artwork';
 import * as spineSeriesReferences from '../../../shared/spine-series-references';
 import * as covers from '../../utils/covers';
 import * as miniCoverLayout from '../../utils/miniCoverLayout';
+import * as responseError from '../../utils/responseError';
 import * as shareCardPalette from '../../utils/shareCardPalette';
 import * as spineCrop from '../../utils/spineCrop';
 
@@ -168,6 +169,7 @@ async function mountModal(fixture: Fixture) {
     },
     '~/utils/pngPhys': { canvasToPhysicalPngBlob: async () => new Blob() },
     '~/utils/shareCardPalette': shareCardPalette,
+    '~/utils/responseError': responseError,
     '~~/shared/spine-artwork': spineArtwork,
     '~~/shared/spine-series-references': spineSeriesReferences,
   };

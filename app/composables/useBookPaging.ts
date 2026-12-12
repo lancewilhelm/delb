@@ -3,6 +3,7 @@ import { useBookRangeSelection } from '~/composables/useBookRangeSelection';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import type { BooksSortKey } from '~/stores/ui';
 import { $fetch } from '~/utils/apiFetch';
+import { fetchErrorText } from '~/utils/responseError';
 import type { BookViewBook } from '~/utils/bookFields';
 import { primeBookPreviews } from '~/utils/bookPreviewCache';
 import {
@@ -27,12 +28,6 @@ type BookPagingOptions = {
   debugLog: (message: string, data: Record<string, unknown>) => void;
 };
 
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
-
 type BooksListResponse = {
   data?: {
     books?: BookViewBook[];
@@ -51,7 +46,7 @@ export function useBookPaging({
   debugLog,
 }: BookPagingOptions) {
   const selectionStore = useBookSelectionStore();
-  if (props.selectionEnabled) selectionStore.resetForScope({ kind: 'all' });
+  if (props.selectionEnabled) selectionStore.clearSelection();
 
   const books = ref<BookViewBook[]>([]);
   const nextCursor = ref<string | null>(null);
@@ -104,9 +99,6 @@ export function useBookPaging({
       change,
       endpoint: props.endpoint,
     });
-    if (props.selectionEnabled) {
-      selectionStore.setKnownBookIdsInScope(books.value.map((book) => book.id));
-    }
     if (!books.value.length && hasMore.value) void loadNextPage();
   }
 
@@ -114,9 +106,6 @@ export function useBookPaging({
     const index = books.value.findIndex((book) => book.id === bookId);
     if (index === -1) return;
     books.value.splice(index, 1);
-    if (props.selectionEnabled) {
-      selectionStore.setKnownBookIdsInScope(books.value.map((book) => book.id));
-    }
     if (!books.value.length && hasMore.value) void loadNextPage();
   }
 
@@ -139,9 +128,8 @@ export function useBookPaging({
     resetRangeAnchor();
     resetView();
 
-    if (props.selectionEnabled) {
-      if (!preserveSelection) selectionStore.clearSelection();
-      selectionStore.setKnownBookIdsInScope([]);
+    if (props.selectionEnabled && !preserveSelection) {
+      selectionStore.clearSelection();
     }
   }
 
@@ -187,10 +175,6 @@ export function useBookPaging({
         books.value = page;
       }
 
-      if (props.selectionEnabled) {
-        selectionStore.addKnownBookIdsInScope(page.map((b) => b.id));
-      }
-
       nextCursor.value = followingCursor;
 
       debugLog('fetchPage:done', {
@@ -200,12 +184,7 @@ export function useBookPaging({
       });
     } catch (err) {
       if (generation !== requestGeneration) return;
-      const e = err as FetchErrorLike;
-      const msg =
-        e?.data?.message ||
-        e?.statusMessage ||
-        e?.message ||
-        'Failed to load books';
+      const msg = fetchErrorText(err, 'Failed to load books');
       errorMessage.value = msg;
       onError(msg);
     } finally {

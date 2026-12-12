@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,12 +25,7 @@ const iso8601Millis = "2006-01-02T15:04:05.000Z"
 var userBookStatuses = []string{"to_be_read", "reading", "finished", "dnf"}
 
 func isValidBookStatus(s string) bool {
-	for _, st := range userBookStatuses {
-		if st == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(userBookStatuses, s)
 }
 
 // ServiceOptions configures the Books/Catalog/ReadingState/TBR/Dashboard/Search service.
@@ -229,6 +225,14 @@ func formatNullUnixSecISO(v sql.NullInt64) *string {
 	return &s
 }
 
+// nullInt64Or returns v, or fallback when v is NULL.
+func nullInt64Or(v sql.NullInt64, fallback int64) int64 {
+	if v.Valid {
+		return v.Int64
+	}
+	return fallback
+}
+
 func clampIntQuery(raw string, minVal, maxVal, fallback int) int {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -300,6 +304,18 @@ func findOrCreateEntityByName(ctx context.Context, q library.Queryable, kind ent
 		return "", err
 	}
 	return id, nil
+}
+
+// FindOrCreateAuthor returns the id of the author with this exact name,
+// creating the author when none exists.
+func FindOrCreateAuthor(ctx context.Context, q library.Queryable, name string) (string, error) {
+	return findOrCreateEntityByName(ctx, q, entityAuthors, name)
+}
+
+// FindOrCreateGenre returns the id of the genre with this exact name,
+// creating the genre when none exists.
+func FindOrCreateGenre(ctx context.Context, q library.Queryable, name string) (string, error) {
+	return findOrCreateEntityByName(ctx, q, entityGenres, name)
 }
 
 // linkBookNames finds or creates each named entity and links it to the book.

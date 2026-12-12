@@ -26,11 +26,9 @@ var (
 		"bearer":        {},
 	}
 
+	// Collapsed keys that contain apikey, privatekey, setcookie, or sessionid
+	// are caught by the substring check in IsSensitiveKey.
 	sensitiveCollapsed = map[string]struct{}{
-		"apikey":                {},
-		"xapikey":               {},
-		"setcookie":             {},
-		"privatekey":            {},
 		"clientsecret":          {},
 		"betterauthsecret":      {},
 		"authsecret":            {},
@@ -39,7 +37,6 @@ var (
 		"refreshtoken":          {},
 		"idtoken":               {},
 		"sessiontoken":          {},
-		"sessionid":             {},
 		"mcptoken":              {},
 		"authheader":            {},
 		"codeverifier":          {},

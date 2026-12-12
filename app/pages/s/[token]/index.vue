@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import BookCover from '~/components/BookCover.vue';
 import { useHead } from '~/composables/useHead';
+import { fileSizeLabel, languageLabel } from '~/utils/bookLabels';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
 import { readerEndpoints } from '~/utils/readerFile';
 
@@ -81,15 +82,6 @@ const expiryLabel = computed(() =>
     : '',
 );
 
-const languageNames = new Intl.DisplayNames(undefined, { type: 'language' });
-function languageLabel(code: string) {
-  try {
-    return languageNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
 function publishedLabel(value: string) {
   const day = value.substring(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return value;
@@ -98,20 +90,6 @@ function publishedLabel(value: string) {
     day: 'numeric',
     year: 'numeric',
   });
-}
-
-function sizeLabel(bytes: number | undefined) {
-  if (bytes == null) return '';
-  const [divisor, unit] =
-    bytes >= 1024 ** 2
-      ? [1024 ** 2, 'MB']
-      : bytes >= 1024
-        ? [1024, 'KB']
-        : [1, 'B'];
-  const n = new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: 1,
-  }).format(bytes / divisor);
-  return `${n} ${unit}`;
 }
 
 function downloadUrl(file: SharedFile) {
@@ -203,7 +181,7 @@ function downloadUrl(file: SharedFile) {
             <Icon name="lucide:download" class="text-lg" aria-hidden="true" />
             {{ file.format.toUpperCase() }}
             <span v-if="file.sizeBytes != null" class="sb-sub">{{
-              sizeLabel(file.sizeBytes)
+              fileSizeLabel(file.sizeBytes)
             }}</span>
           </a>
         </div>

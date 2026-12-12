@@ -68,10 +68,7 @@ type ListUsersResponse struct {
 }
 
 func formatTimestamp(ts int64) string {
-	if ts > 1_000_000_000_000 {
-		return time.UnixMilli(ts).UTC().Format(iso8601Millis)
-	}
-	return time.Unix(ts, 0).UTC().Format(iso8601Millis)
+	return parseUnixTimestamp(ts).Format(iso8601Millis)
 }
 
 func parseUnixTimestamp(ts int64) time.Time {

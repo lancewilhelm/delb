@@ -166,19 +166,5 @@ func (s *Service) queueBulkEPUBConversion(ctx context.Context, userID string, bo
 }
 
 func conversionCandidateIDs(ctx context.Context, tx *sql.Tx, userID string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT b.id`+conversionCandidatesSQL+library.VisibleBookFilter("b")+` ORDER BY b.id`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var bookIDs []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		bookIDs = append(bookIDs, id)
-	}
-	return bookIDs, rows.Err()
+	return queryList(ctx, tx, `SELECT b.id`+conversionCandidatesSQL+library.VisibleBookFilter("b")+` ORDER BY b.id`, []any{userID}, scanString)
 }

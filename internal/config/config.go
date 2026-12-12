@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -82,51 +83,30 @@ func Load() (Config, error) {
 		}
 	}
 
-	upstreamURL := strings.TrimRight(strings.TrimSpace(os.Getenv("DELB_UPSTREAM_URL")), "/")
-	if upstreamURL != "" {
-		u, err := url.Parse(upstreamURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Config{}, fmt.Errorf("invalid DELB_UPSTREAM_URL %q", upstreamURL)
+	// httpURL reads an http(s) URL from key without trailing slashes, or
+	// fallback when key is unset. urlErr keeps the first invalid URL.
+	var urlErr error
+	httpURL := func(key, fallback string) string {
+		raw := strings.TrimRight(strings.TrimSpace(os.Getenv(key)), "/")
+		if raw == "" {
+			return fallback
 		}
-	}
-
-	codexAuthURL := strings.TrimRight(strings.TrimSpace(os.Getenv("DELB_CODEX_AUTH_URL")), "/")
-	if codexAuthURL == "" {
-		codexAuthURL = DefaultCodexAuthURL
-	} else {
-		u, err := url.Parse(codexAuthURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Config{}, fmt.Errorf("invalid DELB_CODEX_AUTH_URL %q", codexAuthURL)
+		if u, err := url.Parse(raw); urlErr == nil && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
+			urlErr = fmt.Errorf("invalid %s %q", key, raw)
 		}
+		return raw
 	}
-
-	codexAPIURL := strings.TrimRight(strings.TrimSpace(os.Getenv("DELB_CODEX_API_URL")), "/")
-	if codexAPIURL == "" {
-		codexAPIURL = DefaultCodexAPIURL
-	} else {
-		u, err := url.Parse(codexAPIURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Config{}, fmt.Errorf("invalid DELB_CODEX_API_URL %q", codexAPIURL)
-		}
-	}
-
+	upstreamURL := httpURL("DELB_UPSTREAM_URL", "")
+	codexAuthURL := httpURL("DELB_CODEX_AUTH_URL", DefaultCodexAuthURL)
+	codexAPIURL := httpURL("DELB_CODEX_API_URL", DefaultCodexAPIURL)
 	// DELB_TEST_GOOGLE_URL points Gmail connections at a fake Google for tests
 	// and the verification demo. Production leaves it unset.
-	googleTestURL := strings.TrimRight(strings.TrimSpace(os.Getenv("DELB_TEST_GOOGLE_URL")), "/")
-	if googleTestURL != "" {
-		u, err := url.Parse(googleTestURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Config{}, fmt.Errorf("invalid DELB_TEST_GOOGLE_URL %q", googleTestURL)
-		}
+	googleTestURL := httpURL("DELB_TEST_GOOGLE_URL", "")
+	if urlErr != nil {
+		return Config{}, urlErr
 	}
 
-	autoMigrate := true
-	if raw := strings.TrimSpace(os.Getenv("DELB_AUTO_MIGRATE")); raw != "" {
-		lower := strings.ToLower(raw)
-		if lower == "false" || lower == "0" || lower == "no" {
-			autoMigrate = false
-		}
-	}
+	autoMigrate := !slices.Contains([]string{"false", "0", "no"}, strings.ToLower(strings.TrimSpace(os.Getenv("DELB_AUTO_MIGRATE"))))
 
 	libraryDir := strings.TrimSpace(os.Getenv("DELB_LIBRARY_DIR"))
 	if libraryDir == "" {
@@ -161,9 +141,9 @@ func Load() (Config, error) {
 		LogLevel:         parseLogLevel(os.Getenv("LOG_LEVEL")),
 		LogFormat:        logging.ParseFormat(os.Getenv("LOG_FORMAT")),
 		LogDir:           logDir,
-		LogMaxFileBytes:  parsePositiveInt64(os.Getenv("DELB_LOG_MAX_FILE_BYTES"), logging.DefaultMaxFileBytes),
-		LogMaxFiles:      parsePositiveInt(os.Getenv("DELB_LOG_MAX_FILES"), logging.DefaultMaxFiles),
-		LogMaxTotalBytes: parsePositiveInt64(os.Getenv("DELB_LOG_MAX_TOTAL_BYTES"), logging.DefaultMaxTotalBytes),
+		LogMaxFileBytes:  parsePositive(os.Getenv("DELB_LOG_MAX_FILE_BYTES"), logging.DefaultMaxFileBytes),
+		LogMaxFiles:      parsePositive(os.Getenv("DELB_LOG_MAX_FILES"), logging.DefaultMaxFiles),
+		LogMaxTotalBytes: parsePositive(os.Getenv("DELB_LOG_MAX_TOTAL_BYTES"), logging.DefaultMaxTotalBytes),
 		IsProduction:     isProd,
 		AutoMigrate:      autoMigrate,
 	}, nil
@@ -196,26 +176,10 @@ func parseLogLevel(raw string) slog.Level {
 	return lvl
 }
 
-func parsePositiveInt(raw string, fallback int) int {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
+func parsePositive[T int | int64](raw string, fallback T) T {
+	n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || n <= 0 || int64(T(n)) != n {
 		return fallback
 	}
-	n, err := strconv.Atoi(trimmed)
-	if err != nil || n <= 0 {
-		return fallback
-	}
-	return n
-}
-
-func parsePositiveInt64(raw string, fallback int64) int64 {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return fallback
-	}
-	n, err := strconv.ParseInt(trimmed, 10, 64)
-	if err != nil || n <= 0 {
-		return fallback
-	}
-	return n
+	return T(n)
 }

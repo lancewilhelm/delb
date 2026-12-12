@@ -11,7 +11,6 @@ const open = defineModel<boolean>('open', { default: false });
 const props = withDefaults(
   defineProps<{
     label?: string;
-    align?: 'left' | 'right';
     panelClass?: string;
     wrapperClass?: string;
     focusCheckedFirst?: boolean;
@@ -19,7 +18,6 @@ const props = withDefaults(
   }>(),
   {
     label: undefined,
-    align: 'right',
     panelClass: '',
     wrapperClass: 'relative',
     focusCheckedFirst: false,
@@ -96,7 +94,7 @@ defineExpose({ open, close, openMenu, toggle, panelRef });
       :aria-label="label"
       :class="[
         panelClass ||
-          `ui-sheet ui-menu-panel absolute ${align === 'left' ? 'left-0' : 'right-0'} mt-1.5 z-50 overflow-hidden`,
+          'ui-sheet ui-menu-panel absolute right-0 mt-1.5 z-50 overflow-hidden',
       ]"
       @keydown="onPanelKeydown"
     >

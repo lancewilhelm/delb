@@ -45,6 +45,15 @@ export interface GoogleBookItem {
   };
 }
 
+/** The item's cover thumbnail URL without Google's page-curl effect, or ''. */
+export function googleThumbnail(item: Pick<GoogleBookItem, 'volumeInfo'>) {
+  const links = item.volumeInfo.imageLinks;
+  return (links?.thumbnail || links?.smallThumbnail || '').replace(
+    '&edge=curl',
+    '',
+  );
+}
+
 export interface GoogleBooksSearchResponse {
   kind: string;
   totalItems: number;

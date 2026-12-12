@@ -18,6 +18,7 @@ import {
 import ModalWindow from '~/components/ModalWindow.vue';
 import { useMiniCoverStore } from '~/stores/miniCover';
 import { $fetch } from '~/utils/apiFetch';
+import { isConflictError } from '~/utils/responseError';
 import {
   getSpineGenerationErrorMessage,
   requestSpineGeneration,
@@ -560,9 +561,7 @@ function clearSessionAssets() {
   instructions.value = '';
 }
 
-function sampleImagePixelsForDetection(
-  img: HTMLImageElement,
-): { pixels: Uint8ClampedArray; width: number; height: number } | null {
+function suggestTrimFor(img: HTMLImageElement): CropInsets {
   const maxDimension = 240;
   const scale = Math.min(
     1,
@@ -571,7 +570,9 @@ function sampleImagePixelsForDetection(
   const width = Math.max(1, Math.round(img.naturalWidth * scale));
   const height = Math.max(1, Math.round(img.naturalHeight * scale));
   const pixels = sampleImagePixels(img, width, height);
-  return pixels ? { pixels, width, height } : null;
+  return pixels
+    ? suggestOneToThreeCrop(width, height, pixels)
+    : suggestOneToThreeCrop(img.naturalWidth, img.naturalHeight);
 }
 
 function applyRecommendedFit() {
@@ -810,23 +811,6 @@ watch(
   { immediate: true },
 );
 
-function buildRenderSources(b: BookSummary) {
-  return {
-    cover: coverAsset.value,
-    spine: spineSource.value === 'plain' ? null : activeSpineImage.value,
-    spineCrop: activeSpineCrop.value,
-    spineFit: spineFit.value,
-    spineOffset: spineOffset.value,
-    backStyle: backStyle.value,
-    palette: palette.value,
-    book: {
-      id: b.id,
-      title: b.title,
-      authors: authorText.value,
-    },
-  };
-}
-
 function renderToCanvas(
   el: HTMLCanvasElement,
   targetLayout: ReturnType<typeof layoutMiniCover>,
@@ -837,7 +821,21 @@ function renderToCanvas(
   if (el.height !== targetLayout.height) el.height = targetLayout.height;
   const ctx = el.getContext('2d');
   if (!ctx) return false;
-  renderMiniCover(ctx, targetLayout, buildRenderSources(b), marks);
+  renderMiniCover(
+    ctx,
+    targetLayout,
+    {
+      cover: coverAsset.value,
+      spine: spineSource.value === 'plain' ? null : activeSpineImage.value,
+      spineCrop: activeSpineCrop.value,
+      spineFit: spineFit.value,
+      spineOffset: spineOffset.value,
+      backStyle: backStyle.value,
+      palette: palette.value,
+      book: { id: b.id, title: b.title, authors: authorText.value },
+    },
+    marks,
+  );
   return true;
 }
 
@@ -943,13 +941,9 @@ async function stageSpineFile(
     if (spine.width * spine.height > 24_000_000) {
       throw new Error('Image too large');
     }
-    let crop: CropInsets = { ...FULL_CROP_INSETS };
-    if (autoSuggestTrim) {
-      const sample = sampleImagePixelsForDetection(spine.image);
-      crop = sample
-        ? suggestOneToThreeCrop(sample.width, sample.height, sample.pixels)
-        : suggestOneToThreeCrop(spine.width, spine.height);
-    }
+    const crop = autoSuggestTrim
+      ? suggestTrimFor(spine.image)
+      : { ...FULL_CROP_INSETS };
     revokeAsset(stagedSpines[target].value);
     stagedSpines[target].value = { ...spine, file: chosen, url, crop };
     spineSource.value = target;
@@ -1082,11 +1076,7 @@ function enterTrimMode() {
 
 function autoFitTrimToOneToThree() {
   const asset = activeStagedAsset.value;
-  if (!asset) return;
-  const sample = sampleImagePixelsForDetection(asset.image);
-  trimDraft.value = sample
-    ? suggestOneToThreeCrop(sample.width, sample.height, sample.pixels)
-    : suggestOneToThreeCrop(asset.width, asset.height);
+  if (asset) trimDraft.value = suggestTrimFor(asset.image);
 }
 
 function applyTrimMode() {
@@ -1103,10 +1093,6 @@ function applyTrimMode() {
   }
   trimMode.value = false;
   applyRecommendedFit();
-}
-
-function cancelTrimMode() {
-  trimMode.value = false;
 }
 
 function centeredCropInsets({
@@ -1244,26 +1230,15 @@ function moveFoldRotate(event: PointerEvent) {
 }
 
 function keyFoldRotate(event: KeyboardEvent) {
-  if (event.key === 'ArrowLeft') {
-    event.preventDefault();
-    foldedYaw.value = Math.max(-120, foldedYaw.value - 10);
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault();
-    foldedYaw.value = Math.min(120, foldedYaw.value + 10);
-  }
+  const step =
+    event.key === 'ArrowLeft' ? -10 : event.key === 'ArrowRight' ? 10 : 0;
+  if (!step) return;
+  event.preventDefault();
+  foldedYaw.value = Math.max(-120, Math.min(120, foldedYaw.value + step));
 }
 
 function stopFoldRotate(event: PointerEvent) {
   if (foldDrag?.pointerId === event.pointerId) foldDrag = null;
-}
-
-function isMiniSpineRevisionConflict(cause: unknown) {
-  return (
-    typeof cause === 'object' &&
-    cause !== null &&
-    'statusCode' in cause &&
-    cause.statusCode === 409
-  );
 }
 
 // Save dedicated mini-cover spine + settings (separate from the bookshelf spine)
@@ -1316,7 +1291,7 @@ async function saveMiniSpineAndSettings() {
     saveStatusMessage.value =
       'Saved mini cover spine & settings (bookshelf spine unchanged).';
   } catch (cause: unknown) {
-    if (isMiniSpineRevisionConflict(cause)) {
+    if (isConflictError(cause)) {
       saveConflict.value = true;
       spineError.value =
         'This book’s mini cover spine changed elsewhere. Reload it before saving, or keep downloading your local export.';
@@ -1380,7 +1355,7 @@ async function removeSavedMiniSpine() {
     }
     saveStatusMessage.value = 'Removed saved mini cover spine.';
   } catch (cause: unknown) {
-    if (isMiniSpineRevisionConflict(cause)) {
+    if (isConflictError(cause)) {
       saveConflict.value = true;
       spineError.value =
         'This mini cover spine changed elsewhere. Reload before removing.';
@@ -1455,10 +1430,6 @@ function jumpToUpload() {
   uploadButtonRef.value?.focus();
 }
 
-function close() {
-  store.close();
-}
-
 onBeforeUnmount(() => {
   loadToken++;
   clearSessionAssets();
@@ -1471,7 +1442,7 @@ onBeforeUnmount(() => {
     :width-full="true"
     aria-labelledby="mini-cover-dialog-title"
     :initial-focus="() => closeButton"
-    @close="close"
+    @close="store.close()"
   >
     <section class="mini-cover-studio">
       <header class="studio-header">
@@ -1483,7 +1454,7 @@ onBeforeUnmount(() => {
           ref="closeButton"
           type="button"
           aria-label="Close mini book cover studio"
-          @click="close"
+          @click="store.close()"
         >
           <Icon name="lucide:x" aria-hidden="true" />
         </button>
@@ -1550,7 +1521,9 @@ onBeforeUnmount(() => {
                   <button type="button" @click="autoFitTrimToOneToThree">
                     Auto-fit 1:3
                   </button>
-                  <button type="button" @click="cancelTrimMode">Cancel</button>
+                  <button type="button" @click="trimMode = false">
+                    Cancel
+                  </button>
                   <button
                     type="button"
                     class="trim-apply"
@@ -1751,49 +1724,43 @@ onBeforeUnmount(() => {
           <div class="preview-tools">
             <div class="tool-group" role="group" aria-label="Preview mode">
               <button
+                v-for="opt in [
+                  { value: 'flat' as const, label: 'Flat' },
+                  { value: 'folded' as const, label: '3D Folded' },
+                ]"
+                :key="opt.value"
                 type="button"
-                :class="{ active: previewMode === 'flat' && !trimMode }"
-                :aria-pressed="previewMode === 'flat' && !trimMode"
+                :class="{ active: previewMode === opt.value && !trimMode }"
+                :aria-pressed="previewMode === opt.value && !trimMode"
                 @click="
                   trimMode = false;
-                  previewMode = 'flat';
+                  previewMode = opt.value;
                 "
               >
-                Flat
-              </button>
-              <button
-                type="button"
-                :class="{ active: previewMode === 'folded' && !trimMode }"
-                :aria-pressed="previewMode === 'folded' && !trimMode"
-                @click="
-                  trimMode = false;
-                  previewMode = 'folded';
-                "
-              >
-                3D Folded
+                {{ opt.label }}
               </button>
             </div>
 
             <div class="tool-group">
-              <button
-                v-if="previewMode === 'flat' && !trimMode"
-                type="button"
-                :class="{ active: showGuides }"
-                :aria-pressed="showGuides"
-                @click="showGuides = !showGuides"
-              >
-                Guides
-              </button>
-              <button
-                v-if="previewMode === 'flat' && !trimMode"
-                type="button"
-                :class="{ active: actualSize }"
-                :aria-pressed="actualSize"
-                title="Approximate 50 × 30 mm physical scale (depends on display DPI)"
-                @click="actualSize = !actualSize"
-              >
-                Actual size
-              </button>
+              <template v-if="previewMode === 'flat' && !trimMode">
+                <button
+                  type="button"
+                  :class="{ active: showGuides }"
+                  :aria-pressed="showGuides"
+                  @click="showGuides = !showGuides"
+                >
+                  Guides
+                </button>
+                <button
+                  type="button"
+                  :class="{ active: actualSize }"
+                  :aria-pressed="actualSize"
+                  title="Approximate 50 × 30 mm physical scale (depends on display DPI)"
+                  @click="actualSize = !actualSize"
+                >
+                  Actual size
+                </button>
+              </template>
             </div>
 
             <div
@@ -2063,7 +2030,7 @@ onBeforeUnmount(() => {
                 v-if="activeStagedAsset"
                 type="button"
                 :disabled="generating"
-                @click="trimMode ? cancelTrimMode() : enterTrimMode()"
+                @click="trimMode ? (trimMode = false) : enterTrimMode()"
               >
                 <Icon name="lucide:crop" aria-hidden="true" />
                 {{ trimMode ? 'Exit trim' : 'Trim spine' }}
@@ -2241,20 +2208,17 @@ onBeforeUnmount(() => {
               <legend>Orientation</legend>
               <div class="segmented-row">
                 <button
+                  v-for="opt in [
+                    { value: 'ltr' as const, label: 'Front on right' },
+                    { value: 'rtl' as const, label: 'Front on left' },
+                  ]"
+                  :key="opt.value"
                   type="button"
-                  :class="{ active: orientation === 'ltr' }"
-                  :aria-pressed="orientation === 'ltr'"
-                  @click="orientation = 'ltr'"
+                  :class="{ active: orientation === opt.value }"
+                  :aria-pressed="orientation === opt.value"
+                  @click="orientation = opt.value"
                 >
-                  Front on right
-                </button>
-                <button
-                  type="button"
-                  :class="{ active: orientation === 'rtl' }"
-                  :aria-pressed="orientation === 'rtl'"
-                  @click="orientation = 'rtl'"
-                >
-                  Front on left
+                  {{ opt.label }}
                 </button>
               </div>
             </fieldset>
@@ -2390,7 +2354,7 @@ onBeforeUnmount(() => {
           >
             {{ savingMiniCover ? 'Saving…' : 'Save settings' }}
           </button>
-          <button type="button" class="footer-primary" @click="close">
+          <button type="button" class="footer-primary" @click="store.close()">
             Done
           </button>
         </div>
@@ -2584,7 +2548,8 @@ onBeforeUnmount(() => {
   stroke-dasharray: 1.5 1.5;
   mix-blend-mode: difference;
 }
-.guide-spine-warn {
+.guide-spine-warn,
+.guide-spine-error {
   fill: none;
   stroke: var(--main-color);
   stroke-width: 0.7;
@@ -2592,10 +2557,8 @@ onBeforeUnmount(() => {
   opacity: 0.75;
 }
 .guide-spine-error {
-  fill: none;
   stroke: var(--error-color);
   stroke-width: 0.8;
-  stroke-dasharray: 2 1.5;
   opacity: 0.85;
 }
 .height-bracket {
@@ -2670,17 +2633,13 @@ onBeforeUnmount(() => {
   background-repeat: no-repeat;
   transform-origin: center center;
 }
-.book-face-spine,
-.book-face-shoulder {
-  box-shadow: none;
-}
-.book-face-front {
+.book-face-front,
+.book-face-back {
   border-radius: 0 3px 3px 0;
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
 }
 .book-face-back {
   border-radius: 3px 0 0 3px;
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
 }
 .book-face-pages {
   width: 64px;
@@ -2696,12 +2655,14 @@ onBeforeUnmount(() => {
   );
   box-shadow: inset 0 0 6px rgb(0 0 0 / 16%);
 }
-.book-face-top-pages {
+.book-face-top-pages,
+.book-face-bottom-pages {
   width: 66px;
   height: 136px;
-  top: 2px;
   margin-left: -33px;
-  transform-origin: center center;
+}
+.book-face-top-pages {
+  top: 2px;
   transform: translate3d(0, -68px, 0) rotateX(90deg);
   border-radius: 0 0 10px 10px;
   background: repeating-linear-gradient(
@@ -2713,11 +2674,7 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 0 5px rgb(0 0 0 / 14%);
 }
 .book-face-bottom-pages {
-  width: 66px;
-  height: 136px;
   top: 208px;
-  margin-left: -33px;
-  transform-origin: center center;
   transform: translate3d(0, -68px, 0) rotateX(-90deg);
   border-radius: 10px 10px 0 0;
   background: repeating-linear-gradient(
@@ -2830,12 +2787,6 @@ onBeforeUnmount(() => {
   min-width: 32px;
 }
 
-.section-divider {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid
-    color-mix(in srgb, var(--contrast-border-color) 40%, transparent);
-}
 .controls-heading {
   display: flex;
   align-items: flex-start;
@@ -2972,19 +2923,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   margin-top: 14px;
 }
-.export-primary {
-  flex: 1.3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 9px 12px;
-  border-radius: 8px;
-  background: var(--main-color);
-  color: var(--contrast-inverse-color);
-  font-size: 13px;
-  font-weight: 600;
-}
+.export-primary,
 .export-secondary {
   flex: 1;
   display: inline-flex;
@@ -2993,10 +2932,17 @@ onBeforeUnmount(() => {
   gap: 7px;
   padding: 9px 12px;
   border-radius: 8px;
-  border: 1px solid var(--contrast-border-color);
-  background: var(--bg-color);
   font-size: 13px;
   font-weight: 600;
+}
+.export-primary {
+  flex: 1.3;
+  background: var(--main-color);
+  color: var(--contrast-inverse-color);
+}
+.export-secondary {
+  border: 1px solid var(--contrast-border-color);
+  background: var(--bg-color);
 }
 .export-primary:disabled,
 .export-secondary:disabled {

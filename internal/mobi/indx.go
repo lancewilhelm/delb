@@ -32,18 +32,13 @@ type indexData struct {
 }
 
 type ncxItem struct {
-	Index           int
-	Offset          uint32
-	Size            uint32
 	Label           string
 	HeadingLevel    uint32
 	HasHeadingLevel bool
 	Pos             []uint32
 	Parent          uint32
 	HasParent       bool
-	FirstChild      uint32
 	HasFirstChild   bool
-	LastChild       uint32
 	Children        []ncxItem
 }
 
@@ -273,13 +268,7 @@ func parseNCX(c *Container, indxIndex uint32) ([]ncxItem, error) {
 
 	items := make([]ncxItem, len(data.Table))
 	for idx, entry := range data.Table {
-		item := ncxItem{Index: idx}
-		if vals := entry.TagMap[1]; len(vals) > 0 {
-			item.Offset = vals[0]
-		}
-		if vals := entry.TagMap[2]; len(vals) > 0 {
-			item.Size = vals[0]
-		}
+		item := ncxItem{HasFirstChild: len(entry.TagMap[22]) > 0}
 		if vals := entry.TagMap[3]; len(vals) > 0 {
 			item.Label = data.CNCX[vals[0]]
 		}
@@ -293,13 +282,6 @@ func parseNCX(c *Container, indxIndex uint32) ([]ncxItem, error) {
 		if vals := entry.TagMap[21]; len(vals) > 0 {
 			item.Parent = vals[0]
 			item.HasParent = true
-		}
-		if vals := entry.TagMap[22]; len(vals) > 0 {
-			item.FirstChild = vals[0]
-			item.HasFirstChild = true
-		}
-		if vals := entry.TagMap[23]; len(vals) > 0 {
-			item.LastChild = vals[0]
 		}
 		items[idx] = item
 	}

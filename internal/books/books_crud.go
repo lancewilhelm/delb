@@ -55,7 +55,7 @@ const bookSelectColumns = `
 	b.series_id, b.series_index, b.created_by_user_id, b.created_at, b.updated_at
 `
 
-func scanBookRow(scanner interface{ Scan(dest ...any) error }) (bookRow, error) {
+func scanBookRow(scanner rowScanner) (bookRow, error) {
 	var b bookRow
 	err := scanner.Scan(
 		&b.ID, &b.AddedByUserID, &b.AddedAt,
@@ -171,48 +171,40 @@ func loadNamedRefsByID(ctx context.Context, db *sql.DB, table string, ids map[st
 	for id := range ids {
 		args = append(args, id)
 	}
-	rows, err := db.QueryContext(ctx, `SELECT id, name FROM `+table+` WHERE id IN (`+sqlutil.Placeholders(len(args))+`)`, args...)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+	err := queryEach(ctx, db, `SELECT id, name FROM `+table+` WHERE id IN (`+sqlutil.Placeholders(len(args))+`)`, args, func(rows rowScanner) error {
 		var ref namedRef
 		if err := rows.Scan(&ref.ID, &ref.Name); err != nil {
-			_ = rows.Close()
-			return nil, err
+			return err
 		}
 		refs[ref.ID] = ref
-	}
-	return refs, rows.Close()
+		return nil
+	})
+	return refs, err
 }
 
 func loadBookNamedRefs(ctx context.Context, db *sql.DB, query string, args []any) (map[string][]namedRef, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
 	refs := make(map[string][]namedRef)
-	for rows.Next() {
+	err := queryEach(ctx, db, query, args, func(rows rowScanner) error {
 		var bookID string
 		var ref namedRef
 		if err := rows.Scan(&bookID, &ref.ID, &ref.Name); err != nil {
-			_ = rows.Close()
-			return nil, err
+			return err
 		}
 		refs[bookID] = append(refs[bookID], ref)
-	}
-	return refs, rows.Close()
+		return nil
+	})
+	return refs, err
 }
 
 func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([]bookListItemJSON, error) {
 	if len(page) == 0 {
 		return make([]bookListItemJSON, 0), nil
 	}
-	bookIDs := make([]string, len(page))
+	bArgs := make([]any, len(page))
 	pubSet := make(map[string]struct{})
 	serSet := make(map[string]struct{})
 	for i, b := range page {
-		bookIDs[i] = b.ID
+		bArgs[i] = b.ID
 		if b.PublisherID.Valid && b.PublisherID.String != "" {
 			pubSet[b.PublisherID.String] = struct{}{}
 		}
@@ -226,32 +218,23 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		authorID string
 		position sql.NullInt64
 	}
-	bPh := sqlutil.Placeholders(len(bookIDs))
-	bArgs := make([]any, len(bookIDs))
-	for i, id := range bookIDs {
-		bArgs[i] = id
-	}
+	bPh := sqlutil.Placeholders(len(bArgs))
 
-	alRows, err := db.QueryContext(ctx, `
-		SELECT book_id, author_id, position FROM book_authors WHERE book_id IN (`+bPh+`)
-	`, bArgs...)
-	if err != nil {
-		return nil, err
-	}
 	linksByBook := make(map[string][]aLink)
 	authorSet := make(map[string]struct{})
-	for alRows.Next() {
+	if err := queryEach(ctx, db, `
+		SELECT book_id, author_id, position FROM book_authors WHERE book_id IN (`+bPh+`)
+	`, bArgs, func(rows rowScanner) error {
 		var l aLink
-		if err := alRows.Scan(&l.bookID, &l.authorID, &l.position); err != nil {
-			_ = alRows.Close()
-			return nil, err
+		if err := rows.Scan(&l.bookID, &l.authorID, &l.position); err != nil {
+			return err
 		}
 		linksByBook[l.bookID] = append(linksByBook[l.bookID], l)
 		if l.authorID != "" {
 			authorSet[l.authorID] = struct{}{}
 		}
-	}
-	if err := alRows.Close(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
@@ -272,15 +255,7 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 	for i, b := range page {
 		links := append([]aLink(nil), linksByBook[b.ID]...)
 		sort.SliceStable(links, func(a, c int) bool {
-			ap := int64(10000)
-			if links[a].position.Valid {
-				ap = links[a].position.Int64
-			}
-			cp := int64(10000)
-			if links[c].position.Valid {
-				cp = links[c].position.Int64
-			}
-			return ap < cp
+			return nullInt64Or(links[a].position, 10000) < nullInt64Or(links[c].position, 10000)
 		})
 		authorNames := make([]string, 0, len(links))
 		authorsOut := make([]namedRef, 0, len(links))
@@ -296,47 +271,41 @@ func attachBookListRelations(ctx context.Context, db *sql.DB, page []bookRow) ([
 		if len(authorNames) > 0 {
 			primaryAuthor = authorNames[0]
 		}
-		var pubPtr *namedRef
-		if b.PublisherID.Valid {
-			if p, ok := publisherByID[b.PublisherID.String]; ok {
-				cp := p
-				pubPtr = &cp
-			}
-		}
-		var serPtr *namedRef
-		if b.SeriesID.Valid {
-			if s, ok := seriesByID[b.SeriesID.String]; ok {
-				cp := s
-				serPtr = &cp
-			}
-		}
 		out[i] = bookListItemJSON{
 			bookBaseJSON: b.toBaseJSON(),
 			Author:       primaryAuthor,
 			AuthorNames:  authorNames,
 			Authors:      authorsOut,
-			Publisher:    pubPtr,
-			Series:       serPtr,
+			// The ID sets above skip NULL IDs, so a NULL ID finds nothing.
+			Publisher: lookupPtr(publisherByID, b.PublisherID.String),
+			Series:    lookupPtr(seriesByID, b.SeriesID.String),
 		}
 	}
 	return out, nil
 }
 
-func loadBookStringValues(ctx context.Context, db *sql.DB, query string, args []any) (map[string]string, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
+// lookupPtr returns a pointer to a copy of m[key], or nil when key is absent.
+func lookupPtr[T any](m map[string]T, key string) *T {
+	if v, ok := m[key]; ok {
+		return &v
 	}
-	values := make(map[string]string)
-	for rows.Next() {
-		var bookID, value string
+	return nil
+}
+
+// loadBookValues maps each book ID that query returns to the value in its
+// second column.
+func loadBookValues[T any](ctx context.Context, db *sql.DB, query string, args []any) (map[string]T, error) {
+	values := make(map[string]T)
+	err := queryEach(ctx, db, query, args, func(rows rowScanner) error {
+		var bookID string
+		var value T
 		if err := rows.Scan(&bookID, &value); err != nil {
-			_ = rows.Close()
-			return nil, err
+			return err
 		}
 		values[bookID] = value
-	}
-	return values, rows.Close()
+		return nil
+	})
+	return values, err
 }
 
 // enrichBookViewPage adds named relations and the reader's own data to a page
@@ -349,13 +318,11 @@ func enrichBookViewPage(ctx context.Context, db *sql.DB, page []bookRow, userID 
 	if len(items) == 0 {
 		return make([]enrichedBookListItemJSON, 0), nil
 	}
-	ids := make([]string, len(items))
 	args := make([]any, len(items))
 	for i, it := range items {
-		ids[i] = it.ID
 		args[i] = it.ID
 	}
-	ph := sqlutil.Placeholders(len(ids))
+	ph := sqlutil.Placeholders(len(args))
 
 	tagsByBook, err := loadBookNamedRefs(ctx, db, `
 		SELECT bt.book_id, t.id, t.name
@@ -378,82 +345,55 @@ func enrichBookViewPage(ctx context.Context, db *sql.DB, page []bookRow, userID 
 		return nil, err
 	}
 
-	// Identifiers
 	identsByBook := make(map[string][]IdentifierInput)
-	iRows, err := db.QueryContext(ctx, `
+	if err := queryEach(ctx, db, `
 		SELECT book_id, type, value
 		FROM book_identifiers
 		WHERE book_id IN (`+ph+`)
 		ORDER BY type ASC
-	`, args...)
-	if err != nil {
-		return nil, err
-	}
-	for iRows.Next() {
+	`, args, func(rows rowScanner) error {
 		var bid string
 		var ident IdentifierInput
-		if err := iRows.Scan(&bid, &ident.Type, &ident.Value); err != nil {
-			_ = iRows.Close()
-			return nil, err
+		if err := rows.Scan(&bid, &ident.Type, &ident.Value); err != nil {
+			return err
 		}
 		identsByBook[bid] = append(identsByBook[bid], ident)
-	}
-	if err := iRows.Close(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	// Formats
 	formatsByBook := make(map[string][]string)
-	fRows, err := db.QueryContext(ctx, `
+	if err := queryEach(ctx, db, `
 		SELECT book_id, format
 		FROM book_files
 		WHERE book_id IN (`+ph+`)
 		ORDER BY format ASC
-	`, args...)
-	if err != nil {
-		return nil, err
-	}
-	for fRows.Next() {
+	`, args, func(rows rowScanner) error {
 		var bid, fmtStr string
-		if err := fRows.Scan(&bid, &fmtStr); err != nil {
-			_ = fRows.Close()
-			return nil, err
+		if err := rows.Scan(&bid, &fmtStr); err != nil {
+			return err
 		}
 		formatsByBook[bid] = append(formatsByBook[bid], strings.ToLower(fmtStr))
-	}
-	if err := fRows.Close(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	// Ratings for userId
 	userArgs := append(append([]any(nil), args...), userID)
-	ratingsByBook := make(map[string]int)
-	rRows, err := db.QueryContext(ctx, `
+	ratingsByBook, err := loadBookValues[int](ctx, db, `
 		SELECT book_id, rating FROM book_ratings WHERE book_id IN (`+ph+`) AND user_id = ?
-	`, userArgs...)
+	`, userArgs)
 	if err != nil {
 		return nil, err
 	}
-	for rRows.Next() {
-		var bid string
-		var rating int
-		if err := rRows.Scan(&bid, &rating); err != nil {
-			_ = rRows.Close()
-			return nil, err
-		}
-		ratingsByBook[bid] = rating
-	}
-	if err := rRows.Close(); err != nil {
-		return nil, err
-	}
-
-	statusByBook, err := loadBookStringValues(ctx, db, `
+	statusByBook, err := loadBookValues[string](ctx, db, `
 		SELECT book_id, status FROM user_book_status WHERE book_id IN (`+ph+`) AND user_id = ?
 	`, userArgs)
 	if err != nil {
 		return nil, err
 	}
-	spineByBook, err := loadBookStringValues(ctx, db, `
+	spineByBook, err := loadBookValues[string](ctx, db, `
 		SELECT book_id, revision FROM book_spines WHERE book_id IN (`+ph+`)
 	`, args)
 	if err != nil {
@@ -474,31 +414,15 @@ func enrichBookViewPage(ctx context.Context, db *sql.DB, page []bookRow, userID 
 		if idents == nil {
 			idents = make([]IdentifierInput, 0)
 		}
-		formats := dedupeStrings(formatsByBook[item.ID])
-		var spinePtr *string
-		if rev, ok := spineByBook[item.ID]; ok {
-			r := rev
-			spinePtr = &r
-		}
-		var ratingPtr *int
-		if r, ok := ratingsByBook[item.ID]; ok {
-			val := r
-			ratingPtr = &val
-		}
-		var statusPtr *string
-		if st, ok := statusByBook[item.ID]; ok {
-			val := st
-			statusPtr = &val
-		}
 		out[i] = enrichedBookListItemJSON{
 			bookListItemJSON: item,
-			SpineRevision:    spinePtr,
+			SpineRevision:    lookupPtr(spineByBook, item.ID),
 			Tags:             tags,
 			Genres:           genres,
 			Identifiers:      idents,
-			Formats:          formats,
-			Rating:           ratingPtr,
-			Status:           statusPtr,
+			Formats:          dedupeStrings(formatsByBook[item.ID]),
+			Rating:           lookupPtr(ratingsByBook, item.ID),
+			Status:           lookupPtr(statusByBook, item.ID),
 		}
 	}
 	return out, nil
@@ -771,21 +695,9 @@ func (s *Service) queryBookPage(ctx context.Context, userID string, sortKey Sort
 	if len(where) > 0 {
 		whereSQL = ` WHERE ` + strings.Join(where, " AND ")
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+bookSelectColumns+` FROM books b `+joins+whereSQL+
-		` GROUP BY b.id ORDER BY `+ordering.OrderSQL+` LIMIT ?`, append(args, limit+1)...)
+	page, err := queryList(ctx, s.db, `SELECT `+bookSelectColumns+` FROM books b `+joins+whereSQL+
+		` GROUP BY b.id ORDER BY `+ordering.OrderSQL+` LIMIT ?`, append(args, limit+1), scanBookRow)
 	if err != nil {
-		return nil, nil, err
-	}
-	var page []bookRow
-	for rows.Next() {
-		b, err := scanBookRow(rows)
-		if err != nil {
-			_ = rows.Close()
-			return nil, nil, err
-		}
-		page = append(page, b)
-	}
-	if err := rows.Close(); err != nil {
 		return nil, nil, err
 	}
 	if len(page) <= limit {
@@ -1203,82 +1115,59 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	aRows, err := s.db.QueryContext(r.Context(), `
+	authorsOut, err := queryList(r.Context(), s.db, `
 		SELECT ba.author_id, a.name, ba.position
 		FROM book_authors ba
 		INNER JOIN authors a ON a.id = ba.author_id
 		WHERE ba.book_id = ?
 		ORDER BY ba.position ASC, a.name ASC
-	`, bookID)
+	`, []any{bookID}, func(rows rowScanner) (authorDetailRef, error) {
+		var ref authorDetailRef
+		var pos sql.NullInt64
+		err := rows.Scan(&ref.ID, &ref.Name, &pos)
+		ref.Position = sqlutil.NullInt64Ptr(pos)
+		return ref, err
+	})
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books/{id} authors failed", "Failed to fetch book", err)
 		return
 	}
-	authorsOut := make([]authorDetailRef, 0)
-	for aRows.Next() {
-		var aid, name string
-		var pos sql.NullInt64
-		if err := aRows.Scan(&aid, &name, &pos); err != nil {
-			_ = aRows.Close()
-			s.writeErrWithFallback(w, "GET /api/books/{id} author scan failed", "Failed to fetch book", err)
-			return
-		}
-		authorsOut = append(authorsOut, authorDetailRef{ID: aid, Name: name, Position: sqlutil.NullInt64Ptr(pos)})
-	}
-	_ = aRows.Close()
 
-	tRows, err := s.db.QueryContext(r.Context(), `
+	tagsOut, err := queryList(r.Context(), s.db, `
 		SELECT bt.tag_id, t.name
 		FROM book_tags bt
 		INNER JOIN tags t ON t.id = bt.tag_id
 		WHERE bt.book_id = ?
 		ORDER BY t.name ASC
-	`, bookID)
+	`, []any{bookID}, scanNamedRef)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books/{id} tags failed", "Failed to fetch book", err)
 		return
 	}
-	tagsOut, err := scanBookNamedRefs(tRows)
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/books/{id} tag scan failed", "Failed to fetch book", err)
-		return
-	}
 
-	gRows, err := s.db.QueryContext(r.Context(), `
+	genresOut, err := queryList(r.Context(), s.db, `
 		SELECT bg.genre_id, g.name
 		FROM book_genres bg
 		INNER JOIN genres g ON g.id = bg.genre_id
 		WHERE bg.book_id = ?
 		ORDER BY g.name ASC
-	`, bookID)
+	`, []any{bookID}, scanNamedRef)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books/{id} genres failed", "Failed to fetch book", err)
 		return
 	}
-	genresOut, err := scanBookNamedRefs(gRows)
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/books/{id} genre scan failed", "Failed to fetch book", err)
-		return
-	}
 
-	iRows, err := s.db.QueryContext(r.Context(), `
+	identsOut, err := queryList(r.Context(), s.db, `
 		SELECT type, value FROM book_identifiers WHERE book_id = ? ORDER BY type ASC, value ASC
-	`, bookID)
+	`, []any{bookID}, func(rows rowScanner) (IdentifierInput, error) {
+		var ident IdentifierInput
+		err := rows.Scan(&ident.Type, &ident.Value)
+		return ident, err
+	})
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books/{id} idents failed", "Failed to fetch book", err)
 		return
 	}
-	identsOut := make([]IdentifierInput, 0)
-	for iRows.Next() {
-		var ident IdentifierInput
-		if err := iRows.Scan(&ident.Type, &ident.Value); err != nil {
-			_ = iRows.Close()
-			s.writeErrWithFallback(w, "GET /api/books/{id} ident scan failed", "Failed to fetch book", err)
-			return
-		}
-		identsOut = append(identsOut, ident)
-	}
-	_ = iRows.Close()
 
 	filesOut, err := s.listBookFilesWithSizes(r.Context(), bookID, book.Title)
 	if err != nil {
@@ -1383,17 +1272,10 @@ func (s *Service) handleGetBook(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func scanBookNamedRefs(rows *sql.Rows) ([]namedRef, error) {
-	defer func() { _ = rows.Close() }()
-	refs := make([]namedRef, 0)
-	for rows.Next() {
-		var ref namedRef
-		if err := rows.Scan(&ref.ID, &ref.Name); err != nil {
-			return nil, err
-		}
-		refs = append(refs, ref)
-	}
-	return refs, nil
+func scanNamedRef(rows rowScanner) (namedRef, error) {
+	var ref namedRef
+	err := rows.Scan(&ref.ID, &ref.Name)
+	return ref, err
 }
 
 // listBookFilesWithSizes lists bookID's files with their download names and
@@ -1416,26 +1298,17 @@ func (s *Service) listBookFilesWithSizes(ctx context.Context, bookID, title stri
 }
 
 func listBookFilesDTO(ctx context.Context, db *sql.DB, bookID string) ([]bookFileDTO, error) {
-	rows, err := db.QueryContext(ctx, `
+	return queryList(ctx, db, `
 		SELECT id, book_id, format, relative_path, created_at
 		FROM book_files
 		WHERE book_id = ?
-	`, bookID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make([]bookFileDTO, 0)
-	for rows.Next() {
+	`, []any{bookID}, func(rows rowScanner) (bookFileDTO, error) {
 		var f bookFileDTO
 		var createdSec int64
-		if err := rows.Scan(&f.ID, &f.BookID, &f.Format, &f.RelativePath, &createdSec); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&f.ID, &f.BookID, &f.Format, &f.RelativePath, &createdSec)
 		f.CreatedAt = formatUnixSecISO(createdSec)
-		out = append(out, f)
-	}
-	return out, rows.Err()
+		return f, err
+	})
 }
 
 // ComputeMetadataVersion mirrors server/utils/books/metadata-snapshot.ts metadataVersion.
@@ -1491,23 +1364,11 @@ func ComputeMetadataVersion(ctx context.Context, q library.Queryable, bookID str
 	}
 
 	readNames := func(query string) ([]nameRow, error) {
-		rows, err := q.QueryContext(ctx, query, bookID)
-		if err != nil {
-			return nil, err
-		}
-		names := make([]nameRow, 0)
-		for rows.Next() {
+		return queryList(ctx, q, query, []any{bookID}, func(rows rowScanner) (nameRow, error) {
 			var row nameRow
-			if err := rows.Scan(&row.Name); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			names = append(names, row)
-		}
-		if err := rows.Close(); err != nil {
-			return nil, err
-		}
-		return names, nil
+			err := rows.Scan(&row.Name)
+			return row, err
+		})
 	}
 
 	authorsOut, err := readNames(`
@@ -1543,25 +1404,17 @@ func ComputeMetadataVersion(ctx context.Context, q library.Queryable, bookID str
 		return "", err
 	}
 
-	identRows, err := q.QueryContext(ctx, `
+	identsOut, err := queryList(ctx, q, `
 		SELECT type, value
 		FROM book_identifiers
 		WHERE book_id = ?
 		ORDER BY type ASC, value ASC
-	`, bookID)
-	if err != nil {
-		return "", err
-	}
-	identsOut := make([]identRow, 0)
-	for identRows.Next() {
+	`, []any{bookID}, func(rows rowScanner) (identRow, error) {
 		var r identRow
-		if err := identRows.Scan(&r.Type, &r.Value); err != nil {
-			_ = identRows.Close()
-			return "", err
-		}
-		identsOut = append(identsOut, r)
-	}
-	if err := identRows.Close(); err != nil {
+		err := rows.Scan(&r.Type, &r.Value)
+		return r, err
+	})
+	if err != nil {
 		return "", err
 	}
 
@@ -1864,22 +1717,18 @@ func (s *Service) handleUpdateBook(w http.ResponseWriter, r *http.Request) {
 }
 
 func queryStringColumn(ctx context.Context, q library.Queryable, query string, args ...any) ([]string, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
 	var out []string
-	for rows.Next() {
+	err := queryEach(ctx, q, query, args, func(rows rowScanner) error {
 		var val string
 		if err := rows.Scan(&val); err != nil {
-			return nil, err
+			return err
 		}
 		if val != "" {
 			out = append(out, val)
 		}
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // DELETE /api/books/{id}

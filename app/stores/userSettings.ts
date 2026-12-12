@@ -413,7 +413,6 @@ function getSettingValue<T>(
   settings: BaseUserSettings,
   path: string,
 ): T | undefined {
-  if (!path) return undefined;
   return path.split('.').reduce<unknown>(
     (acc, key) => {
       if (!acc || typeof acc !== 'object') return undefined;
@@ -428,13 +427,12 @@ function buildSettingsPatch(
   value: unknown,
 ): Partial<BaseUserSettings> {
   if (!path) return {};
-  const keys = path.split('.');
-  let patch: unknown = value;
-  for (let i = keys.length - 1; i >= 0; i -= 1) {
-    const key = keys[i] as string;
-    patch = { [key]: patch };
-  }
-  return patch as Partial<BaseUserSettings>;
+  return path
+    .split('.')
+    .reduceRight<unknown>(
+      (patch, key) => ({ [key]: patch }),
+      value,
+    ) as Partial<BaseUserSettings>;
 }
 
 function mergeConcurrentEdits(
@@ -443,24 +441,17 @@ function mergeConcurrentEdits(
   remote: unknown,
 ): unknown {
   if (JSON.stringify(base) === JSON.stringify(local)) return remote;
-  if (
-    base &&
-    local &&
-    remote &&
-    typeof base === 'object' &&
-    typeof local === 'object' &&
-    typeof remote === 'object' &&
-    !Array.isArray(base) &&
-    !Array.isArray(local) &&
-    !Array.isArray(remote)
-  ) {
-    const b = base as Record<string, unknown>;
-    const l = local as Record<string, unknown>;
-    const r = remote as Record<string, unknown>;
+  if (isPlainObject(base) && isPlainObject(local) && isPlainObject(remote)) {
+    const keys = new Set([
+      ...Object.keys(base),
+      ...Object.keys(local),
+      ...Object.keys(remote),
+    ]);
     return Object.fromEntries(
-      [
-        ...new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)]),
-      ].map((key) => [key, mergeConcurrentEdits(b[key], l[key], r[key])]),
+      [...keys].map((key) => [
+        key,
+        mergeConcurrentEdits(base[key], local[key], remote[key]),
+      ]),
     );
   }
   return local;
@@ -491,17 +482,14 @@ export const useUserSettingsStore = defineStore(
     let editBase: UserSettings | null = null;
     let acknowledgedRevision = 0;
     const isMobile = useIsMobileDevice();
-    const activeSettings = computed<BaseUserSettings>(() => {
-      const base = getBaseSettings(settings.value);
-      if (settings.value.mobile.enabled && isMobile.value) {
-        return settings.value.mobile.settings;
-      }
-      return base;
-    });
-
     /** Returns whether the user is on mobile and using mobile overrides */
     const usingMobileOverrides = computed(
       () => settings.value.mobile.enabled && isMobile.value,
+    );
+    const activeSettings = computed<BaseUserSettings>(() =>
+      usingMobileOverrides.value
+        ? settings.value.mobile.settings
+        : getBaseSettings(settings.value),
     );
 
     /**
@@ -761,9 +749,7 @@ export const useUserSettingsStore = defineStore(
       value: unknown,
       opts?: { immediate?: boolean },
     ) {
-      const patch = buildSettingsPatch(path, value);
-      if (Object.keys(patch).length === 0) return;
-      return updateSettings(patch, opts);
+      return updateSettings(buildSettingsPatch(path, value), opts);
     }
 
     function settingRef<T>(path: string, opts?: { immediate?: boolean }) {
@@ -789,9 +775,7 @@ export const useUserSettingsStore = defineStore(
         get: () =>
           getSettingValue<T>(settings.value.mobile.settings, path) as T,
         set: (value) => {
-          const patch = buildSettingsPatch(path, value);
-          if (Object.keys(patch).length === 0) return;
-          void updateMobileSettingsPatch(patch, opts);
+          void updateMobileSettingsPatch(buildSettingsPatch(path, value), opts);
         },
       });
     }

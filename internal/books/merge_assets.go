@@ -88,20 +88,15 @@ func (s *Service) planMergeAssets(ctx context.Context, request mergeBooksRequest
 }
 
 func (s *Service) planMergeFiles(ctx context.Context, assets *mergeAssets, seen map[string]bool, secondary string) error {
-	rows, err := s.db.QueryContext(ctx, `
+	return queryEach(ctx, s.db, `
 		SELECT lower(format), relative_path FROM book_files WHERE book_id = ? ORDER BY created_at, id
-	`, secondary)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	`, []any{secondary}, func(rows rowScanner) error {
 		var format, stored string
 		if err := rows.Scan(&format, &stored); err != nil {
 			return err
 		}
 		if seen[format] {
-			continue
+			return nil
 		}
 		source, err := storage.ResolveUnderLibrary(s.libraryDir, stored)
 		if err != nil {
@@ -121,8 +116,8 @@ func (s *Service) planMergeFiles(ctx context.Context, assets *mergeAssets, seen 
 		}
 		seen[format] = true
 		assets.files = append(assets.files, mergeFile{id: id, format: format, storedPath: dest})
-	}
-	return rows.Err()
+		return nil
+	})
 }
 
 func coverPathsForMerge(cover string) []string {

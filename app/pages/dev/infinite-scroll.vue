@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useHead } from '~/composables/useHead';
 import { $fetch } from '~/utils/apiFetch';
+import { fetchErrorText } from '~/utils/responseError';
 import {
   computed,
   nextTick,
@@ -11,12 +12,6 @@ import {
 } from 'vue';
 import BookThumbnail from '~/components/BookThumbnail.vue';
 useHead({ title: 'Dev: Infinite Scroll' });
-
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
 
 type Book = {
   id: string;
@@ -161,12 +156,7 @@ async function fetchPage(opts?: { cursor?: string | null; append?: boolean }) {
 
     nextCursor.value = cursor;
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to load books';
+    errorMessage.value = fetchErrorText(err, 'Failed to load books');
   } finally {
     loading.value = false;
   }

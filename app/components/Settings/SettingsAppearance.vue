@@ -42,6 +42,7 @@ import {
   DEFAULT_APPEARANCE_CONTRAST,
   MIN_APPEARANCE_CONTRAST,
   MAX_APPEARANCE_CONTRAST,
+  relativeLuminance,
 } from '~/utils/appearanceContrast';
 
 interface Theme {
@@ -62,6 +63,10 @@ const bookshelfColor = userSettingsStore.settingRef<string>(
 const bookshelfTexture = userSettingsStore.settingRef<BookshelfTexture>(
   'bookshelfStyle.texture',
 );
+const textureOptions = [
+  { value: 'wood', label: 'Wood grain' },
+  { value: 'smooth', label: 'Smooth' },
+] satisfies { value: BookshelfTexture; label: string }[];
 
 // ------------------------------
 // Dashboard
@@ -93,6 +98,10 @@ const dashboardCustomPileSize = computed<number>({
     dashboardPileSize.value = value;
   },
 });
+const pileSizeModes = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'custom', label: 'Custom' },
+] as const;
 const dashboardPourSpeed = userSettingsStore.settingRef<number>(
   'dashboard.pourSpeed',
 );
@@ -107,6 +116,10 @@ const pilePourOptions: { value: PilePourMode; label: string }[] = [
 const dashboardWallMotion = userSettingsStore.settingRef<WallMotion>(
   'dashboard.wallMotion',
 );
+const wallMotionOptions = [
+  { value: 'off', label: 'Off' },
+  { value: 'up', label: 'Drift up' },
+] satisfies { value: WallMotion; label: string }[];
 const dashboardWallDriftSpeed = userSettingsStore.settingRef<number>(
   'dashboard.wallDriftSpeed',
 );
@@ -220,15 +233,10 @@ const readerMinSpreadWidth = userSettingsStore.settingRef<number>(
 // ------------------------------
 
 function compareThemes(a: Theme, b: Theme) {
-  if (sortedByName.value) {
-    return reverseSort.value
-      ? b.name.localeCompare(a.name)
-      : a.name.localeCompare(b.name);
-  }
-  if (reverseSort.value) {
-    return hexToLuminance(b.bgColor) - hexToLuminance(a.bgColor);
-  }
-  return hexToLuminance(a.bgColor) - hexToLuminance(b.bgColor);
+  const order = sortedByName.value
+    ? a.name.localeCompare(b.name)
+    : relativeLuminance(a.bgColor) - relativeLuminance(b.bgColor);
+  return reverseSort.value ? -order : order;
 }
 
 const allThemes = computed(() => [...themesList].sort(compareThemes));
@@ -250,23 +258,6 @@ const favoriteThemes = computed(() =>
     .sort(compareThemes),
 );
 
-function hexToLuminance(hex: string) {
-  hex = hex.replace(/#/, '');
-  if (hex.length === 3) {
-    hex = hex
-      .split('')
-      .map((c) => c + c)
-      .join('');
-  }
-  const r = parseInt(hex.slice(0, 2), 16) / 255;
-  const g = parseInt(hex.slice(2, 4), 16) / 255;
-  const b = parseInt(hex.slice(4, 6), 16) / 255;
-  const toLinear = (c: number) => {
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  };
-  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-}
-
 const sortedByName = computed(
   () => userSettingsStore.activeSettings.themeSorting.sortedByName,
 );
@@ -274,25 +265,13 @@ const reverseSort = computed(
   () => userSettingsStore.activeSettings.themeSorting.reverseSort,
 );
 
-function handleSortChange(target: string) {
-  let tempSortedByName, tempReverseSort;
-  if (target === 'name') {
-    if (!sortedByName.value) {
-      tempSortedByName = true;
-    } else {
-      tempReverseSort = !reverseSort.value;
-    }
-  } else {
-    if (sortedByName.value) {
-      tempSortedByName = false;
-    } else {
-      tempReverseSort = !reverseSort.value;
-    }
-  }
+/** Picking the active sort flips its direction; picking the other switches to it. */
+function handleSortChange(byName: boolean) {
   userSettingsStore.updateSettings({
     themeSorting: {
-      sortedByName: tempSortedByName ?? sortedByName.value,
-      reverseSort: tempReverseSort ?? reverseSort.value,
+      sortedByName: byName,
+      reverseSort:
+        byName === sortedByName.value ? !reverseSort.value : reverseSort.value,
     },
   });
 }
@@ -339,26 +318,12 @@ function handleSortChange(target: string) {
             ><strong>Texture</strong
             ><small>Choose the finish for your shelves.</small></span
           >
-          <div
-            class="segmented-options"
-            role="group"
-            aria-label="Bookshelf texture"
-          >
-            <button
-              type="button"
-              :aria-pressed="bookshelfTexture === 'wood'"
-              @click="bookshelfTexture = 'wood'"
-            >
-              Wood grain
-            </button>
-            <button
-              type="button"
-              :aria-pressed="bookshelfTexture === 'smooth'"
-              @click="bookshelfTexture = 'smooth'"
-            >
-              Smooth
-            </button>
-          </div>
+          <SegmentedOptions
+            label="Bookshelf texture"
+            :selected="bookshelfTexture"
+            :options="textureOptions"
+            @select="bookshelfTexture = $event"
+          />
         </div>
         <button
           v-if="
@@ -421,26 +386,16 @@ function handleSortChange(target: string) {
               cards. Auto uses 24 in the Library view and 10 on a card.</small
             ></span
           >
-          <div
-            class="segmented-options flex-wrap"
-            role="group"
-            aria-label="Pile size"
-          >
-            <button
-              type="button"
-              :aria-pressed="dashboardPileSize === 'auto'"
-              @click="dashboardPileSize = 'auto'"
-            >
-              Auto
-            </button>
-            <button
-              type="button"
-              :aria-pressed="dashboardPileSize !== 'auto'"
-              @click="dashboardPileSize = dashboardCustomPileSize"
-            >
-              Custom
-            </button>
-          </div>
+          <SegmentedOptions
+            class="flex-wrap"
+            label="Pile size"
+            :selected="dashboardPileSize === 'auto' ? 'auto' : 'custom'"
+            :options="pileSizeModes"
+            @select="
+              dashboardPileSize =
+                $event === 'auto' ? 'auto' : dashboardCustomPileSize
+            "
+          />
         </div>
         <SettingsUISlider
           v-if="dashboardPileSize !== 'auto'"
@@ -460,21 +415,13 @@ function handleSortChange(target: string) {
               start in place.</small
             ></span
           >
-          <div
-            class="segmented-options flex-wrap"
-            role="group"
-            aria-label="Pile pour"
-          >
-            <button
-              v-for="option in pilePourOptions"
-              :key="option.value"
-              type="button"
-              :aria-pressed="dashboardPilePourMode === option.value"
-              @click="dashboardPilePourMode = option.value"
-            >
-              {{ option.label }}
-            </button>
-          </div>
+          <SegmentedOptions
+            class="flex-wrap"
+            label="Pile pour"
+            :selected="dashboardPilePourMode"
+            :options="pilePourOptions"
+            @select="dashboardPilePourMode = $event"
+          />
         </div>
         <SettingsUISlider
           v-if="dashboardPilePourMode === 'staggered'"
@@ -495,22 +442,12 @@ function handleSortChange(target: string) {
               motion.</small
             ></span
           >
-          <div class="segmented-options" role="group" aria-label="Wall motion">
-            <button
-              type="button"
-              :aria-pressed="dashboardWallMotion === 'off'"
-              @click="dashboardWallMotion = 'off'"
-            >
-              Off
-            </button>
-            <button
-              type="button"
-              :aria-pressed="dashboardWallMotion === 'up'"
-              @click="dashboardWallMotion = 'up'"
-            >
-              Drift up
-            </button>
-          </div>
+          <SegmentedOptions
+            label="Wall motion"
+            :selected="dashboardWallMotion"
+            :options="wallMotionOptions"
+            @select="dashboardWallMotion = $event"
+          />
         </div>
         <SettingsUISlider
           v-if="dashboardWallMotion === 'up'"
@@ -530,21 +467,13 @@ function handleSortChange(target: string) {
               its own style. Change a single card from its ⋯ menu.</small
             ></span
           >
-          <div
-            class="segmented-options flex-wrap"
-            role="group"
-            aria-label="Default card art"
-          >
-            <button
-              v-for="option in cardArtOptions"
-              :key="option.value"
-              type="button"
-              :aria-pressed="dashboardCardArt === option.value"
-              @click="dashboardCardArt = option.value"
-            >
-              {{ option.label }}
-            </button>
-          </div>
+          <SegmentedOptions
+            class="flex-wrap"
+            label="Default card art"
+            :selected="dashboardCardArt"
+            :options="cardArtOptions"
+            @select="dashboardCardArt = $event"
+          />
         </div>
         <button
           v-if="cardArtOverrideCount"
@@ -759,21 +688,12 @@ function handleSortChange(target: string) {
             'flex w-full items-center justify-center p-2 rounded-lg cursor-pointer hover:opacity-80',
             sortedByName ? 'bg-(--main-color)' : 'bg-(--sub-alt-color)',
           ]"
-          @click="handleSortChange('name')"
+          @click="handleSortChange(true)"
         >
           <Icon
-            v-if="!reverseSort"
-            name="lucide:arrow-down-a-z"
-            :class="[
-              'scale-150',
-              sortedByName
-                ? 'text-(--contrast-inverse-color)'
-                : 'text-(--contrast-text-color)',
-            ]"
-          />
-          <Icon
-            v-if="reverseSort"
-            name="lucide:arrow-down-z-a"
+            :name="
+              reverseSort ? 'lucide:arrow-down-z-a' : 'lucide:arrow-down-a-z'
+            "
             :class="[
               'scale-150',
               sortedByName
@@ -787,21 +707,14 @@ function handleSortChange(target: string) {
             'flex w-full items-center justify-center p-2 rounded-lg cursor-pointer hover:opacity-80',
             !sortedByName ? 'bg-(--main-color)' : 'bg-(--sub-alt-color)',
           ]"
-          @click="handleSortChange('brightness')"
+          @click="handleSortChange(false)"
         >
           <Icon
-            v-if="!reverseSort"
-            name="lucide:arrow-down-narrow-wide"
-            :class="[
-              'scale-150',
-              !sortedByName
-                ? 'text-(--contrast-inverse-color)'
-                : 'text-(--contrast-text-color)',
-            ]"
-          />
-          <Icon
-            v-if="reverseSort"
-            name="lucide:arrow-down-wide-narrow"
+            :name="
+              reverseSort
+                ? 'lucide:arrow-down-wide-narrow'
+                : 'lucide:arrow-down-narrow-wide'
+            "
             :class="[
               'scale-150',
               !sortedByName
@@ -881,8 +794,11 @@ function handleSortChange(target: string) {
   background: var(--bg-color);
 }
 .bookshelf-reset {
+  justify-self: start;
   padding: 7px 10px;
+  border: 1px solid var(--contrast-border-color);
   border-radius: 6px;
+  color: var(--contrast-main-color);
   font-size: 12px;
   cursor: pointer;
 }
@@ -891,23 +807,11 @@ function handleSortChange(target: string) {
   outline: 2px solid var(--contrast-main-color);
   outline-offset: 2px;
 }
-.bookshelf-reset {
-  justify-self: start;
-  border: 1px solid var(--contrast-border-color);
-  color: var(--contrast-main-color);
-}
 @media (max-width: 480px) {
   .bookshelf-texture-choice {
     align-items: flex-start;
     flex-direction: column;
     gap: 8px;
   }
-}
-.geist {
-  font-family: 'Geist', sans-serif;
-}
-
-.roboto-mono {
-  font-family: 'Roboto Mono', monospace;
 }
 </style>

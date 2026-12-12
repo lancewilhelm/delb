@@ -94,12 +94,7 @@ func (rl *RateLimiter) check(key string, count bool) int {
 	}
 
 	if b.count >= rl.maxReqs {
-		rem := b.resetAt.Sub(now)
-		secs := int(math.Ceil(rem.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		return secs
+		return max(int(math.Ceil(b.resetAt.Sub(now).Seconds())), 1)
 	}
 
 	if count {

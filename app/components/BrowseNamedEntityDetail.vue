@@ -2,13 +2,9 @@
 import { useHead } from '~/composables/useHead';
 import { useBrowseEntityBooks } from '~/composables/useBrowseEntityBooks';
 import { $fetch } from '~/utils/apiFetch';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 import { ref } from 'vue';
 import BrowseEntityDetailFrame from '~/components/BrowseEntityDetailFrame.vue';
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
 
 const props = defineProps<{ kind: 'author' | 'publisher' }>();
 const kind = props.kind;
@@ -32,14 +28,9 @@ async function refreshHeaderName() {
   if (!entityId.value) return;
 
   try {
-    const query: Record<string, string | number> = { limit: 1 };
-
     const res = await $fetch<{
       data?: Partial<Record<typeof kind, { id: string; name: string } | null>>;
-    }>(endpoint.value, {
-      method: 'GET',
-      query,
-    });
+    }>(endpoint.value, { query: { limit: 1 } });
 
     const name = res?.data?.[kind]?.name;
     if (name) {
@@ -53,12 +44,8 @@ async function refreshHeaderName() {
 
     useHead({ title: `${entityName.value} · ${label}` });
   } catch (err) {
-    const e = err as FetchErrorLike;
     errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      `Failed to load ${kind}`;
+      extractFetchErrorMessage(err) ?? `Failed to load ${kind}`;
   }
 }
 </script>

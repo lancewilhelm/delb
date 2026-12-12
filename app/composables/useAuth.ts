@@ -15,7 +15,7 @@ import {
 } from '~/utils/authClient';
 import { logger } from '~/utils/logger';
 import { navigateTo } from '~/utils/navigation';
-import { normalizeRole, roleCanEditCatalog, roleIsAdmin } from '~/utils/roles';
+import { roleCanEditCatalog, roleIsAdmin } from '~/utils/roles';
 
 export interface RuntimeAuthConfig {
   redirectUserTo: string;
@@ -150,12 +150,8 @@ export function useAuth() {
     signIn: client.signIn,
     signUp: client.signUp,
     admin: client.admin,
-    role: computed(() => (user.value ? normalizeRole(user.value.role) : null)),
     isAdmin: computed(() => roleIsAdmin(user.value?.role)),
     canEditCatalog: computed(() => roleCanEditCatalog(user.value?.role)),
-    isReader: computed(
-      () => !!user.value && !roleCanEditCatalog(user.value.role),
-    ),
     changePassword: client.changePassword,
     changeEmail: client.changeEmail,
     updateUser: client.updateUser,
@@ -163,6 +159,5 @@ export function useAuth() {
     options,
     fetchSession,
     refreshAfterSignIn,
-    client,
   };
 }

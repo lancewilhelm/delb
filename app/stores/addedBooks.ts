@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { useTimedToast } from '~/composables/useTimedToast';
 
 /**
  * What the Add book dialog did: `added` a new entry, `replaced` the file or
@@ -47,22 +48,13 @@ export function addedBooksToastText(toast: AddedBooksToast): {
 export const useAddedBooksStore = defineStore('addedBooks', () => {
   /** Increases after every book the dialog adds, replaces, or keeps. */
   const revision = ref(0);
-  const toast = ref<AddedBooksToast | null>(null);
+  const {
+    toast,
+    hideAfter,
+    dismiss: dismissToast,
+    hold: holdToast,
+  } = useTimedToast<AddedBooksToast>();
   let nextId = 1;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-
-  function clearTimer() {
-    if (timer) clearTimeout(timer);
-    timer = null;
-  }
-
-  function hideAfter(ms: number) {
-    clearTimer();
-    timer = setTimeout(() => {
-      toast.value = null;
-      timer = null;
-    }, ms);
-  }
 
   function notify(book: AddedBook, action: AddedBookAction = 'added') {
     revision.value++;
@@ -74,16 +66,6 @@ export const useAddedBooksStore = defineStore('addedBooks', () => {
       toast.value = { id: nextId++, action, count: 1, book };
     }
     hideAfter(ADDED_BOOKS_TOAST_MS);
-  }
-
-  function dismissToast() {
-    clearTimer();
-    toast.value = null;
-  }
-
-  /** Keeps the toast up while the pointer or focus is on it. */
-  function holdToast() {
-    clearTimer();
   }
 
   function releaseToast() {

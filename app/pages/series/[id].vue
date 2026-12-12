@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useHead } from '~/composables/useHead';
 import { $fetch } from '~/utils/apiFetch';
+import { fetchErrorText } from '~/utils/responseError';
 import { navigateTo } from '~/utils/navigation';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -10,29 +11,14 @@ import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
 import { buildBookCoverUrl } from '~/utils/covers';
 
-type FetchErrorLike = {
-  data?: { message?: string };
-  statusMessage?: string;
-  message?: string;
-};
-
 type Book = {
   id: string;
   title: string;
-  coverImagePath?: string | null;
   updatedAt?: string | number | Date;
-
-  // List API denormalized fields (best-effort)
   authors?: { id: string; name: string }[];
-  authorNames?: string[];
-  author?: string;
-
-  publisher?: { id: string; name: string } | null;
   series?: { id: string; name: string } | null;
   seriesIndex?: number | null;
-
   description?: string | null;
-
   createdAt: string | number | Date;
 };
 
@@ -41,8 +27,6 @@ type SeriesBooksResponse = {
     series?: { id: string; name: string } | null;
     books?: Book[];
   };
-  success?: boolean;
-  message?: string;
 };
 
 const route = useRoute();
@@ -78,14 +62,8 @@ async function refresh() {
   errorMessage.value = null;
 
   try {
-    const query: Record<string, string> = {};
-
     const res = await $fetch<SeriesBooksResponse>(
       `/api/series/${encodeURIComponent(seriesId.value)}/books`,
-      {
-        method: 'GET',
-        query,
-      },
     );
 
     const list = res?.data?.books ?? [];
@@ -110,12 +88,7 @@ async function refresh() {
       title: `${seriesName.value} · Series`,
     });
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to load series';
+    errorMessage.value = fetchErrorText(err, 'Failed to load series');
   } finally {
     loading.value = false;
   }
@@ -123,9 +96,7 @@ async function refresh() {
 
 onMounted(refresh);
 
-watch(seriesId, () => {
-  refresh();
-});
+watch(seriesId, refresh);
 </script>
 
 <template>

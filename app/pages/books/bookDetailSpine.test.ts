@@ -8,10 +8,12 @@ import {
   createVueTestHost,
   type VueTestNode,
 } from '../../../review/vue-test-harness';
+import * as bookLabels from '../../utils/bookLabels';
 import * as bookDownload from '../../utils/bookDownload';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
 import * as covers from '../../utils/covers';
 import * as dateInput from '../../utils/dateInput';
+import * as responseError from '../../utils/responseError';
 
 function stubComponent(tag: string) {
   return vue.defineComponent({
@@ -116,6 +118,8 @@ function mountBookDetail(opts: {
     '~/utils/dashboardCache': { clearDashboardCache: () => {} },
     '~/utils/bookDownload': bookDownload,
     '~/utils/descriptionHtml': { sanitizeDescriptionHtml: (s: string) => s },
+    '~/utils/bookLabels': bookLabels,
+    '~/utils/responseError': responseError,
     '~/components/Books/BookProgressLog.vue': stubModule('book-progress-log'),
     '~/components/Books/BookConvertEpub.vue': stubModule('book-convert-epub'),
     '~/components/Books/BookFileUpload.vue': stubModule('book-file-upload'),
@@ -641,4 +645,64 @@ test('book detail saves the To be read position without refreshing progress hist
   assert.equal(String(rankInput().value), '2');
   assert.ok(hasText(view, 'Rank is out of range') > 0);
   assert.equal(progressRefreshKey(view), refreshBefore);
+});
+
+test('book detail saves the reader progress sync switch and restores it on failure', async (t) => {
+  const puts: StatusPost[] = [];
+  let reply = (): Response =>
+    Response.json({ data: { progressSyncEnabled: true } });
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === 'PUT' && url.endsWith('/progress-sync')) {
+        puts.push({ url, body: JSON.parse(init.body ?? '{}') });
+        return reply();
+      }
+      return Response.json({ data: {} });
+    },
+  );
+  const view = mountBookDetail({
+    showDetailSpine: false,
+    spineRevision: null,
+    book: { userProgressSyncEnabled: false },
+  });
+  t.after(() => view.app.unmount());
+  await settle();
+  const toggle = async (checked: boolean) => {
+    const [input] = view.findAll(
+      (n) => n.type === 'input' && n.props.type === 'checkbox',
+    ) as Array<
+      VueTestNode & {
+        checked: boolean;
+        listeners: Record<string, (e: unknown) => void>;
+      }
+    >;
+    assert.ok(input);
+    input.checked = checked;
+    input.listeners.change?.({ target: input });
+    (input.props.onChange as () => void)();
+    await settle();
+    return input;
+  };
+  const refreshBefore = Number(progressRefreshKey(view));
+
+  let input = await toggle(true);
+  assert.deepEqual(puts.at(-1), {
+    url: '/api/books/book-1/progress-sync',
+    body: { enabled: true },
+  });
+  assert.equal(input.checked, true);
+  assert.equal(Number(progressRefreshKey(view)), refreshBefore + 1);
+
+  reply = () =>
+    Response.json({ message: 'Sync is unavailable' }, { status: 500 });
+  input = await toggle(false);
+  assert.deepEqual(puts.at(-1)?.body, { enabled: false });
+  assert.equal(input.checked, true);
+  assert.ok(hasText(view, 'Sync is unavailable') > 0);
+
+  reply = () => new Response('', { status: 502 });
+  await toggle(false);
+  assert.ok(hasText(view, 'Failed to save progress sync (502)') > 0);
 });

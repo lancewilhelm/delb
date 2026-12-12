@@ -180,26 +180,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyDown));
             "
             @select="selectTheme"
             @preview="debouncedPreviewTheme"
-            @add-favorite="
-              () => {
-                userSettingsStore.updateSettings({
-                  favoriteThemes: [
-                    ...(userSettingsStore.activeSettings.favoriteThemes || []),
-                    theme.name,
-                  ],
-                });
-              }
-            "
-            @delete-favorite="
-              () => {
-                userSettingsStore.updateSettings({
-                  favoriteThemes:
-                    userSettingsStore.activeSettings.favoriteThemes.filter(
-                      (t: string) => t !== theme.name,
-                    ),
-                });
-              }
-            "
           />
         </div>
         <div

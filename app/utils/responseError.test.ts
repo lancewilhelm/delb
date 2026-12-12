@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extractFetchErrorMessage,
+  fetchErrorText,
+  isConflictError,
   readResponseError,
 } from './responseError.ts';
 
@@ -57,4 +59,29 @@ test('readResponseError reads JSON statusMessage or message and falls back clean
     await readResponseError(empty, 'Fallback error'),
     'Fallback error',
   );
+});
+
+test('isConflictError matches only a 409 status code', () => {
+  assert.equal(isConflictError({ statusCode: 409 }), true);
+  assert.equal(isConflictError({ statusCode: 500 }), false);
+  assert.equal(isConflictError({ status: 409 }), false);
+  assert.equal(isConflictError(null), false);
+  assert.equal(isConflictError('409'), false);
+});
+
+test('fetchErrorText prefers data.message, then statusMessage, then message', () => {
+  const full = {
+    data: { message: 'From server' },
+    statusMessage: 'Bad Request',
+    message: '[POST] failed',
+  };
+  assert.equal(fetchErrorText(full, 'Fallback'), 'From server');
+  assert.equal(
+    fetchErrorText({ ...full, data: {} }, 'Fallback'),
+    'Bad Request',
+  );
+  assert.equal(fetchErrorText(new Error('Plain'), 'Fallback'), 'Plain');
+  assert.equal(fetchErrorText({ message: '' }, 'Fallback'), 'Fallback');
+  assert.equal(fetchErrorText(null, 'Fallback'), 'Fallback');
+  assert.equal(fetchErrorText('oops', 'Fallback'), 'Fallback');
 });

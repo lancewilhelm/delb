@@ -6,6 +6,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import BookThumbnail from '~/components/BookThumbnail.vue';
 import type { BookViewBook } from '~/utils/bookFields';
 import {
+  clampInt,
+  createDebugLog,
   infiniteBookViewDefaults,
   type InfiniteBookViewProps,
 } from './infiniteBookViewProps';
@@ -26,6 +28,7 @@ const emit = defineEmits<{
 }>();
 
 const selectionStore = useBookSelectionStore();
+const debugLog = createDebugLog('BooksInfiniteGrid', props);
 
 // BookThumbnail sizing assumptions (current standard)
 // Height is derived from 2:3 aspect ratio using the configured cover width.
@@ -60,14 +63,6 @@ const gridStyle = computed<Record<string, string>>(() => {
     alignItems: 'start',
   };
 });
-
-function clampInt(
-  n: number,
-  opts: { min: number; max: number; fallback: number },
-) {
-  if (!Number.isFinite(n)) return opts.fallback;
-  return Math.max(opts.min, Math.min(opts.max, Math.trunc(n)));
-}
 
 const {
   scrollContainerRef,
@@ -156,15 +151,6 @@ const {
   onError: (message) => emit('error', message),
   debugLog,
 });
-
-function debugLog(message: string, data?: Record<string, unknown>) {
-  if (!props.debug) return;
-  if (data) {
-    console.debug('[BooksInfiniteGrid]', message, data);
-    return;
-  }
-  console.debug('[BooksInfiniteGrid]', message);
-}
 
 watch(
   () => books.value.length,
@@ -267,10 +253,7 @@ const gridMetrics = computed(() => {
     cols,
     rowHeight,
     itemHeight: measuredRowHeight.value ?? bookCardHeightPx.value,
-    totalRows,
     totalHeight,
-    startRow,
-    endRow,
     startIndex,
     endIndex,
     offsetY: startRow * rowHeight,
@@ -332,14 +315,8 @@ trackLayout({
 });
 
 onBeforeUnmount(() => {
-  if (measureTimer !== null) {
-    window.clearTimeout(measureTimer);
-    measureTimer = null;
-  }
-  if (measureRaf !== null) {
-    cancelAnimationFrame(measureRaf);
-    measureRaf = null;
-  }
+  if (measureTimer !== null) window.clearTimeout(measureTimer);
+  if (measureRaf !== null) cancelAnimationFrame(measureRaf);
 });
 </script>
 

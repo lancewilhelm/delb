@@ -4,12 +4,10 @@ const model = defineModel<boolean>({ default: false });
 withDefaults(
   defineProps<{
     label?: string;
-    description?: string;
     disabled?: boolean;
   }>(),
   {
     label: undefined,
-    description: undefined,
     disabled: false,
   },
 );
@@ -29,15 +27,9 @@ withDefaults(
     <span class="ui-checkbox-box" aria-hidden="true">
       <Icon v-if="model" name="lucide:check" class="text-xs" />
     </span>
-    <span
-      v-if="label || description || $slots.default"
-      class="grid gap-0.5 min-w-0 flex-1"
-    >
-      <span v-if="label || $slots.default" class="text-sm leading-snug">
+    <span v-if="label || $slots.default" class="grid gap-0.5 min-w-0 flex-1">
+      <span class="text-sm leading-snug">
         <slot>{{ label }}</slot>
-      </span>
-      <span v-if="description" class="text-xs text-(--ui-muted)">
-        {{ description }}
       </span>
     </span>
   </label>

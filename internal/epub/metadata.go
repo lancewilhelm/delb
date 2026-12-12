@@ -40,8 +40,7 @@ type MetadataMutationOptions struct {
 }
 
 type MetadataMutationResult struct {
-	Data             []byte
-	MimetypeRepaired bool
+	Data []byte
 }
 
 var (
@@ -80,32 +79,12 @@ func inspectDocumentMetadata(doc *epubDocument) CatalogMetadata {
 	}
 
 	out.Title = firstTextByLocalName(metaElem, "title")
-
-	for _, el := range findAllByLocalName(metaElem, "creator") {
-		if t := strings.TrimSpace(el.Text()); t != "" {
-			out.Authors = append(out.Authors, t)
-		}
-	}
-
+	out.Authors = normalizeAuthorsList(textsByLocalName(metaElem, "creator"))
 	out.Description = firstTextByLocalName(metaElem, "description")
 	out.Publisher = firstTextByLocalName(metaElem, "publisher")
 	out.Published = firstTextByLocalName(metaElem, "date")
 	out.Language = firstTextByLocalName(metaElem, "language")
-
-	seenSubj := make(map[string]struct{})
-	for _, el := range findAllByLocalName(metaElem, "subject") {
-		val := strings.TrimSpace(el.Text())
-		if val == "" {
-			continue
-		}
-		key := strings.ToLower(val)
-		if _, ok := seenSubj[key]; ok {
-			continue
-		}
-		seenSubj[key] = struct{}{}
-		out.Subjects = append(out.Subjects, val)
-	}
-
+	out.Subjects = normalizeSubjectsList(textsByLocalName(metaElem, "subject"))
 	out.SeriesName, out.SeriesIndex = inspectSeriesMetadata(metaElem)
 	out.ISBN = inspectISBNMetadata(metaElem)
 	return out
@@ -114,67 +93,44 @@ func inspectDocumentMetadata(doc *epubDocument) CatalogMetadata {
 func inspectSeriesMetadata(metaElem *etree.Element) (string, *float64) {
 	metas := findAllByLocalName(metaElem, "meta")
 
-	// 1. EPUB 3 belongs-to-collection + group-position
-	var fallbackCollection *etree.Element
-	var seriesCollection *etree.Element
+	// 1. EPUB 3 belongs-to-collection + group-position, preferring a series
+	// collection over an untyped one.
+	var chosen *etree.Element
 	for _, m := range metas {
-		if strings.TrimSpace(m.SelectAttrValue("property", "")) != "belongs-to-collection" {
+		if strings.TrimSpace(m.SelectAttrValue("property", "")) != "belongs-to-collection" ||
+			strings.TrimSpace(m.Text()) == "" {
 			continue
 		}
-		if strings.TrimSpace(m.Text()) == "" {
-			continue
-		}
-		id := strings.TrimSpace(m.SelectAttrValue("id", ""))
-		colType := ""
-		if id != "" {
-			colType = strings.ToLower(strings.TrimSpace(findRefiningMetaText(metas, id, "collection-type")))
-		}
+		colType := collectionType(metas, m)
 		if colType == "series" {
-			seriesCollection = m
+			chosen = m
 			break
 		}
-		if colType == "" && fallbackCollection == nil {
-			fallbackCollection = m
+		if colType == "" && chosen == nil {
+			chosen = m
 		}
-	}
-	chosen := seriesCollection
-	if chosen == nil {
-		chosen = fallbackCollection
 	}
 	if chosen != nil {
-		name := strings.TrimSpace(chosen.Text())
 		var idx *float64
 		if id := strings.TrimSpace(chosen.SelectAttrValue("id", "")); id != "" {
-			if rawPos := strings.TrimSpace(findRefiningMetaText(metas, id, "group-position")); rawPos != "" {
-				if f, err := strconv.ParseFloat(rawPos, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
-					idx = &f
-				}
-			}
+			idx = ParseSeriesIndex(findRefiningMetaText(metas, id, "group-position"))
 		}
-		return name, idx
+		return strings.TrimSpace(chosen.Text()), idx
 	}
 
 	// 2. Calibre EPUB 2 <meta name="calibre:series" content="..."/>
 	var calibreName string
 	var calibreIdx *float64
 	for _, m := range metas {
-		nameAttr := strings.TrimSpace(m.SelectAttrValue("name", ""))
-		propAttr := strings.TrimSpace(m.SelectAttrValue("property", ""))
-		if nameAttr == "calibre:series" && calibreName == "" {
-			calibreName = strings.TrimSpace(m.SelectAttrValue("content", ""))
-		} else if propAttr == "calibre:series" && calibreName == "" {
-			calibreName = strings.TrimSpace(m.Text())
-		} else if nameAttr == "calibre:series_index" && calibreIdx == nil {
-			if raw := strings.TrimSpace(m.SelectAttrValue("content", "")); raw != "" {
-				if f, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
-					calibreIdx = &f
-				}
+		if calibreName == "" {
+			if v, ok := calibreMetaValue(m, "calibre:series"); ok {
+				calibreName = v
+				continue
 			}
-		} else if propAttr == "calibre:series_index" && calibreIdx == nil {
-			if raw := strings.TrimSpace(m.Text()); raw != "" {
-				if f, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
-					calibreIdx = &f
-				}
+		}
+		if calibreIdx == nil {
+			if v, ok := calibreMetaValue(m, "calibre:series_index"); ok {
+				calibreIdx = ParseSeriesIndex(v)
 			}
 		}
 	}
@@ -182,6 +138,42 @@ func inspectSeriesMetadata(metaElem *etree.Element) (string, *float64) {
 		return calibreName, calibreIdx
 	}
 	return "", nil
+}
+
+// calibreMetaValue reads a calibre meta from its EPUB 2 name and content or
+// from its EPUB 3 property and text.
+func calibreMetaValue(m *etree.Element, key string) (string, bool) {
+	if strings.TrimSpace(m.SelectAttrValue("name", "")) == key {
+		return strings.TrimSpace(m.SelectAttrValue("content", "")), true
+	}
+	if strings.TrimSpace(m.SelectAttrValue("property", "")) == key {
+		return strings.TrimSpace(m.Text()), true
+	}
+	return "", false
+}
+
+func collectionType(metas []*etree.Element, collection *etree.Element) string {
+	id := strings.TrimSpace(collection.SelectAttrValue("id", ""))
+	if id == "" {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(findRefiningMetaText(metas, id, "collection-type")))
+}
+
+func ParseSeriesIndex(raw string) *float64 {
+	f, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil
+	}
+	return &f
+}
+
+// FormatSeriesIndex returns "" when the index is missing or not finite.
+func FormatSeriesIndex(index *float64) string {
+	if index == nil || math.IsNaN(*index) || math.IsInf(*index, 0) {
+		return ""
+	}
+	return strconv.FormatFloat(*index, 'f', -1, 64)
 }
 
 func findRefiningMetaText(metas []*etree.Element, targetID, property string) string {
@@ -248,7 +240,7 @@ func inspectISBNMetadata(metaElem *etree.Element) string {
 }
 
 func normalizeAuthorsList(in []string) []string {
-	out := make([]string, 0, len(in))
+	var out []string
 	for _, a := range in {
 		if trimmed := strings.TrimSpace(a); trimmed != "" {
 			out = append(out, trimmed)
@@ -259,7 +251,7 @@ func normalizeAuthorsList(in []string) []string {
 
 func normalizeSubjectsList(in []string) []string {
 	seen := make(map[string]struct{}, len(in))
-	out := make([]string, 0, len(in))
+	var out []string
 	for _, s := range in {
 		trimmed := strings.TrimSpace(s)
 		if trimmed == "" {
@@ -296,8 +288,8 @@ func formatSeriesForCompare(name string, index *float64) string {
 	if trimmed == "" {
 		return ""
 	}
-	if index != nil && !math.IsNaN(*index) && !math.IsInf(*index, 0) {
-		return fmt.Sprintf("%s #%s", trimmed, strconv.FormatFloat(*index, 'f', -1, 64))
+	if formatted := FormatSeriesIndex(index); formatted != "" {
+		return trimmed + " #" + formatted
 	}
 	return trimmed
 }
@@ -366,65 +358,35 @@ func SetMetadata(input []byte, meta CatalogMetadata, opts MetadataMutationOption
 		el.Parent().RemoveChild(el)
 	}
 
-	removeAllByLocal := func(localName string) {
-		for _, el := range findAllByLocalName(doc.metadataElem, localName) {
+	// setDC replaces every element named tag with one per non-empty value.
+	setDC := func(tag string, values ...string) {
+		for _, el := range findAllByLocalName(doc.metadataElem, tag) {
 			removeAndTrack(el)
+		}
+		for _, text := range values {
+			if text != "" {
+				el := doc.metadataElem.CreateElement(tag)
+				el.Space = dcPrefix
+				el.SetText(text)
+			}
 		}
 	}
 
-	createDC := func(tag, text string) *etree.Element {
-		el := doc.metadataElem.CreateElement(tag)
-		el.Space = dcPrefix
-		el.SetText(text)
-		return el
-	}
-
-	// Title
-	removeAllByLocal("title")
 	title := strings.TrimSpace(meta.Title)
 	if title == "" {
 		title = "Untitled"
 	}
-	createDC("title", title)
-
-	// Authors
-	removeAllByLocal("creator")
-	for _, author := range normalizeAuthorsList(meta.Authors) {
-		createDC("creator", author)
-	}
-
-	// Description
-	removeAllByLocal("description")
-	if desc := NormalizeDescriptionText(meta.Description); desc != "" {
-		createDC("description", desc)
-	}
-
-	// Publisher
-	removeAllByLocal("publisher")
-	if pub := strings.TrimSpace(meta.Publisher); pub != "" {
-		createDC("publisher", pub)
-	}
-
-	// Published date
-	removeAllByLocal("date")
-	if pubDate := strings.TrimSpace(meta.Published); pubDate != "" {
-		createDC("date", pubDate)
-	}
-
-	// Language
+	setDC("title", title)
+	setDC("creator", normalizeAuthorsList(meta.Authors)...)
+	setDC("description", NormalizeDescriptionText(meta.Description))
+	setDC("publisher", strings.TrimSpace(meta.Publisher))
+	setDC("date", strings.TrimSpace(meta.Published))
 	if lang := strings.TrimSpace(meta.Language); lang != "" {
-		removeAllByLocal("language")
-		createDC("language", lang)
+		setDC("language", lang)
 	} else if firstTextByLocalName(doc.metadataElem, "language") == "" {
-		removeAllByLocal("language")
-		createDC("language", "en")
+		setDC("language", "en")
 	}
-
-	// Subjects
-	removeAllByLocal("subject")
-	for _, subj := range normalizeSubjectsList(meta.Subjects) {
-		createDC("subject", subj)
-	}
+	setDC("subject", normalizeSubjectsList(meta.Subjects)...)
 
 	// ISBN (preserve package unique-identifier)
 	updateISBNMetadata(doc, dcPrefix, meta.ISBN, removeAndTrack)
@@ -465,8 +427,7 @@ func SetMetadata(input []byte, meta CatalogMetadata, opts MetadataMutationOption
 		return nil, err
 	}
 	return &MetadataMutationResult{
-		Data:             outData,
-		MimetypeRepaired: doc.mimetypeRepaired,
+		Data: outData,
 	}, nil
 }
 
@@ -536,12 +497,7 @@ func updateSeriesMetadata(doc *epubDocument, seriesName string, seriesIndex *flo
 			continue
 		}
 		if propAttr == "belongs-to-collection" {
-			id := strings.TrimSpace(m.SelectAttrValue("id", ""))
-			colType := ""
-			if id != "" {
-				colType = strings.ToLower(strings.TrimSpace(findRefiningMetaText(metas, id, "collection-type")))
-			}
-			if colType == "" || colType == "series" {
+			if colType := collectionType(metas, m); colType == "" || colType == "series" {
 				removeAndTrack(m)
 			}
 		}
@@ -552,11 +508,8 @@ func updateSeriesMetadata(doc *epubDocument, seriesName string, seriesIndex *flo
 		return
 	}
 
-	hasIndex := seriesIndex != nil && !math.IsNaN(*seriesIndex) && !math.IsInf(*seriesIndex, 0)
-	formattedIdx := ""
-	if hasIndex {
-		formattedIdx = strconv.FormatFloat(*seriesIndex, 'f', -1, 64)
-	}
+	formattedIdx := FormatSeriesIndex(seriesIndex)
+	hasIndex := formattedIdx != ""
 
 	if doc.version == 3 {
 		colID := uniqueOPFID(doc.packageElem, "delb-series")

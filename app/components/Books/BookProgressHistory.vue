@@ -51,6 +51,12 @@ const deleting = ref(false);
 const deleteError = ref(false);
 let actionTrigger: HTMLButtonElement | undefined;
 const SHORT_HISTORY = 6;
+const SOURCE_LABELS = new Map([
+  ['kosync', 'KOReader'],
+  ['reader', 'Reader'],
+  ['status-finished', 'Marked finished'],
+  ['manual', 'Manually logged'],
+]);
 let sequence = 0;
 let controller: AbortController | undefined;
 
@@ -225,16 +231,7 @@ const rows = computed(() => {
           ? `Page ${entry.pageNumber}`
           : `${percentLabel(entry.progressPercent)}%`,
       delta,
-      source:
-        entry.source === 'kosync'
-          ? 'KOReader'
-          : entry.source === 'reader'
-            ? 'Reader'
-            : entry.source === 'status-finished'
-              ? 'Marked finished'
-              : entry.source === 'manual'
-                ? 'Manually logged'
-                : '',
+      source: SOURCE_LABELS.get(entry.source) ?? '',
     };
   });
 });

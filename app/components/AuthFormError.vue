@@ -1,22 +1,11 @@
 <script setup lang="ts">
-withDefaults(
-  defineProps<{
-    message: string;
-    /**
-     * Reserve vertical space so the form doesn't jump when the message appears.
-     */
-    minHeightRem?: number;
-  }>(),
-  {
-    minHeightRem: 4,
-  },
-);
+defineProps<{ message: string }>();
 </script>
 
 <template>
   <div
     class="relative w-full flex justify-center mt-4"
-    :style="{ minHeight: `${minHeightRem}rem` }"
+    style="min-height: 4rem"
     aria-live="polite"
     aria-atomic="true"
   >

@@ -19,32 +19,24 @@ import {
   type AssignableRole,
 } from '~/utils/roles';
 
-const users = ref<UserWithRole[]>([]);
 const sortedUsers = ref<UserWithRole[]>([]);
 const usersError = ref('');
 
 const globalSettingsStore = useGlobalSettingsStore();
 const toastStore = useToastStore();
-
-type EditableRole = AssignableRole;
+const { admin, user: currentUser } = useAuth();
 
 const fetchUsers = async () => {
-  const { admin } = useAuth();
   const { data, error } = await admin.listUsers({ query: { limit: 100 } });
 
   if (error) {
-    const msg =
-      error && typeof error === 'object' && 'message' in error
-        ? String((error as { message?: unknown }).message ?? 'Unknown error')
-        : String(error ?? 'Unknown error');
-    logger.error(`Error fetching users: ${msg}`);
-    usersError.value = `Could not load users: ${msg}`;
+    logger.error(`Error fetching users: ${error.message}`);
+    usersError.value = `Could not load users: ${error.message}`;
     return;
   }
 
   usersError.value = '';
-  users.value = data?.users || [];
-  sortedUsers.value = [...users.value].sort(
+  sortedUsers.value = [...(data?.users || [])].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 };
@@ -67,7 +59,7 @@ const createUserSaving = ref(false);
 const newUserName = ref('');
 const newUserEmail = ref('');
 const newUserPassword = ref('');
-const newUserRole = ref<EditableRole>(DEFAULT_ASSIGNABLE_ROLE);
+const newUserRole = ref<AssignableRole>(DEFAULT_ASSIGNABLE_ROLE);
 const createUserNameInput = ref<HTMLInputElement | null>(null);
 
 function openCreateUserModal() {
@@ -96,7 +88,6 @@ async function createUser() {
 
   createUserSaving.value = true;
   try {
-    const { admin } = useAuth();
     const { error } = await admin.createUser({
       email: newUserEmail.value.trim(),
       password: newUserPassword.value,
@@ -155,7 +146,6 @@ async function deleteUser() {
 
   deleteUserSaving.value = true;
   try {
-    const { admin } = useAuth();
     const { error } = await admin.removeUser({
       userId: deleteUserId.value,
     });
@@ -186,7 +176,6 @@ async function banUser(u: UserWithRole) {
   });
   if (!confirmed) return;
 
-  const { admin } = useAuth();
   const { error } = await admin.banUser({
     userId: u.id,
   });
@@ -200,7 +189,6 @@ async function banUser(u: UserWithRole) {
 }
 
 async function unbanUser(u: UserWithRole) {
-  const { admin } = useAuth();
   const { error } = await admin.unbanUser({
     userId: u.id,
   });
@@ -216,7 +204,6 @@ async function unbanUser(u: UserWithRole) {
 }
 
 function canEditUser(user: UserWithRole) {
-  const { user: currentUser } = useAuth();
   if (!currentUser.value) return false;
   if (user.id === currentUser.value.id) return false;
   if (user.role === 'admin' && currentUser.value.role !== 'owner') return false;
@@ -226,10 +213,9 @@ function canEditUser(user: UserWithRole) {
 
 const editUserModalVisible = ref(false);
 const editUserOriginal = ref<UserWithRole | null>(null);
-const editUserId = ref('');
 const editUserName = ref('');
 const editUserEmail = ref('');
-const editUserRole = ref<EditableRole>(DEFAULT_ASSIGNABLE_ROLE);
+const editUserRole = ref<AssignableRole>(DEFAULT_ASSIGNABLE_ROLE);
 const editUserNewPassword = ref('');
 const editUserError = ref('');
 const editUserPasswordError = ref('');
@@ -240,7 +226,6 @@ const editUserNameInput = ref<HTMLInputElement | null>(null);
 function openEditUser(user: UserWithRole) {
   if (!canEditUser(user)) return;
   editUserOriginal.value = user;
-  editUserId.value = user.id;
   editUserName.value = (user.name ?? '').toString();
   editUserEmail.value = (user.email ?? '').toString();
   editUserRole.value = editableRole(user.role);
@@ -253,7 +238,6 @@ function openEditUser(user: UserWithRole) {
 function resetEditUser() {
   editUserModalVisible.value = false;
   editUserOriginal.value = null;
-  editUserId.value = '';
   editUserName.value = '';
   editUserEmail.value = '';
   editUserRole.value = DEFAULT_ASSIGNABLE_ROLE;
@@ -286,8 +270,8 @@ async function copyPasswordToClipboard() {
 }
 
 async function saveUserEdits() {
-  if (!editUserOriginal.value || !editUserId.value || editUserSaving.value)
-    return;
+  const original = editUserOriginal.value;
+  if (!original || editUserSaving.value) return;
   editUserError.value = '';
 
   const name = editUserName.value.trim();
@@ -303,9 +287,9 @@ async function saveUserEdits() {
   }
 
   const data: Record<string, unknown> = {};
-  if ((editUserOriginal.value.name ?? '') !== name) data.name = name;
-  if ((editUserOriginal.value.email ?? '') !== email) data.email = email;
-  if (editableRole(editUserOriginal.value.role) !== editUserRole.value)
+  if ((original.name ?? '') !== name) data.name = name;
+  if ((original.email ?? '') !== email) data.email = email;
+  if (editableRole(original.role) !== editUserRole.value)
     data.role = editUserRole.value;
 
   if (Object.keys(data).length === 0) {
@@ -315,9 +299,8 @@ async function saveUserEdits() {
 
   editUserSaving.value = true;
   try {
-    const { admin } = useAuth();
     const { error } = await admin.updateUser({
-      userId: editUserId.value,
+      userId: original.id,
       data,
     });
     if (error) {
@@ -333,7 +316,8 @@ async function saveUserEdits() {
 }
 
 async function setUserPassword() {
-  if (!editUserId.value || editUserPasswordSaving.value) return;
+  const user = editUserOriginal.value;
+  if (!user || editUserPasswordSaving.value) return;
   editUserPasswordError.value = '';
   const newPassword = editUserNewPassword.value;
   if (!newPassword) {
@@ -343,9 +327,8 @@ async function setUserPassword() {
 
   editUserPasswordSaving.value = true;
   try {
-    const { admin } = useAuth();
     const { error } = await admin.setUserPassword({
-      userId: editUserId.value,
+      userId: user.id,
       newPassword,
     });
     if (error) {
@@ -717,10 +700,10 @@ async function setUserPassword() {
           </div>
 
           <div
-            v-if="editUserId && roleUsesTagRules(editUserOriginal?.role)"
+            v-if="editUserOriginal && roleUsesTagRules(editUserOriginal.role)"
             class="border-t border-(--ui-rule) pt-4"
           >
-            <SettingsAdminUserTagRules :user-id="editUserId" />
+            <SettingsAdminUserTagRules :user-id="editUserOriginal.id" />
           </div>
 
           <div class="border-t border-(--ui-rule) pt-4 flex flex-col gap-2.5">

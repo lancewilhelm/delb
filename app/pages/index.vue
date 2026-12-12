@@ -488,10 +488,6 @@ function onBookDeleted() {
   void loadShelves();
 }
 
-function onBookShelvesChanged() {
-  void loadShelves();
-}
-
 onMounted(() => {
   void loadOverview();
   void loadShelves();
@@ -542,7 +538,7 @@ onBeforeUnmount(() => {
           @set-art="setLibraryArt"
           @need-more="loadMoreRecent"
           @status-change="onStatusChange"
-          @shelves-change="onBookShelvesChanged"
+          @shelves-change="loadShelves()"
           @deleted="onBookDeleted"
         />
 

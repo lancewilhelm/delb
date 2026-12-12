@@ -15,7 +15,6 @@ import {
   onMounted,
   reactive,
   ref,
-  toRef,
   watch,
 } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
@@ -32,6 +31,7 @@ import {
   createSuggestionSearch,
   normalizeName,
   type NameChip,
+  type NameSuggestion,
 } from '~/composables/useBookEditorSuggestions';
 import SpineArtworkEditor from '~/components/Books/SpineArtworkEditor.vue';
 import {
@@ -48,6 +48,7 @@ import {
 } from '~/utils/bookEditorDirty';
 import {
   createMetadataImportFields,
+  googleThumbnail,
   mapHardcoverResult,
   type GoogleBookItem,
   type HardcoverSearchResponse,
@@ -73,29 +74,11 @@ const props = withDefaults(
   },
 );
 
-function normalizeNameFromExternal(input: string): string {
-  return (input ?? '').toString().replace(/\s+/g, ' ').trim();
-}
-
-function extractIsbnsFromGoogle(item: GoogleBookItem): {
-  isbn10?: string;
-  isbn13?: string;
-} {
-  const ids = item.volumeInfo.industryIdentifiers ?? [];
-  const isbn13 = ids.find((x) => x.type === 'ISBN_13')?.identifier;
-  const isbn10 = ids.find((x) => x.type === 'ISBN_10')?.identifier;
-
-  return {
-    isbn10: isbn10 ? normalizeIdentifierValue(isbn10) : undefined,
-    isbn13: isbn13 ? normalizeIdentifierValue(isbn13) : undefined,
-  };
-}
-
 function uniqByLower(values: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const v of values) {
-    const cleaned = normalizeNameFromExternal(v);
+    const cleaned = normalizeName(v);
     if (!cleaned) continue;
     const key = cleaned.toLowerCase();
     if (seen.has(key)) continue;
@@ -105,38 +88,11 @@ function uniqByLower(values: string[]): string[] {
   return out;
 }
 
-function normalizeGooglePublishedDateToDateOnlyOrRaw(
-  input: string | undefined,
-): string | null {
-  const v = (input ?? '').trim();
-  if (!v) return null;
-
-  // Google Books can return:
-  // - "YYYY"
-  // - "YYYY-MM"
-  // - "YYYY-MM-DD"
-  const mDay = v.match(/^(\d{4}-\d{2}-\d{2})$/);
-  if (mDay?.[1]) return mDay[1];
-
-  const mMonth = v.match(/^(\d{4})-(\d{2})$/);
-  if (mMonth?.[1] && mMonth?.[2]) return `${mMonth[1]}-${mMonth[2]}-01`;
-
-  const mYear = v.match(/^(\d{4})$/);
-  if (mYear?.[1]) return `${mYear[1]}-01-01`;
-
-  return v;
-}
-
-function getGoogleCoverUrl(item: GoogleBookItem): string | null {
-  const raw =
-    item.volumeInfo.imageLinks?.thumbnail ||
-    item.volumeInfo.imageLinks?.smallThumbnail ||
-    null;
-
-  if (!raw) return null;
-
-  // Note: thumbnails often come with `http://` + `&edge=curl`, normalize a bit
-  return raw.replace('&edge=curl', '');
+function expandPartialPublishedDate(input: string): string {
+  // Google Books can return "YYYY", "YYYY-MM", or "YYYY-MM-DD".
+  const v = input.trim();
+  if (/^\d{4}-\d{2}$/.test(v)) return `${v}-01`;
+  return /^\d{4}$/.test(v) ? `${v}-01-01` : v;
 }
 
 type Book = {
@@ -176,17 +132,15 @@ const router = useRouter();
 const userSettingsStore = useUserSettingsStore();
 
 const isCreateMode = computed(() => props.mode === 'create');
-const currentBookId = ref((props.bookId ?? '').toString());
+const activeBookId = ref((props.bookId ?? '').toString());
 
 watch(
   () => props.bookId,
   (next) => {
     if (isCreateMode.value) return;
-    currentBookId.value = (next ?? '').toString();
+    activeBookId.value = (next ?? '').toString();
   },
 );
-
-const activeBookId = computed(() => currentBookId.value);
 
 const loading = ref(false);
 const saving = ref(false);
@@ -250,32 +204,19 @@ const coverUrlInput = ref('');
 const coverUrlLoading = ref(false);
 let lastCoverUrlAbort: AbortController | null = null;
 
-function pickCoverFile() {
-  coverFileInput.value?.click();
-}
-
-function revokeCoverPreviewUrl() {
-  if (coverPreviewUrl.value) {
-    URL.revokeObjectURL(coverPreviewUrl.value);
-    coverPreviewUrl.value = null;
-  }
+function setCoverFile(file: File | null) {
+  selectedCoverFile.value = file;
+  if (coverPreviewUrl.value) URL.revokeObjectURL(coverPreviewUrl.value);
+  coverPreviewUrl.value = file ? URL.createObjectURL(file) : null;
 }
 
 function onCoverFileChange(e: Event) {
   const input = e.target as HTMLInputElement | null;
-  const file = input?.files?.[0] ?? null;
-
-  selectedCoverFile.value = file;
-
-  revokeCoverPreviewUrl();
-  coverPreviewUrl.value = file ? URL.createObjectURL(file) : null;
+  setCoverFile(input?.files?.[0] ?? null);
 }
 
 function clearSelectedCover() {
-  selectedCoverFile.value = null;
-
-  revokeCoverPreviewUrl();
-
+  setCoverFile(null);
   if (coverFileInput.value) {
     coverFileInput.value.value = '';
   }
@@ -283,15 +224,7 @@ function clearSelectedCover() {
 
 async function previewCoverFromUrl() {
   const url = coverUrlInput.value.trim();
-  if (!url) return;
-
-  if (coverUrlLoading.value) return;
-
-  // Cancel any in-flight fetch
-  if (lastCoverUrlAbort) {
-    lastCoverUrlAbort.abort();
-    lastCoverUrlAbort = null;
-  }
+  if (!url || coverUrlLoading.value) return;
 
   const controller = new AbortController();
   lastCoverUrlAbort = controller;
@@ -328,14 +261,11 @@ async function previewCoverFromUrl() {
       }
     })();
 
-    const file = new File([blob], filenameFromUrl, {
-      type: contentType || blob.type || 'image/*',
-    });
-
-    selectedCoverFile.value = file;
-
-    revokeCoverPreviewUrl();
-    coverPreviewUrl.value = URL.createObjectURL(file);
+    setCoverFile(
+      new File([blob], filenameFromUrl, {
+        type: contentType || blob.type || 'image/*',
+      }),
+    );
 
     setSuccess('Preview loaded. Click Save to apply.');
   } catch (e: unknown) {
@@ -461,15 +391,6 @@ async function uploadPendingCoverIfAny() {
   }
 }
 
-onBeforeUnmount(() => {
-  if (lastCoverUrlAbort) {
-    lastCoverUrlAbort.abort();
-    lastCoverUrlAbort = null;
-  }
-
-  revokeCoverPreviewUrl();
-});
-
 const form = reactive({
   title: '',
   description: '',
@@ -491,36 +412,32 @@ const form = reactive({
 const identifierTypeInput = ref('');
 const identifierValueInput = ref('');
 
-// Authors (chips + typeahead)
-const authorInput = ref('');
-const authorChips = ref<NameChip[]>([]);
-const {
-  suggestions: authorSuggestions,
-  open: authorSuggestOpen,
-  searching: authorSearching,
-  schedule: scheduleAuthorSuggestions,
-} = createSuggestionSearch('/api/authors/search', 5, () => authorChips.value);
-
+const authorField = createChipField(
+  'Authors',
+  '/api/authors/search',
+  5,
+  () => book.value?.authors ?? [],
+);
 const genreField = createChipField(
   'Genres',
   '/api/genres/search',
+  8,
   () => book.value?.genres ?? [],
 );
 const tagField = createChipField(
   'Tags',
   '/api/tags/search',
+  8,
   () => book.value?.tags ?? [],
 );
 const chipFields = [genreField, tagField];
-const genreSuggestOpen = toRef(genreField, 'open');
-const tagSuggestOpen = toRef(tagField, 'open');
 
 const publisherSearch = createNameSuggestionField('/api/publishers/search');
 const seriesSearch = createNameSuggestionField('/api/series/search');
 
 const titleMissing = computed(() => !form.title.trim());
 const authorsMissing = computed(
-  () => authorChips.value.length === 0 && !authorInput.value.trim(),
+  () => authorField.chips.length === 0 && !authorField.input.trim(),
 );
 const saveDisabled = computed(
   () =>
@@ -533,6 +450,29 @@ const saveLabel = computed(() => (isCreateMode.value ? 'Create' : 'Save'));
 const backTooltip = computed(() =>
   isCreateMode.value ? 'Back to library' : 'Back to book',
 );
+// Saved values of the plain text fields, as the form shows them.
+const savedText = computed(() => {
+  const b = book.value;
+  return {
+    title: (b?.title ?? '').trim(),
+    description: (b?.description ?? '').trim(),
+    seriesIndex: String(b?.series?.index ?? '').trim(),
+    published: formatDateOnly(b?.published ?? '').trim(),
+    identifiers: serializeIdentifierRows(b?.identifiers ?? []).trim(),
+    pages: String(b?.pages ?? '').trim(),
+    language: (b?.language ?? '').trim(),
+  };
+});
+type TextField = keyof typeof savedText.value;
+const textChanged = (field: TextField) =>
+  form[field].trim() !== savedText.value[field];
+function resetText(field: TextField) {
+  form[field] = savedText.value[field];
+}
+// Keep pages as a digit-only string; v-model on number inputs can miss updates.
+function onPagesInput(event: Event) {
+  form.pages = (event.target as HTMLInputElement).value.replace(/[^\d]/g, '');
+}
 const displayTitle = computed(() => {
   const t = form.title.trim();
   if (t) return t;
@@ -547,102 +487,15 @@ function splitTokens(input: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-/**
- * Pure chip helpers (avoid Vue template ref auto-unwrapping issues).
- */
-function chipNormalize(name: string): string {
-  return normalizeName(name);
-}
-
-function chipAdd(chips: NameChip[], name: string): NameChip[] {
-  const cleaned = chipNormalize(name);
-  if (!cleaned) return chips;
-
-  const exists = chips.some(
-    (c) => c.name.toLowerCase() === cleaned.toLowerCase(),
-  );
-  if (exists) return chips;
-
-  return [...chips, { name: cleaned }];
-}
-
-function chipAddFromSuggestion(
-  chips: NameChip[],
-  suggestion: { id: string; name: string },
-): NameChip[] {
-  const cleaned = chipNormalize(suggestion.name);
-  if (!cleaned) return chips;
-
-  const exists = chips.some((c) => {
-    if (c.id && c.id === suggestion.id) return true;
-    return c.name.toLowerCase() === cleaned.toLowerCase();
-  });
-  if (exists) return chips;
-
-  return [...chips, { id: suggestion.id, name: cleaned }];
-}
-
-function chipRemove(chips: NameChip[], index: number): NameChip[] {
-  if (index < 0 || index >= chips.length) return chips;
-  return chips.filter((_, i) => i !== index);
-}
-
-function chipCommitFromComma(
-  chips: NameChip[],
-  input: string,
-): { chips: NameChip[]; input: string; committed: boolean } {
-  if (!input.includes(',')) return { chips, input, committed: false };
-
-  const tokens = splitTokens(input);
-  const endsWithComma = input.trimEnd().endsWith(',');
-
-  if (endsWithComma) {
-    let next = chips;
-    for (const t of tokens) next = chipAdd(next, t);
-    return { chips: next, input: '', committed: true };
-  }
-
-  // commit all but last token
-  if (tokens.length <= 1) return { chips, input, committed: false };
-
-  let next = chips;
-  for (const t of tokens.slice(0, -1)) next = chipAdd(next, t);
-
-  const keep = tokens[tokens.length - 1] ?? '';
-  return { chips: next, input: keep, committed: true };
-}
-
-function chipCommitOnEnter(
-  chips: NameChip[],
-  input: string,
-): { chips: NameChip[]; input: string; committed: boolean } {
-  const tokens = splitTokens(input);
-  if (!tokens.length) return { chips, input, committed: false };
-
-  let next = chips;
-  for (const t of tokens) next = chipAdd(next, t);
-
-  return { chips: next, input: '', committed: true };
-}
-
-watch(authorInput, (value) => {
-  const committed = chipCommitFromComma(authorChips.value, value);
-  if (committed.committed) {
-    authorChips.value = committed.chips;
-    authorInput.value = committed.input;
-    authorSuggestOpen.value = false;
-  }
-  scheduleAuthorSuggestions(authorInput.value);
-});
-
 function createChipField(
-  label: 'Genres' | 'Tags',
+  label: 'Authors' | 'Genres' | 'Tags',
   endpoint: string,
+  limit: number,
   baseline: () => NameChip[],
 ) {
   const input = ref('');
   const chips = ref<NameChip[]>([]);
-  const search = createSuggestionSearch(endpoint, 8, () => chips.value);
+  const search = createSuggestionSearch(endpoint, limit, () => chips.value);
   const fieldName = label.toLowerCase();
   const names = (items: NameChip[]) =>
     items
@@ -662,15 +515,28 @@ function createChipField(
     clearSuggestions();
   }
 
-  function applyCommit(committed: ReturnType<typeof chipCommitOnEnter>) {
-    if (!committed.committed) return;
-    chips.value = committed.chips;
-    input.value = committed.input;
+  function commitTokens(tokens: string[], keep = '') {
+    let next = chips.value;
+    for (const name of tokens) {
+      const key = name.toLowerCase();
+      if (!next.some((chip) => chip.name.toLowerCase() === key)) {
+        next = [...next, { name }];
+      }
+    }
+    chips.value = next;
+    input.value = keep;
     search.open.value = false;
   }
 
   watch(input, (value) => {
-    applyCommit(chipCommitFromComma(chips.value, value));
+    // A trailing comma commits every token; otherwise the last token stays typed.
+    if (value.includes(',')) {
+      const tokens = splitTokens(value);
+      if (value.trimEnd().endsWith(',')) commitTokens(tokens);
+      else if (tokens.length > 1) {
+        commitTokens(tokens.slice(0, -1), tokens.at(-1));
+      }
+    }
     search.schedule(input.value);
   });
 
@@ -686,12 +552,23 @@ function createChipField(
     searching: search.searching,
     clearSuggestions,
     restore,
-    commit: () => applyCommit(chipCommitOnEnter(chips.value, input.value)),
-    remove: (index: number) => {
-      chips.value = chipRemove(chips.value, index);
+    commit: () => {
+      const tokens = splitTokens(input.value);
+      if (tokens.length) commitTokens(tokens);
     },
-    select: (suggestion: Parameters<typeof chipAddFromSuggestion>[1]) => {
-      chips.value = chipAddFromSuggestion(chips.value, suggestion);
+    remove: (index: number) => {
+      chips.value = chips.value.filter((_, i) => i !== index);
+    },
+    select: (suggestion: NameSuggestion) => {
+      const name = normalizeName(suggestion.name);
+      const exists = chips.value.some(
+        (chip) =>
+          (chip.id && chip.id === suggestion.id) ||
+          chip.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (name && !exists) {
+        chips.value = [...chips.value, { id: suggestion.id, name }];
+      }
       input.value = '';
       search.open.value = false;
     },
@@ -714,14 +591,7 @@ function bookToForm(b: Book) {
 
   // Hydrate author chips from the ordered author list.
   // We keep both `id` and `name` so chips can be linked to DB authors.
-  authorChips.value = sortBaselineAuthors(b.authors).map((a) => ({
-    id: a.id,
-    name: a.name,
-  }));
-
-  authorInput.value = '';
-  authorSuggestions.value = [];
-  authorSuggestOpen.value = false;
+  authorField.restore(sortBaselineAuthors(b.authors));
 
   form.description = b.description ?? '';
   form.published = formatDateOnly(b.published ?? '');
@@ -742,15 +612,7 @@ function bookToForm(b: Book) {
   genreField.restore(b.genres ?? []);
 
   // Identifiers (lean v1): render as newline list
-  const ids = (b.identifiers ?? [])
-    .map((i) => ({ type: i.type, value: i.value }))
-    .filter(
-      (i) =>
-        (i.type ?? '').toString().trim().length > 0 &&
-        (i.value ?? '').toString().trim().length > 0,
-    );
-
-  form.identifiers = serializeIdentifierRows(ids);
+  form.identifiers = serializeIdentifierRows(b.identifiers ?? []);
   identifierTypeInput.value = '';
   identifierValueInput.value = '';
 
@@ -832,28 +694,12 @@ function normalizeSeriesIndex(input: string): number | null {
   return n;
 }
 
-function normalizeDateOnlyOrNull(input: string): string | null {
-  const v = formatDateOnly(input);
-  if (!v) return null;
-
-  // Enforce date-only display/saves as YYYY-MM-DD when it looks like a date.
-  // If it doesn't match, still allow raw (lean v1), but we won't preserve timestamps.
-  const m = v.match(/^(\d{4}-\d{2}-\d{2})$/);
-  const dateOnly = m?.[1] ?? null;
-  return dateOnly ?? v;
-}
-
 function normalizePagesOrNull(input: string): number | null {
-  const raw = (input ?? '').toString().trim();
-  if (!raw) return null;
-
   // Accept only non-negative integers
-  if (!/^\d+$/.test(raw)) return null;
-
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 0) return null;
-
-  return n;
+  const raw = input.trim();
+  return /^\d+$/.test(raw) && Number.isInteger(Number(raw))
+    ? Number(raw)
+    : null;
 }
 
 function addIdentifier() {
@@ -876,20 +722,11 @@ function addIdentifier() {
   return true;
 }
 function moveAuthorEarlier(index: number) {
-  const moved = authorChips.value.splice(index, 1)[0];
-  if (moved) authorChips.value.splice(index - 1, 0, moved);
+  const moved = authorField.chips.splice(index, 1)[0];
+  if (moved) authorField.chips.splice(index - 1, 0, moved);
 }
 function commitPendingChips() {
-  const committedAuthors = chipCommitOnEnter(
-    authorChips.value,
-    authorInput.value,
-  );
-  if (committedAuthors.committed) {
-    authorChips.value = committedAuthors.chips;
-    authorInput.value = committedAuthors.input;
-    authorSuggestOpen.value = false;
-  }
-
+  authorField.commit();
   tagField.commit();
   genreField.commit();
 }
@@ -898,12 +735,12 @@ function buildPayload() {
   return {
     title: normalizeStringOrNullFromOptional(form.title),
     // send names (server will link/create as needed)
-    authors: authorChips.value.map((c) => c.name),
+    authors: authorField.chips.map((c) => c.name),
     tags: tagField.chips.map((c) => c.name),
     genres: genreField.chips.map((c) => c.name),
 
     description: normalizeStringOrNullFromOptional(form.description),
-    published: normalizeDateOnlyOrNull(form.published),
+    published: formatDateOnly(form.published) || null,
     language: normalizeStringOrNullFromOptional(form.language),
 
     pages: normalizePagesOrNull(form.pages),
@@ -947,149 +784,131 @@ function preparePayload() {
   return validateRequiredFields(payload) ? payload : null;
 }
 
-async function createBook(options?: {
-  navigateAfter?: boolean;
-}): Promise<boolean> {
-  const navigateAfter = options?.navigateAfter ?? true;
-  saving.value = true;
-  errorMessage.value = null;
-  successMessage.value = null;
+type BookPayload = ReturnType<typeof buildPayload>;
 
-  try {
-    const payload = preparePayload();
-    if (!payload) return false;
+async function createBookFields(payload: BookPayload): Promise<boolean> {
+  const res = await fetch('/api/books', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
 
-    const res = await fetch('/api/books', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      setError(text || `Failed to create (${res.status}).`);
-      return false;
-    }
-
-    const json = (await res.json()) as {
-      success?: boolean;
-      data?: { book?: { id?: string; title?: string } };
-      message?: string;
-    };
-
-    const createdId = json?.data?.book?.id ?? '';
-    if (!createdId) {
-      setError(json?.message || 'Failed to create book.');
-      return false;
-    }
-
-    currentBookId.value = createdId;
-    book.value = {
-      ...makeEmptyBook(),
-      id: createdId,
-      title: payload.title ?? '',
-    };
-
-    await uploadPendingCoverIfAny();
-
-    setSuccess('Created.');
-    if (navigateAfter) {
-      backToBook({ skipUnsavedWarning: true });
-    }
-    return true;
-  } catch (e: unknown) {
-    setError(e instanceof Error ? e.message : 'Failed to create book.');
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    setError(text || `Failed to create (${res.status}).`);
     return false;
-  } finally {
-    saving.value = false;
   }
+
+  const json = (await res.json()) as {
+    success?: boolean;
+    data?: { book?: { id?: string; title?: string } };
+    message?: string;
+  };
+
+  const createdId = json?.data?.book?.id ?? '';
+  if (!createdId) {
+    setError(json?.message || 'Failed to create book.');
+    return false;
+  }
+
+  activeBookId.value = createdId;
+  book.value = {
+    ...makeEmptyBook(),
+    id: createdId,
+    title: payload.title ?? '',
+  };
+  return true;
 }
 
-async function updateBook(options?: {
-  navigateAfter?: boolean;
-}): Promise<boolean> {
-  if (!book.value) return false;
+async function updateBookFields(
+  id: string,
+  payload: BookPayload,
+): Promise<boolean> {
+  const changes = Object.fromEntries(
+    Object.entries(payload).filter(
+      ([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(originalPayload[key]),
+    ),
+  );
+  if (!Object.keys(changes).length) return true;
 
-  const navigateAfter = options?.navigateAfter ?? true;
-  saving.value = true;
-  errorMessage.value = null;
-  successMessage.value = null;
+  const res = await fetch(`/api/books/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(changes),
+  });
 
-  try {
-    const payload = preparePayload();
-    if (!payload) return false;
-
-    const changes = Object.fromEntries(
-      Object.entries(payload).filter(
-        ([key, value]) =>
-          JSON.stringify(value) !== JSON.stringify(originalPayload[key]),
-      ),
-    );
-    if (Object.keys(changes).length) {
-      const res = await fetch(
-        `/api/books/${encodeURIComponent(book.value.id)}`,
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify(changes),
-        },
-      );
-
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        setError(text || `Failed to save (${res.status}).`);
-        return false;
-      }
-      originalPayload = payload;
-    }
-    // Book, cover, and spine are separate writes; retain a failed spine draft for retry.
-    await uploadPendingCoverIfAny();
-    try {
-      await spineEditor.value?.save();
-    } catch (error: unknown) {
-      setError(
-        `Book details and any cover changes were saved. ${error instanceof Error ? error.message : 'The spine could not be saved.'}`,
-      );
-      return false;
-    }
-
-    setSuccess('Saved.');
-    invalidateBookDetail(book.value.id);
-    clearDashboardCache();
-
-    // After a successful save, return to the book page
-    if (navigateAfter) {
-      backToBook({ skipUnsavedWarning: true });
-    }
-    return true;
-  } catch (e: unknown) {
-    setError(e instanceof Error ? e.message : 'Failed to save.');
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    setError(text || `Failed to save (${res.status}).`);
     return false;
-  } finally {
-    saving.value = false;
   }
+  originalPayload = payload;
+  return true;
 }
 
 async function save(options?: { navigateAfter?: boolean }): Promise<boolean> {
-  if (saving.value) return false;
+  if (saving.value || !book.value) return false;
 
-  if (isCreateMode.value) {
-    return createBook(options);
+  const creating = isCreateMode.value;
+  const id = book.value.id;
+  saving.value = true;
+  errorMessage.value = null;
+  successMessage.value = null;
+
+  try {
+    const payload = preparePayload();
+    if (!payload) return false;
+    const written = creating
+      ? await createBookFields(payload)
+      : await updateBookFields(id, payload);
+    if (!written) return false;
+
+    // Book, cover, and spine are separate writes; retain a failed spine draft for retry.
+    await uploadPendingCoverIfAny();
+    if (!creating) {
+      try {
+        await spineEditor.value?.save();
+      } catch (error: unknown) {
+        setError(
+          `Book details and any cover changes were saved. ${error instanceof Error ? error.message : 'The spine could not be saved.'}`,
+        );
+        return false;
+      }
+      invalidateBookDetail(id);
+      clearDashboardCache();
+    }
+
+    setSuccess(creating ? 'Created.' : 'Saved.');
+    // After a successful save, return to the book page
+    if (options?.navigateAfter ?? true) {
+      backToBook({ skipUnsavedWarning: true });
+    }
+    return true;
+  } catch (e: unknown) {
+    setError(
+      e instanceof Error
+        ? e.message
+        : creating
+          ? 'Failed to create book.'
+          : 'Failed to save.',
+    );
+    return false;
+  } finally {
+    saving.value = false;
   }
-  return updateBook(options);
 }
 
 function resetForm() {
   if (!book.value) return;
 
   // Global reset should revert ALL pending changes in the edit UI, including cover changes.
-  coverResetPending.value = false;
   resetCoverPreview();
   spineEditor.value?.reset();
 
@@ -1100,8 +919,8 @@ const hasUnsavedChanges = computed(() =>
   hasBookEditorUnsavedChanges({
     baseline: book.value,
     form,
-    authorChips: authorChips.value,
-    authorInput: authorInput.value,
+    authorChips: authorField.chips,
+    authorInput: authorField.input,
     tagChips: tagField.chips,
     tagInput: tagField.input,
     genreChips: genreField.chips,
@@ -1268,14 +1087,6 @@ const metadataSearchQuery = computed(() => {
  */
 const autoFetchingMetadata = ref(false);
 
-function openMetadataSearch() {
-  metadataSearchOpen.value = true;
-}
-
-function closeMetadataSearch() {
-  metadataSearchOpen.value = false;
-}
-
 const globalSettingsStore = useGlobalSettingsStore();
 
 const metadataMenuOpen = ref(false);
@@ -1288,7 +1099,7 @@ const metadataProviderLabel = computed(() => {
 });
 function chooseMetadataSearch() {
   metadataMenuOpen.value = false;
-  openMetadataSearch();
+  metadataSearchOpen.value = true;
 }
 function chooseAutoFetch() {
   metadataMenuOpen.value = false;
@@ -1315,7 +1126,7 @@ async function handleAutoFetchMetadata() {
       throw new Error('No title available to search.');
     }
 
-    let item: GoogleBookItem | null = null;
+    let item: GoogleBookItem | undefined;
 
     if (provider === 'hardcover') {
       const resp = await $fetch<HardcoverSearchResponse>(
@@ -1327,21 +1138,14 @@ async function handleAutoFetchMetadata() {
       );
 
       const top = resp?.data?.results?.[0];
-      if (!top) {
-        throw new Error('No results found.');
-      }
-
-      item = mapHardcoverResult(top, (value) =>
-        normalizeIdentifierValue(value ?? '', 'hardcover'),
-      );
+      item =
+        top &&
+        mapHardcoverResult(top, (value) =>
+          normalizeIdentifierValue(value ?? '', 'hardcover'),
+        );
     } else {
       // Default: Google Books
-      const items = await fetchGoogleBooksItems(q);
-      if (!items.length) {
-        throw new Error('No results found.');
-      }
-
-      item = items[0] ?? null;
+      item = (await fetchGoogleBooksItems(q))[0];
     }
 
     if (!item) {
@@ -1382,10 +1186,7 @@ async function handleMetadataSelect(
     // Hardcover proxy filters out non-author contributions (e.g. cover artists) before it reaches here.
     if (fields.authors && item.volumeInfo.authors?.length) {
       const names = uniqByLower(item.volumeInfo.authors);
-      authorChips.value = names.map((name) => ({ name }));
-      authorInput.value = '';
-      authorSuggestions.value = [];
-      authorSuggestOpen.value = false;
+      authorField.restore(names.map((name) => ({ name })));
     }
 
     // Description
@@ -1395,7 +1196,7 @@ async function handleMetadataSelect(
 
     // Publisher (by name; server resolves on save)
     if (fields.publisher && item.volumeInfo.publisher) {
-      const nm = normalizeNameFromExternal(item.volumeInfo.publisher);
+      const nm = normalizeName(item.volumeInfo.publisher);
       form.publisher = nm;
       publisherSearch.restore(nm);
     }
@@ -1403,7 +1204,7 @@ async function handleMetadataSelect(
     // Series / Series Index
     // Hardcover mapping can provide these via `volumeInfo.series` / `volumeInfo.seriesIndex`.
     if (fields.series && item.volumeInfo.series) {
-      const nm = normalizeNameFromExternal(item.volumeInfo.series);
+      const nm = normalizeName(item.volumeInfo.series);
       form.series = nm;
       seriesSearch.restore(nm);
     }
@@ -1418,10 +1219,9 @@ async function handleMetadataSelect(
 
     // Published (normalize to date-only when possible)
     if (fields.published && item.volumeInfo.publishedDate) {
-      const normalized = normalizeGooglePublishedDateToDateOnlyOrRaw(
+      form.published = expandPartialPublishedDate(
         item.volumeInfo.publishedDate,
       );
-      form.published = normalized ?? '';
     }
 
     // Language
@@ -1440,46 +1240,36 @@ async function handleMetadataSelect(
       genreField.restore(genresFromCategories.map((name) => ({ name })));
     }
 
-    // Identifiers (supports ISBN + non-ISBN identifiers like Hardcover id)
+    // Identifiers (supports ISBN + non-ISBN identifiers like Hardcover id).
+    // serializeIdentifierRows normalizes each value and drops empty ones.
     if (fields.identifiers) {
-      const existing = parseIdentifierRows(form.identifiers);
-      const next = [...existing];
-
-      // Google Books ISBNs (when present)
-      const { isbn10, isbn13 } = extractIsbnsFromGoogle(item);
-      if (isbn13) next.push({ type: 'isbn13', value: isbn13 });
-      if (isbn10) next.push({ type: 'isbn10', value: isbn10 });
-
-      // Non-ISBN identifiers:
-      // The metadata modal maps provider-specific IDs into `industryIdentifiers` too.
-      // For Hardcover, it uses type "HARDCOVER" with the Hardcover book id as the identifier.
       const ids = item.volumeInfo.industryIdentifiers ?? [];
-      for (const id of ids) {
-        const tRaw = (id?.type ?? '').toString().trim().toLowerCase();
-        const vRaw = (id?.identifier ?? '').toString().trim();
-        if (!tRaw || !vRaw) continue;
-
-        if (tRaw === 'hardcover') {
-          next.push({ type: 'hardcover', value: vRaw });
-        }
-      }
-
-      form.identifiers = serializeIdentifierRows(next);
+      const isbn = (type: string) =>
+        ids.find((id) => id.type === type)?.identifier ?? '';
+      form.identifiers = serializeIdentifierRows([
+        ...parseIdentifierRows(form.identifiers),
+        { type: 'isbn13', value: isbn('ISBN_13') },
+        { type: 'isbn10', value: isbn('ISBN_10') },
+        // The metadata modal maps Hardcover book ids to type "HARDCOVER".
+        ...ids
+          .filter(
+            (id) =>
+              (id?.type ?? '').toString().trim().toLowerCase() === 'hardcover',
+          )
+          .map((id) => ({ type: 'hardcover', value: id.identifier ?? '' })),
+      ]);
     }
 
     // Cover (preview only — do NOT upload automatically)
     // This matches the "Fetch cover from URL" flow where you can clear/reset before saving.
     if (fields.cover) {
-      const coverUrl = getGoogleCoverUrl(item);
+      const coverUrl = googleThumbnail(item);
       if (!coverUrl) {
         throw new Error('No cover URL available for this result.');
       }
 
       // Reuse the existing URL preview flow, but stop short of uploading.
       // This will populate `selectedCoverFile` + `coverPreviewUrl` and show the preview.
-      errorMessage.value = null;
-      successMessage.value = null;
-
       const proxied = `/api/books/metadata/cover?url=${encodeURIComponent(coverUrl)}`;
       coverUrlInput.value = proxied;
 
@@ -1490,7 +1280,7 @@ async function handleMetadataSelect(
   } catch (e: unknown) {
     setError(e instanceof Error ? e.message : 'Failed to import metadata.');
   } finally {
-    closeMetadataSearch();
+    metadataSearchOpen.value = false;
   }
 }
 
@@ -1512,9 +1302,9 @@ function editorShortcut(event: KeyboardEvent) {
     event.key === 'Escape' &&
     !saving.value &&
     ![
-      authorSuggestOpen.value,
-      genreSuggestOpen.value,
-      tagSuggestOpen.value,
+      authorField.open,
+      genreField.open,
+      tagField.open,
       seriesSearch.open,
       publisherSearch.open,
     ].some(Boolean)
@@ -1525,18 +1315,12 @@ function editorShortcut(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', editorShortcut);
   window.addEventListener('beforeunload', unloadWarning);
-
-  if (isCreateMode.value) {
-    const blank = makeEmptyBook();
-    book.value = blank;
-    bookToForm(blank);
-    return;
-  }
-
   loadBook();
 });
 
 onBeforeUnmount(() => {
+  lastCoverUrlAbort?.abort();
+  setCoverFile(null);
   window.removeEventListener('keydown', editorShortcut);
   window.removeEventListener('beforeunload', unloadWarning);
   if (pendingLeaveResolve) {
@@ -1831,7 +1615,7 @@ watch(
                   class="px-3 py-2 rounded-md border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                   type="button"
                   :disabled="saving || coverUrlLoading"
-                  @click="pickCoverFile"
+                  @click="coverFileInput?.click()"
                 >
                   <Icon name="lucide:image-up" class="scale-135" />
                   Upload
@@ -1974,8 +1758,7 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      titleMissing ||
-                      form.title.trim() !== (book.title ?? '').trim()
+                      titleMissing || textChanged('title')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
@@ -1988,11 +1771,11 @@ watch(
                     Required
                   </span>
                   <Icon
-                    v-if="form.title.trim() !== (book.title ?? '').trim()"
+                    v-if="textChanged('title')"
                     v-tooltip="'Reset title'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="form.title = (book.title ?? '').trim()"
+                    @click="resetText('title')"
                   />
                 </div>
                 <input
@@ -2015,15 +1798,7 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      authorsMissing ||
-                      authorChips
-                        .map((c) => c.name)
-                        .join(', ')
-                        .trim() !==
-                        (book.authors ?? [])
-                          .map((a) => a.name)
-                          .join(', ')
-                          .trim()
+                      authorsMissing || authorField.changed
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
@@ -2036,35 +1811,21 @@ watch(
                     Required
                   </span>
                   <Icon
-                    v-if="
-                      authorChips
-                        .map((c) => c.name)
-                        .join(', ')
-                        .trim() !==
-                      (book.authors ?? [])
-                        .map((a) => a.name)
-                        .join(', ')
-                        .trim()
-                    "
+                    v-if="authorField.changed"
                     v-tooltip="'Reset authors'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="
-                      authorChips = (book.authors ?? []).map((a) => ({
-                        id: a.id,
-                        name: a.name,
-                      }));
-                      authorInput = '';
-                      authorSuggestions = [];
-                      authorSuggestOpen = false;
-                    "
+                    @click="authorField.restore()"
                   />
                 </div>
 
                 <!-- Selected author chips -->
-                <div v-if="authorChips.length" class="flex flex-wrap gap-2">
+                <div
+                  v-if="authorField.chips.length"
+                  class="flex flex-wrap gap-2"
+                >
                   <span
-                    v-for="(c, i) in authorChips"
+                    v-for="(c, i) in authorField.chips"
                     :key="(c.id ?? c.name) + ':' + i"
                     class="inline-flex items-center"
                   >
@@ -2076,49 +1837,24 @@ watch(
                     >
                       <Icon name="lucide:arrow-left" />
                     </button>
-                    <UiChip
-                      :label="c.name"
-                      @remove="authorChips = chipRemove(authorChips, i)"
+                    <UiChip :label="c.name" @remove="authorField.remove(i)"
                   /></span>
                 </div>
 
                 <UiCombobox
-                  v-model="authorInput"
-                  :options="authorSuggestions"
-                  :open="authorSuggestOpen"
-                  :loading="authorSearching"
+                  v-model="authorField.input"
+                  :options="authorField.suggestions"
+                  :open="authorField.open"
+                  :loading="authorField.searching"
                   aria-label="Add an author"
                   placeholder="Type an author name… (comma to create chips)"
                   prevent-enter-submit
-                  @select="
-                    (s) => {
-                      authorChips = chipAddFromSuggestion(authorChips, s);
-                      authorInput = '';
-                      authorSuggestOpen = false;
-                    }
-                  "
-                  @submit="
-                    (() => {
-                      const committed = chipCommitOnEnter(
-                        authorChips,
-                        authorInput,
-                      );
-                      if (committed.committed) {
-                        authorChips = committed.chips;
-                        authorInput = committed.input;
-                        authorSuggestOpen = false;
-                      }
-                    })()
-                  "
-                  @open="authorSuggestOpen = !!authorSuggestions.length"
-                  @close="
-                    (() => {
-                      authorSuggestions = [];
-                      authorSuggestOpen = false;
-                    })()
-                  "
-                  @focus="authorSuggestOpen = !!authorSuggestions.length"
-                  @blur="authorSuggestOpen = false"
+                  @select="authorField.select($event)"
+                  @submit="authorField.commit()"
+                  @open="authorField.open = !!authorField.suggestions.length"
+                  @close="authorField.clearSuggestions()"
+                  @focus="authorField.open = !!authorField.suggestions.length"
+                  @blur="authorField.open = false"
                 />
               </div>
             </Teleport>
@@ -2133,22 +1869,18 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.description.trim() !==
-                      (book.description ?? '').trim()
+                      textChanged('description')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
                     >Description</label
                   >
                   <Icon
-                    v-if="
-                      form.description.trim() !==
-                      (book.description ?? '').trim()
-                    "
+                    v-if="textChanged('description')"
                     v-tooltip="'Reset description'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="form.description = (book.description ?? '').trim()"
+                    @click="resetText('description')"
                   />
                 </div>
                 <BookDescriptionEditor
@@ -2181,8 +1913,7 @@ watch(
                     <label
                       class="text-sm opacity-70"
                       :class="
-                        form.seriesIndex.trim() !==
-                        ((book.series?.index ?? '') + '').trim()
+                        textChanged('seriesIndex')
                           ? 'text-(--contrast-error-color)'
                           : ''
                       "
@@ -2191,18 +1922,11 @@ watch(
                       <span class="opacity-60">(number)</span>
                     </label>
                     <Icon
-                      v-if="
-                        form.seriesIndex.trim() !==
-                        ((book.series?.index ?? '') + '').trim()
-                      "
+                      v-if="textChanged('seriesIndex')"
                       v-tooltip="'Reset series index'"
                       name="ri:reset-left-line"
                       class="text-(--contrast-error-color) cursor-pointer text-sm"
-                      @click="
-                        form.seriesIndex = (
-                          (book.series?.index ?? '') + ''
-                        ).trim()
-                      "
+                      @click="resetText('seriesIndex')"
                     />
                   </div>
                   <input
@@ -2289,26 +2013,18 @@ watch(
                     <label
                       class="text-sm opacity-70"
                       :class="
-                        form.published.trim() !==
-                        (formatDateOnly(book.published ?? '') || '').trim()
+                        textChanged('published')
                           ? 'text-(--contrast-error-color)'
                           : ''
                       "
                       >Published</label
                     >
                     <Icon
-                      v-if="
-                        form.published.trim() !==
-                        (formatDateOnly(book.published ?? '') || '').trim()
-                      "
+                      v-if="textChanged('published')"
                       v-tooltip="'Reset published date'"
                       name="ri:reset-left-line"
                       class="text-(--contrast-error-color) cursor-pointer text-sm"
-                      @click="
-                        form.published = (
-                          formatDateOnly(book.published ?? '') || ''
-                        ).trim()
-                      "
+                      @click="resetText('published')"
                     />
                   </div>
                   <input
@@ -2326,29 +2042,19 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.identifiers.trim() !==
-                      (
-                        serializeIdentifierRows(book.identifiers ?? []) || ''
-                      ).trim()
+                      textChanged('identifiers')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
                     >Identifiers</label
                   >
                   <Icon
-                    v-if="
-                      form.identifiers.trim() !==
-                      (
-                        serializeIdentifierRows(book.identifiers ?? []) || ''
-                      ).trim()
-                    "
+                    v-if="textChanged('identifiers')"
                     v-tooltip="'Reset identifiers'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
                     @click="
-                      form.identifiers = (
-                        serializeIdentifierRows(book.identifiers ?? []) || ''
-                      ).trim();
+                      resetText('identifiers');
                       identifierTypeInput = '';
                       identifierValueInput = '';
                     "
@@ -2379,11 +2085,11 @@ watch(
                       class="px-2 py-1 rounded border border-(--contrast-border-color) hover:bg-(--sub-color)/10 text-xs"
                       title="Remove"
                       @click="
-                        (() => {
-                          const rows = parseIdentifierRows(form.identifiers);
-                          rows.splice(idx, 1);
-                          form.identifiers = serializeIdentifierRows(rows);
-                        })()
+                        form.identifiers = serializeIdentifierRows(
+                          parseIdentifierRows(form.identifiers).filter(
+                            (_, i) => i !== idx,
+                          ),
+                        )
                       "
                     >
                       <Icon name="lucide:x" class="scale-110" />
@@ -2421,20 +2127,18 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.pages.trim() !== ((book.pages ?? '') + '').trim()
+                      textChanged('pages')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
                     >Pages</label
                   >
                   <Icon
-                    v-if="
-                      form.pages.trim() !== ((book.pages ?? '') + '').trim()
-                    "
+                    v-if="textChanged('pages')"
                     v-tooltip="'Reset pages'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="form.pages = ((book.pages ?? '') + '').trim()"
+                    @click="resetText('pages')"
                   />
                 </div>
                 <input
@@ -2445,17 +2149,7 @@ watch(
                   step="1"
                   inputmode="numeric"
                   placeholder="e.g. 465"
-                  @input="
-                    (() => {
-                      const el = $event.target as HTMLInputElement | null;
-                      if (!el) return;
-
-                      // Keep pages as a string in `form`, but only allow digits.
-                      // This avoids Vue/DOM number-input quirks where v-model may not update as expected.
-                      const next = (el.value ?? '').replace(/[^\d]/g, '');
-                      form.pages = next;
-                    })()
-                  "
+                  @input="onPagesInput"
                 />
               </div>
 
@@ -2465,18 +2159,18 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      form.language.trim() !== (book.language ?? '').trim()
+                      textChanged('language')
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
                     >Language</label
                   >
                   <Icon
-                    v-if="form.language.trim() !== (book.language ?? '').trim()"
+                    v-if="textChanged('language')"
                     v-tooltip="'Reset language'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="form.language = (book.language ?? '').trim()"
+                    @click="resetText('language')"
                   />
                 </div>
                 <input
@@ -2499,7 +2193,7 @@ watch(
                   v-if="!inline"
                   type="button"
                   class="w-full border border-(--contrast-border-color) p-2 gap-2"
-                  @click="openMetadataSearch"
+                  @click="metadataSearchOpen = true"
                 >
                   <Icon name="lucide:search" class="text-xl" />
                   <span>Search for Metadata</span>
@@ -2535,7 +2229,7 @@ watch(
     <BookMetadataSearchModal
       :open="metadataSearchOpen"
       :initial-query="metadataSearchQuery"
-      @close="closeMetadataSearch()"
+      @close="metadataSearchOpen = false"
       @select="handleMetadataSelect"
     />
 

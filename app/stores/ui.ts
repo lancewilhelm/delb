@@ -1,9 +1,6 @@
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
 
-export type LibraryView =
-  'books' | 'authors' | 'series' | 'publishers' | 'tags' | 'to-be-read';
-
 export type BooksSortKey =
   'dateAdded' | 'alphabetical' | 'publishedDate' | 'pages' | 'dateFinished';
 export type SortDirection = 'asc' | 'desc';
@@ -29,15 +26,6 @@ export const useUiStore = defineStore(
     }
 
     /**
-     * Header "View" selection state.
-     * This controls *what* the user is looking at (Books/Authors/Series/Publishers).
-     */
-    const libraryView = ref<LibraryView>('books');
-    function setLibraryView(view: LibraryView) {
-      libraryView.value = view;
-    }
-
-    /**
      * Books "Sort" UI state.
      * Default must be "dateAdded" (date added to library).
      */
@@ -55,13 +43,8 @@ export const useUiStore = defineStore(
       // - alphabetical => A-Z
       // - pages => shortest first (unknown counts always last)
       // - dateFinished => most recently finished first (no date always last)
-      if (key === 'alphabetical' || key === 'pages') {
-        booksSortDirection.value = 'asc';
-      } else if (key === 'publishedDate') {
-        booksSortDirection.value = 'desc';
-      } else if (key === 'dateAdded' || key === 'dateFinished') {
-        booksSortDirection.value = 'desc';
-      }
+      booksSortDirection.value =
+        key === 'alphabetical' || key === 'pages' ? 'asc' : 'desc';
     }
 
     function setBooksSortDirection(dir: SortDirection) {
@@ -93,7 +76,6 @@ export const useUiStore = defineStore(
     function $reset() {
       // Insert reset logic here if needed
       commandPaletteVisible.value = false;
-      libraryView.value = 'books';
       booksSortKey.value = 'dateAdded';
       booksSortDirection.value = 'desc';
       booksViewMode.value = 'grid';
@@ -108,9 +90,6 @@ export const useUiStore = defineStore(
 
       globalSearchVisible,
       setGlobalSearchVisible,
-
-      libraryView,
-      setLibraryView,
 
       booksSortKey,
       setBooksSortKey,

@@ -42,29 +42,26 @@ func NewService(opts ServiceOptions) *Service {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	libraryDir := opts.LibraryDir
-	if libraryDir == "" {
-		libraryDir = "library"
-	}
-	if abs, err := filepath.Abs(libraryDir); err == nil {
-		libraryDir = abs
-	}
-	calibreDir := opts.CalibreDir
-	if calibreDir == "" {
-		calibreDir = "calibre"
-	}
-	if abs, err := filepath.Abs(calibreDir); err == nil {
-		calibreDir = abs
-	}
 	return &Service{
 		db:         opts.DB,
 		auth:       opts.AuthService,
 		books:      opts.BooksService,
-		libraryDir: libraryDir,
-		calibreDir: calibreDir,
+		libraryDir: absDir(opts.LibraryDir, "library"),
+		calibreDir: absDir(opts.CalibreDir, "calibre"),
 		logs:       opts.LogManager,
 		logger:     logger,
 	}
+}
+
+// absDir returns dir, or fallback when dir is empty, made absolute when possible.
+func absDir(dir, fallback string) string {
+	if dir == "" {
+		dir = fallback
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
 }
 
 // RegisterRoutes mounts the admin routes onto mux.

@@ -42,20 +42,19 @@ var (
 )
 
 func (s *Service) getHardcoverToken(ctx context.Context) (string, error) {
-	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM global_secrets WHERE id = 'hardcoverToken' LIMIT 1`).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return bearerPrefixRe.ReplaceAllString(strings.TrimSpace(raw), ""), nil
+	token, err := s.globalSecret(ctx, "hardcoverToken")
+	return bearerPrefixRe.ReplaceAllString(token, ""), err
 }
 
 func (s *Service) getGoogleBooksAPIKey(ctx context.Context) (string, error) {
+	return s.globalSecret(ctx, "googleBooksApiKey")
+}
+
+// globalSecret returns the trimmed value of an admin-managed secret, or ""
+// when it is not set.
+func (s *Service) globalSecret(ctx context.Context, id string) (string, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM global_secrets WHERE id = 'googleBooksApiKey' LIMIT 1`).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM global_secrets WHERE id = ? LIMIT 1`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -118,6 +117,7 @@ func sanitizeUpstreamError(err error, secret string) string {
 	if err == nil {
 		return ""
 	}
+	msg := err.Error()
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) && urlErr != nil {
 		cleanURL := urlErr.URL
@@ -129,14 +129,8 @@ func sanitizeUpstreamError(err error, secret string) string {
 			}
 			cleanURL = parsed.String()
 		}
-		msg := urlErr.Op + " " + cleanURL + ": " + urlErr.Err.Error()
-		if secret != "" {
-			msg = strings.ReplaceAll(msg, secret, "[REDACTED]")
-			msg = strings.ReplaceAll(msg, url.QueryEscape(secret), "[REDACTED]")
-		}
-		return msg
+		msg = urlErr.Op + " " + cleanURL + ": " + urlErr.Err.Error()
 	}
-	msg := err.Error()
 	if secret != "" {
 		msg = strings.ReplaceAll(msg, secret, "[REDACTED]")
 		msg = strings.ReplaceAll(msg, url.QueryEscape(secret), "[REDACTED]")
@@ -410,20 +404,13 @@ func (s *Service) handleHardcoverSearch(w http.ResponseWriter, r *http.Request) 
 		doc := hardcoverHitDocument(rawHit)
 		fields := readHardcoverFields(doc)
 
-		contribTypes := toStringSlice(doc["contribution_types"])
-		hasCoverArtist, hasIllustrator, hasContributor, hasCreator, hasAuthor := false, false, false, false, false
-		for _, ct := range contribTypes {
+		// A contribution without a role names an author when the book lists
+		// any known contribution type.
+		hasKnownRole := false
+		for _, ct := range toStringSlice(doc["contribution_types"]) {
 			switch strings.ToLower(ct) {
-			case "cover artist":
-				hasCoverArtist = true
-			case "illustrator":
-				hasIllustrator = true
-			case "contributor":
-				hasContributor = true
-			case "creator":
-				hasCreator = true
-			case "author":
-				hasAuthor = true
+			case "cover artist", "illustrator", "contributor", "creator", "author":
+				hasKnownRole = true
 			}
 		}
 
@@ -447,7 +434,7 @@ func (s *Service) handleHardcoverSearch(w http.ResponseWriter, r *http.Request) 
 					names = append(names, name)
 					continue
 				}
-				if role == "" && (hasAuthor || hasCoverArtist || hasIllustrator || hasContributor || hasCreator) {
+				if role == "" && hasKnownRole {
 					names = append(names, name)
 				}
 			}
@@ -750,23 +737,11 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 		authorNames = []string{"Unknown Author"}
 	}
 
-	var description, language, published, publisherName, seriesName *string
+	description, language, published := optionalString(vi.Description), optionalString(vi.Language), optionalString(vi.PublishedDate)
+	publisherName, seriesName := optionalString(vi.Publisher), optionalString(vi.Series)
 	var publishedAt *int64
-	if s := strings.TrimSpace(vi.Description); s != "" {
-		description = &s
-	}
-	if s := strings.TrimSpace(vi.Language); s != "" {
-		language = &s
-	}
-	if s := strings.TrimSpace(vi.PublishedDate); s != "" {
-		published = &s
-		publishedAt = NormalizePublishedAtUnix(s)
-	}
-	if s := strings.TrimSpace(vi.Publisher); s != "" {
-		publisherName = &s
-	}
-	if s := strings.TrimSpace(vi.Series); s != "" {
-		seriesName = &s
+	if published != nil {
+		publishedAt = NormalizePublishedAtUnix(*published)
 	}
 	var seriesIndex *float64
 	if vi.SeriesIndex != nil && !math.IsNaN(*vi.SeriesIndex) && !math.IsInf(*vi.SeriesIndex, 0) {
@@ -921,29 +896,19 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 				serIdxVal = seriesIndex
 			}
 
-			now := time.Now().UTC().Unix()
+			markPhysical := ""
 			if hasPhysicalCopy {
-				if _, err := tx.ExecContext(r.Context(), `
-					UPDATE books
-					SET title = ?, sort_title = ?, description = ?, published = ?, published_at = ?,
-					    language = ?, pages = ?, publisher_id = ?, series_id = ?, series_index = ?,
-					    has_physical_copy = 1, updated_at = ?
-					WHERE id = ?
-				`, title, MakeTitleSortKey(title), description, published, publishedAt,
-					language, pages, publisherID, seriesID, serIdxVal, now, selectedExistingBookID); err != nil {
-					return err
-				}
-			} else {
-				if _, err := tx.ExecContext(r.Context(), `
-					UPDATE books
-					SET title = ?, sort_title = ?, description = ?, published = ?, published_at = ?,
-					    language = ?, pages = ?, publisher_id = ?, series_id = ?, series_index = ?,
-					    updated_at = ?
-					WHERE id = ?
-				`, title, MakeTitleSortKey(title), description, published, publishedAt,
-					language, pages, publisherID, seriesID, serIdxVal, now, selectedExistingBookID); err != nil {
-					return err
-				}
+				markPhysical = "has_physical_copy = 1, "
+			}
+			if _, err := tx.ExecContext(r.Context(), `
+				UPDATE books
+				SET title = ?, sort_title = ?, description = ?, published = ?, published_at = ?,
+				    language = ?, pages = ?, publisher_id = ?, series_id = ?, series_index = ?,
+				    `+markPhysical+`updated_at = ?
+				WHERE id = ?
+			`, title, MakeTitleSortKey(title), description, published, publishedAt,
+				language, pages, publisherID, seriesID, serIdxVal, time.Now().UTC().Unix(), selectedExistingBookID); err != nil {
+				return err
 			}
 
 			for _, links := range []struct {

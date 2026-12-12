@@ -10,10 +10,8 @@ const props = withDefaults(
     loading?: boolean;
     id?: string;
     ariaLabel?: string;
-    ariaLabelledby?: string;
     placeholder?: string;
     disabled?: boolean;
-    inputClass?: string;
     listboxClass?: string;
     preventEnterSubmit?: boolean;
   }>(),
@@ -21,10 +19,8 @@ const props = withDefaults(
     loading: false,
     id: undefined,
     ariaLabel: undefined,
-    ariaLabelledby: undefined,
     placeholder: undefined,
     disabled: false,
-    inputClass: 'ui-input',
     listboxClass:
       'ui-sheet ui-menu-panel absolute z-50 mt-1.5 w-full max-h-56 overflow-y-auto',
     preventEnterSubmit: false,
@@ -120,7 +116,7 @@ function onKeydown(event: KeyboardEvent) {
     <input
       :id="id"
       :value="modelValue"
-      :class="inputClass"
+      class="ui-input"
       type="text"
       role="combobox"
       autocomplete="off"
@@ -133,7 +129,6 @@ function onKeydown(event: KeyboardEvent) {
           : undefined
       "
       :aria-label="ariaLabel"
-      :aria-labelledby="ariaLabelledby"
       :placeholder="placeholder"
       :disabled="disabled"
       @input="onInput"

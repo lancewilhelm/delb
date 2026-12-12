@@ -489,3 +489,56 @@ func TestGoogleBooksAPIKeySettings(t *testing.T) {
 		t.Fatalf("expected googleBooksApiKeyConfigured=false after clear, got %v", caps)
 	}
 }
+
+func TestSettingsPayloadShapes(t *testing.T) {
+	env := newSettingsTestEnv(t)
+	ownerCookie := env.signup("Owner", "owner@example.invalid")
+
+	// Negative-year and 4-digit timestamps format like Date.prototype.toISOString.
+	for _, tc := range []struct {
+		updatedAt float64
+		want      string
+	}{
+		{-62198755200000, "-000001-01-01T00:00:00.000Z"},
+		{-62198755200000 + 1, "-000001-01-01T00:00:00.001Z"},
+		{253402300799999, "9999-12-31T23:59:59.999Z"},
+		{253402300800000, "+010000-01-01T00:00:00.000Z"},
+	} {
+		code, body, _ := env.req(http.MethodPut, "/api/settings/user", ownerCookie, map[string]any{
+			"settings": map[string]any{}, "updatedAt": tc.updatedAt,
+		}, nil)
+		data, _ := body["data"].(map[string]any)
+		if code != http.StatusOK || body["accepted"] != true || data["updatedAt"] != tc.want {
+			t.Fatalf("PUT user settings at %v = (%d, %v), want updatedAt %q", tc.updatedAt, code, body, tc.want)
+		}
+	}
+
+	// Non-object global settings are stored as an empty object.
+	if code, _, _ := env.req(http.MethodPut, "/api/settings/global", ownerCookie, map[string]any{"settings": []int{1, 2}}, nil); code != http.StatusOK {
+		t.Fatalf("PUT non-object global settings = %d", code)
+	}
+	_, body, _ := env.req(http.MethodGet, "/api/settings", ownerCookie, nil, nil)
+	global := body["data"].(map[string]any)["globalSettings"].(map[string]any)
+	if settings, ok := global["settings"].(map[string]any); !ok || len(settings) != 0 {
+		t.Fatalf("global settings after non-object PUT = %v", global)
+	}
+
+	// Malformed spine prompt bodies share one validation message.
+	_, promptBody, _ := env.req(http.MethodGet, "/api/settings/admin/spine-prompt", ownerCookie, nil, nil)
+	valid := promptBody["defaultPrompt"].(string)
+	for _, payload := range []any{
+		json.RawMessage("null"),
+		[]any{},
+		map[string]any{"prompt": valid},
+		map[string]any{"previous": nil},
+		map[string]any{"prompt": 7, "previous": nil},
+		map[string]any{"prompt": nil, "previous": nil},
+		map[string]any{"prompt": valid, "previous": 5},
+		map[string]any{"prompt": valid, "previous": strings.Repeat("x", 12001)},
+	} {
+		code, body, _ := env.req(http.MethodPut, "/api/settings/admin/spine-prompt", ownerCookie, payload, nil)
+		if code != http.StatusBadRequest || body["message"] != "Enter a prompt of at most 12,000 characters containing all four required placeholders." {
+			t.Errorf("PUT spine-prompt %v = (%d, %v)", payload, code, body)
+		}
+	}
+}

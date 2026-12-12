@@ -168,19 +168,9 @@ func (s *Service) numberKindleSeries(ctx context.Context, cards []kindleCard) er
 // kindleTermLinks lists a book's terms of one vocabulary as links. query
 // selects the id and name of each term, with one ? for the book id.
 func (s *Service) kindleTermLinks(ctx context.Context, kind entityKind, query, bookID string) ([]kindleChoice, error) {
-	rows, err := s.db.QueryContext(ctx, query, bookID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
 	v := kindleVocabularyOf(kind)
-	var links []kindleChoice
-	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
-		}
-		links = append(links, kindleChoice{Label: name, Link: v.termLink(id)})
-	}
-	return links, rows.Err()
+	return queryList(ctx, s.db, query, []any{bookID}, func(rows rowScanner) (kindleChoice, error) {
+		ref, err := scanNamedRef(rows)
+		return kindleChoice{Label: ref.Name, Link: v.termLink(ref.ID)}, err
+	})
 }

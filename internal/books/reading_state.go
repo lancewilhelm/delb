@@ -50,28 +50,16 @@ func (s *Service) handlePostRating(w http.ResponseWriter, r *http.Request) {
 	wantsClear := !hasRating || trimmed == "" || trimmed == "null" || trimmed == "0"
 
 	if !wantsClear {
-		var parsed float64
-		var ok bool
-		if err := json.Unmarshal(rawRating, &parsed); err == nil {
-			ok = true
-		} else {
-			var strVal string
-			if err := json.Unmarshal(rawRating, &strVal); err == nil {
-				if f, perr := strconv.ParseFloat(strings.TrimSpace(strVal), 64); perr == nil {
-					parsed = f
-					ok = true
-				}
-			}
-		}
-		if !ok || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		parsed, ok := parseOptionalNumber(rawRating)
+		if !ok || parsed == nil {
 			httpapi.WriteError(w, http.StatusBadRequest, "Invalid rating (must be a number 1..10, or null to clear).")
 			return
 		}
-		if math.Trunc(parsed) != parsed || parsed < 1 || parsed > 10 {
+		if math.Trunc(*parsed) != *parsed || *parsed < 1 || *parsed > 10 {
 			httpapi.WriteError(w, http.StatusBadRequest, "Invalid rating (must be an integer 1..10 half-stars).")
 			return
 		}
-		v := int(parsed)
+		v := int(*parsed)
 		rating = &v
 	}
 
@@ -243,25 +231,20 @@ func applyBookStatusChanges(
 			args = append(args, id)
 		}
 		args = append(args, userID)
-		vRows, err := tx.QueryContext(ctx, `
+		if err := queryEach(ctx, tx, `
 			SELECT DISTINCT b.id, b.pages
 			FROM books b
 			INNER JOIN visible_books vb ON vb.book_id = b.id
 			WHERE b.id IN (`+sqlutil.Placeholders(len(bookIDs))+`) AND vb.user_id = ?
-		`, args...)
-		if err != nil {
-			return StatusTransitionResult{}, err
-		}
-		for vRows.Next() {
+		`, args, func(rows rowScanner) error {
 			var id string
 			var pages sql.NullInt64
-			if err := vRows.Scan(&id, &pages); err != nil {
-				_ = vRows.Close()
-				return StatusTransitionResult{}, err
+			if err := rows.Scan(&id, &pages); err != nil {
+				return err
 			}
 			visiblePages[id] = sqlutil.NullInt64Ptr(pages)
-		}
-		if err := vRows.Close(); err != nil {
+			return nil
+		}); err != nil {
 			return StatusTransitionResult{}, err
 		}
 	}
@@ -281,7 +264,9 @@ func applyBookStatusChanges(
 		dnfAt      sql.NullInt64
 		tbrRank    sql.NullInt64
 	}
-	eRows, err := tx.QueryContext(ctx, `
+	existingMap := make(map[string]existingStatusRow)
+	var existingTbr []existingStatusRow
+	if err := queryEach(ctx, tx, `
 		SELECT ubs.book_id, ubs.status, ubs.started_at, ubs.finished_at, ubs.dnf_at, ubs.tbr_rank
 		FROM user_book_status ubs
 		WHERE ubs.user_id = ?
@@ -289,36 +274,22 @@ func applyBookStatusChanges(
 			SELECT 1 FROM visible_books vb
 			WHERE vb.book_id = ubs.book_id AND vb.user_id = ?
 		  )
-	`, userID, userID)
-	if err != nil {
-		return StatusTransitionResult{}, err
-	}
-	existingMap := make(map[string]existingStatusRow)
-	var existingTbr []existingStatusRow
-	for eRows.Next() {
+	`, []any{userID, userID}, func(rows rowScanner) error {
 		var r existingStatusRow
-		if err := eRows.Scan(&r.bookID, &r.status, &r.startedAt, &r.finishedAt, &r.dnfAt, &r.tbrRank); err != nil {
-			_ = eRows.Close()
-			return StatusTransitionResult{}, err
+		if err := rows.Scan(&r.bookID, &r.status, &r.startedAt, &r.finishedAt, &r.dnfAt, &r.tbrRank); err != nil {
+			return err
 		}
 		existingMap[r.bookID] = r
 		if r.status == "to_be_read" {
 			existingTbr = append(existingTbr, r)
 		}
-	}
-	if err := eRows.Close(); err != nil {
+		return nil
+	}); err != nil {
 		return StatusTransitionResult{}, err
 	}
 
 	sort.Slice(existingTbr, func(i, j int) bool {
-		ar := int64(math.MaxInt64)
-		if existingTbr[i].tbrRank.Valid {
-			ar = existingTbr[i].tbrRank.Int64
-		}
-		br := int64(math.MaxInt64)
-		if existingTbr[j].tbrRank.Valid {
-			br = existingTbr[j].tbrRank.Int64
-		}
+		ar, br := nullInt64Or(existingTbr[i].tbrRank, math.MaxInt64), nullInt64Or(existingTbr[j].tbrRank, math.MaxInt64)
 		if ar != br {
 			return ar < br
 		}
@@ -492,30 +463,7 @@ func applyBookStatusChanges(
 			}
 		}
 		if st == "finished" && finishedAt != nil {
-			var existingLogID string
-			err := tx.QueryRowContext(ctx, `
-				SELECT id FROM user_book_progress_log
-				WHERE user_id = ? AND book_id = ? AND source = 'status-finished'
-				LIMIT 1
-			`, userID, bookID).Scan(&existingLogID)
-			pagesVal := visiblePages[bookID]
-			if err == nil {
-				if _, uerr := tx.ExecContext(ctx, `
-					UPDATE user_book_progress_log
-					SET progress_percent = 100, page_number = ?, occurred_at = ?
-					WHERE id = ?
-				`, pagesVal, *finishedAt, existingLogID); uerr != nil {
-					return StatusTransitionResult{}, uerr
-				}
-			} else if errors.Is(err, sql.ErrNoRows) {
-				if _, ierr := tx.ExecContext(ctx, `
-					INSERT INTO user_book_progress_log (
-						id, user_id, book_id, progress_percent, page_number, location, source, occurred_at, created_at
-					) VALUES (?, ?, ?, 100, ?, NULL, 'status-finished', ?, ?)
-				`, uuid.NewString(), userID, bookID, pagesVal, *finishedAt, nowSec); ierr != nil {
-					return StatusTransitionResult{}, ierr
-				}
-			} else {
+			if err := upsertFinishedProgressLog(ctx, tx, userID, bookID, visiblePages[bookID], *finishedAt, nowSec); err != nil {
 				return StatusTransitionResult{}, err
 			}
 		}
@@ -559,28 +507,24 @@ func applyBookStatusChanges(
 	}, nil
 }
 
-func parseFlexibleDateJSON(raw json.RawMessage) (present bool, sec *int64, invalid bool) {
+func parseFlexibleDateJSON(raw json.RawMessage) (sec *int64, invalid bool) {
 	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" {
-		return false, nil, false
-	}
-	if trimmed == "null" || trimmed == `""` {
-		return true, nil, false
+	if trimmed == "" || trimmed == "null" || trimmed == `""` {
+		return nil, false
 	}
 	var num float64
 	if err := json.Unmarshal(raw, &num); err == nil {
 		if math.IsNaN(num) || math.IsInf(num, 0) {
-			return true, nil, true
+			return nil, true
 		}
 		v := int64(math.Floor(num / 1000.0))
-		return true, &v, false
+		return &v, false
 	}
 	var s string
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return true, nil, true
+		return nil, true
 	}
-	sec, invalid = parseDateString(s)
-	return true, sec, invalid
+	return parseDateString(s)
 }
 
 // parseDateString reads a calendar date (YYYY-MM-DD, at local midnight) or a
@@ -639,56 +583,34 @@ func (s *Service) handlePostStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if raw, exists := body["startedAt"]; exists {
-		_, val, invalid := parseFlexibleDateJSON(raw)
-		if invalid {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid startedAt date.")
-			return
+	for _, date := range []struct {
+		key string
+		set *bool
+		sec **int64
+	}{
+		{"startedAt", &ch.StartedAtSet, &ch.StartedAt},
+		{"finishedAt", &ch.FinishedAtSet, &ch.FinishedAt},
+		{"dnfAt", &ch.DnfAtSet, &ch.DnfAt},
+	} {
+		if raw, exists := body[date.key]; exists {
+			sec, invalid := parseFlexibleDateJSON(raw)
+			if invalid {
+				httpapi.WriteError(w, http.StatusBadRequest, "Invalid "+date.key+" date.")
+				return
+			}
+			*date.set, *date.sec = true, sec
 		}
-		ch.StartedAtSet = true
-		ch.StartedAt = val
-	}
-	if raw, exists := body["finishedAt"]; exists {
-		_, val, invalid := parseFlexibleDateJSON(raw)
-		if invalid {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid finishedAt date.")
-			return
-		}
-		ch.FinishedAtSet = true
-		ch.FinishedAt = val
-	}
-	if raw, exists := body["dnfAt"]; exists {
-		_, val, invalid := parseFlexibleDateJSON(raw)
-		if invalid {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid dnfAt date.")
-			return
-		}
-		ch.DnfAtSet = true
-		ch.DnfAt = val
 	}
 
 	if rawRank, exists := body["tbrRank"]; exists {
 		ch.TbrRankSet = true
-		trimmed := strings.TrimSpace(string(rawRank))
-		if trimmed != "null" && trimmed != `""` {
-			var parsed float64
-			var ok bool
-			if json.Unmarshal(rawRank, &parsed) == nil {
-				ok = true
-			} else {
-				var sVal string
-				if json.Unmarshal(rawRank, &sVal) == nil {
-					if f, err := strconv.ParseFloat(strings.TrimSpace(sVal), 64); err == nil {
-						parsed = f
-						ok = true
-					}
-				}
-			}
-			if !ok || math.IsNaN(parsed) || math.IsInf(parsed, 0) || math.Trunc(parsed) != parsed || parsed < 1 {
-				httpapi.WriteError(w, http.StatusBadRequest, "Invalid tbrRank value (must be a whole number >= 1).")
-				return
-			}
-			v := int(parsed)
+		rank, ok := parseOptionalNumber(rawRank)
+		if !ok || (rank != nil && (math.Trunc(*rank) != *rank || *rank < 1)) {
+			httpapi.WriteError(w, http.StatusBadRequest, "Invalid tbrRank value (must be a whole number >= 1).")
+			return
+		}
+		if rank != nil {
+			v := int(*rank)
 			ch.TbrRank = &v
 		}
 	}
@@ -703,27 +625,21 @@ func (s *Service) handlePostStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row := res.Rows[0]
-	var startedISO, finishedISO, dnfISO *string
-	if row.StartedAt != nil {
-		sVal := formatUnixSecISO(*row.StartedAt)
-		startedISO = &sVal
-	}
-	if row.FinishedAt != nil {
-		sVal := formatUnixSecISO(*row.FinishedAt)
-		finishedISO = &sVal
-	}
-	if row.DnfAt != nil {
-		sVal := formatUnixSecISO(*row.DnfAt)
-		dnfISO = &sVal
+	iso := func(sec *int64) *string {
+		if sec == nil {
+			return nil
+		}
+		v := formatUnixSecISO(*sec)
+		return &v
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
 			"status":     row.Status,
-			"startedAt":  startedISO,
-			"finishedAt": finishedISO,
-			"dnfAt":      dnfISO,
+			"startedAt":  iso(row.StartedAt),
+			"finishedAt": iso(row.FinishedAt),
+			"dnfAt":      iso(row.DnfAt),
 			"tbrRank":    row.TbrRank,
 		},
 	})
@@ -1211,28 +1127,16 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 	var progress *float64
 	if !wantsClear {
 		if rawProg, hasProg := body["progress"]; hasProg && strings.TrimSpace(string(rawProg)) != "null" {
-			var parsed float64
-			var ok bool
-			if json.Unmarshal(rawProg, &parsed) == nil {
-				ok = true
-			} else {
-				var sVal string
-				if json.Unmarshal(rawProg, &sVal) == nil {
-					if f, err := strconv.ParseFloat(strings.TrimSpace(sVal), 64); err == nil {
-						parsed = f
-						ok = true
-					}
-				}
-			}
-			if !ok || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+			parsed, ok := parseOptionalNumber(rawProg)
+			if !ok || parsed == nil {
 				httpapi.WriteError(w, http.StatusBadRequest, "Invalid progress (must be a number 0..100).")
 				return
 			}
-			if parsed < 0 || parsed > 100 {
+			if *parsed < 0 || *parsed > 100 {
 				httpapi.WriteError(w, http.StatusBadRequest, "Invalid progress (must be between 0 and 100).")
 				return
 			}
-			progress = &parsed
+			progress = parsed
 		}
 	}
 
@@ -1349,34 +1253,21 @@ type progressLogRow struct {
 }
 
 func queryProgressHistory(ctx context.Context, db library.Queryable, userID, bookID string, limit int) ([]progressLogRow, error) {
-	rows, err := db.QueryContext(ctx, `
+	return queryList(ctx, db, `
 		SELECT id, progress_percent, page_number, location, source, occurred_at, created_at, `+progressEventTimeSQL+`
 		FROM user_book_progress_log
 		WHERE user_id = ? AND book_id = ?
 		ORDER BY `+progressHistoryOrderSQL+`
 		LIMIT ?
-	`, userID, bookID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var history []progressLogRow
-	for rows.Next() {
+	`, []any{userID, bookID, limit}, func(rows rowScanner) (progressLogRow, error) {
 		var row progressLogRow
 		var page sql.NullInt64
 		var location sql.NullString
-		if err := rows.Scan(&row.id, &row.progressPercent, &page, &location, &row.source, &row.occurredAtSec, &row.createdAtSec, &row.eventAtSec); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&row.id, &row.progressPercent, &page, &location, &row.source, &row.occurredAtSec, &row.createdAtSec, &row.eventAtSec)
 		row.pageNumber = sqlutil.NullInt64Ptr(page)
 		row.location = sqlutil.NullStringPtr(location)
-		history = append(history, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return history, nil
+		return row, err
+	})
 }
 
 type latestProgressSummary struct {
@@ -1552,7 +1443,9 @@ func (s *Service) handleGetProgressLogs(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func parseOptionalProgressNumber(raw json.RawMessage) (*float64, bool) {
+// parseOptionalNumber reads a JSON number or a string that holds one. Empty
+// input, null, and "" are no number.
+func parseOptionalNumber(raw json.RawMessage) (*float64, bool) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" || trimmed == `""` {
 		return nil, true
@@ -1591,13 +1484,13 @@ func (s *Service) handleSaveProgressLog(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	progressPercent, ok := parseOptionalProgressNumber(body["progressPercent"])
+	progressPercent, ok := parseOptionalNumber(body["progressPercent"])
 	if !ok {
 		httpapi.WriteError(w, http.StatusBadRequest, "Invalid progressPercent value.")
 		return
 	}
 
-	rawPage, ok := parseOptionalProgressNumber(body["pageNumber"])
+	rawPage, ok := parseOptionalNumber(body["pageNumber"])
 	if !ok || (rawPage != nil && math.Trunc(*rawPage) != *rawPage) {
 		httpapi.WriteError(w, http.StatusBadRequest, "Invalid pageNumber value.")
 		return
@@ -1610,7 +1503,7 @@ func (s *Service) handleSaveProgressLog(w http.ResponseWriter, r *http.Request) 
 
 	var when *ManualProgressTime
 	if rawOcc, ok := body["occurredAt"]; ok {
-		_, val, invalid := parseFlexibleDateJSON(rawOcc)
+		val, invalid := parseFlexibleDateJSON(rawOcc)
 		if invalid {
 			httpapi.WriteError(w, http.StatusBadRequest, "Invalid occurredAt date.")
 			return
@@ -1752,7 +1645,19 @@ func parseFlexibleBool(raw json.RawMessage, exists bool) (bool, bool) {
 func (s *Service) handleGetTbr(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 
-	rows, err := s.db.QueryContext(r.Context(), `
+	type tbrBook struct {
+		ID                string     `json:"id"`
+		Title             string     `json:"title"`
+		Description       *string    `json:"description"`
+		CoverThumbnailURL *string    `json:"coverThumbnailUrl"`
+		Rank              int64      `json:"rank"`
+		Rationale         string     `json:"rationale"`
+		Authors           []namedRef `json:"authors"`
+	}
+
+	byID := make(map[string]*tbrBook)
+	order := make([]string, 0)
+	err := queryEach(r.Context(), s.db, `
 		SELECT b.id, b.title, b.description, b.cover_image_path, b.updated_at,
 		       ubs.tbr_rank, ubr.text, a.id, a.name
 		FROM books b
@@ -1767,27 +1672,7 @@ func (s *Service) handleGetTbr(w http.ResponseWriter, r *http.Request) {
 			WHERE vb.book_id = b.id AND vb.user_id = ?
 		  )
 		ORDER BY ubs.tbr_rank ASC, ba.position ASC, a.id ASC
-	`, userID, userID, userID)
-	if err != nil {
-		s.writeErr(w, "GET /api/tbr query failed", err)
-		return
-	}
-	defer func() { _ = rows.Close() }()
-
-	type tbrBook struct {
-		ID                string     `json:"id"`
-		Title             string     `json:"title"`
-		Description       *string    `json:"description"`
-		CoverThumbnailURL *string    `json:"coverThumbnailUrl"`
-		Rank              int64      `json:"rank"`
-		Rationale         string     `json:"rationale"`
-		Authors           []namedRef `json:"authors"`
-	}
-
-	byID := make(map[string]*tbrBook)
-	order := make([]string, 0)
-
-	for rows.Next() {
+	`, []any{userID, userID, userID}, func(rows rowScanner) error {
 		var (
 			id        string
 			title     string
@@ -1800,11 +1685,10 @@ func (s *Service) handleGetTbr(w http.ResponseWriter, r *http.Request) {
 			authorNm  sql.NullString
 		)
 		if err := rows.Scan(&id, &title, &desc, &cover, &updatedAt, &rank, &rationale, &authorID, &authorNm); err != nil {
-			s.writeErr(w, "GET /api/tbr scan failed", err)
-			return
+			return err
 		}
 		if !rank.Valid {
-			continue
+			return nil
 		}
 		book, exists := byID[id]
 		if !exists {
@@ -1829,9 +1713,10 @@ func (s *Service) handleGetTbr(w http.ResponseWriter, r *http.Request) {
 		if authorID.Valid && authorID.String != "" && authorNm.Valid && authorNm.String != "" {
 			book.Authors = append(book.Authors, namedRef{ID: authorID.String, Name: authorNm.String})
 		}
-	}
-	if err := rows.Err(); err != nil {
-		s.writeErr(w, "GET /api/tbr rows err", err)
+		return nil
+	})
+	if err != nil {
+		s.writeErr(w, "GET /api/tbr query failed", err)
 		return
 	}
 
@@ -1946,7 +1831,7 @@ func (s *Service) handleGetDashboard(w http.ResponseWriter, r *http.Request) {
 // rank that a visible book now uses. A book that becomes visible again
 // therefore rejoins at the end of the queue.
 func rankHiddenTbrAfter(ctx context.Context, tx *sql.Tx, userID string, visibleCount int) error {
-	rows, err := tx.QueryContext(ctx, `
+	hidden, err := queryList(ctx, tx, `
 		SELECT ubs.book_id
 		FROM user_book_status ubs
 		WHERE ubs.user_id = ? AND ubs.status = 'to_be_read'
@@ -1955,23 +1840,8 @@ func rankHiddenTbrAfter(ctx context.Context, tx *sql.Tx, userID string, visibleC
 			WHERE vb.book_id = ubs.book_id AND vb.user_id = ?
 		  )
 		ORDER BY ubs.tbr_rank IS NULL, ubs.tbr_rank, ubs.book_id
-	`, userID, userID)
+	`, []any{userID, userID}, scanString)
 	if err != nil {
-		return err
-	}
-	var hidden []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		hidden = append(hidden, id)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	for i, id := range hidden {

@@ -378,3 +378,47 @@ func TestGmailCredentialNamesAreRedacted(t *testing.T) {
 		t.Errorf("SanitizeQuery leaked the authorization code: %s", got)
 	}
 }
+
+func TestQueryPagingBoundsAndExportOrder(t *testing.T) {
+	mgr, err := logging.NewManager(logging.Options{Level: slog.LevelDebug, Stdout: &bytes.Buffer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := mgr.Query(logging.QueryOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(empty); !strings.Contains(string(raw), `"entries":[]`) || !strings.Contains(string(raw), `"components":[]`) || empty.Limit != logging.DefaultQueryLimit {
+		t.Fatalf("empty query = %s", raw)
+	}
+
+	logger := mgr.Logger()
+	for i := 0; i < 3; i++ {
+		logger.Info(fmt.Sprintf("entry-%d", i), "zeta", i, "alpha", "x y")
+	}
+	for _, tc := range []struct {
+		opts                logging.QueryOptions
+		wantLen, wantOffset int
+		wantLimit           int
+		wantHasMore         bool
+	}{
+		{logging.QueryOptions{Offset: -4, Limit: 2}, 2, 0, 2, true},
+		{logging.QueryOptions{Offset: 2, Limit: 5}, 1, 2, 5, false},
+		{logging.QueryOptions{Offset: 3}, 0, 3, logging.DefaultQueryLimit, false},
+		{logging.QueryOptions{Offset: 9, Limit: 5000}, 0, 9, logging.MaxQueryLimit, false},
+	} {
+		res, err := mgr.Query(tc.opts)
+		if err != nil || len(res.Entries) != tc.wantLen || res.Entries == nil || res.Offset != tc.wantOffset || res.Limit != tc.wantLimit || res.HasMore != tc.wantHasMore || res.Total != 3 {
+			t.Errorf("Query(%+v) = %+v err=%v", tc.opts, res, err)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := mgr.Export(&buf, logging.ExportFormatText, logging.QueryOptions{Order: "desc"}, logging.ExportScopeAll); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[0], "entry-2 alpha=\"x y\" zeta=2") || !strings.Contains(lines[2], "entry-0 ") {
+		t.Fatalf("desc text export:\n%s", buf.String())
+	}
+}

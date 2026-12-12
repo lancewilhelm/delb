@@ -314,7 +314,9 @@ func (s *Service) loadKindleQueue(r *http.Request, userID string) (string, any, 
 const kindleShelfBooksSQL = `b.id IN (SELECT book_id FROM personal_shelf_books WHERE shelf_id = ?)`
 
 func (s *Service) loadKindleShelves(r *http.Request, userID string) (string, any, error) {
-	rows, err := s.db.QueryContext(r.Context(), `
+	var shelves []kindleShelf
+	var ids []string
+	err := queryEach(r.Context(), s.db, `
 		SELECT ps.id, ps.name, (
 			SELECT COUNT(*) FROM personal_shelf_books psb
 			JOIN visible_books vb ON vb.book_id = psb.book_id AND vb.user_id = ps.owner_id
@@ -322,25 +324,19 @@ func (s *Service) loadKindleShelves(r *http.Request, userID string) (string, any
 		)
 		FROM personal_shelves ps WHERE ps.owner_id = ?
 		ORDER BY ps.created_at ASC, ps.id ASC
-	`, userID)
-	if err != nil {
-		return "", nil, err
-	}
-	var shelves []kindleShelf
-	var ids []string
-	for rows.Next() {
+	`, []any{userID}, func(rows rowScanner) error {
 		var id, name string
 		var count int
 		if err := rows.Scan(&id, &name, &count); err != nil {
-			_ = rows.Close()
-			return "", nil, err
+			return err
 		}
 		ids = append(ids, id)
 		shelves = append(shelves, kindleShelf{
 			Link: "/kindle/shelves/" + url.PathEscape(id), Name: name, Count: kindleCount(count, "book", "books"),
 		})
-	}
-	if err := rows.Close(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return "", nil, err
 	}
 	for i, id := range ids {

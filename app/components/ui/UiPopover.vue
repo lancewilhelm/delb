@@ -8,15 +8,11 @@ const open = defineModel<boolean>('open', { default: false });
 const props = withDefaults(
   defineProps<{
     label: string;
-    align?: 'left' | 'right';
     panelClass?: string;
-    wrapperClass?: string;
     focusSelector?: string;
   }>(),
   {
-    align: 'right',
     panelClass: '',
-    wrapperClass: 'relative',
     focusSelector: undefined,
   },
 );
@@ -66,7 +62,7 @@ defineExpose({ open, close, toggle, panelRef });
 </script>
 
 <template>
-  <div ref="rootRef" :class="wrapperClass">
+  <div ref="rootRef" class="relative">
     <slot
       name="trigger"
       :open="open"
@@ -81,10 +77,7 @@ defineExpose({ open, close, toggle, panelRef });
       ref="panelRef"
       role="dialog"
       :aria-label="label"
-      :class="[
-        panelClass ||
-          `ui-sheet absolute ${align === 'left' ? 'left-0' : 'right-0'} mt-1.5 z-50`,
-      ]"
+      :class="[panelClass || 'ui-sheet absolute right-0 mt-1.5 z-50']"
     >
       <slot :close="close" />
     </div>
