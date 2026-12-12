@@ -19,7 +19,7 @@ export function initContrast() {
       theme === 'custom'
         ? normalizeCustomTheme(store.activeSettings.customTheme)
         : (themes.find(({ name }) => name === theme) ?? defaultCustomTheme);
-    return `:root{--appearance-contrast-target:${appearanceContrastTarget(palette.bgColor)};--appearance-contrast-inverse-target:${appearanceContrastTarget(palette.mainColor)};--appearance-contrast-error-inverse-target:${appearanceContrastTarget(palette.errorColor)}}`;
+    return `:root{--appearance-contrast-target:${appearanceContrastTarget(palette.bgColor)};--appearance-contrast-inverse-target:${appearanceContrastTarget(palette.mainColor)}}`;
   }
 
   watchEffect(() => {

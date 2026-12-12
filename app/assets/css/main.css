@@ -27,8 +27,6 @@
 
 :root {
   --border-radius: 8px;
-  --yes-color: #008800;
-  --no-color: #880000;
   --transition: all 0.3s;
   --appearance-contrast-base: 100%;
   --appearance-contrast-boost: 0%;
@@ -41,7 +39,6 @@
   --contrast-sub-alt-border-color: var(--sub-alt-color);
   --contrast-main-border-color: var(--main-color);
   --contrast-inverse-color: var(--bg-color);
-  --contrast-error-inverse-color: var(--bg-color);
 }
 
 @supports (color: color-mix(in oklab, black, white)) {
@@ -117,16 +114,6 @@
         var(--main-color)
       ),
       var(--appearance-contrast-inverse-target) var(--appearance-contrast-boost)
-    );
-    --contrast-error-inverse-color: color-mix(
-      in oklab,
-      color-mix(
-        in oklab,
-        var(--bg-color) var(--appearance-contrast-base),
-        var(--error-color)
-      ),
-      var(--appearance-contrast-error-inverse-target)
-        var(--appearance-contrast-boost)
     );
   }
 }
@@ -415,24 +402,10 @@
   }
 }
 
-.settings-select-item-select:focus {
-  outline: 2px solid var(--main-color);
-  outline-offset: 3px;
-}
-
-.katex-html {
-  display: none;
-}
-
 ::selection {
   background-color: var(--main-color);
   color: var(--bg-color);
   outline: 3px solid var(--contrast-border-color);
-}
-
-.focus-outline:focus {
-  outline: 2px solid var(--main-color);
-  outline-offset: 3px;
 }
 
 .tooltip {
