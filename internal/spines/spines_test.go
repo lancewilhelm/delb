@@ -169,6 +169,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 
 	var refreshCount atomic.Int32
 	var imageCallCount atomic.Int32
+	var firstImagePrompt atomic.Value
 	genPNG := testfixture.SolidPNG(t, 180, 100, color.RGBA{R: 103, G: 62, B: 138, A: 255})
 
 	fakeProvider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +203,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 			}
 			_ = json.NewDecoder(r.Body).Decode(&reqBody)
 			imageCallCount.Add(1)
+			firstImagePrompt.CompareAndSwap(nil, reqBody.Prompt)
 			if strings.Contains(reqBody.Prompt, "FAIL_429") {
 				w.WriteHeader(http.StatusTooManyRequests)
 				return
@@ -291,7 +293,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 
 	// New accounts are readers, so the second account can only view the library.
 	resp, raw := reqJSON(ownerCookie, http.MethodPost, "/api/books", map[string]any{
-		"title": "Book 1", "authors": []string{"Author A"}, "seriesName": "Saga", "seriesIndex": 1,
+		"title": "Book 1", "authors": []string{"Author A", "Author B"}, "seriesName": "Saga", "seriesIndex": 1,
 	})
 	var bRes struct {
 		Data struct {
@@ -529,6 +531,9 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 	}
 	if refreshCount.Load() < 1 || imageCallCount.Load() != 1 {
 		t.Fatalf("refreshCount=%d imageCallCount=%d", refreshCount.Load(), imageCallCount.Load())
+	}
+	if p, _ := firstImagePrompt.Load().(string); !strings.Contains(p, `["Author A","Author B"]`) {
+		t.Fatalf("spine-generate prompt is missing the ordered authors: %q", p)
 	}
 
 	// Provider 429 -> 502 with usage limit message
