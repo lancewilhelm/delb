@@ -715,12 +715,21 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 			ImageData:     data,
 		}
 	}
+	coverAtPath := func(path, source, titlePage string) *CoverInspection {
+		for _, it := range items {
+			if it.path == path {
+				if res := makeCover(&it, source, titlePage); res != nil {
+					return res
+				}
+			}
+		}
+		return nil
+	}
 
 	if doc.version == 3 {
 		for _, it := range items {
 			if hasProp(it.properties, "cover-image") {
-				cp := it
-				if res := makeCover(&cp, "epub3-property", findTitlePage(doc, items)); res != nil {
+				if res := makeCover(&it, "epub3-property", findTitlePage(doc, items)); res != nil {
 					return res
 				}
 			}
@@ -739,22 +748,12 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 	}
 
 	for targetPath := range doc.coverGuidePaths {
-		for _, it := range items {
-			if it.path == targetPath {
-				cp := it
-				if res := makeCover(&cp, "guide", ""); res != nil {
-					return res
-				}
-			}
+		if res := coverAtPath(targetPath, "guide", ""); res != nil {
+			return res
 		}
 		if imgPath := simpleCoverImagePath(doc, targetPath); imgPath != "" {
-			for _, it := range items {
-				if it.path == imgPath {
-					cp := it
-					if res := makeCover(&cp, "guide", targetPath); res != nil {
-						return res
-					}
-				}
+			if res := coverAtPath(imgPath, "guide", targetPath); res != nil {
+				return res
 			}
 		}
 	}
@@ -770,14 +769,7 @@ func inspectDocumentCover(doc *epubDocument) *CoverInspection {
 			titlePage = first.path
 		}
 		if imgPath != "" {
-			for _, it := range items {
-				if it.path == imgPath {
-					cp := it
-					if res := makeCover(&cp, "first-spine", titlePage); res != nil {
-						return res
-					}
-				}
-			}
+			return coverAtPath(imgPath, "first-spine", titlePage)
 		}
 	}
 	return nil
