@@ -194,26 +194,19 @@ func AccessLogMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 }
 
 func accessLogLevel(method, reqPath string, status int) slog.Level {
-	if status >= 500 {
+	switch {
+	case status >= 500:
 		return slog.LevelError
-	}
-	if isQuietAssetPath(reqPath) {
-		return slog.LevelDebug
-	}
 	// Avoid flooding logs when the admin log viewer polls GET /api/settings/admin/logs.
-	if method == http.MethodGet && reqPath == "/api/settings/admin/logs" && status < 400 {
+	case isQuietAssetPath(reqPath),
+		method == http.MethodGet && reqPath == "/api/settings/admin/logs" && status < 400,
+		!strings.HasPrefix(reqPath, "/api/"):
 		return slog.LevelDebug
-	}
-	if status >= 400 {
-		if strings.HasPrefix(reqPath, "/api/") {
-			return slog.LevelWarn
-		}
-		return slog.LevelDebug
-	}
-	if strings.HasPrefix(reqPath, "/api/") {
+	case status >= 400:
+		return slog.LevelWarn
+	default:
 		return slog.LevelInfo
 	}
-	return slog.LevelDebug
 }
 
 func isQuietAssetPath(reqPath string) bool {
