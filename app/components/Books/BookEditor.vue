@@ -15,7 +15,6 @@ import {
   onMounted,
   reactive,
   ref,
-  toRef,
   watch,
 } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
@@ -32,6 +31,7 @@ import {
   createSuggestionSearch,
   normalizeName,
   type NameChip,
+  type NameSuggestion,
 } from '~/composables/useBookEditorSuggestions';
 import SpineArtworkEditor from '~/components/Books/SpineArtworkEditor.vue';
 import {
@@ -73,10 +73,6 @@ const props = withDefaults(
   },
 );
 
-function normalizeNameFromExternal(input: string): string {
-  return (input ?? '').toString().replace(/\s+/g, ' ').trim();
-}
-
 function extractIsbnsFromGoogle(item: GoogleBookItem): {
   isbn10?: string;
   isbn13?: string;
@@ -95,7 +91,7 @@ function uniqByLower(values: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const v of values) {
-    const cleaned = normalizeNameFromExternal(v);
+    const cleaned = normalizeName(v);
     if (!cleaned) continue;
     const key = cleaned.toLowerCase();
     if (seen.has(key)) continue;
@@ -491,36 +487,32 @@ const form = reactive({
 const identifierTypeInput = ref('');
 const identifierValueInput = ref('');
 
-// Authors (chips + typeahead)
-const authorInput = ref('');
-const authorChips = ref<NameChip[]>([]);
-const {
-  suggestions: authorSuggestions,
-  open: authorSuggestOpen,
-  searching: authorSearching,
-  schedule: scheduleAuthorSuggestions,
-} = createSuggestionSearch('/api/authors/search', 5, () => authorChips.value);
-
+const authorField = createChipField(
+  'Authors',
+  '/api/authors/search',
+  5,
+  () => book.value?.authors ?? [],
+);
 const genreField = createChipField(
   'Genres',
   '/api/genres/search',
+  8,
   () => book.value?.genres ?? [],
 );
 const tagField = createChipField(
   'Tags',
   '/api/tags/search',
+  8,
   () => book.value?.tags ?? [],
 );
 const chipFields = [genreField, tagField];
-const genreSuggestOpen = toRef(genreField, 'open');
-const tagSuggestOpen = toRef(tagField, 'open');
 
 const publisherSearch = createNameSuggestionField('/api/publishers/search');
 const seriesSearch = createNameSuggestionField('/api/series/search');
 
 const titleMissing = computed(() => !form.title.trim());
 const authorsMissing = computed(
-  () => authorChips.value.length === 0 && !authorInput.value.trim(),
+  () => authorField.chips.length === 0 && !authorField.input.trim(),
 );
 const saveDisabled = computed(
   () =>
@@ -547,102 +539,15 @@ function splitTokens(input: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-/**
- * Pure chip helpers (avoid Vue template ref auto-unwrapping issues).
- */
-function chipNormalize(name: string): string {
-  return normalizeName(name);
-}
-
-function chipAdd(chips: NameChip[], name: string): NameChip[] {
-  const cleaned = chipNormalize(name);
-  if (!cleaned) return chips;
-
-  const exists = chips.some(
-    (c) => c.name.toLowerCase() === cleaned.toLowerCase(),
-  );
-  if (exists) return chips;
-
-  return [...chips, { name: cleaned }];
-}
-
-function chipAddFromSuggestion(
-  chips: NameChip[],
-  suggestion: { id: string; name: string },
-): NameChip[] {
-  const cleaned = chipNormalize(suggestion.name);
-  if (!cleaned) return chips;
-
-  const exists = chips.some((c) => {
-    if (c.id && c.id === suggestion.id) return true;
-    return c.name.toLowerCase() === cleaned.toLowerCase();
-  });
-  if (exists) return chips;
-
-  return [...chips, { id: suggestion.id, name: cleaned }];
-}
-
-function chipRemove(chips: NameChip[], index: number): NameChip[] {
-  if (index < 0 || index >= chips.length) return chips;
-  return chips.filter((_, i) => i !== index);
-}
-
-function chipCommitFromComma(
-  chips: NameChip[],
-  input: string,
-): { chips: NameChip[]; input: string; committed: boolean } {
-  if (!input.includes(',')) return { chips, input, committed: false };
-
-  const tokens = splitTokens(input);
-  const endsWithComma = input.trimEnd().endsWith(',');
-
-  if (endsWithComma) {
-    let next = chips;
-    for (const t of tokens) next = chipAdd(next, t);
-    return { chips: next, input: '', committed: true };
-  }
-
-  // commit all but last token
-  if (tokens.length <= 1) return { chips, input, committed: false };
-
-  let next = chips;
-  for (const t of tokens.slice(0, -1)) next = chipAdd(next, t);
-
-  const keep = tokens[tokens.length - 1] ?? '';
-  return { chips: next, input: keep, committed: true };
-}
-
-function chipCommitOnEnter(
-  chips: NameChip[],
-  input: string,
-): { chips: NameChip[]; input: string; committed: boolean } {
-  const tokens = splitTokens(input);
-  if (!tokens.length) return { chips, input, committed: false };
-
-  let next = chips;
-  for (const t of tokens) next = chipAdd(next, t);
-
-  return { chips: next, input: '', committed: true };
-}
-
-watch(authorInput, (value) => {
-  const committed = chipCommitFromComma(authorChips.value, value);
-  if (committed.committed) {
-    authorChips.value = committed.chips;
-    authorInput.value = committed.input;
-    authorSuggestOpen.value = false;
-  }
-  scheduleAuthorSuggestions(authorInput.value);
-});
-
 function createChipField(
-  label: 'Genres' | 'Tags',
+  label: 'Authors' | 'Genres' | 'Tags',
   endpoint: string,
+  limit: number,
   baseline: () => NameChip[],
 ) {
   const input = ref('');
   const chips = ref<NameChip[]>([]);
-  const search = createSuggestionSearch(endpoint, 8, () => chips.value);
+  const search = createSuggestionSearch(endpoint, limit, () => chips.value);
   const fieldName = label.toLowerCase();
   const names = (items: NameChip[]) =>
     items
@@ -662,15 +567,28 @@ function createChipField(
     clearSuggestions();
   }
 
-  function applyCommit(committed: ReturnType<typeof chipCommitOnEnter>) {
-    if (!committed.committed) return;
-    chips.value = committed.chips;
-    input.value = committed.input;
+  function commitTokens(tokens: string[], keep = '') {
+    let next = chips.value;
+    for (const name of tokens) {
+      const key = name.toLowerCase();
+      if (!next.some((chip) => chip.name.toLowerCase() === key)) {
+        next = [...next, { name }];
+      }
+    }
+    chips.value = next;
+    input.value = keep;
     search.open.value = false;
   }
 
   watch(input, (value) => {
-    applyCommit(chipCommitFromComma(chips.value, value));
+    // A trailing comma commits every token; otherwise the last token stays typed.
+    if (value.includes(',')) {
+      const tokens = splitTokens(value);
+      if (value.trimEnd().endsWith(',')) commitTokens(tokens);
+      else if (tokens.length > 1) {
+        commitTokens(tokens.slice(0, -1), tokens.at(-1));
+      }
+    }
     search.schedule(input.value);
   });
 
@@ -686,12 +604,23 @@ function createChipField(
     searching: search.searching,
     clearSuggestions,
     restore,
-    commit: () => applyCommit(chipCommitOnEnter(chips.value, input.value)),
-    remove: (index: number) => {
-      chips.value = chipRemove(chips.value, index);
+    commit: () => {
+      const tokens = splitTokens(input.value);
+      if (tokens.length) commitTokens(tokens);
     },
-    select: (suggestion: Parameters<typeof chipAddFromSuggestion>[1]) => {
-      chips.value = chipAddFromSuggestion(chips.value, suggestion);
+    remove: (index: number) => {
+      chips.value = chips.value.filter((_, i) => i !== index);
+    },
+    select: (suggestion: NameSuggestion) => {
+      const name = normalizeName(suggestion.name);
+      const exists = chips.value.some(
+        (chip) =>
+          (chip.id && chip.id === suggestion.id) ||
+          chip.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (name && !exists) {
+        chips.value = [...chips.value, { id: suggestion.id, name }];
+      }
       input.value = '';
       search.open.value = false;
     },
@@ -714,14 +643,7 @@ function bookToForm(b: Book) {
 
   // Hydrate author chips from the ordered author list.
   // We keep both `id` and `name` so chips can be linked to DB authors.
-  authorChips.value = sortBaselineAuthors(b.authors).map((a) => ({
-    id: a.id,
-    name: a.name,
-  }));
-
-  authorInput.value = '';
-  authorSuggestions.value = [];
-  authorSuggestOpen.value = false;
+  authorField.restore(sortBaselineAuthors(b.authors));
 
   form.description = b.description ?? '';
   form.published = formatDateOnly(b.published ?? '');
@@ -876,20 +798,11 @@ function addIdentifier() {
   return true;
 }
 function moveAuthorEarlier(index: number) {
-  const moved = authorChips.value.splice(index, 1)[0];
-  if (moved) authorChips.value.splice(index - 1, 0, moved);
+  const moved = authorField.chips.splice(index, 1)[0];
+  if (moved) authorField.chips.splice(index - 1, 0, moved);
 }
 function commitPendingChips() {
-  const committedAuthors = chipCommitOnEnter(
-    authorChips.value,
-    authorInput.value,
-  );
-  if (committedAuthors.committed) {
-    authorChips.value = committedAuthors.chips;
-    authorInput.value = committedAuthors.input;
-    authorSuggestOpen.value = false;
-  }
-
+  authorField.commit();
   tagField.commit();
   genreField.commit();
 }
@@ -898,7 +811,7 @@ function buildPayload() {
   return {
     title: normalizeStringOrNullFromOptional(form.title),
     // send names (server will link/create as needed)
-    authors: authorChips.value.map((c) => c.name),
+    authors: authorField.chips.map((c) => c.name),
     tags: tagField.chips.map((c) => c.name),
     genres: genreField.chips.map((c) => c.name),
 
@@ -1100,8 +1013,8 @@ const hasUnsavedChanges = computed(() =>
   hasBookEditorUnsavedChanges({
     baseline: book.value,
     form,
-    authorChips: authorChips.value,
-    authorInput: authorInput.value,
+    authorChips: authorField.chips,
+    authorInput: authorField.input,
     tagChips: tagField.chips,
     tagInput: tagField.input,
     genreChips: genreField.chips,
@@ -1382,10 +1295,7 @@ async function handleMetadataSelect(
     // Hardcover proxy filters out non-author contributions (e.g. cover artists) before it reaches here.
     if (fields.authors && item.volumeInfo.authors?.length) {
       const names = uniqByLower(item.volumeInfo.authors);
-      authorChips.value = names.map((name) => ({ name }));
-      authorInput.value = '';
-      authorSuggestions.value = [];
-      authorSuggestOpen.value = false;
+      authorField.restore(names.map((name) => ({ name })));
     }
 
     // Description
@@ -1395,7 +1305,7 @@ async function handleMetadataSelect(
 
     // Publisher (by name; server resolves on save)
     if (fields.publisher && item.volumeInfo.publisher) {
-      const nm = normalizeNameFromExternal(item.volumeInfo.publisher);
+      const nm = normalizeName(item.volumeInfo.publisher);
       form.publisher = nm;
       publisherSearch.restore(nm);
     }
@@ -1403,7 +1313,7 @@ async function handleMetadataSelect(
     // Series / Series Index
     // Hardcover mapping can provide these via `volumeInfo.series` / `volumeInfo.seriesIndex`.
     if (fields.series && item.volumeInfo.series) {
-      const nm = normalizeNameFromExternal(item.volumeInfo.series);
+      const nm = normalizeName(item.volumeInfo.series);
       form.series = nm;
       seriesSearch.restore(nm);
     }
@@ -1512,9 +1422,9 @@ function editorShortcut(event: KeyboardEvent) {
     event.key === 'Escape' &&
     !saving.value &&
     ![
-      authorSuggestOpen.value,
-      genreSuggestOpen.value,
-      tagSuggestOpen.value,
+      authorField.open,
+      genreField.open,
+      tagField.open,
       seriesSearch.open,
       publisherSearch.open,
     ].some(Boolean)
@@ -2015,15 +1925,7 @@ watch(
                   <label
                     class="text-sm opacity-70"
                     :class="
-                      authorsMissing ||
-                      authorChips
-                        .map((c) => c.name)
-                        .join(', ')
-                        .trim() !==
-                        (book.authors ?? [])
-                          .map((a) => a.name)
-                          .join(', ')
-                          .trim()
+                      authorsMissing || authorField.changed
                         ? 'text-(--contrast-error-color)'
                         : ''
                     "
@@ -2036,35 +1938,21 @@ watch(
                     Required
                   </span>
                   <Icon
-                    v-if="
-                      authorChips
-                        .map((c) => c.name)
-                        .join(', ')
-                        .trim() !==
-                      (book.authors ?? [])
-                        .map((a) => a.name)
-                        .join(', ')
-                        .trim()
-                    "
+                    v-if="authorField.changed"
                     v-tooltip="'Reset authors'"
                     name="ri:reset-left-line"
                     class="text-(--contrast-error-color) cursor-pointer text-sm"
-                    @click="
-                      authorChips = (book.authors ?? []).map((a) => ({
-                        id: a.id,
-                        name: a.name,
-                      }));
-                      authorInput = '';
-                      authorSuggestions = [];
-                      authorSuggestOpen = false;
-                    "
+                    @click="authorField.restore()"
                   />
                 </div>
 
                 <!-- Selected author chips -->
-                <div v-if="authorChips.length" class="flex flex-wrap gap-2">
+                <div
+                  v-if="authorField.chips.length"
+                  class="flex flex-wrap gap-2"
+                >
                   <span
-                    v-for="(c, i) in authorChips"
+                    v-for="(c, i) in authorField.chips"
                     :key="(c.id ?? c.name) + ':' + i"
                     class="inline-flex items-center"
                   >
@@ -2076,49 +1964,24 @@ watch(
                     >
                       <Icon name="lucide:arrow-left" />
                     </button>
-                    <UiChip
-                      :label="c.name"
-                      @remove="authorChips = chipRemove(authorChips, i)"
+                    <UiChip :label="c.name" @remove="authorField.remove(i)"
                   /></span>
                 </div>
 
                 <UiCombobox
-                  v-model="authorInput"
-                  :options="authorSuggestions"
-                  :open="authorSuggestOpen"
-                  :loading="authorSearching"
+                  v-model="authorField.input"
+                  :options="authorField.suggestions"
+                  :open="authorField.open"
+                  :loading="authorField.searching"
                   aria-label="Add an author"
                   placeholder="Type an author name… (comma to create chips)"
                   prevent-enter-submit
-                  @select="
-                    (s) => {
-                      authorChips = chipAddFromSuggestion(authorChips, s);
-                      authorInput = '';
-                      authorSuggestOpen = false;
-                    }
-                  "
-                  @submit="
-                    (() => {
-                      const committed = chipCommitOnEnter(
-                        authorChips,
-                        authorInput,
-                      );
-                      if (committed.committed) {
-                        authorChips = committed.chips;
-                        authorInput = committed.input;
-                        authorSuggestOpen = false;
-                      }
-                    })()
-                  "
-                  @open="authorSuggestOpen = !!authorSuggestions.length"
-                  @close="
-                    (() => {
-                      authorSuggestions = [];
-                      authorSuggestOpen = false;
-                    })()
-                  "
-                  @focus="authorSuggestOpen = !!authorSuggestions.length"
-                  @blur="authorSuggestOpen = false"
+                  @select="authorField.select($event)"
+                  @submit="authorField.commit()"
+                  @open="authorField.open = !!authorField.suggestions.length"
+                  @close="authorField.clearSuggestions()"
+                  @focus="authorField.open = !!authorField.suggestions.length"
+                  @blur="authorField.open = false"
                 />
               </div>
             </Teleport>
