@@ -107,14 +107,11 @@ func (s *Service) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hardcoverAvail, err := s.hasHardcoverToken(r.Context())
-	if err != nil {
-		s.logger.Error("GET /api/settings: failed to read capabilities", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Failed to fetch settings")
-		return
+	hardcoverToken, err := s.readGlobalSecret(r.Context(), HardcoverSecretID)
+	var googleBooksKey string
+	if err == nil {
+		googleBooksKey, err = s.readGlobalSecret(r.Context(), GoogleBooksSecretID)
 	}
-
-	googleBooksKeyConfigured, err := s.hasGoogleBooksAPIKey(r.Context())
 	if err != nil {
 		s.logger.Error("GET /api/settings: failed to read capabilities", "error", err)
 		httpapi.WriteError(w, http.StatusInternalServerError, "Failed to fetch settings")
@@ -127,8 +124,8 @@ func (s *Service) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 			"userSettings":   userRow,
 			"globalSettings": globalRow,
 			"capabilities": capabilitiesPayload{
-				HardcoverAvailable:          hardcoverAvail,
-				GoogleBooksAPIKeyConfigured: googleBooksKeyConfigured,
+				HardcoverAvailable:          normalizeHardcoverToken(hardcoverToken) != "",
+				GoogleBooksAPIKeyConfigured: strings.TrimSpace(googleBooksKey) != "",
 			},
 		},
 	})
@@ -232,13 +229,7 @@ func (s *Service) handlePutGlobalSettings(w http.ResponseWriter, r *http.Request
 	}
 
 	// Match Nitro: non-object settings coerce to empty object `{}`.
-	incoming := map[string]any{}
-	var decoded any
-	if err := json.Unmarshal(*body.Settings, &decoded); err == nil {
-		if m, ok := decoded.(map[string]any); ok {
-			incoming = m
-		}
-	}
+	incoming := decodeObject(*body.Settings)
 	serialized, err := json.Marshal(incoming)
 	if err != nil {
 		s.logger.Error("PUT /api/settings/global: marshal failed", "error", err)
@@ -353,12 +344,8 @@ func (s *Service) putGlobalSecret(w http.ResponseWriter, r *http.Request, body a
 }
 
 func (s *Service) handleSpinePrompt(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		secFetchSite := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
-		if secFetchSite == "cross-site" || secFetchSite == "same-site" {
-			httpapi.WriteError(w, http.StatusForbidden, "Cross-site requests are not allowed.")
-			return
-		}
+	if r.Method != http.MethodGet && httpapi.RejectCrossSite(w, r) {
+		return
 	}
 
 	swu, err := s.auth.Authenticate(w, r)
@@ -400,33 +387,16 @@ func (s *Service) handleSpinePrompt(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
+	// A missing prompt or previous key leaves a nil value that fails to decode.
 	var fields map[string]json.RawMessage
-	if len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Enter a prompt of at most 12,000 characters containing all four required placeholders.")
-		return
-	}
-
-	promptRaw, hasPrompt := fields["prompt"]
-	prevRaw, hasPrev := fields["previous"]
-	if !hasPrompt || !hasPrev {
-		httpapi.WriteError(w, http.StatusBadRequest, "Enter a prompt of at most 12,000 characters containing all four required placeholders.")
-		return
-	}
-
 	var promptStr string
-	if json.Unmarshal(promptRaw, &promptStr) != nil || !validSpineGenerationPrompt(promptStr) {
+	var previous *string
+	invalid := len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil ||
+		json.Unmarshal(fields["prompt"], &promptStr) != nil || !validSpineGenerationPrompt(promptStr) ||
+		json.Unmarshal(fields["previous"], &previous) != nil || (previous != nil && utf16Len(*previous) > maxSpinePromptLength)
+	if invalid {
 		httpapi.WriteError(w, http.StatusBadRequest, "Enter a prompt of at most 12,000 characters containing all four required placeholders.")
 		return
-	}
-
-	var previous *string
-	if strings.TrimSpace(string(prevRaw)) != "null" {
-		var prevStr string
-		if json.Unmarshal(prevRaw, &prevStr) != nil || utf16Len(prevStr) > maxSpinePromptLength {
-			httpapi.WriteError(w, http.StatusBadRequest, "Enter a prompt of at most 12,000 characters containing all four required placeholders.")
-			return
-		}
-		previous = &prevStr
 	}
 
 	// Re-verify session and admin role after reading body, matching Nitro.
@@ -520,89 +490,64 @@ func (s *Service) readGlobalSettings(ctx context.Context) (*globalSettingsRow, e
 	if err != nil {
 		return nil, err
 	}
-	settingsMap := map[string]any{}
-	var decoded any
-	if json.Unmarshal([]byte(raw), &decoded) == nil {
-		if m, ok := decoded.(map[string]any); ok {
-			settingsMap = m
-		}
-	}
 	return &globalSettingsRow{
 		ID:        id,
-		Settings:  settingsMap,
+		Settings:  decodeObject([]byte(raw)),
 		UpdatedAt: formatUnixAuto(updatedAt),
 	}, nil
 }
 
-func (s *Service) hasHardcoverToken(ctx context.Context) (bool, error) {
+// readGlobalSecret returns the stored value for id, or "" when there is none.
+func (s *Service) readGlobalSecret(ctx context.Context, id string) (string, error) {
 	var val string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT value FROM global_secrets WHERE id = ? LIMIT 1
-	`, HardcoverSecretID).Scan(&val)
+	`, id).Scan(&val)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return "", nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return normalizeHardcoverToken(val) != "", nil
-}
-
-func (s *Service) hasGoogleBooksAPIKey(ctx context.Context) (bool, error) {
-	var val string
-	err := s.db.QueryRowContext(ctx, `
-		SELECT value FROM global_secrets WHERE id = ? LIMIT 1
-	`, GoogleBooksSecretID).Scan(&val)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return strings.TrimSpace(val) != "", nil
+	return val, err
 }
 
 func (s *Service) readSpineGenerationPrompt(ctx context.Context) (map[string]any, error) {
-	var val string
+	var saved *string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT value FROM system_state WHERE key = ? LIMIT 1
-	`, spinePromptStateKey).Scan(&val)
-	if errors.Is(err, sql.ErrNoRows) {
-		return map[string]any{
-			"prompt":        defaultSpineGenPromptStr,
-			"savedPrompt":   nil,
-			"defaultPrompt": defaultSpineGenPromptStr,
-		}, nil
-	}
-	if err != nil {
+	`, spinePromptStateKey).Scan(&saved)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
+	prompt := defaultSpineGenPromptStr
+	if saved != nil {
+		prompt = *saved
+	}
 	return map[string]any{
-		"prompt":        val,
-		"savedPrompt":   val,
+		"prompt":        prompt,
+		"savedPrompt":   saved,
 		"defaultPrompt": defaultSpineGenPromptStr,
 	}, nil
 }
 
 func (s *Service) saveSpineGenerationPrompt(ctx context.Context, prompt string, previous *string) (bool, error) {
-	if previous == nil {
-		res, err := s.db.ExecContext(ctx, `
-			INSERT INTO system_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING
-		`, spinePromptStateKey, prompt)
-		if err != nil {
-			return false, err
-		}
-		n, _ := res.RowsAffected()
-		return n > 0, nil
+	query, args := `INSERT INTO system_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`, []any{spinePromptStateKey, prompt}
+	if previous != nil {
+		query, args = `UPDATE system_state SET value = ? WHERE key = ? AND value = ?`, []any{prompt, spinePromptStateKey, *previous}
 	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE system_state SET value = ? WHERE key = ? AND value = ?
-	`, prompt, spinePromptStateKey, *previous)
+	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// decodeObject decodes a JSON object, or returns an empty map for anything else.
+func decodeObject(raw []byte) map[string]any {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return map[string]any{}
+	}
+	return m
 }
 
 func normalizeHardcoverToken(raw string) string {
@@ -702,17 +647,14 @@ func parseExtendedISO8601Millis(s string) (int64, bool) {
 func formatMillis(ms int64) string {
 	t := time.UnixMilli(ms).UTC()
 	y := t.Year()
-	milli := t.Nanosecond() / 1_000_000
-	if y >= 0 && y <= 9999 {
-		return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-			y, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), milli)
-	}
+	year := fmt.Sprintf("%04d", y)
 	if y < 0 {
-		return fmt.Sprintf("-%06d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-			-y, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), milli)
+		year = fmt.Sprintf("-%06d", -y)
+	} else if y > 9999 {
+		year = fmt.Sprintf("+%06d", y)
 	}
-	return fmt.Sprintf("+%06d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-		y, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), milli)
+	return fmt.Sprintf("%s-%02d-%02dT%02d:%02d:%02d.%03dZ",
+		year, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond()/1_000_000)
 }
 
 func formatUnixAuto(ts int64) string {

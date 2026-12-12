@@ -83,19 +83,11 @@ func ValidateCSRF(r *http.Request, baseURL string, trustedOrigins []string) *API
 		}
 	}
 
-	reqOriginNorm := normalizeOrigin(originHeader)
-	if reqOriginNorm == "" {
-		return &APIError{
-			Status:  http.StatusForbidden,
-			Code:    "INVALID_ORIGIN",
-			Message: "Invalid origin",
-		}
-	}
-
-	allowed := collectTrustedOrigins(r, baseURL, trustedOrigins)
-	for _, candidate := range allowed {
-		if matchesOriginPattern(reqOriginNorm, candidate) {
-			return nil
+	if reqOriginNorm := normalizeOrigin(originHeader); reqOriginNorm != "" {
+		for _, candidate := range collectTrustedOrigins(r, baseURL, trustedOrigins) {
+			if matchesOriginPattern(reqOriginNorm, candidate) {
+				return nil
+			}
 		}
 	}
 

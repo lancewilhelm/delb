@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -176,11 +176,8 @@ func (m *Manager) Query(opts QueryOptions) (QueryResult, error) {
 		}
 	}
 
-	components := make([]string, 0, len(compSet))
-	for c := range compSet {
-		components = append(components, c)
-	}
-	sort.Strings(components)
+	components := slices.AppendSeq(make([]string, 0, len(compSet)), maps.Keys(compSet))
+	slices.Sort(components)
 
 	order := strings.ToLower(strings.TrimSpace(opts.Order))
 	if order != "asc" {
@@ -192,25 +189,12 @@ func (m *Manager) Query(opts QueryOptions) (QueryResult, error) {
 	if limit <= 0 {
 		limit = DefaultQueryLimit
 	}
-	if limit > MaxQueryLimit {
-		limit = MaxQueryLimit
-	}
-	offset := opts.Offset
-	if offset < 0 {
-		offset = 0
-	}
+	limit = min(limit, MaxQueryLimit)
+	offset := max(opts.Offset, 0)
 
 	total := len(matched)
-	var page []Entry
-	if offset < total {
-		end := offset + limit
-		if end > total {
-			end = total
-		}
-		page = matched[offset:end]
-	} else {
-		page = []Entry{}
-	}
+	start := min(offset, total)
+	page := matched[start:min(start+limit, total)]
 
 	return QueryResult{
 		Entries:    page,
@@ -231,7 +215,7 @@ func (m *Manager) Export(w io.Writer, format ExportFormat, opts QueryOptions, sc
 		return err
 	}
 
-	var entries []Entry
+	entries := all
 	if scope == ExportScopeFiltered {
 		entries = make([]Entry, 0, len(all))
 		for _, entry := range all {
@@ -239,15 +223,11 @@ func (m *Manager) Export(w io.Writer, format ExportFormat, opts QueryOptions, sc
 				entries = append(entries, entry)
 			}
 		}
-	} else {
-		entries = all
 	}
 
 	if strings.EqualFold(strings.TrimSpace(opts.Order), "desc") {
-		cp := make([]Entry, len(entries))
-		copy(cp, entries)
-		slices.Reverse(cp)
-		entries = cp
+		entries = slices.Clone(entries)
+		slices.Reverse(entries)
 	}
 
 	if format == ExportFormatJSONL {
@@ -293,12 +273,7 @@ func FormatEntryText(entry Entry) string {
 	b.WriteString(entry.Message)
 
 	if len(entry.Attrs) > 0 {
-		keys := make([]string, 0, len(entry.Attrs))
-		for k := range entry.Attrs {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
+		for _, k := range slices.Sorted(maps.Keys(entry.Attrs)) {
 			b.WriteByte(' ')
 			b.WriteString(k)
 			b.WriteByte('=')
@@ -432,18 +407,11 @@ func (h *fanoutHandler) WithGroup(name string) slog.Handler {
 	if name == "" {
 		return h
 	}
-	nextGroups := make([]string, len(h.groups)+1)
-	copy(nextGroups, h.groups)
-	nextGroups[len(h.groups)] = name
-
-	nextScoped := make([]scopedAttr, len(h.attrs))
-	copy(nextScoped, h.attrs)
-
 	return &fanoutHandler{
 		manager: h.manager,
 		stdout:  h.stdout.WithGroup(name),
-		attrs:   nextScoped,
-		groups:  nextGroups,
+		attrs:   slices.Clone(h.attrs),
+		groups:  append(slices.Clone(h.groups), name),
 	}
 }
 

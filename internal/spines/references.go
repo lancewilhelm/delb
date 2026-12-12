@@ -88,13 +88,10 @@ func FindSeriesSpines(ctx context.Context, db *sql.DB, userID, bookID string, se
 
 	includeImages := selected != nil
 	selectImg := `'', ''`
-	if includeImages {
-		selectImg = `bs.image_path, bs.image_base64`
-	}
-
 	args := []any{userID, seriesID.String, bookID}
 	whereExtra := ""
 	if includeImages {
+		selectImg = `bs.image_path, bs.image_base64`
 		ph := sqlutil.Placeholders(len(selected))
 		whereExtra = " AND b.id IN (" + ph + ")"
 		for _, sel := range selected {
@@ -136,10 +133,7 @@ func FindSeriesSpines(ctx context.Context, db *sql.DB, userID, bookID string, se
 		if err := rows.Scan(&r.BookID, &r.Title, &idx, &r.Revision, &r.ImagePath, &r.ImageBase64); err != nil {
 			return nil, err
 		}
-		if idx.Valid {
-			v := idx.Float64
-			r.SeriesIndex = &v
-		}
+		r.SeriesIndex = sqlutil.NullFloat64Ptr(idx)
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {

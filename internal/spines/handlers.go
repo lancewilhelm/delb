@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/books"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
@@ -37,15 +37,6 @@ const (
 
 var strictBase64Re = regexp.MustCompile(`^[A-Za-z0-9+/]*={0,2}$`)
 
-func rejectCrossSite(w http.ResponseWriter, r *http.Request) bool {
-	sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))
-	if sfs == "cross-site" || sfs == "same-site" {
-		httpapi.WriteError(w, http.StatusForbidden, "Cross-site requests are not allowed.")
-		return true
-	}
-	return false
-}
-
 func assertAdminDB(ctx context.Context, q library.Queryable, userID string) error {
 	var role string
 	err := q.QueryRowContext(ctx, `SELECT role FROM users WHERE id = ? LIMIT 1`, userID).Scan(&role)
@@ -55,21 +46,24 @@ func assertAdminDB(ctx context.Context, q library.Queryable, userID string) erro
 	return err
 }
 
-func accountHeadersFromJWT(token string) map[string]string {
-	parts := strings.Split(token, ".")
-	if len(parts) < 2 {
-		return nil
-	}
-	decoded, err := base64.RawURLEncoding.DecodeString(parts[1])
+// authenticate returns the request's session. Without one it writes a 500
+// (lookup error) or a 401 with the unauthorized message and returns nil.
+func (s *Service) authenticate(w http.ResponseWriter, r *http.Request, route, unauthorized string) *auth.SessionWithUser {
+	swu, err := s.auth.Authenticate(w, r)
 	if err != nil {
+		s.logger.Error(route+" auth failed", "error", err)
+		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
 		return nil
 	}
-	var claims map[string]any
-	if err := json.Unmarshal(decoded, &claims); err != nil || claims == nil {
-		return nil
+	if swu == nil {
+		httpapi.WriteError(w, http.StatusUnauthorized, unauthorized)
 	}
-	authData, ok := claims["https://api.openai.com/auth"].(map[string]any)
-	if !ok || authData == nil {
+	return swu
+}
+
+func accountHeadersFromJWT(token string) map[string]string {
+	authData, ok := jwtClaims(token)["https://api.openai.com/auth"].(map[string]any)
+	if !ok {
 		return nil
 	}
 	headers := map[string]string{}
@@ -142,10 +136,6 @@ var bookSpineSlot = spineSlot{
 func (s *Service) serveSpineSlot(w http.ResponseWriter, r *http.Request, slot spineSlot) {
 	swu := httpapi.SessionFromContext(r.Context())
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book id")
-		return
-	}
 
 	if err := library.AssertBookVisible(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, slot.route+" visibility failed", err)
@@ -312,12 +302,9 @@ func (s *Service) serveSpineSlot(w http.ResponseWriter, r *http.Request, slot sp
 	var parsedSettings *MiniCoverSettings
 	if slot.acceptsSettings && upload.settings != nil && len(strings.TrimSpace(string(upload.settings.Data))) > 0 {
 		var rawSettings any
-		if json.Unmarshal(upload.settings.Data, &rawSettings) != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini cover settings")
-			return
-		}
+		uerr := json.Unmarshal(upload.settings.Data, &rawSettings)
 		sVal, sok := ParseMiniCoverSettings(rawSettings)
-		if !sok {
+		if uerr != nil || !sok {
 			httpapi.WriteError(w, http.StatusBadRequest, "Invalid mini cover settings")
 			return
 		}
@@ -449,17 +436,11 @@ func (s *Service) serveSpineSlot(w http.ResponseWriter, r *http.Request, slot sp
 
 // /api/settings/admin/chatgpt-image (GET, POST, DELETE, else 405)
 func (s *Service) handleAdminChatGPTImage(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && rejectCrossSite(w, r) {
+	if r.Method != http.MethodGet && httpapi.RejectCrossSite(w, r) {
 		return
 	}
-	swu, err := s.auth.Authenticate(w, r)
-	if err != nil {
-		s.logger.Error("/api/settings/admin/chatgpt-image auth failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
-	}
+	swu := s.authenticate(w, r, "/api/settings/admin/chatgpt-image", "Sign in to Delb first.")
 	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Sign in to Delb first.")
 		return
 	}
 	if err := assertAdminDB(r.Context(), s.db, swu.User.ID); err != nil {
@@ -551,21 +532,11 @@ func (s *Service) handleSpineGenerateConnection(w http.ResponseWriter, r *http.R
 		httpapi.WriteError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 		return
 	}
-	swu, err := s.auth.Authenticate(w, r)
-	if err != nil {
-		s.logger.Error("GET /api/books/{id}/spine-generate/connection auth failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
-	}
+	swu := s.authenticate(w, r, "GET /api/books/{id}/spine-generate/connection", "Unauthorized")
 	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book.")
-		return
-	}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "GET /api/books/{id}/spine-generate/connection editor check failed", err)
 		return
@@ -584,10 +555,6 @@ func (s *Service) handleSpineGenerateConnection(w http.ResponseWriter, r *http.R
 func (s *Service) handleSpineGenerateSeriesReferences(w http.ResponseWriter, r *http.Request) {
 	swu := httpapi.SessionFromContext(r.Context())
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book.")
-		return
-	}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "GET /api/books/{id}/spine-generate/series-references editor check failed", err)
 		return
@@ -604,24 +571,14 @@ func (s *Service) handleSpineGenerateSeriesReferences(w http.ResponseWriter, r *
 
 // POST /api/books/{id}/spine-generate
 func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
-	if rejectCrossSite(w, r) {
+	if httpapi.RejectCrossSite(w, r) {
 		return
 	}
-	swu, err := s.auth.Authenticate(w, r)
-	if err != nil {
-		s.logger.Error("POST /api/books/{id}/spine-generate auth failed", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Internal Server Error")
-		return
-	}
+	swu := s.authenticate(w, r, "POST /api/books/{id}/spine-generate", "Sign in to Delb first.")
 	if swu == nil {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Sign in to Delb first.")
 		return
 	}
 	bookID := r.PathValue("id")
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Missing book.")
-		return
-	}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
 		s.writeErr(w, "POST /api/books/{id}/spine-generate editor check failed", err)
 		return
@@ -656,12 +613,9 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var rawSeriesRefs any
-	if err := json.Unmarshal([]byte(seriesRefsRaw), &rawSeriesRefs); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid series references.")
-		return
-	}
+	err = json.Unmarshal([]byte(seriesRefsRaw), &rawSeriesRefs)
 	selectedSeriesSpines, ok := ParseSelectedSeriesSpines(rawSeriesRefs)
-	if !ok {
+	if err != nil || !ok {
 		httpapi.WriteError(w, http.StatusBadRequest, "Invalid series references.")
 		return
 	}
@@ -681,18 +635,15 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	coverBytes, err := storage.ReadRegularFile(coverAbs, SpineMaxBytes)
+	var normCover []byte
+	if err == nil {
+		normCover, err = NormalizeReferenceImage(coverBytes)
+	}
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, "The cover or preview must be a static image under 10 MB and 24 megapixels.")
 		return
 	}
 	coverSum := sha256.Sum256(coverBytes)
-	coverHash := hex.EncodeToString(coverSum[:])
-
-	normCover, err := NormalizeReferenceImage(coverBytes)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "The cover or preview must be a static image under 10 MB and 24 megapixels.")
-		return
-	}
 	images := [][]byte{normCover}
 	if hasPrevious {
 		normPrev, perr := NormalizeReferenceImage(previous)
@@ -703,44 +654,27 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		images = append(images, normPrev)
 	}
 
-	var bookTitle string
-	err = s.db.QueryRowContext(r.Context(), `SELECT title FROM books WHERE id = ? LIMIT 1`, bookID).Scan(&bookTitle)
+	var bookTitle, authorsJSON string
+	err = s.db.QueryRowContext(r.Context(), `
+		SELECT title, (SELECT json_group_array(name) FROM (
+			SELECT a.name AS name
+			FROM book_authors ba
+			INNER JOIN authors a ON a.id = ba.author_id
+			WHERE ba.book_id = books.id
+			ORDER BY ba.position
+		))
+		FROM books WHERE id = ? LIMIT 1
+	`, bookID).Scan(&bookTitle, &authorsJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		httpapi.WriteError(w, http.StatusNotFound, "Book not found.")
 		return
 	}
+	var authorNames []string
+	if err == nil {
+		err = json.Unmarshal([]byte(authorsJSON), &authorNames)
+	}
 	if err != nil {
 		s.writeErr(w, "POST /api/books/{id}/spine-generate book query failed", err)
-		return
-	}
-
-	authorRows, err := s.db.QueryContext(r.Context(), `
-		SELECT a.name
-		FROM book_authors ba
-		INNER JOIN authors a ON a.id = ba.author_id
-		WHERE ba.book_id = ?
-		ORDER BY ba.position
-	`, bookID)
-	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate authors query failed", err)
-		return
-	}
-	authorNames := make([]string, 0)
-	for authorRows.Next() {
-		var name string
-		if err := authorRows.Scan(&name); err != nil {
-			_ = authorRows.Close()
-			s.writeErr(w, "POST /api/books/{id}/spine-generate authors scan failed", err)
-			return
-		}
-		authorNames = append(authorNames, name)
-	}
-	if err := authorRows.Close(); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate authors close failed", err)
-		return
-	}
-	if err := authorRows.Err(); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate authors err", err)
 		return
 	}
 
@@ -756,13 +690,11 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, sp := range seriesSpines {
-		decoded, derr := s.readStoredSpineBytes(sp.ImagePath, sp.ImageBase64)
-		if derr != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "A selected series spine could not be used. Reload the references and try again.")
-			return
+		normSpine, err := s.readStoredSpineBytes(sp.ImagePath, sp.ImageBase64)
+		if err == nil {
+			normSpine, err = NormalizeReferenceImage(normSpine)
 		}
-		normSpine, nerr := NormalizeReferenceImage(decoded)
-		if nerr != nil {
+		if err != nil {
 			httpapi.WriteError(w, http.StatusBadRequest, "A selected series spine could not be used. Reload the references and try again.")
 			return
 		}
@@ -950,12 +882,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	curCoverBytes, err := storage.ReadRegularFile(curCoverAbs, SpineMaxBytes)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusConflict, "The cover changed while generating. Generate again using the new cover.")
-		return
-	}
-	curSum := sha256.Sum256(curCoverBytes)
-	if hex.EncodeToString(curSum[:]) != coverHash {
+	if err != nil || sha256.Sum256(curCoverBytes) != coverSum {
 		httpapi.WriteError(w, http.StatusConflict, "The cover changed while generating. Generate again using the new cover.")
 		return
 	}

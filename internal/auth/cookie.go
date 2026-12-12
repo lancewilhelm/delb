@@ -64,15 +64,7 @@ func ShouldUseSecureCookies(baseURL string, r *http.Request) bool {
 	if baseURL != "" {
 		return strings.HasPrefix(strings.ToLower(baseURL), "https://")
 	}
-	if r != nil {
-		if r.TLS != nil {
-			return true
-		}
-		if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
-			return true
-		}
-	}
-	return false
+	return r != nil && (r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https"))
 }
 
 // SessionCookieName returns the cookie name matching Better Auth's configuration.
@@ -87,12 +79,8 @@ func SessionCookieName(secure bool) string {
 // Cookie header, checking __Secure-delb.session_token before delb.session_token.
 // Returns (token, cookieWasPresent).
 func ReadSessionCookie(r *http.Request, secret string) (string, bool) {
-	names := []string{
-		SecureCookiePrefix + SessionCookieBaseName,
-		SessionCookieBaseName,
-	}
 	sawAny := false
-	for _, name := range names {
+	for _, name := range []string{SessionCookieName(true), SessionCookieName(false)} {
 		c, err := r.Cookie(name)
 		if err != nil {
 			continue
@@ -107,24 +95,18 @@ func ReadSessionCookie(r *http.Request, secret string) (string, bool) {
 
 // SetSessionCookie writes the signed session Set-Cookie header in Better Auth's format.
 func SetSessionCookie(w http.ResponseWriter, r *http.Request, baseURL, secret, token string, maxAge int) {
-	secure := ShouldUseSecureCookies(baseURL, r)
-	name := SessionCookieName(secure)
-	signed := SignCookieValue(token, secret)
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s=%s; Max-Age=%d; Path=/; HttpOnly", name, signed, maxAge)
-	if secure {
-		b.WriteString("; Secure")
-	}
-	b.WriteString("; SameSite=Lax")
-	w.Header().Add("Set-Cookie", b.String())
+	writeSessionCookie(w, r, baseURL, SignCookieValue(token, secret), maxAge)
 }
 
 // ClearSessionCookie expires the session cookie(s) on the client.
 func ClearSessionCookie(w http.ResponseWriter, r *http.Request, baseURL string) {
+	writeSessionCookie(w, r, baseURL, "", 0)
+}
+
+func writeSessionCookie(w http.ResponseWriter, r *http.Request, baseURL, value string, maxAge int) {
 	secure := ShouldUseSecureCookies(baseURL, r)
-	name := SessionCookieName(secure)
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s=; Max-Age=0; Path=/; HttpOnly", name)
+	fmt.Fprintf(&b, "%s=%s; Max-Age=%d; Path=/; HttpOnly", SessionCookieName(secure), value, maxAge)
 	if secure {
 		b.WriteString("; Secure")
 	}

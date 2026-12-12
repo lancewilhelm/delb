@@ -103,23 +103,19 @@ func validatePictureAssets(ctx context.Context, q library.Queryable, scope Pictu
 
 	nowMs := time.Now().UTC().UnixMilli()
 	for _, asset := range assets {
+		// A used asset loses its unused_since mark; an unused one gains it.
 		_, isUsed := used[asset.id]
-		if isUsed {
-			if asset.unusedSince.Valid {
-				if _, err := q.ExecContext(ctx, `
-					UPDATE shelf_picture_assets SET unused_since = NULL WHERE scope_kind = ? AND scope_id = ? AND id = ?
-				`, scope.Kind, scope.ID, asset.id); err != nil {
-					return err
-				}
-			}
-		} else {
-			if !asset.unusedSince.Valid {
-				if _, err := q.ExecContext(ctx, `
-					UPDATE shelf_picture_assets SET unused_since = ? WHERE scope_kind = ? AND scope_id = ? AND id = ?
-				`, nowMs, scope.Kind, scope.ID, asset.id); err != nil {
-					return err
-				}
-			}
+		if isUsed != asset.unusedSince.Valid {
+			continue
+		}
+		var unusedSince any
+		if !isUsed {
+			unusedSince = nowMs
+		}
+		if _, err := q.ExecContext(ctx, `
+			UPDATE shelf_picture_assets SET unused_since = ? WHERE scope_kind = ? AND scope_id = ? AND id = ?
+		`, unusedSince, scope.Kind, scope.ID, asset.id); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -324,12 +320,11 @@ func (s *Service) readPicture(ctx context.Context, userID string, scope PictureS
 func (s *Service) handleBookshelfPictures(w http.ResponseWriter, r *http.Request) {
 	swu := httpapi.SessionFromContext(r.Context())
 	kind := r.PathValue("scope")
-	id := r.PathValue("id")
-	if (kind != "library" && kind != "personal") || id == "" {
+	if kind != "library" && kind != "personal" {
 		httpapi.WriteError(w, http.StatusNotFound, "Shelf not found")
 		return
 	}
-	scope := PictureScope{Kind: kind, ID: id}
+	scope := PictureScope{Kind: kind, ID: r.PathValue("id")}
 
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

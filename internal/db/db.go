@@ -37,14 +37,8 @@ func ParseDatabaseURL(raw string) (filePath string, isMemory bool, err error) {
 		if idx := strings.IndexByte(rest, '?'); idx >= 0 {
 			rest = rest[:idx]
 		}
-		if strings.HasPrefix(rest, "///") {
+		if strings.HasPrefix(rest, "//") {
 			// RFC 8089 file:///abs/path -> /abs/path
-			u, parseErr := url.Parse(trimmed)
-			if parseErr != nil {
-				return "", false, fmt.Errorf("parse DATABASE_URL %q: %w", raw, parseErr)
-			}
-			rest = u.Path
-		} else if strings.HasPrefix(rest, "//") {
 			u, parseErr := url.Parse(trimmed)
 			if parseErr != nil {
 				return "", false, fmt.Errorf("parse DATABASE_URL %q: %w", raw, parseErr)

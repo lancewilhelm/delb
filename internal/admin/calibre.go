@@ -106,9 +106,6 @@ func scanCalibreBookDirForFormats(book calibreBookRow, calibreRootAbs string) []
 			continue
 		}
 		filename := e.Name()
-		if filename == "" {
-			continue
-		}
 		lower := strings.ToLower(filename)
 		if lower == "metadata.opf" || lower == "cover.jpg" || lower == "cover.jpeg" || lower == "cover.png" {
 			continue
@@ -126,32 +123,29 @@ func scanCalibreBookDirForFormats(book calibreBookRow, calibreRootAbs string) []
 	return out
 }
 
-func copyFileIfMissing(srcAbs, destAbs string) (bool, error) {
+func copyFileIfMissing(srcAbs, destAbs string) error {
 	if existsFile(destAbs) {
-		return false, nil
+		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(destAbs), 0o755); err != nil {
-		return false, err
+		return err
 	}
 	in, err := os.Open(srcAbs)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer func() { _ = in.Close() }()
 
 	out, err := os.Create(destAbs)
 	if err != nil {
-		return false, err
+		return err
 	}
 	_, copyErr := io.Copy(out, in)
 	closeErr := out.Close()
 	if copyErr != nil {
-		return false, copyErr
+		return copyErr
 	}
-	if closeErr != nil {
-		return false, closeErr
-	}
-	return true, nil
+	return closeErr
 }
 
 // POST /api/settings/admin/calibre
@@ -249,7 +243,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 	}
 	calibrePublisherByBookID := make(map[int64]int64)
 	for _, l := range snap.BookPublishers {
-		calibrePublisherByBookID[l.CalibreBookID] = l.CalibrePublisherID
+		calibrePublisherByBookID[l.CalibreBookID] = l.CalibreEntityID
 	}
 	calibreSeriesByBookID := make(map[int64]int64)
 	for _, l := range snap.BookSeries {
@@ -301,42 +295,9 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 	publisherIDByName := make(map[string]string)
 	seriesIDByName := make(map[string]string)
 
-	upsertAuthor := func(q library.Queryable, name string, sortName *string) (string, error) {
-		trimmed := strings.TrimSpace(name)
-		if trimmed == "" {
-			return "00000000-0000-0000-0000-000000000000", nil
-		}
-		if cached, ok := authorIDByName[trimmed]; ok {
-			return cached, nil
-		}
-		var foundID string
-		err := q.QueryRowContext(ctx, `SELECT id FROM authors WHERE name = ? LIMIT 1`, trimmed).Scan(&foundID)
-		if err == nil && foundID != "" {
-			authorIDByName[trimmed] = foundID
-			return foundID, nil
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
-		}
-		id := uuid.NewString()
-		nowSec := time.Now().UTC().Unix()
-		sk := books.MakeAuthorSortKey(trimmed)
-		if sortName != nil && *sortName != "" {
-			sk = *sortName
-		}
-		if !body.DryRun {
-			if _, err := q.ExecContext(ctx, `
-				INSERT INTO authors (id, name, sort_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-			`, id, trimmed, sk, nowSec, nowSec); err != nil {
-				return "", err
-			}
-		}
-		authorIDByName[trimmed] = id
-		summary.Results.AuthorsCreated++
-		return id, nil
-	}
-
-	upsertNamedEntity := func(q library.Queryable, table, name string, idByName map[string]string, created *int) (string, error) {
+	// upsertNamedEntity finds or creates the row named name in table. An author
+	// row also gets a sort name: authorSort when set, or one derived from name.
+	upsertNamedEntity := func(q library.Queryable, table, name string, idByName map[string]string, created *int, authorSort *string) (string, error) {
 		trimmed := strings.TrimSpace(name)
 		if trimmed == "" {
 			return "00000000-0000-0000-0000-000000000000", nil
@@ -356,9 +317,15 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 		id := uuid.NewString()
 		nowSec := time.Now().UTC().Unix()
 		if !body.DryRun {
-			if _, err := q.ExecContext(ctx, `
-				INSERT INTO `+table+` (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)
-			`, id, trimmed, nowSec, nowSec); err != nil {
+			insert, args := `INSERT INTO `+table+` (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`, []any{id, trimmed, nowSec, nowSec}
+			if table == "authors" {
+				sk := books.MakeAuthorSortKey(trimmed)
+				if authorSort != nil && *authorSort != "" {
+					sk = *authorSort
+				}
+				insert, args = `INSERT INTO authors (id, name, sort_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, []any{id, trimmed, sk, nowSec, nowSec}
+			}
+			if _, err := q.ExecContext(ctx, insert, args...); err != nil {
 				return "", err
 			}
 		}
@@ -423,7 +390,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 			var publisherID *string
 			if pid, hasPub := calibrePublisherByBookID[calibreBook.CalibreBookID]; hasPub {
 				if p, ok := calibrePublisherByID[pid]; ok && p.Name != "" {
-					id, err := upsertNamedEntity(tx, "publishers", p.Name, publisherIDByName, &summary.Results.PublishersCreated)
+					id, err := upsertNamedEntity(tx, "publishers", p.Name, publisherIDByName, &summary.Results.PublishersCreated, nil)
 					if err != nil {
 						return err
 					}
@@ -434,7 +401,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 			var seriesID *string
 			if sid, hasSer := calibreSeriesByBookID[calibreBook.CalibreBookID]; hasSer {
 				if sr, ok := calibreSeriesByID[sid]; ok && sr.Name != "" {
-					id, err := upsertNamedEntity(tx, "series", sr.Name, seriesIDByName, &summary.Results.SeriesCreated)
+					id, err := upsertNamedEntity(tx, "series", sr.Name, seriesIDByName, &summary.Results.SeriesCreated, nil)
 					if err != nil {
 						return err
 					}
@@ -444,14 +411,12 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 
 			var description *string
 			if desc, ok := calibreCommentByBookID[calibreBook.CalibreBookID]; ok {
-				d := desc
-				description = &d
+				description = &desc
 			}
 
 			var language *string
 			if langs := calibreLanguagesByBookID[calibreBook.CalibreBookID]; len(langs) > 0 {
-				l := langs[0]
-				language = &l
+				language = &langs[0]
 			}
 
 			published := safeNonEmptyStringPtr(calibreBook.Pubdate)
@@ -482,7 +447,6 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 					srcBytes, rerr := os.ReadFile(coverSource)
 					if rerr != nil {
 						s.logger.Warn("calibre import: failed to read cover", "error", rerr)
-						coverImagePath = nil
 					} else {
 						ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(c.Filename), "."))
 						_, thumb, _, eerr := books.EnsureCoverOutputsFromBytes(srcBytes, "", ext, books.CoverProcessingOpts{
@@ -494,10 +458,8 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 						})
 						if eerr != nil {
 							s.logger.Warn("calibre import: failed to generate Delb cover assets (continuing without cover)", "error", eerr)
-							coverImagePath = nil
 						} else {
-							p := thumb.RelativePath
-							coverImagePath = &p
+							coverImagePath = &thumb.RelativePath
 						}
 					}
 				} else {
@@ -568,7 +530,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 						sortPtr = ca.Sort
 					}
 				}
-				aID, err := upsertAuthor(tx, name, sortPtr)
+				aID, err := upsertNamedEntity(tx, "authors", name, authorIDByName, &summary.Results.AuthorsCreated, sortPtr)
 				if err != nil {
 					return err
 				}
@@ -590,7 +552,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 				if !ok || ct.Name == "" {
 					continue
 				}
-				tID, err := upsertNamedEntity(tx, "tags", ct.Name, tagIDByName, &summary.Results.TagsCreated)
+				tID, err := upsertNamedEntity(tx, "tags", ct.Name, tagIDByName, &summary.Results.TagsCreated, nil)
 				if err != nil {
 					return err
 				}
@@ -667,7 +629,7 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 				}
 
 				if !body.DryRun {
-					if _, cerr := copyFileIfMissing(sourceAbs, destAbs); cerr != nil {
+					if cerr := copyFileIfMissing(sourceAbs, destAbs); cerr != nil {
 						s.logger.Warn("calibre import: failed to copy format file", "error", cerr)
 						summary.Results.Warnings = append(summary.Results.Warnings, fmt.Sprintf("Failed to copy file for calibreBookId=%d: %s", calibreBook.CalibreBookID, sourceRel))
 						continue
@@ -704,10 +666,6 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 			s.writeErr(w, "POST /api/settings/admin/calibre book import failed", err)
 			return
 		}
-	}
-
-	if hasBooks, _ := reader.hasTable(ctx, "books"); !hasBooks {
-		summary.Results.Warnings = append(summary.Results.Warnings, "Calibre DB missing `books` table (unexpected).")
 	}
 
 	s.logger.InfoContext(ctx, "completed calibre operation",

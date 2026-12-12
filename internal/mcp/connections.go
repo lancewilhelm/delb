@@ -52,18 +52,14 @@ type CreatedConnection struct {
 func requestOrigin(r *http.Request) string {
 	scheme := "http"
 	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		if idx := strings.IndexByte(proto, ','); idx >= 0 {
-			proto = proto[:idx]
-		}
+		proto, _, _ = strings.Cut(proto, ",")
 		scheme = strings.ToLower(strings.TrimSpace(proto))
 	} else if r.TLS != nil {
 		scheme = "https"
 	}
 	host := r.Host
 	if fwdHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
-		if idx := strings.IndexByte(fwdHost, ','); idx >= 0 {
-			fwdHost = fwdHost[:idx]
-		}
+		fwdHost, _, _ = strings.Cut(fwdHost, ",")
 		host = strings.TrimSpace(fwdHost)
 	}
 	return scheme + "://" + host

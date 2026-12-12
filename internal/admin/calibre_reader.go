@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	_ "modernc.org/sqlite"
 )
@@ -48,11 +49,6 @@ type calibreNamedRow struct {
 type calibreBookEntityLink struct {
 	CalibreBookID   int64
 	CalibreEntityID int64
-}
-
-type calibreBookPublisherLink struct {
-	CalibreBookID      int64
-	CalibrePublisherID int64
 }
 
 type calibreBookSeriesLink struct {
@@ -97,7 +93,7 @@ type calibreSnapshot struct {
 	Series         []calibreNamedRow
 	BookAuthors    []calibreBookEntityLink
 	BookTags       []calibreBookEntityLink
-	BookPublishers []calibreBookPublisherLink
+	BookPublishers []calibreBookEntityLink
 	BookSeries     []calibreBookSeriesLink
 	Comments       []calibreCommentRow
 	Identifiers    []calibreIdentifierRow
@@ -226,34 +222,16 @@ func (r *calibreReader) getBooks(ctx context.Context) ([]calibreBookRow, error) 
 		return nil, httpapi.NewError(http.StatusBadRequest, "Calibre metadata.db is missing required table: books")
 	}
 
-	hasSort, _ := r.hasColumn(ctx, "books", "sort")
-	hasTimestamp, _ := r.hasColumn(ctx, "books", "timestamp")
-	hasPubdate, _ := r.hasColumn(ctx, "books", "pubdate")
-	hasLastMod, _ := r.hasColumn(ctx, "books", "last_modified")
-	hasPath, _ := r.hasColumn(ctx, "books", "path")
-	hasSeriesIdx, _ := r.hasColumn(ctx, "books", "series_index")
-
-	fields := []string{"id", "title"}
-	if hasSort {
-		fields = append(fields, "sort")
-	}
-	if hasTimestamp {
-		fields = append(fields, "timestamp")
-	}
-	if hasPubdate {
-		fields = append(fields, "pubdate")
-	}
-	if hasLastMod {
-		fields = append(fields, "last_modified")
-	}
-	if hasPath {
-		fields = append(fields, "path")
-	}
-	if hasSeriesIdx {
-		fields = append(fields, "series_index")
-	}
-
-	rows, err := r.db.QueryContext(ctx, `SELECT `+strings.Join(fields, ", ")+` FROM books ORDER BY id ASC`)
+	// Missing optional columns read as NULL.
+	rows, err := r.db.QueryContext(ctx, `SELECT id, title, `+
+		strings.Join([]string{
+			r.columnOrNull(ctx, "books", "sort"),
+			r.columnOrNull(ctx, "books", "timestamp"),
+			r.columnOrNull(ctx, "books", "pubdate"),
+			r.columnOrNull(ctx, "books", "last_modified"),
+			r.columnOrNull(ctx, "books", "path"),
+			r.columnOrNull(ctx, "books", "series_index"),
+		}, ", ")+` FROM books ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -271,75 +249,40 @@ func (r *calibreReader) getBooks(ctx context.Context) ([]calibreBookRow, error) 
 			pathVal   sql.NullString
 			serIdxVal sql.NullFloat64
 		)
-		dests := []any{&id, &title}
-		if hasSort {
-			dests = append(dests, &sortVal)
-		}
-		if hasTimestamp {
-			dests = append(dests, &tsVal)
-		}
-		if hasPubdate {
-			dests = append(dests, &pubVal)
-		}
-		if hasLastMod {
-			dests = append(dests, &lastVal)
-		}
-		if hasPath {
-			dests = append(dests, &pathVal)
-		}
-		if hasSeriesIdx {
-			dests = append(dests, &serIdxVal)
-		}
-		if err := rows.Scan(dests...); err != nil {
+		if err := rows.Scan(&id, &title, &sortVal, &tsVal, &pubVal, &lastVal, &pathVal, &serIdxVal); err != nil {
 			return nil, err
 		}
 		t := title.String
 		if t == "" {
 			t = "Unknown"
 		}
-		row := calibreBookRow{
+		out = append(out, calibreBookRow{
 			CalibreBookID: id.Int64,
 			Title:         t,
-		}
-		if hasSort && sortVal.Valid {
-			v := sortVal.String
-			row.Sort = &v
-		}
-		if hasTimestamp && tsVal.Valid {
-			v := tsVal.String
-			row.Timestamp = &v
-		}
-		if hasPubdate && pubVal.Valid {
-			v := pubVal.String
-			row.Pubdate = &v
-		}
-		if hasLastMod && lastVal.Valid {
-			v := lastVal.String
-			row.LastModified = &v
-		}
-		if hasPath && pathVal.Valid {
-			v := pathVal.String
-			row.Path = &v
-		}
-		if hasSeriesIdx && serIdxVal.Valid {
-			v := serIdxVal.Float64
-			row.SeriesIndex = &v
-		}
-		out = append(out, row)
+			Sort:          sqlutil.NullStringPtr(sortVal),
+			Timestamp:     sqlutil.NullStringPtr(tsVal),
+			Pubdate:       sqlutil.NullStringPtr(pubVal),
+			LastModified:  sqlutil.NullStringPtr(lastVal),
+			Path:          sqlutil.NullStringPtr(pathVal),
+			SeriesIndex:   sqlutil.NullFloat64Ptr(serIdxVal),
+		})
 	}
 	return out, rows.Err()
+}
+
+// columnOrNull returns column when table has it and the SQL literal NULL otherwise.
+func (r *calibreReader) columnOrNull(ctx context.Context, table, column string) string {
+	if ok, _ := r.hasColumn(ctx, table, column); ok {
+		return column
+	}
+	return "NULL"
 }
 
 func (r *calibreReader) getAuthors(ctx context.Context) ([]calibreAuthorRow, error) {
 	if ok, err := r.hasTable(ctx, "authors"); err != nil || !ok {
 		return nil, err
 	}
-	hasSort, _ := r.hasColumn(ctx, "authors", "sort")
-	q := `SELECT id, name FROM authors ORDER BY id ASC`
-	if hasSort {
-		q = `SELECT id, name, sort FROM authors ORDER BY id ASC`
-	}
-	rows, err := r.db.QueryContext(ctx, q)
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name, `+r.columnOrNull(ctx, "authors", "sort")+` FROM authors ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -348,25 +291,14 @@ func (r *calibreReader) getAuthors(ctx context.Context) ([]calibreAuthorRow, err
 	for rows.Next() {
 		var id sql.NullInt64
 		var name, sortVal sql.NullString
-		if hasSort {
-			if err := rows.Scan(&id, &name, &sortVal); err != nil {
-				return nil, err
-			}
-		} else {
-			if err := rows.Scan(&id, &name); err != nil {
-				return nil, err
-			}
+		if err := rows.Scan(&id, &name, &sortVal); err != nil {
+			return nil, err
 		}
 		n := name.String
 		if n == "" {
 			n = "Unknown"
 		}
-		item := calibreAuthorRow{CalibreAuthorID: id.Int64, Name: n}
-		if hasSort && sortVal.Valid {
-			v := sortVal.String
-			item.Sort = &v
-		}
-		out = append(out, item)
+		out = append(out, calibreAuthorRow{CalibreAuthorID: id.Int64, Name: n, Sort: sqlutil.NullStringPtr(sortVal)})
 	}
 	return out, rows.Err()
 }
@@ -400,14 +332,7 @@ func (r *calibreReader) getNamedRows(ctx context.Context, table string) ([]calib
 	if ok, err := r.hasTable(ctx, table); err != nil || !ok {
 		return nil, err
 	}
-	sortField, linkField := "NULL", "NULL"
-	if ok, _ := r.hasColumn(ctx, table, "sort"); ok {
-		sortField = "sort"
-	}
-	if ok, _ := r.hasColumn(ctx, table, "link"); ok {
-		linkField = "link"
-	}
-	query := `SELECT id, name, ` + sortField + `, ` + linkField + ` FROM ` + escapeSQLIdent(table) + ` ORDER BY id ASC`
+	query := `SELECT id, name, ` + r.columnOrNull(ctx, table, "sort") + `, ` + r.columnOrNull(ctx, table, "link") + ` FROM ` + escapeSQLIdent(table) + ` ORDER BY id ASC`
 	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -450,9 +375,11 @@ func (r *calibreReader) getBookEntityLinks(ctx context.Context, table, entity st
 		return nil, nil
 	}
 	query := `SELECT ` + escapeSQLIdent(bookCol) + `, ` + escapeSQLIdent(entityCol) + ` FROM ` + escapeSQLIdent(table)
-	return readCalibreBookLinks(ctx, r.db, query, func(bookID, entityID int64) calibreBookEntityLink {
-		return calibreBookEntityLink{CalibreBookID: bookID, CalibreEntityID: entityID}
-	})
+	return readCalibreBookLinks(ctx, r.db, query, newCalibreBookEntityLink)
+}
+
+func newCalibreBookEntityLink(bookID, entityID int64) calibreBookEntityLink {
+	return calibreBookEntityLink{CalibreBookID: bookID, CalibreEntityID: entityID}
 }
 
 func readCalibreBookLinks[T any](ctx context.Context, db *sql.DB, query string, link func(bookID, entityID int64) T) ([]T, error) {
@@ -474,7 +401,7 @@ func readCalibreBookLinks[T any](ctx context.Context, db *sql.DB, query string, 
 	return out, rows.Err()
 }
 
-func (r *calibreReader) getBookPublisherLinks(ctx context.Context) ([]calibreBookPublisherLink, error) {
+func (r *calibreReader) getBookPublisherLinks(ctx context.Context) ([]calibreBookEntityLink, error) {
 	const linkTable = "books_publishers_link"
 	var query string
 	if ok, err := r.hasTable(ctx, linkTable); err != nil {
@@ -492,9 +419,7 @@ func (r *calibreReader) getBookPublisherLinks(ctx context.Context) ([]calibreBoo
 		return nil, nil
 	}
 
-	return readCalibreBookLinks(ctx, r.db, query, func(bookID, publisherID int64) calibreBookPublisherLink {
-		return calibreBookPublisherLink{CalibreBookID: bookID, CalibrePublisherID: publisherID}
-	})
+	return readCalibreBookLinks(ctx, r.db, query, newCalibreBookEntityLink)
 }
 
 func (r *calibreReader) getBookSeriesLinks(ctx context.Context) ([]calibreBookSeriesLink, error) {
@@ -539,11 +464,11 @@ func (r *calibreReader) getBookSeriesLinks(ctx context.Context) ([]calibreBookSe
 	if ok, _ := r.hasColumn(ctx, "books", "series"); !ok {
 		return nil, nil
 	}
-	q := `SELECT id, series FROM books WHERE series IS NOT NULL`
+	idxCol := "NULL"
 	if hasIdx {
-		q = `SELECT id, series, series_index FROM books WHERE series IS NOT NULL`
+		idxCol = "series_index"
 	}
-	rows, err := r.db.QueryContext(ctx, q)
+	rows, err := r.db.QueryContext(ctx, `SELECT id, series, `+idxCol+` FROM books WHERE series IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
@@ -552,25 +477,14 @@ func (r *calibreReader) getBookSeriesLinks(ctx context.Context) ([]calibreBookSe
 	for rows.Next() {
 		var bid, sid sql.NullInt64
 		var idx sql.NullFloat64
-		if hasIdx {
-			if err := rows.Scan(&bid, &sid, &idx); err != nil {
-				return nil, err
-			}
-		} else {
-			if err := rows.Scan(&bid, &sid); err != nil {
-				return nil, err
-			}
+		if err := rows.Scan(&bid, &sid, &idx); err != nil {
+			return nil, err
 		}
 		if bid.Int64 > 0 && sid.Int64 > 0 {
-			var idxPtr *float64
-			if hasIdx && idx.Valid {
-				v := idx.Float64
-				idxPtr = &v
-			}
 			out = append(out, calibreBookSeriesLink{
 				CalibreBookID:   bid.Int64,
 				CalibreSeriesID: sid.Int64,
-				SeriesIndex:     idxPtr,
+				SeriesIndex:     sqlutil.NullFloat64Ptr(idx),
 			})
 		}
 	}
@@ -600,12 +514,7 @@ func (r *calibreReader) getComments(ctx context.Context) ([]calibreCommentRow, e
 			return nil, err
 		}
 		if bid.Int64 > 0 {
-			var ptr *string
-			if text.Valid {
-				v := text.String
-				ptr = &v
-			}
-			out = append(out, calibreCommentRow{CalibreBookID: bid.Int64, Text: ptr})
+			out = append(out, calibreCommentRow{CalibreBookID: bid.Int64, Text: sqlutil.NullStringPtr(text)})
 		}
 	}
 	return out, rows.Err()
@@ -782,70 +691,46 @@ func (r *calibreReader) getFormatFiles(ctx context.Context, bookList []calibreBo
 }
 
 func (r *calibreReader) getSnapshot(ctx context.Context) (*calibreSnapshot, error) {
-	bookList, err := r.getBooks(ctx)
-	if err != nil {
+	snap := &calibreSnapshot{}
+	var err error
+	if snap.Books, err = r.getBooks(ctx); err != nil {
 		return nil, err
 	}
-	authorList, err := r.getAuthors(ctx)
-	if err != nil {
+	if snap.Authors, err = r.getAuthors(ctx); err != nil {
 		return nil, err
 	}
-	tagList, err := r.getTags(ctx)
-	if err != nil {
+	if snap.Tags, err = r.getTags(ctx); err != nil {
 		return nil, err
 	}
-	pubList, err := r.getNamedRows(ctx, "publishers")
-	if err != nil {
+	if snap.Publishers, err = r.getNamedRows(ctx, "publishers"); err != nil {
 		return nil, err
 	}
-	serList, err := r.getNamedRows(ctx, "series")
-	if err != nil {
+	if snap.Series, err = r.getNamedRows(ctx, "series"); err != nil {
 		return nil, err
 	}
-	baLinks, err := r.getBookEntityLinks(ctx, "books_authors_link", "author")
-	if err != nil {
+	if snap.BookAuthors, err = r.getBookEntityLinks(ctx, "books_authors_link", "author"); err != nil {
 		return nil, err
 	}
-	btLinks, err := r.getBookEntityLinks(ctx, "books_tags_link", "tag")
-	if err != nil {
+	if snap.BookTags, err = r.getBookEntityLinks(ctx, "books_tags_link", "tag"); err != nil {
 		return nil, err
 	}
-	bpLinks, err := r.getBookPublisherLinks(ctx)
-	if err != nil {
+	if snap.BookPublishers, err = r.getBookPublisherLinks(ctx); err != nil {
 		return nil, err
 	}
-	bsLinks, err := r.getBookSeriesLinks(ctx)
-	if err != nil {
+	if snap.BookSeries, err = r.getBookSeriesLinks(ctx); err != nil {
 		return nil, err
 	}
-	comments, err := r.getComments(ctx)
-	if err != nil {
+	if snap.Comments, err = r.getComments(ctx); err != nil {
 		return nil, err
 	}
-	idents, err := r.getIdentifiers(ctx)
-	if err != nil {
+	if snap.Identifiers, err = r.getIdentifiers(ctx); err != nil {
 		return nil, err
 	}
-	langs, err := r.getLanguages(ctx)
-	if err != nil {
+	if snap.Languages, err = r.getLanguages(ctx); err != nil {
 		return nil, err
 	}
-	files := r.getFormatFiles(ctx, bookList)
-	return &calibreSnapshot{
-		Books:          bookList,
-		Authors:        authorList,
-		Tags:           tagList,
-		Publishers:     pubList,
-		Series:         serList,
-		BookAuthors:    baLinks,
-		BookTags:       btLinks,
-		BookPublishers: bpLinks,
-		BookSeries:     bsLinks,
-		Comments:       comments,
-		Identifiers:    idents,
-		Languages:      langs,
-		FormatFiles:    files,
-	}, nil
+	snap.FormatFiles = r.getFormatFiles(ctx, snap.Books)
+	return snap, nil
 }
 
 // confinedCalibrePath mirrors server/utils/books/storage/calibre-path.ts confinedCalibrePath.

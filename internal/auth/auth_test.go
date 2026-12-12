@@ -671,3 +671,52 @@ func TestAdminActionsReportMissingTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestAdminUpdateUserSetsAndClearsNullableFields(t *testing.T) {
+	env := newTestEnv(t)
+	status, body, ownerCookie := env.doJSON(http.MethodPost, "/api/auth/sign-up/email", "", map[string]any{
+		"name":     "Synthetic Owner",
+		"email":    "nullable-owner@example.invalid",
+		"password": "synthetic-owner-password",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("sign-up = %d %v", status, body)
+	}
+	status, body, _ = env.doJSON(http.MethodPost, "/api/auth/admin/create-user", ownerCookie, map[string]any{
+		"name":     "Synthetic Reader",
+		"email":    "nullable-reader@example.invalid",
+		"password": "synthetic-reader-password",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("create-user = %d %v", status, body)
+	}
+	readerID := body["user"].(map[string]any)["id"].(string)
+
+	update := func(data map[string]any) map[string]any {
+		t.Helper()
+		status, body, _ := env.doJSON(http.MethodPost, "/api/auth/admin/update-user", ownerCookie, map[string]any{
+			"userId": readerID,
+			"data":   data,
+		})
+		if status != http.StatusOK {
+			t.Fatalf("update-user %v = %d %v", data, status, body)
+		}
+		return body
+	}
+
+	set := update(map[string]any{
+		"image":      "https://example.invalid/avatar.png",
+		"banned":     true,
+		"banReason":  "Synthetic reason",
+		"banExpires": 1_900_000_000,
+	})
+	if set["image"] != "https://example.invalid/avatar.png" || set["banned"] != true ||
+		set["banReason"] != "Synthetic reason" || set["banExpires"] != "2030-03-17T17:46:40.000Z" {
+		t.Fatalf("set nullable fields = %v", set)
+	}
+
+	cleared := update(map[string]any{"image": nil, "banned": false, "banReason": nil, "banExpires": nil})
+	if cleared["image"] != nil || cleared["banned"] != false || cleared["banReason"] != nil || cleared["banExpires"] != nil {
+		t.Fatalf("clear nullable fields = %v", cleared)
+	}
+}

@@ -160,7 +160,14 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 		SELECT
 			b.id, b.title, b.published,
 			ubs.status, ubs.started_at, ubs.finished_at, ubs.dnf_at, ubs.tbr_rank,
-			ubr.text
+			ubr.text,
+			(SELECT json_group_array(name) FROM (
+				SELECT a.name AS name
+				FROM book_authors ba
+				INNER JOIN authors a ON a.id = ba.author_id
+				WHERE ba.book_id = b.id
+				ORDER BY ba.position ASC
+			))
 		FROM books b
 		LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
 		LEFT JOIN user_book_rationale ubr ON ubr.book_id = b.id AND ubr.user_id = ?
@@ -178,8 +185,14 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 			pub, status, note            sql.NullString
 			startedAt, finishedAt, dnfAt sql.NullInt64
 			tbrRank                      sql.NullInt64
+			authorsJSON                  string
+			authors                      []string
 		)
-		if err := rows.Scan(&id, &title, &pub, &status, &startedAt, &finishedAt, &dnfAt, &tbrRank, &note); err != nil {
+		if err := rows.Scan(&id, &title, &pub, &status, &startedAt, &finishedAt, &dnfAt, &tbrRank, &note, &authorsJSON); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(authorsJSON), &authors); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -193,7 +206,7 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 			DnfAt:      formatNullUnixSecISO(dnfAt),
 			TbrRank:    sqlutil.NullInt64Ptr(tbrRank),
 			Note:       sqlutil.NullStringPtr(note),
-			Authors:    []string{},
+			Authors:    authors,
 		})
 	}
 	if err := rows.Close(); err != nil {
@@ -203,44 +216,25 @@ func (s *Service) searchBooks(ctx context.Context, actor *Actor, input searchBoo
 		return nil, err
 	}
 
-	hasMore := len(rawItems) > input.Limit
-	page := rawItems
-	if hasMore {
-		page = rawItems[:input.Limit]
-	}
-
-	for i := range page {
-		aRows, err := s.db.QueryContext(ctx, bookAuthorNamesQuery, page[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		aList := make([]string, 0)
-		for aRows.Next() {
-			var name string
-			if err := aRows.Scan(&name); err != nil {
-				_ = aRows.Close()
-				return nil, err
-			}
-			aList = append(aList, name)
-		}
-		if err := aRows.Close(); err != nil {
-			return nil, err
-		}
-		page[i].Authors = aList
-	}
-
-	if page == nil {
-		page = []searchBookItem{}
-	}
-	var nextCursor *string
-	if hasMore && len(page) > 0 {
-		lastID := page[len(page)-1].ID
-		nextCursor = &lastID
-	}
+	page, nextCursor := trimPage(rawItems, input.Limit, func(it searchBookItem) string { return it.ID })
 	return &searchBooksResult{
 		Items:      page,
 		NextCursor: nextCursor,
 	}, nil
+}
+
+// trimPage cuts items fetched with LIMIT limit+1 down to limit. It returns a
+// non-nil page and, when more items remain, the last kept item's ID as the
+// next cursor.
+func trimPage[T any](items []T, limit int, id func(T) string) ([]T, *string) {
+	if items == nil {
+		items = []T{}
+	}
+	if len(items) <= limit || limit < 1 {
+		return items[:min(len(items), limit)], nil
+	}
+	last := id(items[limit-1])
+	return items[:limit], &last
 }
 
 type mcpIdentifier struct {
@@ -487,6 +481,14 @@ type listTbrResult struct {
 	Count      int       `json:"count"`
 }
 
+// tbrQueueWhere selects the actor's visible, ranked To be read books. It takes
+// the user ID twice and expects ubs to join user_book_status to b.
+const tbrQueueWhere = `
+	WHERE ubs.user_id = ?
+	  AND ubs.status = 'to_be_read'
+	  AND ubs.tbr_rank IS NOT NULL
+	  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)`
+
 func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, limit int) (*listTbrResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -503,10 +505,7 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 			SELECT b.id, ubs.tbr_rank
 			FROM books b
 			INNER JOIN user_book_status ubs ON ubs.book_id = b.id
-			WHERE ubs.user_id = ?
-			  AND ubs.status = 'to_be_read'
-			  AND ubs.tbr_rank IS NOT NULL
-			  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)
+			`+tbrQueueWhere+`
 			  AND b.id = ?
 			LIMIT 1
 		`, actor.UserID, actor.UserID, after).Scan(&cursorID, &rank)
@@ -525,10 +524,7 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 		SELECT COUNT(*)
 		FROM books b
 		INNER JOIN user_book_status ubs ON ubs.book_id = b.id
-		WHERE ubs.user_id = ?
-		  AND ubs.status = 'to_be_read'
-		  AND ubs.tbr_rank IS NOT NULL
-		  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)
+		`+tbrQueueWhere+`
 	`, actor.UserID, actor.UserID).Scan(&totalCount); err != nil {
 		return nil, err
 	}
@@ -542,15 +538,18 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 	args = append(args, limit+1)
 
 	rows, err := tx.QueryContext(ctx, `
-		SELECT b.id, b.title, ubs.tbr_rank, ubr.text
+		SELECT b.id, b.title, ubs.tbr_rank, ubr.text,
+			(SELECT json_group_array(json_object('id', id, 'name', name)) FROM (
+				SELECT a.id AS id, a.name AS name
+				FROM book_authors ba
+				INNER JOIN authors a ON a.id = ba.author_id
+				WHERE ba.book_id = b.id
+				ORDER BY ba.position ASC, a.id ASC
+			))
 		FROM books b
 		INNER JOIN user_book_status ubs ON ubs.book_id = b.id
 		LEFT JOIN user_book_rationale ubr ON ubr.book_id = b.id AND ubr.user_id = ?
-		WHERE ubs.user_id = ?
-		  AND ubs.status = 'to_be_read'
-		  AND ubs.tbr_rank IS NOT NULL
-		  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)
-		`+cursorClause+`
+		`+tbrQueueWhere+cursorClause+`
 		ORDER BY ubs.tbr_rank ASC, b.id ASC
 		LIMIT ?
 	`, args...)
@@ -560,11 +559,17 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 	var all []tbrItem
 	for rows.Next() {
 		var (
-			id, title string
-			rank      int64
-			note      sql.NullString
+			id, title   string
+			rank        int64
+			note        sql.NullString
+			authorsJSON string
+			authors     []tbrAuthorRef
 		)
-		if err := rows.Scan(&id, &title, &rank, &note); err != nil {
+		if err := rows.Scan(&id, &title, &rank, &note, &authorsJSON); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(authorsJSON), &authors); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -573,7 +578,7 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 			Title:   title,
 			Rank:    rank,
 			Note:    note.String,
-			Authors: []tbrAuthorRef{},
+			Authors: authors,
 		})
 	}
 	if err := rows.Close(); err != nil {
@@ -583,50 +588,10 @@ func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, lim
 		return nil, err
 	}
 
-	hasMore := len(all) > limit
-	page := all
-	if hasMore {
-		page = all[:limit]
-	}
-
-	for i := range page {
-		aRows, err := tx.QueryContext(ctx, `
-			SELECT a.id, a.name
-			FROM book_authors ba
-			INNER JOIN authors a ON a.id = ba.author_id
-			WHERE ba.book_id = ?
-			ORDER BY ba.position ASC, a.id ASC
-		`, page[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		aList := make([]tbrAuthorRef, 0)
-		for aRows.Next() {
-			var a tbrAuthorRef
-			if err := aRows.Scan(&a.ID, &a.Name); err != nil {
-				_ = aRows.Close()
-				return nil, err
-			}
-			aList = append(aList, a)
-		}
-		if err := aRows.Close(); err != nil {
-			return nil, err
-		}
-		page[i].Authors = aList
-	}
-
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-
-	if page == nil {
-		page = []tbrItem{}
-	}
-	var nextCursor *string
-	if hasMore && len(page) > 0 {
-		lastID := page[len(page)-1].ID
-		nextCursor = &lastID
-	}
+	page, nextCursor := trimPage(all, limit, func(it tbrItem) string { return it.ID })
 	return &listTbrResult{
 		Items:      page,
 		NextCursor: nextCursor,

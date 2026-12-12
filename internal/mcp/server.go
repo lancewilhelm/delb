@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,16 +27,10 @@ const (
 )
 
 var (
-	isoDateRe        = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})$`)
-	sha256HexRe      = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	identTypeRe      = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
-	noNewlineRe      = regexp.MustCompile(`^[^\r\n]+$`)
-	validStatusesSet = map[string]struct{}{
-		"to_be_read": {},
-		"reading":    {},
-		"finished":   {},
-		"dnf":        {},
-	}
+	isoDateRe           = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})$`)
+	sha256HexRe         = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	identTypeRe         = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	noNewlineRe         = regexp.MustCompile(`^[^\r\n]+$`)
 	allowedMetadataKeys = map[string]struct{}{
 		"title":         {},
 		"description":   {},
@@ -50,6 +45,7 @@ var (
 		"genres":        {},
 		"identifiers":   {},
 	}
+	statusValues = []string{"to_be_read", "reading", "finished", "dnf"}
 )
 
 func boolPtr(v bool) *bool { return &v }
@@ -66,15 +62,6 @@ func personalWriteAnnotations() *sdkmcp.ToolAnnotations {
 	return &sdkmcp.ToolAnnotations{
 		ReadOnlyHint:    false,
 		DestructiveHint: boolPtr(false),
-		OpenWorldHint:   boolPtr(false),
-	}
-}
-
-func nonIdempotentWriteAnnotations() *sdkmcp.ToolAnnotations {
-	return &sdkmcp.ToolAnnotations{
-		ReadOnlyHint:    false,
-		DestructiveHint: boolPtr(false),
-		IdempotentHint:  false,
 		OpenWorldHint:   boolPtr(false),
 	}
 }
@@ -96,7 +83,12 @@ func parseBookID(raw json.RawMessage) (string, error) {
 	return id, nil
 }
 
-func parseStrictISODateLocal(s string) (int64, bool) {
+// parseISODateArg reads a JSON string in YYYY-MM-DD form as local midnight.
+func parseISODateArg(raw json.RawMessage) (int64, bool) {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return 0, false
+	}
 	m := isoDateRe.FindStringSubmatch(s)
 	if m == nil {
 		return 0, false
@@ -154,46 +146,40 @@ func optionalLimitArg(args map[string]json.RawMessage) (int, error) {
 
 func wrapToolResult(op func() (any, error)) (*sdkmcp.CallToolResult, error) {
 	val, err := op()
-	if err != nil {
-		var httpErr *httpapi.HTTPError
-		msg := "Delb could not complete the request."
-		if errors.As(err, &httpErr) {
-			switch httpErr.Status {
-			case http.StatusNotFound:
-				msg = "Book or shelf not found."
-			case http.StatusForbidden:
-				msg = "Connection does not permit this change."
-				if httpErr.Message == library.EditorRequiredMessage {
-					msg = "Your account is a reader. " + library.EditorRequiredMessage + "."
-				}
-			case http.StatusConflict:
-				msg = "Book metadata changed. Read the book again before updating it."
-			case http.StatusBadRequest:
-				msg = httpErr.Message
-			}
-		}
-		return &sdkmcp.CallToolResult{
-			IsError: true,
-			Content: []sdkmcp.Content{
-				&sdkmcp.TextContent{Text: msg},
-			},
-		}, nil
-	}
 	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(val); err != nil {
-		return &sdkmcp.CallToolResult{
-			IsError: true,
-			Content: []sdkmcp.Content{
-				&sdkmcp.TextContent{Text: "Delb could not complete the request."},
-			},
-		}, nil
+	if err == nil {
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if enc.Encode(val) == nil {
+			text := string(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
+			return &sdkmcp.CallToolResult{
+				Content: []sdkmcp.Content{
+					&sdkmcp.TextContent{Text: text},
+				},
+			}, nil
+		}
 	}
-	text := string(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
+	msg := "Delb could not complete the request."
+	var httpErr *httpapi.HTTPError
+	if errors.As(err, &httpErr) {
+		switch httpErr.Status {
+		case http.StatusNotFound:
+			msg = "Book or shelf not found."
+		case http.StatusForbidden:
+			msg = "Connection does not permit this change."
+			if httpErr.Message == library.EditorRequiredMessage {
+				msg = "Your account is a reader. " + library.EditorRequiredMessage + "."
+			}
+		case http.StatusConflict:
+			msg = "Book metadata changed. Read the book again before updating it."
+		case http.StatusBadRequest:
+			msg = httpErr.Message
+		}
+	}
 	return &sdkmcp.CallToolResult{
+		IsError: true,
 		Content: []sdkmcp.Content{
-			&sdkmcp.TextContent{Text: text},
+			&sdkmcp.TextContent{Text: msg},
 		},
 	}, nil
 }
@@ -205,7 +191,6 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 	}, nil)
 
 	idSchema := map[string]any{"type": "string", "minLength": 1, "maxLength": 128}
-	statusValues := []string{"to_be_read", "reading", "finished", "dnf"}
 
 	// 1. get_library_access
 	srv.AddTool(&sdkmcp.Tool{
@@ -253,10 +238,8 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid statuses filter.")
 			}
 			for _, st := range statuses {
-				if st != "none" {
-					if _, valid := validStatusesSet[st]; !valid {
-						return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status value.")
-					}
+				if st != "none" && !slices.Contains(statusValues, st) {
+					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status value.")
 				}
 			}
 			in.Statuses = statuses
@@ -331,7 +314,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			},
 			"required": []string{"bookId"},
 		},
-		Annotations: nonIdempotentWriteAnnotations(),
+		Annotations: personalWriteAnnotations(),
 	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
 		bookID, err := parseBookID(args["bookId"])
 		if err != nil {
@@ -362,11 +345,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 
 		var when *books.ManualProgressTime
 		if raw, ok := args["occurredAt"]; ok {
-			var sDate string
-			if json.Unmarshal(raw, &sDate) != nil {
-				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
-			}
-			sec, valid := parseStrictISODateLocal(sDate)
+			sec, valid := parseISODateArg(raw)
 			if !valid {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid occurredAt date.")
 			}
@@ -440,10 +419,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			ch.StatusSet = true
 			if strings.TrimSpace(string(raw)) != "null" {
 				var st string
-				if json.Unmarshal(raw, &st) != nil {
-					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status.")
-				}
-				if _, valid := validStatusesSet[st]; !valid {
+				if json.Unmarshal(raw, &st) != nil || !slices.Contains(statusValues, st) {
 					return nil, httpapi.NewError(http.StatusBadRequest, "Invalid status.")
 				}
 				ch.Status = &st
@@ -458,11 +434,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 			if strings.TrimSpace(string(raw)) == "null" {
 				return true, nil, nil
 			}
-			var sDate string
-			if json.Unmarshal(raw, &sDate) != nil {
-				return false, nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+key+" date.")
-			}
-			sec, valid := parseStrictISODateLocal(sDate)
+			sec, valid := parseISODateArg(raw)
 			if !valid {
 				return false, nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+key+" date.")
 			}
@@ -630,22 +602,12 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 }
 
 func parseStrictIntRange(raw json.RawMessage, minVal, maxVal int64) (int64, bool) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return 0, false
-	}
 	var f float64
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return 0, false
-	}
-	if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+	if strings.TrimSpace(string(raw)) == "null" || json.Unmarshal(raw, &f) != nil || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
 		return 0, false
 	}
 	n := int64(f)
-	if n < minVal || n > maxVal {
-		return 0, false
-	}
-	return n, true
+	return n, n >= minVal && n <= maxVal
 }
 
 func validateAndConvertMetadataChanges(changes map[string]json.RawMessage) (map[string]json.RawMessage, error) {

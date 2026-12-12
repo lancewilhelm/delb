@@ -46,11 +46,10 @@ func resolveVersion() string {
 	if version != "" && version != "dev" {
 		return version
 	}
-	if v := strings.TrimSpace(os.Getenv("APP_VERSION")); v != "" && v != "unknown" {
-		return v
-	}
-	if v := strings.TrimSpace(os.Getenv("NUXT_PUBLIC_APP_VERSION")); v != "" && v != "unknown" {
-		return v
+	for _, key := range []string{"APP_VERSION", "NUXT_PUBLIC_APP_VERSION"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" && v != "unknown" {
+			return v
+		}
 	}
 	return version
 }

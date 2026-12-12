@@ -120,6 +120,9 @@ func TestAccessLogLevelsForAssetsAndStatusCodes(t *testing.T) {
 	mux.HandleFunc("GET /api/boom", func(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusInternalServerError, "Boom")
 	})
+	mux.HandleFunc("GET /books/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
 
 	handler := httpapi.RequestIDMiddleware(
 		httpapi.AccessLogMiddleware(mgr.Logger().With("component", "httpapi"))(mux),
@@ -134,6 +137,8 @@ func TestAccessLogLevelsForAssetsAndStatusCodes(t *testing.T) {
 		{"/api/books", "info"},
 		{"/api/missing", "warn"},
 		{"/api/boom", "error"},
+		{"/books/b1", "debug"},
+		{"/not-a-page", "debug"},
 	}
 
 	for _, tc := range cases {
