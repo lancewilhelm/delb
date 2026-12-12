@@ -1123,7 +1123,7 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for pos, name := range authorsOpt.values {
-		aid, err := findOrCreateAuthorByName(r.Context(), tx, name)
+		aid, err := findOrCreateEntityByName(r.Context(), tx, entityAuthors, name)
 		if err != nil {
 			s.writeErr(w, "POST /api/books author failed", err)
 			return
@@ -1864,7 +1864,7 @@ func (s *Service) UpdateBookMetadata(
 			}
 			currentAuthorIDs := make(map[string]struct{}, len(newAuthors))
 			for i, name := range newAuthors {
-				aid, err := findOrCreateAuthorByName(ctx, tx, name)
+				aid, err := findOrCreateEntityByName(ctx, tx, entityAuthors, name)
 				if err != nil {
 					return err
 				}
@@ -1878,16 +1878,16 @@ func (s *Service) UpdateBookMetadata(
 			shouldMoveStorage = true
 			for _, oldID := range dedupeStrings(prevAuthorIDs) {
 				if _, kept := currentAuthorIDs[oldID]; !kept {
-					if err := deleteAuthorIfUnreferenced(ctx, tx, oldID); err != nil {
+					if err := deleteEntityIfUnreferenced(ctx, tx, entityAuthors, oldID); err != nil {
 						return err
 					}
 				}
 			}
 		}
 
-		replaceLinks := func(kind entityKind, column string, names, previousIDs []string, deleteOrphan func(context.Context, library.Queryable, string) error) error {
-			table := "book_" + entityConfigs[kind].table
-			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE book_id = ?`, bookID); err != nil {
+		replaceLinks := func(kind entityKind, names, previousIDs []string) error {
+			cfg := entityConfigs[kind]
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.link+` WHERE book_id = ?`, bookID); err != nil {
 				return err
 			}
 			currentIDs := make(map[string]struct{}, len(names))
@@ -1896,7 +1896,7 @@ func (s *Service) UpdateBookMetadata(
 				if err != nil {
 					return err
 				}
-				if _, err := tx.ExecContext(ctx, `INSERT INTO `+table+` (book_id, `+column+`) VALUES (?, ?)`, bookID, id); err != nil {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO `+cfg.link+` (book_id, `+cfg.column+`) VALUES (?, ?)`, bookID, id); err != nil {
 					return err
 				}
 				currentIDs[id] = struct{}{}
@@ -1905,7 +1905,7 @@ func (s *Service) UpdateBookMetadata(
 				if _, kept := currentIDs[id]; kept {
 					continue
 				}
-				if err := deleteOrphan(ctx, tx, id); err != nil {
+				if err := deleteEntityIfUnreferenced(ctx, tx, kind, id); err != nil {
 					return err
 				}
 			}
@@ -1913,12 +1913,12 @@ func (s *Service) UpdateBookMetadata(
 		}
 
 		if tagsOpt.set {
-			if err := replaceLinks(entityTags, "tag_id", tagsOpt.values, prevTagIDs, deleteTagIfUnreferenced); err != nil {
+			if err := replaceLinks(entityTags, tagsOpt.values, prevTagIDs); err != nil {
 				return err
 			}
 		}
 		if genresOpt.set {
-			if err := replaceLinks(entityGenres, "genre_id", genresOpt.values, prevGenreIDs, deleteGenreIfUnreferenced); err != nil {
+			if err := replaceLinks(entityGenres, genresOpt.values, prevGenreIDs); err != nil {
 				return err
 			}
 		}
@@ -1935,12 +1935,12 @@ func (s *Service) UpdateBookMetadata(
 		}
 
 		if publisher.replaces(prevPublisherID) {
-			if err := deletePublisherIfUnreferenced(ctx, tx, prevPublisherID.String); err != nil {
+			if err := deleteEntityIfUnreferenced(ctx, tx, entityPublishers, prevPublisherID.String); err != nil {
 				return err
 			}
 		}
 		if series.replaces(prevSeriesID) {
-			if err := deleteSeriesIfUnreferenced(ctx, tx, prevSeriesID.String); err != nil {
+			if err := deleteEntityIfUnreferenced(ctx, tx, entitySeries, prevSeriesID.String); err != nil {
 				return err
 			}
 		}
@@ -2143,20 +2143,21 @@ func (s *Service) deleteBookByID(ctx context.Context, userID, bookID string, del
 				return err
 			}
 			var orphans []catalogOrphan
-			for _, relation := range catalogLinks {
-				ids, err := queryStringColumn(ctx, tx, `SELECT `+relation.column+` FROM `+relation.table+` WHERE book_id = ?`, bookID)
+			for _, kind := range linkedKinds {
+				cfg := entityConfigs[kind]
+				ids, err := queryStringColumn(ctx, tx, `SELECT `+cfg.column+` FROM `+cfg.link+` WHERE book_id = ?`, bookID)
 				if err != nil {
 					return err
 				}
 				for _, id := range ids {
-					orphans = append(orphans, catalogOrphan{id, relation.deleteOrphan})
+					orphans = append(orphans, catalogOrphan{kind, id})
 				}
 			}
 			if publisherID.Valid {
-				orphans = append(orphans, catalogOrphan{publisherID.String, deletePublisherIfUnreferenced})
+				orphans = append(orphans, catalogOrphan{entityPublishers, publisherID.String})
 			}
 			if seriesID.Valid {
-				orphans = append(orphans, catalogOrphan{seriesID.String, deleteSeriesIfUnreferenced})
+				orphans = append(orphans, catalogOrphan{entitySeries, seriesID.String})
 			}
 
 			deleteQueries := []string{
@@ -2182,7 +2183,7 @@ func (s *Service) deleteBookByID(ctx context.Context, userID, bookID string, del
 				}
 			}
 			for _, orphan := range orphans {
-				if err := orphan.remove(ctx, tx, orphan.id); err != nil {
+				if err := deleteEntityIfUnreferenced(ctx, tx, orphan.kind, orphan.id); err != nil {
 					return err
 				}
 			}

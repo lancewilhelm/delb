@@ -96,7 +96,7 @@ func (s *Service) createCatalogEntry(ctx context.Context, userID string, in cata
 	}
 
 	for i, name := range authorNames {
-		aid, err := findOrCreateAuthorByName(ctx, tx, name)
+		aid, err := findOrCreateEntityByName(ctx, tx, entityAuthors, name)
 		if err != nil {
 			return "", err
 		}

@@ -182,29 +182,29 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/dashboard/recent", s.handleGetDashboardRecent)
 
 	// Catalog entities & global search
-	mux.HandleFunc("GET /api/authors", reqSess(s.handleListAuthors))
-	mux.HandleFunc("GET /api/authors/search", s.handleSearchAuthors)
-	mux.HandleFunc("GET /api/authors/{id}/books", reqSess(s.handleListAuthorBooks))
+	mux.HandleFunc("GET /api/authors", reqSess(withKind(entityAuthors, s.handleListEntities)))
+	mux.HandleFunc("GET /api/authors/search", withKind(entityAuthors, s.handleAdminEntitySearch))
+	mux.HandleFunc("GET /api/authors/{id}/books", reqSess(withKind(entityAuthors, s.handleListEntityBooks)))
 
-	mux.HandleFunc("GET /api/publishers", reqSess(s.handleListPublishers))
-	mux.HandleFunc("GET /api/publishers/search", s.handleSearchPublishers)
-	mux.HandleFunc("GET /api/publishers/{id}/books", reqSess(s.handleListPublisherBooks))
+	mux.HandleFunc("GET /api/publishers", reqSess(withKind(entityPublishers, s.handleListEntities)))
+	mux.HandleFunc("GET /api/publishers/search", withKind(entityPublishers, s.handleAdminEntitySearch))
+	mux.HandleFunc("GET /api/publishers/{id}/books", reqSess(withKind(entityPublishers, s.handleListEntityBooks)))
 
-	mux.HandleFunc("GET /api/series", reqSess(s.handleListSeries))
-	mux.HandleFunc("GET /api/series/search", s.handleSearchSeries)
+	mux.HandleFunc("GET /api/series", reqSess(withKind(entitySeries, s.handleListEntities)))
+	mux.HandleFunc("GET /api/series/search", withKind(entitySeries, s.handleAdminEntitySearch))
 	mux.HandleFunc("GET /api/series/{id}/books", reqSess(s.handleListSeriesBooks))
 
-	mux.HandleFunc("GET /api/tags", reqSess(s.handleListTags))
-	mux.HandleFunc("GET /api/tags/search", s.handleSearchTags)
-	mux.HandleFunc("GET /api/tags/{id}/books", reqSess(s.handleListTagBooks))
-	mux.HandleFunc("DELETE /api/tags/{id}", reqSess(s.handleDeleteTag))
-	mux.HandleFunc("POST /api/tags/{id}/merge", reqSess(s.handleMergeTag))
+	mux.HandleFunc("GET /api/tags", reqSess(withKind(entityTags, s.handleListEntities)))
+	mux.HandleFunc("GET /api/tags/search", withKind(entityTags, s.handleAdminEntitySearch))
+	mux.HandleFunc("GET /api/tags/{id}/books", reqSess(withKind(entityTags, s.handleListEntityBooks)))
+	mux.HandleFunc("DELETE /api/tags/{id}", reqSess(withKind(entityTags, s.handleDeleteCatalogTerm)))
+	mux.HandleFunc("POST /api/tags/{id}/merge", reqSess(withKind(entityTags, s.handleMergeCatalogTerm)))
 
-	mux.HandleFunc("GET /api/genres", reqSess(s.handleListGenres))
-	mux.HandleFunc("GET /api/genres/search", s.handleSearchGenres)
-	mux.HandleFunc("GET /api/genres/{id}/books", reqSess(s.handleListGenreBooks))
-	mux.HandleFunc("DELETE /api/genres/{id}", reqSess(s.handleDeleteGenre))
-	mux.HandleFunc("POST /api/genres/{id}/merge", reqSess(s.handleMergeGenre))
+	mux.HandleFunc("GET /api/genres", reqSess(withKind(entityGenres, s.handleListEntities)))
+	mux.HandleFunc("GET /api/genres/search", withKind(entityGenres, s.handleAdminEntitySearch))
+	mux.HandleFunc("GET /api/genres/{id}/books", reqSess(withKind(entityGenres, s.handleListEntityBooks)))
+	mux.HandleFunc("DELETE /api/genres/{id}", reqSess(withKind(entityGenres, s.handleDeleteCatalogTerm)))
+	mux.HandleFunc("POST /api/genres/{id}/merge", reqSess(withKind(entityGenres, s.handleMergeCatalogTerm)))
 
 	mux.HandleFunc("GET /api/search", reqSess(s.handleGlobalSearch))
 }
@@ -278,26 +278,6 @@ func uniqByLower(values []string) []string {
 	return out
 }
 
-func findOrCreateAuthorByName(ctx context.Context, q library.Queryable, name string) (string, error) {
-	var id string
-	err := q.QueryRowContext(ctx, `SELECT id FROM authors WHERE name = ? LIMIT 1`, name).Scan(&id)
-	if err == nil {
-		return id, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	id = uuid.NewString()
-	now := time.Now().UTC().Unix()
-	if _, err := q.ExecContext(ctx, `
-		INSERT INTO authors (id, name, sort_name, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?)
-	`, id, name, MakeAuthorSortKey(name), now, now); err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
 func findOrCreateEntityByName(ctx context.Context, q library.Queryable, kind entityKind, name string) (string, error) {
 	table := entityConfigs[kind].table
 	var id string
@@ -310,84 +290,33 @@ func findOrCreateEntityByName(ctx context.Context, q library.Queryable, kind ent
 	}
 	id = uuid.NewString()
 	now := time.Now().UTC().Unix()
-	if _, err := q.ExecContext(ctx, `
-		INSERT INTO `+table+` (id, name, created_at, updated_at)
-		VALUES (?, ?, ?, ?)
-	`, id, name, now, now); err != nil {
+	insert := `INSERT INTO ` + table + ` (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`
+	args := []any{id, name, now, now}
+	if kind == entityAuthors {
+		insert = `INSERT INTO authors (id, name, sort_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`
+		args = []any{id, name, MakeAuthorSortKey(name), now, now}
+	}
+	if _, err := q.ExecContext(ctx, insert, args...); err != nil {
 		return "", err
 	}
 	return id, nil
 }
 
-func deleteAuthorIfUnreferenced(ctx context.Context, q library.Queryable, authorID string) error {
-	var used string
-	err := q.QueryRowContext(ctx, `SELECT author_id FROM book_authors WHERE author_id = ? LIMIT 1`, authorID).Scan(&used)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	_, err = q.ExecContext(ctx, `DELETE FROM authors WHERE id = ?`, authorID)
-	return err
-}
-
-// deleteTagIfUnreferenced removes a tag that no book and no tag visibility
-// rule uses. Rules keep their tags so that removing the last tagged book
+// deleteEntityIfUnreferenced removes an entity that no book uses. A tag that
+// a tag visibility rule uses stays, so that removing the last tagged book
 // never widens what a restricted account can see.
-func deleteTagIfUnreferenced(ctx context.Context, q library.Queryable, tagID string) error {
-	var used string
-	err := q.QueryRowContext(ctx, `
-		SELECT tag_id FROM book_tags WHERE tag_id = ?
-		UNION ALL
-		SELECT tag_id FROM user_tag_rules WHERE tag_id = ?
-		LIMIT 1
-	`, tagID, tagID).Scan(&used)
-	if err == nil {
-		return nil
+func deleteEntityIfUnreferenced(ctx context.Context, q library.Queryable, kind entityKind, id string) error {
+	c := entityConfigs[kind]
+	from := c.link
+	if from == "" {
+		from = "books"
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
+	used := `SELECT 1 FROM ` + from + ` WHERE ` + c.column + ` = ?`
+	args := []any{id, id}
+	if kind == entityTags {
+		used += ` UNION ALL SELECT 1 FROM user_tag_rules WHERE tag_id = ?`
+		args = append(args, id)
 	}
-	_, err = q.ExecContext(ctx, `DELETE FROM tags WHERE id = ?`, tagID)
-	return err
-}
-
-func deleteGenreIfUnreferenced(ctx context.Context, q library.Queryable, genreID string) error {
-	var used string
-	err := q.QueryRowContext(ctx, `SELECT genre_id FROM book_genres WHERE genre_id = ? LIMIT 1`, genreID).Scan(&used)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	_, err = q.ExecContext(ctx, `DELETE FROM genres WHERE id = ?`, genreID)
-	return err
-}
-
-func deletePublisherIfUnreferenced(ctx context.Context, q library.Queryable, publisherID string) error {
-	var used string
-	err := q.QueryRowContext(ctx, `SELECT id FROM books WHERE publisher_id = ? LIMIT 1`, publisherID).Scan(&used)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	_, err = q.ExecContext(ctx, `DELETE FROM publishers WHERE id = ?`, publisherID)
-	return err
-}
-
-func deleteSeriesIfUnreferenced(ctx context.Context, q library.Queryable, seriesID string) error {
-	var used string
-	err := q.QueryRowContext(ctx, `SELECT id FROM books WHERE series_id = ? LIMIT 1`, seriesID).Scan(&used)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	_, err = q.ExecContext(ctx, `DELETE FROM series WHERE id = ?`, seriesID)
+	_, err := q.ExecContext(ctx, `DELETE FROM `+c.table+` WHERE id = ? AND NOT EXISTS (`+used+`)`, args...)
 	return err
 }

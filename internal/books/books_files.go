@@ -451,7 +451,7 @@ func (s *Service) processOneBookUpload(
 				}
 			}
 
-			aid, err := findOrCreateAuthorByName(ctx, tx, metadata.Author)
+			aid, err := findOrCreateEntityByName(ctx, tx, entityAuthors, metadata.Author)
 			if err != nil {
 				return err
 			}
