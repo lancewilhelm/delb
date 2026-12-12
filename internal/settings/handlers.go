@@ -107,14 +107,11 @@ func (s *Service) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hardcoverAvail, err := s.hasHardcoverToken(r.Context())
-	if err != nil {
-		s.logger.Error("GET /api/settings: failed to read capabilities", "error", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "Failed to fetch settings")
-		return
+	hardcoverToken, err := s.readGlobalSecret(r.Context(), HardcoverSecretID)
+	var googleBooksKey string
+	if err == nil {
+		googleBooksKey, err = s.readGlobalSecret(r.Context(), GoogleBooksSecretID)
 	}
-
-	googleBooksKeyConfigured, err := s.hasGoogleBooksAPIKey(r.Context())
 	if err != nil {
 		s.logger.Error("GET /api/settings: failed to read capabilities", "error", err)
 		httpapi.WriteError(w, http.StatusInternalServerError, "Failed to fetch settings")
@@ -127,8 +124,8 @@ func (s *Service) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 			"userSettings":   userRow,
 			"globalSettings": globalRow,
 			"capabilities": capabilitiesPayload{
-				HardcoverAvailable:          hardcoverAvail,
-				GoogleBooksAPIKeyConfigured: googleBooksKeyConfigured,
+				HardcoverAvailable:          normalizeHardcoverToken(hardcoverToken) != "",
+				GoogleBooksAPIKeyConfigured: strings.TrimSpace(googleBooksKey) != "",
 			},
 		},
 	})
@@ -513,32 +510,16 @@ func (s *Service) readGlobalSettings(ctx context.Context) (*globalSettingsRow, e
 	}, nil
 }
 
-func (s *Service) hasHardcoverToken(ctx context.Context) (bool, error) {
+// readGlobalSecret returns the stored value for id, or "" when there is none.
+func (s *Service) readGlobalSecret(ctx context.Context, id string) (string, error) {
 	var val string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT value FROM global_secrets WHERE id = ? LIMIT 1
-	`, HardcoverSecretID).Scan(&val)
+	`, id).Scan(&val)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return "", nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return normalizeHardcoverToken(val) != "", nil
-}
-
-func (s *Service) hasGoogleBooksAPIKey(ctx context.Context) (bool, error) {
-	var val string
-	err := s.db.QueryRowContext(ctx, `
-		SELECT value FROM global_secrets WHERE id = ? LIMIT 1
-	`, GoogleBooksSecretID).Scan(&val)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return strings.TrimSpace(val) != "", nil
+	return val, err
 }
 
 func (s *Service) readSpineGenerationPrompt(ctx context.Context) (map[string]any, error) {
