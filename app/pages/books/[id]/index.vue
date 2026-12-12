@@ -230,24 +230,24 @@ type ReadingStatusData = {
 type ReadingStatusPatch = Partial<Record<StatusDateKey, string | null>> &
   Pick<ReadingStatusData, 'status' | 'tbrRank'>;
 
-async function postReadingStatus({
-  id,
-  payload,
-  failureMessage,
-}: {
-  id: string;
-  payload: ReadingStatusPatch;
-  failureMessage: string;
-}): Promise<ReadingStatusData | undefined> {
-  const res = await fetch(`/api/books/${encodeURIComponent(id)}/status`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+async function sendBookJson<T>(
+  path: 'status' | 'progress-sync',
+  method: 'POST' | 'PUT',
+  payload: unknown,
+  failureMessage: string,
+): Promise<T | undefined> {
+  const res = await fetch(
+    `/api/books/${encodeURIComponent(bookId.value)}/${path}`,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
   const text = await res.text().catch(() => '');
   const json: {
     success?: boolean;
-    data?: ReadingStatusData;
+    data?: T;
     message?: string;
   } | null = text ? JSON.parse(text) : null;
 
@@ -272,7 +272,7 @@ function applyStatusResponse(data?: ReadingStatusData) {
   syncStatusDateInputs();
 }
 
-function readingMutationErrorMessage(error: unknown, fallback: string) {
+function errorText(error: unknown, fallback: string) {
   const e = error as FetchErrorLike;
   return e?.data?.message || e?.statusMessage || e?.message || fallback;
 }
@@ -291,11 +291,12 @@ async function saveStatus(next: UserBookStatus | null) {
   statusErrorMessage.value = null;
 
   try {
-    const data = await postReadingStatus({
-      id: bookId.value,
-      payload: { status: next },
-      failureMessage: 'Failed to save status',
-    });
+    const data = await sendBookJson<ReadingStatusData>(
+      'status',
+      'POST',
+      { status: next } satisfies ReadingStatusPatch,
+      'Failed to save status',
+    );
 
     applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
@@ -307,10 +308,7 @@ async function saveStatus(next: UserBookStatus | null) {
       });
     }
   } catch (err) {
-    statusErrorMessage.value = readingMutationErrorMessage(
-      err,
-      'Failed to save status',
-    );
+    statusErrorMessage.value = errorText(err, 'Failed to save status');
   } finally {
     statusSaving.value = false;
   }
@@ -327,20 +325,18 @@ async function saveStatusMeta(
   statusMetaErrorMessage.value = null;
 
   try {
-    const data = await postReadingStatus({
-      id: bookId.value,
+    const data = await sendBookJson<ReadingStatusData>(
+      'status',
+      'POST',
       payload,
       failureMessage,
-    });
+    );
 
     applyStatusResponse(data);
     invalidateBookDetail(bookId.value);
     if (refreshHistory) refreshDashboardAndProgressHistory();
   } catch (err) {
-    statusMetaErrorMessage.value = readingMutationErrorMessage(
-      err,
-      failureMessage,
-    );
+    statusMetaErrorMessage.value = errorText(err, failureMessage);
     syncStatusDateInputs();
   } finally {
     statusMetaSaving.value = false;
@@ -374,37 +370,20 @@ async function saveProgressSync(next: boolean) {
   progressSyncErrorMessage.value = null;
 
   try {
-    const res = await fetch(
-      `/api/books/${encodeURIComponent(bookId.value)}/progress-sync`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: next }),
-      },
+    const data = await sendBookJson<{ progressSyncEnabled?: boolean }>(
+      'progress-sync',
+      'PUT',
+      { enabled: next },
+      'Failed to save progress sync',
     );
-
-    const text = await res.text().catch(() => '');
-    const json = (text ? JSON.parse(text) : null) as {
-      success?: boolean;
-      data?: { progressSyncEnabled?: boolean };
-      message?: string;
-    } | null;
-
-    if (!res.ok || json?.success === false) {
-      throw new Error(
-        json?.message || `Failed to save progress sync (${res.status})`,
-      );
-    }
-
     if (book.value) {
-      book.value.userProgressSyncEnabled =
-        json?.data?.progressSyncEnabled ?? false;
+      book.value.userProgressSyncEnabled = data?.progressSyncEnabled ?? false;
     }
     invalidateBookDetail(bookId.value);
     syncProgressSyncValue();
     refreshDashboardAndProgressHistory();
   } catch (err) {
-    progressSyncErrorMessage.value = readingMutationErrorMessage(
+    progressSyncErrorMessage.value = errorText(
       err,
       'Failed to save progress sync',
     );
@@ -703,12 +682,7 @@ async function downloadBookFile(file?: BookFile | null) {
       filename || guessDownloadFilename(book.value, file ?? null),
     );
   } catch (err) {
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to download book';
+    errorMessage.value = errorText(err, 'Failed to download book');
   } finally {
     downloading.value = false;
   }
@@ -930,12 +904,7 @@ async function loadBook() {
     }
   } catch (err) {
     if (generation !== bookLoadGeneration) return;
-    const e = err as FetchErrorLike;
-    errorMessage.value =
-      e?.data?.message ||
-      e?.statusMessage ||
-      e?.message ||
-      'Failed to load book';
+    errorMessage.value = errorText(err, 'Failed to load book');
     book.value = null;
     ratingValue.value = null;
     ratingHoverValue.value = null;
