@@ -440,12 +440,6 @@
   }
 }
 
-/* Fix for epub.js container continuous scroll jumping */
-/* https://github.com/futurepress/epub.js/issues/1303 */
-.epub-container {
-  overflow-anchor: none !important;
-}
-
 .spine-gloss::after {
   content: '';
   position: absolute;

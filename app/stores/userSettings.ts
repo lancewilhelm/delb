@@ -39,8 +39,18 @@ import {
 
 export type BookDeleteMode = 'db_only' | 'everything';
 
-const readerThemes = ['system', 'light', 'gray', 'shadow', 'app'] as const;
+const readerThemes = [
+  'system',
+  'light',
+  'sepia',
+  'gray',
+  'shadow',
+  'app',
+] as const;
 export type ReaderTheme = (typeof readerThemes)[number];
+const readerTypefaces = ['publisher', 'serif', 'sans'] as const;
+const readerTextAligns = ['publisher', 'start', 'justify'] as const;
+const readerPageWidths = ['narrow', 'medium', 'wide', 'full'] as const;
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';
 export type BookshelfTexture = 'wood' | 'smooth';
 
@@ -132,6 +142,9 @@ export interface BaseUserSettings {
     displayMode: 'pages' | 'scroll';
     theme: ReaderTheme;
     minSpreadWidth: number;
+    typeface: (typeof readerTypefaces)[number];
+    textAlign: (typeof readerTextAligns)[number];
+    pageWidth: (typeof readerPageWidths)[number];
   };
 }
 
@@ -201,6 +214,9 @@ function getBaseDefaults(): BaseUserSettings {
       displayMode: 'pages',
       theme: 'app',
       minSpreadWidth: 1100,
+      typeface: 'publisher',
+      textAlign: 'publisher',
+      pageWidth: 'medium',
     },
   };
 }
@@ -259,6 +275,14 @@ function mergeRecord<T extends object>(base: T, overrides: object): T {
   return merged as T;
 }
 
+function oneOf<T extends string>(
+  allowed: readonly T[],
+  value: unknown,
+  fallback: T,
+): T {
+  return allowed.find((known) => known === value) ?? fallback;
+}
+
 function normalizeReaderTheme(theme: unknown): ReaderTheme {
   if (theme === 'dark') return 'gray';
   return readerThemes.find((known) => known === theme) ?? 'app';
@@ -305,6 +329,13 @@ function normalizeProfileSettings(
     reader: {
       ...settings.reader,
       theme: normalizeReaderTheme(settings.reader?.theme),
+      typeface: oneOf(readerTypefaces, settings.reader?.typeface, 'publisher'),
+      textAlign: oneOf(
+        readerTextAligns,
+        settings.reader?.textAlign,
+        'publisher',
+      ),
+      pageWidth: oneOf(readerPageWidths, settings.reader?.pageWidth, 'medium'),
     },
   };
 }

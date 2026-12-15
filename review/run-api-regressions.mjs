@@ -201,6 +201,8 @@ for (const suite of requested.length ? requested : suites) {
       'review/sqlite-client.mjs',
       'review/test-image.mjs',
       'review/setup-demo.mjs',
+      'review/epub-zip.mjs',
+      'review/long-epub.mjs',
       'review/http-smoke.mjs',
       'review/pdf-fixture.mjs',
       'review/browser-session.mjs',

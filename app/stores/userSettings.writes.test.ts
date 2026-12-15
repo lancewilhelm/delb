@@ -73,7 +73,8 @@ test('reader themes keep known values, map legacy dark to gray, and default to a
     ['shadow', 'shadow'],
     ['app', 'app'],
     ['dark', 'gray'],
-    ['sepia', 'app'],
+    ['sepia', 'sepia'],
+    ['solarized', 'app'],
     [undefined, 'app'],
   ]) {
     store.applyRemoteSettings({

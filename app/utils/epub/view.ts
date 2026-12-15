@@ -1,0 +1,1082 @@
+import {
+  cfiFromPoint,
+  parseCfi,
+  resolveCfi,
+  sectionBase,
+  type CfiPoint,
+} from './cfi';
+import {
+  buildSectionCss,
+  computePageLayout,
+  type PageLayout,
+  type ReaderFlow,
+  type ReaderPageWidth,
+  type ReaderTypography,
+} from './layout';
+import {
+  createProgressModel,
+  entryUrl,
+  resolveBookLink,
+  type ProgressModel,
+  type Publication,
+} from './publication';
+
+export type Relocation = {
+  section: number;
+  cfi: string;
+  /** Book fraction from 0 to 1. */
+  fraction: number;
+  sectionFraction: number;
+  /** Page within the section, in paginated flow. */
+  page: number | null;
+  pages: number | null;
+  atBookStart: boolean;
+  atBookEnd: boolean;
+  atSectionEnd: boolean;
+};
+
+export type ViewTarget =
+  | { cfi: string }
+  | { fraction: number }
+  | { section: number; fragment?: string; at?: 'start' | 'end' };
+
+export type TapZone = 'prev' | 'next' | 'center';
+
+export type ViewSettings = {
+  flow: ReaderFlow;
+  pageWidth: ReaderPageWidth;
+  minSpreadWidth: number;
+  typography: ReaderTypography;
+};
+
+export type EpubViewOptions = ViewSettings & {
+  host: HTMLElement;
+  publication: Publication;
+  baseUrl: string;
+  onRelocate(relocation: Relocation): void;
+  onTap(zone: TapZone): void;
+  /** Return true when the reader page handled the key. */
+  onKeydown(event: KeyboardEvent): boolean;
+  onExternalLink(url: string): void;
+  onLoading(loading: boolean): void;
+};
+
+type Anchor = { node: Node; offset: number };
+type Candidate = { node: Node; start: number; end: number };
+type SectionTarget =
+  | { at: 'start' | 'end' }
+  | { sectionFraction: number }
+  | { point: CfiPoint }
+  | { fragment: string }
+  | { anchor: Anchor };
+
+const XHTML_NS = 'http://www.w3.org/1999/xhtml';
+const ATOMIC = new Set([
+  'img',
+  'svg',
+  'video',
+  'audio',
+  'canvas',
+  'math',
+  'hr',
+]);
+const SKIPPED = new Set(['script', 'style', 'head', 'template', 'noscript']);
+const SECTION_TIMEOUT_MS = 30_000;
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function isEditable(target: EventTarget | null) {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return Boolean(
+    el.closest(
+      'input, textarea, select, [contenteditable=""], [contenteditable="true"]',
+    ),
+  );
+}
+
+function loadFrame(frame: HTMLIFrameElement, url: string): Promise<Document> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('This part of the book took too long to load.'));
+    }, SECTION_TIMEOUT_MS);
+    const cleanup = () => {
+      clearTimeout(timer);
+      frame.removeEventListener('load', onLoad);
+    };
+    const onLoad = () => {
+      cleanup();
+      const doc = frame.contentDocument;
+      if (!doc) reject(new Error('This part of the book could not be opened.'));
+      else resolve(doc);
+    };
+    frame.addEventListener('load', onLoad);
+    frame.src = url;
+  });
+}
+
+function isBrokenDocument(doc: Document) {
+  return (
+    doc.getElementsByTagName('parsererror').length > 0 ||
+    doc.contentType === 'application/json'
+  );
+}
+
+/** A reader view for one publication, drawn into `host`. */
+export class EpubView {
+  private readonly opts: EpubViewOptions;
+  private settings: ViewSettings;
+  private readonly progress: ProgressModel;
+  private readonly host: HTMLElement;
+
+  private frame: HTMLIFrameElement | null = null;
+  private doc: Document | null = null;
+  private styleEl: Element | null = null;
+  private rtlBody = false;
+  private fixed = false;
+  private sectionIndex = -1;
+  private layout: PageLayout | null = null;
+  private page = 0;
+  private pages = 1;
+  private candidates: Candidate[] = [];
+  private anchor: Anchor | null = null;
+  private loadToken = 0;
+  private loading = false;
+  private destroyed = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The scroll offset that the view set itself, in scrolled flow. */
+  private ownScrollTop: number | null = null;
+  private reflowTimer: ReturnType<typeof setTimeout> | undefined;
+  private scrollFrame = 0;
+  private wheelAccum = 0;
+  private wheelLockUntil = 0;
+  private pointer: { x: number; y: number; t: number; type: string } | null =
+    null;
+  private detachDoc: (() => void) | null = null;
+  private highlightRange: Range | null = null;
+
+  constructor(opts: EpubViewOptions) {
+    this.opts = opts;
+    this.host = opts.host;
+    this.settings = {
+      flow: opts.flow,
+      pageWidth: opts.pageWidth,
+      minSpreadWidth: opts.minSpreadWidth,
+      typography: opts.typography,
+    };
+    this.progress = createProgressModel(opts.publication.sections);
+    this.host.addEventListener('wheel', this.onWheel, { passive: false });
+    window.addEventListener('keydown', this.onWindowKeydown);
+    this.resizeObserver = new ResizeObserver(() => {
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = setTimeout(() => this.relayout(), 120);
+    });
+    this.resizeObserver.observe(this.host);
+  }
+
+  get publication() {
+    return this.opts.publication;
+  }
+
+  get currentSection() {
+    return this.sectionIndex;
+  }
+
+  destroy() {
+    this.destroyed = true;
+    this.loadToken += 1;
+    clearTimeout(this.resizeTimer);
+    clearTimeout(this.reflowTimer);
+    cancelAnimationFrame(this.scrollFrame);
+    this.resizeObserver?.disconnect();
+    this.host.removeEventListener('wheel', this.onWheel);
+    window.removeEventListener('keydown', this.onWindowKeydown);
+    this.detachDoc?.();
+    this.frame?.remove();
+    this.frame = null;
+    this.doc = null;
+  }
+
+  /** Open the book at a target, or at the start. */
+  async goTo(target: ViewTarget | null): Promise<void> {
+    const sections = this.opts.publication.sections;
+    if (target && 'cfi' in target) {
+      const point = parseCfi(target.cfi);
+      const section = point ? this.sectionForPoint(point) : -1;
+      if (point && section >= 0) {
+        await this.display(section, { point });
+        return;
+      }
+    } else if (target && 'fraction' in target) {
+      const { section, sectionFraction } = this.progress.locate(
+        target.fraction,
+      );
+      await this.display(section, { sectionFraction });
+      return;
+    } else if (target && 'section' in target) {
+      if (target.section >= 0 && target.section < sections.length) {
+        await this.display(
+          target.section,
+          target.fragment
+            ? { fragment: target.fragment }
+            : { at: target.at ?? 'start' },
+        );
+        return;
+      }
+    }
+    const first = sections.findIndex((s) => s.linear);
+    await this.display(Math.max(0, first), { at: 'start' });
+  }
+
+  /** Change the flow, page width, or typography and keep the position. */
+  updateSettings(next: Partial<ViewSettings>) {
+    this.settings = { ...this.settings, ...next };
+    this.relayout();
+  }
+
+  async next() {
+    if (this.loading || !this.doc || !this.layout) return;
+    if (!this.fixed && this.settings.flow === 'paginated') {
+      if (this.page < this.pages - 1) {
+        this.setPage(this.page + 1, true);
+        return;
+      }
+    } else if (!this.fixed) {
+      const win = this.frame?.contentWindow;
+      const el = this.doc.scrollingElement;
+      if (win && el && el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
+        win.scrollBy({
+          top: Math.round(this.layout.height * 0.88),
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        });
+        return;
+      }
+    }
+    const nextSection = this.progress.nextReadable(this.sectionIndex, 1);
+    if (nextSection != null) await this.display(nextSection, { at: 'start' });
+  }
+
+  async prev() {
+    if (this.loading || !this.doc || !this.layout) return;
+    if (!this.fixed && this.settings.flow === 'paginated') {
+      if (this.page > 0) {
+        this.setPage(this.page - 1, true);
+        return;
+      }
+    } else if (!this.fixed) {
+      const win = this.frame?.contentWindow;
+      const el = this.doc.scrollingElement;
+      if (win && el && el.scrollTop > 2) {
+        win.scrollBy({
+          top: -Math.round(this.layout.height * 0.88),
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        });
+        return;
+      }
+    }
+    const prevSection = this.progress.nextReadable(this.sectionIndex, -1);
+    if (prevSection != null) await this.display(prevSection, { at: 'end' });
+  }
+
+  /**
+   * Where an element of the current section sits relative to the reading
+   * position: negative or zero when it is at or before it.
+   */
+  compareFragment(fragment: string): number | null {
+    const doc = this.doc;
+    const layout = this.layout;
+    if (!doc || !layout) return null;
+    const el = doc.getElementById(fragment);
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (this.fixed) return 0;
+    if (this.settings.flow === 'paginated') {
+      return Math.floor((rect.left + 1) / layout.width) - this.page;
+    }
+    // Headings near the top of the view count as current.
+    return rect.top - layout.padTop - 4;
+  }
+
+  /** Highlight the text between two CFIs in the current section. */
+  highlight(startCfi: string, endCfi: string) {
+    this.clearHighlight();
+    const doc = this.doc;
+    const win = this.frame?.contentWindow as
+      | (Window & {
+          Highlight?: new (...ranges: Range[]) => unknown;
+          CSS?: { highlights?: Map<string, unknown> };
+        })
+      | null
+      | undefined;
+    const start = parseCfi(startCfi);
+    const end = parseCfi(endCfi);
+    if (!doc || !win || !start || !end) return;
+    const a = resolveCfi(doc, start);
+    const b = resolveCfi(doc, end);
+    if (!a || !b) return;
+    const range = doc.createRange();
+    try {
+      range.setStart(a.node as Node, a.offset);
+      range.setEnd(b.node as Node, b.offset);
+    } catch {
+      return;
+    }
+    this.highlightRange = range;
+    if (win.Highlight && win.CSS?.highlights) {
+      win.CSS.highlights.set('delb-search', new win.Highlight(range));
+    } else {
+      const selection = doc.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+  }
+
+  clearHighlight() {
+    const win = this.frame?.contentWindow as
+      | (Window & { CSS?: { highlights?: Map<string, unknown> } })
+      | null
+      | undefined;
+    win?.CSS?.highlights?.delete('delb-search');
+    if (this.highlightRange) {
+      this.doc?.getSelection()?.removeAllRanges();
+      this.highlightRange = null;
+    }
+  }
+
+  private sectionForPoint(point: CfiPoint): number {
+    const sections = this.opts.publication.sections;
+    if (point.idref) {
+      const byId = sections.findIndex((s) => s.idref === point.idref);
+      if (byId >= 0) return byId;
+    }
+    return point.section < sections.length ? point.section : -1;
+  }
+
+  private base(section = this.sectionIndex) {
+    const s = this.opts.publication.sections[section];
+    return sectionBase(this.opts.publication.spineStep, section, s?.idref);
+  }
+
+  private isFixed(section: number) {
+    const s = this.opts.publication.sections[section];
+    if (s?.layout) return s.layout === 'pre-paginated';
+    return this.opts.publication.layout === 'pre-paginated';
+  }
+
+  private async display(index: number, target: SectionTarget) {
+    if (this.destroyed) return;
+    if (index === this.sectionIndex && this.doc) {
+      this.positionAt(target, false);
+      this.emitRelocate();
+      return;
+    }
+    const token = ++this.loadToken;
+    this.loading = true;
+    const spinner = setTimeout(() => this.opts.onLoading(true), 150);
+    const section = this.opts.publication.sections[index]!;
+    const url = entryUrl(this.opts.baseUrl, section.path);
+    const frame = document.createElement('iframe');
+    // Scripts in the book are blocked by the server's CSP. allow-scripts is
+    // needed only so that WebKit runs the listeners that this view adds.
+    frame.setAttribute('sandbox', 'allow-same-origin allow-scripts');
+    frame.setAttribute('title', 'Book text');
+    Object.assign(frame.style, {
+      position: 'absolute',
+      left: '0',
+      top: '0',
+      border: '0',
+      width: `${Math.max(1, this.host.clientWidth)}px`,
+      height: `${Math.max(1, this.host.clientHeight)}px`,
+      visibility: 'hidden',
+      transformOrigin: '0 0',
+    });
+    this.host.append(frame);
+    try {
+      let doc = await loadFrame(frame, url);
+      if (token !== this.loadToken) return frame.remove();
+      if (isBrokenDocument(doc)) {
+        doc = await loadFrame(frame, `${url}?as=html`);
+        if (token !== this.loadToken) return frame.remove();
+      }
+      if (isBrokenDocument(doc)) {
+        throw new Error('This part of the book could not be displayed.');
+      }
+      await Promise.race([doc.fonts?.ready, sleep(1500)]);
+      if (token !== this.loadToken) return frame.remove();
+
+      this.detachDoc?.();
+      this.frame?.remove();
+      this.clearHighlight();
+      this.frame = frame;
+      this.doc = doc;
+      this.sectionIndex = index;
+      this.fixed = this.isFixed(index);
+      this.prepareDocument(doc);
+      this.applyLayout();
+      this.positionAt(target, false);
+      frame.style.visibility = 'visible';
+      this.emitRelocate();
+      this.preload(index);
+    } catch (err) {
+      frame.remove();
+      throw err;
+    } finally {
+      clearTimeout(spinner);
+      if (token === this.loadToken) {
+        this.loading = false;
+        this.opts.onLoading(false);
+      }
+    }
+  }
+
+  private preload(index: number) {
+    const next = this.progress.nextReadable(index, 1);
+    if (next == null) return;
+    const url = entryUrl(
+      this.opts.baseUrl,
+      this.opts.publication.sections[next]!.path,
+    );
+    void fetch(url, { credentials: 'same-origin' }).catch(() => {});
+  }
+
+  private prepareDocument(doc: Document) {
+    const root = doc.documentElement;
+    const isXhtml =
+      root.namespaceURI === XHTML_NS && doc.contentType !== 'text/html';
+    const style = isXhtml
+      ? doc.createElementNS(XHTML_NS, 'style')
+      : doc.createElement('style');
+    style.setAttribute('data-delb-reader', '');
+    // Appending keeps the element indexes of <body> and its subtree, which
+    // the saved CFI positions depend on.
+    (doc.head ?? root).appendChild(style);
+    this.styleEl = style;
+    if (!root.getAttribute('lang') && !root.getAttribute('xml:lang')) {
+      if (this.opts.publication.language) {
+        root.setAttribute('lang', this.opts.publication.language);
+      }
+    }
+    const win = doc.defaultView;
+    this.rtlBody =
+      Boolean(win) &&
+      doc.body != null &&
+      win!.getComputedStyle(doc.body).direction === 'rtl';
+
+    const onKeydown = (e: KeyboardEvent) => this.handleKeydown(e);
+    const onPointerDown = (e: PointerEvent) => {
+      this.pointer = {
+        x: e.clientX,
+        y: e.clientY,
+        t: performance.now(),
+        type: e.pointerType,
+      };
+    };
+    const onPointerUp = (e: PointerEvent) => this.handlePointerUp(e);
+    const onPointerCancel = () => {
+      this.pointer = null;
+    };
+    const onClick = (e: MouseEvent) => this.handleClick(e);
+    const onLoad = (e: Event) => {
+      if ((e.target as Element | null)?.localName === 'img') {
+        this.scheduleReflow();
+      }
+    };
+    const onScroll = () => {
+      if (this.settings.flow !== 'scrolled' || this.fixed) return;
+      // A scroll that the view did not make moves the reading position, so
+      // the kept anchor no longer applies.
+      const top = doc.scrollingElement?.scrollTop ?? 0;
+      if (this.ownScrollTop == null || Math.abs(top - this.ownScrollTop) > 1) {
+        this.anchor = null;
+        this.ownScrollTop = null;
+      }
+      cancelAnimationFrame(this.scrollFrame);
+      this.scrollFrame = requestAnimationFrame(() => this.emitRelocate());
+    };
+    doc.addEventListener('keydown', onKeydown);
+    doc.addEventListener('pointerdown', onPointerDown);
+    doc.addEventListener('pointerup', onPointerUp);
+    doc.addEventListener('pointercancel', onPointerCancel);
+    doc.addEventListener('click', onClick, true);
+    doc.addEventListener('load', onLoad, true);
+    doc.addEventListener('wheel', this.onWheel, { passive: false });
+    win?.addEventListener('scroll', onScroll, { passive: true });
+    const fonts = doc.fonts;
+    const onFonts = () => this.scheduleReflow();
+    fonts?.addEventListener?.('loadingdone', onFonts);
+    this.detachDoc = () => {
+      doc.removeEventListener('keydown', onKeydown);
+      doc.removeEventListener('pointerdown', onPointerDown);
+      doc.removeEventListener('pointerup', onPointerUp);
+      doc.removeEventListener('pointercancel', onPointerCancel);
+      doc.removeEventListener('click', onClick, true);
+      doc.removeEventListener('load', onLoad, true);
+      doc.removeEventListener('wheel', this.onWheel);
+      win?.removeEventListener('scroll', onScroll);
+      fonts?.removeEventListener?.('loadingdone', onFonts);
+      this.detachDoc = null;
+    };
+  }
+
+  private scheduleReflow() {
+    clearTimeout(this.reflowTimer);
+    this.reflowTimer = setTimeout(() => this.relayout(), 100);
+  }
+
+  private relayout() {
+    if (!this.doc || !this.frame || this.loading || this.destroyed) return;
+    const anchor = this.anchor ?? this.computeAnchor();
+    this.applyLayout();
+    this.positionAt(anchor ? { anchor } : { at: 'start' }, false);
+    this.emitRelocate();
+  }
+
+  private applyLayout() {
+    const doc = this.doc!;
+    const frame = this.frame!;
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    if (this.fixed) {
+      this.applyFixedLayout(width, height);
+      return;
+    }
+    const layout = computePageLayout({
+      flow: this.settings.flow,
+      width,
+      height,
+      fontSize: this.settings.typography.fontSize,
+      pageWidth: this.settings.pageWidth,
+      minSpreadWidth: this.settings.minSpreadWidth,
+    });
+    this.layout = layout;
+    frame.style.transition = 'none';
+    frame.style.transform = 'none';
+    frame.style.width = `${layout.width}px`;
+    frame.style.height = `${layout.height}px`;
+    // Center the page area when the host is a few pixels wider than it.
+    frame.style.left = `${Math.floor((width - layout.width) / 2)}px`;
+    const direction = this.rtlBody
+      ? '\nhtml { direction: ltr !important; } body { direction: rtl; }'
+      : '';
+    this.styleEl!.textContent =
+      buildSectionCss(this.settings.typography, layout) + direction;
+    if (layout.flow === 'paginated') {
+      doc.defaultView?.scrollTo(0, 0);
+      const range = doc.createRange();
+      range.selectNodeContents(doc.body ?? doc.documentElement);
+      const right = range.getBoundingClientRect().right;
+      const extent = right > 0 ? right : doc.documentElement.scrollWidth;
+      this.pages = Math.max(1, Math.ceil(extent / layout.width - 0.01));
+      frame.style.width = `${this.pages * layout.width}px`;
+    } else {
+      this.pages = 1;
+      this.page = 0;
+    }
+    this.indexCandidates();
+  }
+
+  private applyFixedLayout(width: number, height: number) {
+    const doc = this.doc!;
+    const frame = this.frame!;
+    let vw = 0;
+    let vh = 0;
+    const meta = doc.querySelector('meta[name="viewport"]');
+    const content = meta?.getAttribute('content') ?? '';
+    const w = /width\s*=\s*(\d+)/.exec(content);
+    const h = /height\s*=\s*(\d+)/.exec(content);
+    if (w && h) {
+      vw = Number(w[1]);
+      vh = Number(h[1]);
+    } else {
+      const svg =
+        doc.documentElement.localName === 'svg'
+          ? doc.documentElement
+          : doc.querySelector('svg');
+      const box = svg
+        ?.getAttribute('viewBox')
+        ?.split(/[\s,]+/)
+        .map(Number);
+      if (box && box.length === 4 && box[2]! > 0 && box[3]! > 0) {
+        vw = box[2]!;
+        vh = box[3]!;
+      } else {
+        const img = doc.querySelector('img');
+        vw = img?.naturalWidth || width;
+        vh = img?.naturalHeight || height;
+      }
+    }
+    this.layout = {
+      flow: 'paginated',
+      width,
+      height,
+      columns: 1,
+      columnWidth: width,
+      gap: 0,
+      padTop: 0,
+      padBottom: 0,
+    };
+    this.styleEl!.textContent = `html, body { margin: 0 !important; overflow: hidden !important; }
+html { background: ${this.settings.typography.colors.bg}; }`;
+    const scale = Math.min(width / vw, height / vh);
+    frame.style.transition = 'none';
+    frame.style.width = `${vw}px`;
+    frame.style.height = `${vh}px`;
+    frame.style.left = '0';
+    frame.style.transform = `translate(${Math.round((width - vw * scale) / 2)}px, ${Math.round((height - vh * scale) / 2)}px) scale(${scale})`;
+    this.pages = 1;
+    this.page = 0;
+    this.candidates = [];
+  }
+
+  /** Record where each text node and image sits, for fast position lookups. */
+  private indexCandidates() {
+    const doc = this.doc!;
+    const layout = this.layout!;
+    const paginated = layout.flow === 'paginated';
+    const scrollY = doc.defaultView?.scrollY ?? 0;
+    const range = doc.createRange();
+    const out: Candidate[] = [];
+    const visit = (node: Node) => {
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          if (!/\S/.test((child as Text).data)) continue;
+          range.selectNodeContents(child);
+          this.pushCandidate(
+            out,
+            child,
+            range.getClientRects(),
+            paginated,
+            scrollY,
+          );
+        } else if (child.nodeType === Node.ELEMENT_NODE) {
+          const name = (child as Element).localName.toLowerCase();
+          if (SKIPPED.has(name) || child === this.styleEl) continue;
+          if (ATOMIC.has(name)) {
+            this.pushCandidate(
+              out,
+              child,
+              (child as Element).getClientRects(),
+              paginated,
+              scrollY,
+            );
+          } else {
+            visit(child);
+          }
+        }
+      }
+    };
+    visit(doc.body ?? doc.documentElement);
+    this.candidates = out;
+  }
+
+  private pushCandidate(
+    out: Candidate[],
+    node: Node,
+    rects: DOMRectList,
+    paginated: boolean,
+    scrollY: number,
+  ) {
+    let start = Infinity;
+    let end = -Infinity;
+    for (const rect of rects) {
+      if (!rect.width && !rect.height) continue;
+      if (paginated) {
+        const page = Math.floor((rect.left + 1) / this.layout!.width);
+        start = Math.min(start, page);
+        end = Math.max(end, page);
+      } else {
+        start = Math.min(start, rect.top + scrollY);
+        end = Math.max(end, rect.bottom + scrollY);
+      }
+    }
+    if (start !== Infinity) out.push({ node, start, end });
+  }
+
+  /** The first character or image that is visible in the view. */
+  private computeAnchor(): Anchor | null {
+    const doc = this.doc;
+    const layout = this.layout;
+    if (!doc || !layout) return null;
+    if (this.fixed || !this.candidates.length) {
+      return doc.body ? { node: doc.body, offset: 0 } : null;
+    }
+    const paginated = layout.flow === 'paginated';
+    const viewStart = paginated
+      ? this.page
+      : (doc.defaultView?.scrollY ?? 0) + 1;
+    const list = this.candidates;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const c = list[mid]!;
+      if (paginated ? c.end < viewStart : c.end <= viewStart) lo = mid + 1;
+      else hi = mid;
+    }
+    const found = list[Math.min(lo, list.length - 1)]!;
+    if (found.node.nodeType !== Node.TEXT_NODE || found.start >= viewStart) {
+      return { node: found.node, offset: 0 };
+    }
+    return {
+      node: found.node,
+      offset: this.firstVisibleOffset(found.node as Text, viewStart),
+    };
+  }
+
+  /** Binary search for the first character of a text node that is in view. */
+  private firstVisibleOffset(text: Text, viewStart: number): number {
+    const doc = this.doc!;
+    const paginated = this.layout!.flow === 'paginated';
+    const scrollY = doc.defaultView?.scrollY ?? 0;
+    const range = doc.createRange();
+    const position = (i: number): number | null => {
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const rect = Array.from(range.getClientRects()).find(
+        (r) => r.width || r.height,
+      );
+      if (!rect) return null;
+      return paginated
+        ? Math.floor((rect.left + 1) / this.layout!.width)
+        : rect.bottom + scrollY;
+    };
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      let probe = mid;
+      let pos = position(probe);
+      // Collapsed white space has no box; use the next character that does.
+      while (pos == null && probe < Math.min(hi - 1, mid + 16)) {
+        probe += 1;
+        pos = position(probe);
+      }
+      if (pos != null && (paginated ? pos < viewStart : pos <= viewStart)) {
+        lo = probe + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return Math.min(lo, text.length);
+  }
+
+  private rectOf(anchor: Anchor): DOMRect | null {
+    const doc = this.doc!;
+    if (anchor.node.nodeType === Node.TEXT_NODE) {
+      const text = anchor.node as Text;
+      const range = doc.createRange();
+      const start = Math.min(anchor.offset, Math.max(0, text.length - 1));
+      range.setStart(text, start);
+      range.setEnd(text, Math.min(text.length, start + 1));
+      const rect = Array.from(range.getClientRects()).find(
+        (r) => r.width || r.height,
+      );
+      if (rect) return rect;
+      range.selectNodeContents(text);
+      return range.getClientRects()[0] ?? null;
+    }
+    const el = anchor.node as Element;
+    const rects = el.getClientRects?.();
+    return rects?.[0] ?? null;
+  }
+
+  private positionAt(target: SectionTarget, animate: boolean) {
+    const doc = this.doc;
+    const layout = this.layout;
+    if (!doc || !layout) return;
+    this.anchor = null;
+    if (this.fixed) return;
+    const paginated = layout.flow === 'paginated';
+    const win = doc.defaultView;
+    const scroller = doc.scrollingElement;
+
+    let anchor: Anchor | null = null;
+    if ('anchor' in target) {
+      anchor = target.anchor.node.isConnected ? target.anchor : null;
+    } else if ('point' in target) {
+      const resolved = resolveCfi(doc, target.point);
+      if (resolved)
+        anchor = {
+          node: resolved.node as unknown as Node,
+          offset: resolved.offset,
+        };
+    } else if ('fragment' in target) {
+      const el = doc.getElementById(target.fragment);
+      if (el) anchor = { node: el, offset: 0 };
+    }
+
+    if (anchor) {
+      const rect = this.rectOf(anchor) ?? this.rectOfFollowing(anchor.node);
+      if (rect) {
+        if (paginated) {
+          const page = Math.floor((rect.left + 1) / layout.width);
+          this.setPage(Math.min(Math.max(page, 0), this.pages - 1), animate);
+        } else {
+          this.scrollTo(
+            Math.max(0, rect.top + (win?.scrollY ?? 0) - layout.padTop),
+          );
+        }
+        // Keep the exact anchor, so that resizing returns to the same word.
+        this.anchor = anchor;
+        return;
+      }
+    }
+
+    if ('sectionFraction' in target) {
+      if (paginated) {
+        this.setPage(
+          Math.min(
+            this.pages - 1,
+            Math.floor(target.sectionFraction * this.pages),
+          ),
+          animate,
+        );
+      } else if (scroller) {
+        this.scrollTo(target.sectionFraction * scroller.scrollHeight);
+      }
+      return;
+    }
+    const atEnd = 'at' in target && target.at === 'end';
+    if (paginated) this.setPage(atEnd ? this.pages - 1 : 0, animate);
+    else this.scrollTo(atEnd && scroller ? scroller.scrollHeight : 0);
+  }
+
+  /** Scroll the section and remember the offset, in scrolled flow. */
+  private scrollTo(top: number) {
+    const doc = this.doc;
+    doc?.defaultView?.scrollTo(0, top);
+    this.ownScrollTop = doc?.scrollingElement?.scrollTop ?? null;
+  }
+
+  /** The box of the first candidate after a node that has no box itself. */
+  private rectOfFollowing(node: Node): DOMRect | null {
+    for (const c of this.candidates) {
+      const order = node.compareDocumentPosition(c.node);
+      if (
+        order & Node.DOCUMENT_POSITION_FOLLOWING ||
+        order & Node.DOCUMENT_POSITION_CONTAINED_BY
+      ) {
+        return this.rectOf({ node: c.node, offset: 0 });
+      }
+    }
+    return null;
+  }
+
+  private setPage(page: number, animate: boolean) {
+    const frame = this.frame;
+    const layout = this.layout;
+    if (!frame || !layout) return;
+    this.page = page;
+    this.anchor = null;
+    frame.style.transition =
+      animate && !prefersReducedMotion() ? 'transform 220ms ease-out' : 'none';
+    frame.style.transform = `translate3d(${-page * layout.width}px, 0, 0)`;
+    if (animate) this.emitRelocate();
+  }
+
+  private emitRelocate() {
+    const doc = this.doc;
+    const layout = this.layout;
+    if (!doc || !layout || this.sectionIndex < 0) return;
+    const anchor = this.anchor ?? this.computeAnchor();
+    this.anchor = anchor;
+    const cfi = anchor
+      ? cfiFromPoint(this.base(), anchor.node, anchor.offset)
+      : `epubcfi(${this.base()}!/4)`;
+
+    let sectionFraction = 0;
+    let atSectionEnd = true;
+    let page: number | null = null;
+    let pages: number | null = null;
+    const scroller = doc.scrollingElement;
+    if (this.fixed) {
+      sectionFraction = 0;
+    } else if (layout.flow === 'paginated') {
+      page = this.page;
+      pages = this.pages;
+      sectionFraction = this.pages > 0 ? this.page / this.pages : 0;
+      atSectionEnd = this.page >= this.pages - 1;
+    } else if (scroller) {
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      sectionFraction = scroller.scrollHeight
+        ? scroller.scrollTop / scroller.scrollHeight
+        : 0;
+      atSectionEnd = scroller.scrollTop >= max - 2;
+    }
+    const isLastSection =
+      this.progress.nextReadable(this.sectionIndex, 1) == null;
+    const isFirstSection =
+      this.progress.nextReadable(this.sectionIndex, -1) == null;
+    const atBookEnd = isLastSection && atSectionEnd;
+    const atBookStart =
+      isFirstSection &&
+      (layout.flow === 'paginated' || this.fixed
+        ? this.page === 0
+        : (scroller?.scrollTop ?? 0) <= 2);
+    const fraction = atBookEnd
+      ? 1
+      : this.progress.fractionOf(this.sectionIndex, sectionFraction);
+    this.opts.onRelocate({
+      section: this.sectionIndex,
+      cfi,
+      fraction,
+      sectionFraction,
+      page,
+      pages,
+      atBookStart,
+      atBookEnd,
+      atSectionEnd,
+    });
+  }
+
+  private readonly onWindowKeydown = (e: KeyboardEvent) => {
+    this.handleKeydown(e);
+  };
+
+  private handleKeydown(e: KeyboardEvent) {
+    if (this.opts.onKeydown(e) || e.defaultPrevented) return;
+    if (isEditable(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+    const rtl = this.opts.publication.direction === 'rtl';
+    const forward = rtl ? 'ArrowLeft' : 'ArrowRight';
+    const backward = rtl ? 'ArrowRight' : 'ArrowLeft';
+    const paginated = this.settings.flow === 'paginated' || this.fixed;
+    let action: 'next' | 'prev' | null = null;
+    if (e.key === forward || e.key === 'PageDown') action = 'next';
+    else if (e.key === backward || e.key === 'PageUp') action = 'prev';
+    else if (e.key === ' ') action = e.shiftKey ? 'prev' : 'next';
+    else if (paginated && e.key === 'ArrowDown') action = 'next';
+    else if (paginated && e.key === 'ArrowUp') action = 'prev';
+    else if (!paginated && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      // Let the browser scroll when focus is in the book; otherwise scroll it.
+      if (e.target instanceof Node && e.target.ownerDocument === this.doc)
+        return;
+      e.preventDefault();
+      this.frame?.contentWindow?.scrollBy({
+        top: e.key === 'ArrowDown' ? 48 : -48,
+      });
+      return;
+    }
+    if (!action) return;
+    e.preventDefault();
+    void (action === 'next' ? this.next() : this.prev());
+  }
+
+  private readonly onWheel = (e: WheelEvent) => {
+    if (e.ctrlKey) return; // Pinch zoom on trackpads.
+    const now = performance.now();
+    if (!this.fixed && this.settings.flow === 'scrolled') {
+      const el = this.doc?.scrollingElement;
+      if (!el) return;
+      const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+      const atStart = el.scrollTop <= 2;
+      if ((e.deltaY > 0 && atEnd) || (e.deltaY < 0 && atStart)) {
+        if (now < this.wheelLockUntil) return;
+        this.wheelAccum += e.deltaY;
+        if (Math.abs(this.wheelAccum) > 360) {
+          const forward = this.wheelAccum > 0;
+          this.wheelAccum = 0;
+          this.wheelLockUntil = now + 600;
+          void (forward ? this.next() : this.prev());
+        }
+      } else {
+        this.wheelAccum = 0;
+      }
+      return;
+    }
+    e.preventDefault();
+    if (now < this.wheelLockUntil) {
+      // Trackpad momentum keeps sending events; wait for it to stop.
+      this.wheelLockUntil = now + 160;
+      return;
+    }
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    this.wheelAccum += delta;
+    if (Math.abs(this.wheelAccum) >= 24) {
+      const forward = this.wheelAccum > 0;
+      this.wheelAccum = 0;
+      this.wheelLockUntil = now + 320;
+      void (forward ? this.next() : this.prev());
+    }
+  };
+
+  private handlePointerUp(e: PointerEvent) {
+    const start = this.pointer;
+    this.pointer = null;
+    const layout = this.layout;
+    if (!start || !layout || start.type === 'mouse') return;
+    if ((e.target as Element | null)?.closest?.('a[href], a')) return;
+    if (this.doc?.getSelection()?.toString()) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    const dt = performance.now() - start.t;
+    const rtl = this.opts.publication.direction === 'rtl';
+    const paginated = this.settings.flow === 'paginated' || this.fixed;
+    if (
+      paginated &&
+      Math.abs(dx) > 40 &&
+      Math.abs(dx) > Math.abs(dy) * 1.5 &&
+      dt < 800
+    ) {
+      const forward = rtl ? dx > 0 : dx < 0;
+      void (forward ? this.next() : this.prev());
+      return;
+    }
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10 || dt > 600) return;
+    const hostRect = this.host.getBoundingClientRect();
+    const frameRect = this.frame!.getBoundingClientRect();
+    // Convert the point in the book to a point in the host, which also
+    // accounts for the page offset and for fixed-layout scaling.
+    const scale = frameRect.width / (this.frame!.offsetWidth || 1);
+    const x = frameRect.left + e.clientX * scale - hostRect.left;
+    const ratio = x / hostRect.width;
+    let zone: TapZone = 'center';
+    if (ratio < 0.25) zone = rtl ? 'next' : 'prev';
+    else if (ratio > 0.75) zone = rtl ? 'prev' : 'next';
+    this.opts.onTap(zone);
+  }
+
+  private handleClick(e: MouseEvent) {
+    const target = e.target as Element | null;
+    const link = target?.closest?.('a');
+    if (!link) return;
+    const raw =
+      link.getAttribute('href') ??
+      link.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+    if (!raw) return;
+    e.preventDefault();
+    let url: URL;
+    try {
+      url = new URL(raw, this.doc!.baseURI);
+    } catch {
+      return;
+    }
+    const absoluteBase = new URL(this.opts.baseUrl, window.location.href).href;
+    const inBook = resolveBookLink(absoluteBase, url.href);
+    if (inBook) {
+      const section = this.opts.publication.sections.findIndex(
+        (s) => s.path === inBook.path,
+      );
+      if (section >= 0) {
+        void this.display(
+          section,
+          inBook.fragment ? { fragment: inBook.fragment } : { at: 'start' },
+        );
+      }
+      return;
+    }
+    if (['http:', 'https:', 'mailto:'].includes(url.protocol)) {
+      this.opts.onExternalLink(url.href);
+    }
+  }
+}

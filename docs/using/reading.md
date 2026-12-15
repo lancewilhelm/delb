@@ -11,12 +11,33 @@ Choose **Settings → Appearance → Font → Book title font** to use PT Serif 
 ## Read an EPUB
 
 1. Open a book with an EPUB file.
-2. Select **Read book**.
-3. Use previous/next controls or the left/right arrow keys to turn pages.
-4. Open the table of contents to jump to a chapter.
-5. Close reader settings or the table of contents if open, then press Escape to return to book details.
+2. Select **Read book**. The reader opens at your saved place.
+3. Turn pages with the arrow buttons, the left and right arrow keys, Page Up and Page Down, or the space bar. On a touch screen, tap near the left or right edge or swipe.
+4. Select **Table of contents** to jump to a chapter. The header shows the chapter that you are in.
+5. Press Escape to close an open panel. Press it again to return to the book details.
 
-The reader restores your saved position and saves subsequent location changes. Use its controls to change the reading mode, font, and appearance.
+The bar at the bottom shows how many pages are left in the chapter and how far you are through the book. Drag the progress bar to jump to another part of the book.
+
+![EPUB reader showing a two-page spread, the chapter name, and the pages left in the chapter](../images/reader.png)
+
+Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted.
+
+Links inside the book work as they do in other readers. A footnote link opens the note, and the note's back link returns you to the text. Links to websites open in a new browser tab.
+
+Select **Reader settings** to change how the book looks. Your choices are saved to your account:
+
+- **Font size** and **Line height**.
+- **Font**: the book's own font, or a serif or sans-serif font.
+- **Alignment**: the book's own alignment, left-aligned, or justified with hyphenation.
+- **Line length**: narrow, medium, wide, or the full width of the window.
+- **Theme**: Light, Sepia, Gray, Shadow, or Delb, which follows your app theme. The dark themes also recolor text that the book styles itself.
+- **Layout**: **Pages** turns pages like a printed book and shows two pages side by side in a wide window. **Scroll** shows one chapter as a long page; scroll past the end to move to the next chapter.
+
+With a mouse, select **Focus mode**, or press F, to hide the toolbars. Press F or Escape to bring them back. On a touch screen, the toolbars start hidden, and a tap in the middle of the page shows or hides them.
+
+The reader keeps the screen awake while it is open, where the browser supports this. It saves your place as you read and again when you switch tabs or close the window.
+
+The reader cannot open an EPUB that is protected with DRM. Upload a DRM-free copy instead.
 
 For MOBI or AZW3, you can download the file for an external reader, or an editor can convert it to EPUB directly on the book page. A reference-only entry has no file to read or download.
 
@@ -45,8 +66,6 @@ Open the book and select **Edit**. Under **Files and copies**, Delb checks each 
 - When an update fails, Delb keeps the error visible across reloads and restarts and offers **Retry**.
 
 To check older books across the library, an Admin or Owner can select **Run deep checks** under **Settings → Admin → Library**, then select **Sync out-of-sync book files** to queue updates for mismatched EPUB, PDF, MOBI, and AZW3 files.
-
-![EPUB reader with navigation and reading controls](../images/reader.png)
 
 ## Read a PDF
 
@@ -275,7 +294,7 @@ New and re-added books join the end. A book leaves the queue when you lose all a
 
 Delb records the time you save. Choose an earlier date to log past reading. The latest reading event sets the displayed progress, even if its page or percentage is lower. A backdated entry stays in its place in history. A manual entry wins when it and a reader save have the same timestamp.
 
-A manual entry records reading history. With Progress sync disabled, it does not change the saved reading position. With Progress sync enabled, reopening the reader can restore from the latest logged percentage: after EPUB locations finish generating, or by selecting the corresponding PDF page.
+A manual entry records reading history. With Progress sync disabled, it does not change the saved reading position. With Progress sync enabled, reopening the reader can restore from the latest logged percentage, for example after you read on KOReader. The EPUB reader opens at that percentage of the book, and the PDF reader opens at the matching page.
 
 To connect the reader with your progress, turn on **Update progress from Delb’s reader** under **My reading**. It starts off. With the switch off, Delb saves your place in the EPUB or PDF and shows only logged progress on the book page and dashboard. With the switch on, Delb also updates progress from the reader.
 

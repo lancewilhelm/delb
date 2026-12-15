@@ -1,16 +1,59 @@
 # EPUB reader reference
 
-The [reader page](../../../app/pages/books/[id]/read.vue) is a full-screen EPUB.js interface. The [user guide](../../using/reading.md) covers navigation and progress tasks.
+The [reader page](../../../app/pages/books/[id]/read.vue) chooses a file and renders the [EPUB reader component](../../../app/components/Readers/EpubReader.vue) or the [PDF reader](pdf-reader.md). Delb has its own EPUB engine. The server unpacks the publication, and the browser lays out one section at a time. The [user guide](../../using/reading.md) covers navigation and progress tasks.
 
-## File access and controls
+## File access
 
-The book detail page offers Read when the file list contains an EPUB or PDF. EPUB remains preferred when both exist; the [PDF reader](pdf-reader.md) handles PDF-only books and the explicit Read PDF action. The EPUB reader requests `GET /api/books/:id/download?format=epub`, optionally identifying a file with `fileId`. The download handler checks the session and the book's visibility under the reader's tag visibility rules, then streams the stored file from the managed library.
+The book detail page offers Read when the file list contains an EPUB or PDF. EPUB remains preferred when both exist; the [PDF reader](pdf-reader.md) handles PDF-only books and the explicit Read PDF action.
 
-The same page reads a [temporary link](library-access.md#temporary-links) at `/s/:token/read`. A source descriptor in [`readerFile.ts`](../../../app/utils/readerFile.ts) gives the page its metadata, download, and back URLs. For a temporary link, it downloads through `GET /api/shared/:token/download`, and the descriptor has no position or progress endpoints, so the reader neither loads nor saves them. The PDF reader uses the same descriptor.
+The reader never downloads the whole EPUB. It asks the server for a publication manifest and then requests each section and resource by its path inside the archive.
 
-The reader has pages/scroll modes, previous/next navigation, table of contents, left/right keyboard navigation, Escape to return, and font/appearance controls. Reader settings persist through account settings.
+| Request                                                           | Contract                                                                    |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET /api/books/:id/files/:fileId/publication`                    | Publication manifest and the base URL for resources                         |
+| `GET /api/books/:id/files/:fileId/publication/:version/:path`     | One entry from the EPUB archive                                             |
+| `GET /api/shared/:token/files/:fileId/publication`                | The same manifest for a [temporary link](library-access.md#temporary-links) |
+| `GET /api/shared/:token/files/:fileId/publication/:version/:path` | One entry, through a temporary link                                         |
 
-The current rendition disables scripted EPUB content with `allowScriptedContent: false`. This limits book scripts; it is not a claim that all EPUB input is trusted or that every publisher's interactive book remains compatible.
+The book routes require a session and check the book's visibility under the reader's tag visibility rules. The file must belong to the book and be an EPUB. The temporary link routes resolve the token instead, and they send `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+
+The same page reads a temporary link at `/s/:token/read`. A source descriptor in [`readerFile.ts`](../../../app/utils/readerFile.ts) gives the page its book API base, download, and back URLs. The EPUB reader builds the publication URLs from the book API base. For a temporary link, the descriptor has no position or progress endpoints, so the reader neither loads nor saves them. The PDF reader uses the same descriptor.
+
+[`internal/epub/publication.go`](../../../internal/epub/publication.go) parses the package document once per file and caches the result by path, size, and modification time. The manifest lists:
+
+- The spine, in reading order. Each section has its path, its `linear` flag, its size in bytes, and any fixed-layout or spread properties.
+- The table of contents, from the EPUB 3 navigation document or, if that is missing, from the NCX. Each entry names its spine section, or `-1` if the target is not in the spine.
+- The title, language, page progression direction, and layout.
+- `spineStep`, the CFI step of the `<spine>` element in the package document, so that saved positions use the same steps as before.
+- `encrypted`, which is true when `META-INF/encryption.xml` names anything other than font obfuscation. The reader shows a DRM message instead of the book.
+
+Resource responses:
+
+- Reject paths that are not already normalized, including `..` segments, with 404. Entries larger than 64 MiB return 413. A damaged archive returns 422.
+- Deobfuscate fonts that use the IDPF or Adobe font obfuscation, so that embedded fonts render.
+- Send `Content-Security-Policy` with `script-src 'none'`, `connect-src 'none'`, `form-action 'none'`, and `frame-ancestors 'self'`. When a browser opens an entry as a top-level document, the policy adds `sandbox`. Responses also send `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-origin`.
+- Use the manifest's media type. `?as=html` serves an XHTML entry as `text/html`, which the reader uses as a fallback for sections that are not well-formed XML.
+- Carry a version in the URL that is derived from the file's path, size, and modification time. Book routes send an immutable cache header when the version matches the current file and `no-cache` otherwise, so replacing a file changes every resource URL.
+
+## Rendering
+
+[`app/utils/epub/view.ts`](../../../app/utils/epub/view.ts) loads each section into an iframe with `sandbox="allow-same-origin allow-scripts"`. The server's policy still blocks book scripts. `allow-scripts` lets WebKit run the listeners that the reader adds to the frame. The reader appends one style element to each section for the user's settings and leaves the book's own markup in place.
+
+- **Pages** uses CSS columns on the section's root element. The frame is as wide as all of its pages, and a page turn moves it by one page width. At or above the minimum spread width (1100 pixels by default), each page shows two columns.
+- **Scroll** shows one section as a scrolling document. Scrolling past the end or the start by a small margin opens the next or previous section.
+- Pre-paginated (fixed-layout) sections are scaled to fit, using their viewport metadata or SVG `viewBox`.
+
+The view finds the first visible word with a binary search over the text nodes and images in the section. It keeps that word as the anchor, so changes to the window size, font, or layout return to the same word.
+
+Progress through the book uses section sizes: the bytes of the linear sections before the current one, plus the fraction of the current section. The reader therefore knows the progress at once, without generating locations first.
+
+Search ([`search.ts`](../../../app/utils/epub/search.ts)) fetches and parses each section in the browser and matches text with accents and case folded. It highlights a match with the CSS Custom Highlight API.
+
+Links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
+
+## Settings
+
+Reader settings persist through account settings under `reader`: `fontSize`, `lineHeight`, `displayMode` (`pages` or `scroll`), `theme` (`app`, `light`, `sepia`, `gray`, or `shadow`), `minSpreadWidth`, `typeface` (`publisher`, `serif`, or `sans`), `textAlign` (`publisher`, `start`, or `justify`), and `pageWidth` (`narrow`, `medium`, `wide`, or `full`). Unknown values load as the default. The `gray` and `shadow` themes override the book's text and background colors.
 
 ## Position and progress records
 
@@ -20,7 +63,7 @@ The current rendition disables scripted EPUB content with `allowScriptedContent:
 | `user_book_preferences`      | User/book progress-sync toggle, disabled by default                                                        |
 | `user_book_progress_log`     | Historical percentage, optional page/location, source, occurrence date                                     |
 
-A saved location is usually an EPUB CFI. It is not a page number. Position and progress history remain separate records.
+A saved location is an EPUB CFI. It is not a page number. [`cfi.ts`](../../../app/utils/epub/cfi.ts) writes and reads the same CFI form that earlier versions of Delb saved, so existing positions still open at the same place. Position and progress history remain separate records.
 
 Replacing a book's EPUB (either by uploading a replacement through `PUT /api/books/:id/files/:fileId` or by completing a MOBI/AZW3 conversion with `replaceExisting: true`) deletes all rows in `user_book_reading_position` for that book inside the same database commit transaction while keeping `user_book_status` and `user_book_progress_log` intact. Failed uploads or failed conversions leave the existing EPUB and saved positions untouched.
 
@@ -36,9 +79,9 @@ Replacing a book's EPUB (either by uploading a replacement through `PUT /api/boo
 
 Position writes accept `location`, optional `progress`, and optional `clientSessionId`/`clientSequence`. When either ordering field is supplied, both are required: the session ID has UUID format and the sequence is a positive safe integer. Clear requests omit the ordering fields. The persistence helper rejects older sequence writes within the same session. Different sessions are not globally ordered by that counter.
 
-The reader debounces and queues position writes. On successful saves, enabled progress sync can append reader-sourced history entries subject to the handler's change/time thresholds. Manual logs and Finished status create their own history.
+The reader debounces and queues position writes. It also sends a pending write when the page is hidden or closed. On successful saves, enabled progress sync can append reader-sourced history entries subject to the handler's change and time thresholds. Manual logs and Finished status create their own history.
 
-On open, the reader restores the saved CFI. With progress sync enabled, it also fetches the latest progress log. After generating EPUB locations, it can translate that logged percentage into a CFI and restore there if the user has not already navigated. A manual log does not directly write a position record, but it can therefore influence the next reader restoration.
+On open, the reader restores the saved CFI. With progress sync enabled, it also fetches the latest progress log. If that log has no CFI (for example, it came from KOReader or a manual entry) and differs from the saved percentage by at least one point, the reader opens at the logged percentage of the book instead. A manual log does not directly write a position record, but it can therefore influence the next reader restoration.
 
 ## Sources and evidence
 

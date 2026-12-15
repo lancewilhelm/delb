@@ -66,6 +66,9 @@ Creation of an ebook in a different file format from an existing ebook.
 **Reading position**:
 A reader's saved location within an ebook. It is distinct from the historical progress log.
 
+**Focus mode**:
+A state of the EPUB reader that hides its toolbars so that only the page shows. A reader with a mouse or keyboard turns it on and off with F.
+
 **Progress log**:
 A reader's history of progress entries for a book, recorded manually, through reader sync, or when marking the book Finished.
 

@@ -11,3 +11,5 @@ The desktop dashboard screenshots use headless Chrome and a synthetic library of
 `dashboard-mobile.png` shows an earlier dashboard from production build `579c23d`, captured on 2026-11-04 at 390 by 844. The five synthetic books use fallback covers.
 
 The PDF screenshots were captured on 2026-11-08 from the PDF reader feature's production build with a synthetic account and three-page generated PDF. `pdf-reader.png` uses a 1280 by 900 viewport. `pdf-reader-mobile.png` uses a 390 by 844 viewport at device scale factor 2. The browser runner uses its own temporary Chrome profile. Font assets were downloaded during the build; the running demo blocks outbound requests, and unrelated fallback icons can be unavailable. These captures do not establish physical-device or other-browser behavior.
+
+`reader.png` shows the EPUB reader in Pages layout with the default Delb theme, captured on 2026-12-15 at 1280 by 800 from the reader engine's development build. The book is the synthetic `review/demo/long.epub` that `review/setup-demo.mjs` writes.
