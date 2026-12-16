@@ -111,8 +111,8 @@ The Kindle view is available at `/kindle` with or without a sender. Serve it ove
 1. Prepare persistent storage for `/app/data` and `/app/library`.
 2. Set `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`.
 3. Start the container. The `/app/delb` binary applies pending embedded SQLite migrations and reconciles storage recovery before serving HTTP requests.
-4. Open Delb and register the first account, which becomes the system owner.
-5. Sign in as the owner and review global registration, metadata provider, and ingestion settings.
+4. Open Delb and register the first account, which becomes the system owner. Do this before the server is reachable from other networks, because the first account to register on a new installation becomes the owner.
+5. Sign in as the owner and review metadata provider and ingestion settings. Registration is closed after the owner exists. To add people, create their accounts or turn on **Allow Registration** (see [Add accounts](../using/library-access.md#add-accounts)).
 
 Expected result: the owner can sign in, open **Books**, and add a book. Keep the service stopped if startup reports an unresolved storage recovery error.
 

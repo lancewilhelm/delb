@@ -19,6 +19,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/logging"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 func newLogsTestEnv(t *testing.T) (*testEnv, *logging.Manager) {
@@ -38,6 +39,7 @@ func newLogsTestEnv(t *testing.T) (*testEnv, *logging.Manager) {
 	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatalf("db.Migrate: %v", err)
 	}
+	testfixture.OpenRegistration(t, opened.DB)
 
 	var stdout bytes.Buffer
 	logMgr, err := logging.NewManager(logging.Options{

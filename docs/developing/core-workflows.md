@@ -4,7 +4,7 @@ These flows connect the [user guides](../README.md#use-delb) to the implementati
 
 ## Account initialization
 
-The [registration page](../../app/pages/register.vue) validates fields and calls `POST /api/auth/sign-up/email`. The [auth handlers](../../internal/auth/handlers.go) allow the first account, check global `allowRegistration` for later sign-ups, and create new self-registered accounts with the `reader` role.
+The [registration page](../../app/pages/register.vue) validates fields and calls `POST /api/auth/sign-up/email`. The [auth handlers](../../internal/auth/handlers.go) allow the first account and create new self-registered accounts with the `reader` role. Later sign-ups succeed only when the global `allowRegistration` setting is saved as `true`. A missing settings row, a missing or non-boolean value, and unreadable settings JSON all keep registration closed. When the server starts with no accounts, it logs a warning that the first account to register becomes the Owner.
 
 Inside the same SQLite transaction in [auth/store.go](../../internal/auth/store.go), owner bootstrap inserts the durable `owner-bootstrap` marker in `system_state` and promotes the first account to `owner`. Later accounts stay `reader` until an Admin changes their role.
 

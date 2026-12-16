@@ -60,7 +60,7 @@ export function getRegisterErrorMessage(error: unknown): string {
   }
 
   if (/password/i.test(msg) && /at least|minimum|min/i.test(msg)) {
-    return 'Password is too short. Please choose a longer password.';
+    return 'Password must be at least 8 characters.';
   }
 
   return msg || 'Failed to create account. Please try again.';

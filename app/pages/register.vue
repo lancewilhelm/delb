@@ -36,8 +36,8 @@ async function handleSubmit() {
     showError('Please enter a password.');
     return;
   }
-  if (password.value.length < 6) {
-    showError('Password must be at least 6 characters.');
+  if (password.value.length < 8) {
+    showError('Password must be at least 8 characters.');
     return;
   }
   if (!verifyPassword.value) {

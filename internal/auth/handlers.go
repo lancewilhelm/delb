@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	minPasswordLength = 6
+	minPasswordLength = 8
 	maxPasswordLength = 128
 	maxAuthBodyBytes  = 1 << 20 // 1 MiB
 )
@@ -1050,7 +1050,7 @@ func validatePasswordLength(password string) *APIError {
 		return &APIError{
 			Status:  http.StatusBadRequest,
 			Code:    "PASSWORD_TOO_SHORT",
-			Message: "Password must be at least 6 characters",
+			Message: "Password must be at least 8 characters",
 		}
 	}
 	if len(password) > maxPasswordLength {

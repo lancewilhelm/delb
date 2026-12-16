@@ -20,6 +20,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/kindle"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 const (
@@ -56,6 +57,7 @@ func buildKindleSite(t *testing.T, smtp *kindle.SMTP, googleURL string) *kindleS
 	if _, err := db.Migrate(t.Context(), opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatal(err)
 	}
+	testfixture.OpenRegistration(t, opened.DB)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authSvc := auth.NewService(auth.ServiceOptions{
 		DB: opened.DB, Secret: kindleTestSecret, Logger: logger,
