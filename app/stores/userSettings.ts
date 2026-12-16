@@ -25,6 +25,7 @@ import {
   type BrowseCardArtSettings,
 } from '~/utils/browseCards';
 import {
+  defaultFontFamily,
   normalizeBookTitleFont,
   type BookTitleFont,
   type FontFamily,
@@ -152,7 +153,7 @@ function getBaseDefaults(): BaseUserSettings {
     themePreference: defaultThemePreference(),
     appearanceContrast: DEFAULT_APPEARANCE_CONTRAST,
     bookshelfStyle: { color: DEFAULT_BOOKSHELF_COLOR, texture: 'wood' },
-    fontFamily: 'Nunito',
+    fontFamily: defaultFontFamily,
     bookTitleFont: 'interface',
     favoriteThemes: [],
     themeSorting: {
