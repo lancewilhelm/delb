@@ -5,7 +5,7 @@ You need a running Delb installation and its URL. For a local demonstration with
 ## Create an account
 
 1. Open Delb. An installation with no users redirects you to **Register**.
-2. Enter your name, email address, password, and matching password confirmation. The current minimum password length is six characters.
+2. Enter your name, email address, password, and matching password confirmation. Passwords must be at least eight characters long.
 3. Select **Register**.
 
 Delb signs you in and opens the dashboard. On a fresh installation, the first account that registers becomes the system Owner.

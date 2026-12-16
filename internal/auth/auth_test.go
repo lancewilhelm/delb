@@ -315,6 +315,38 @@ func TestBootstrapOwnerConcurrency(t *testing.T) {
 	}
 }
 
+func TestPasswordsNeedEightCharacters(t *testing.T) {
+	env := newTestEnv(t)
+
+	code, body, _ := env.doJSON(http.MethodPost, "/api/auth/sign-up/email", "", map[string]any{
+		"name":     "Owner One",
+		"email":    "owner@example.invalid",
+		"password": "seven77",
+	})
+	if code != http.StatusBadRequest || body["code"] != "PASSWORD_TOO_SHORT" {
+		t.Fatalf("7-character signup = %d %v, want 400 PASSWORD_TOO_SHORT", code, body)
+	}
+
+	code, body, cookie := env.doJSON(http.MethodPost, "/api/auth/sign-up/email", "", map[string]any{
+		"name":     "Owner One",
+		"email":    "owner@example.invalid",
+		"password": "eight888",
+	})
+	if code != http.StatusOK {
+		t.Fatalf("8-character signup = %d %v, want 200", code, body)
+	}
+
+	code, body, _ = env.doJSON(http.MethodPost, "/api/auth/admin/create-user", cookie, map[string]any{
+		"name":     "Reader User",
+		"email":    "reader@example.invalid",
+		"password": "seven77",
+		"role":     "reader",
+	})
+	if code != http.StatusBadRequest || body["code"] != "PASSWORD_TOO_SHORT" {
+		t.Fatalf("admin create-user with 7 characters = %d %v, want 400 PASSWORD_TOO_SHORT", code, body)
+	}
+}
+
 func TestSelfRegistrationStaysClosedUnlessAllowed(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
