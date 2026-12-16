@@ -2,7 +2,13 @@ import { computed, ref } from 'vue';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { resolveTheme } from '~/utils/themePreference';
 
-const systemDarkState = ref(false);
+// Read the OS preference now, not when initTheme runs after mount, so the
+// first render resolves the same theme as the boot script.
+const systemDarkState = ref(
+  typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches,
+);
 const themePreviewState = ref<string | null>(null);
 
 export function useThemeAppearance() {

@@ -11,6 +11,14 @@ import {
   resolveTheme,
 } from './themePreference';
 import { buildSpaBootScript } from './spaBootScript';
+import { faviconDataUrl } from './favicon';
+import themes from '../assets/json/themes.json';
+
+function themeMainColor(name: string) {
+  const theme = themes.find((entry) => entry.name === name);
+  assert.ok(theme, `unknown theme ${name}`);
+  return theme.mainColor;
+}
 
 test('system changes, previews, fixed selection and resuming system resolve through one watcher', () => {
   const store = reactive({
@@ -186,12 +194,14 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
       navigator: { userAgent },
       location: { pathname },
       document,
+      btoa,
     });
     return {
       kindle: rootAttributes.has('data-kindle'),
       themeEl: elements.find((el) => el.id === 'currentTheme'),
       fontEl: elements.find((el) => el.id === 'currentFontFamilyStyle'),
       canvasEl: elements.find((el) => el.id === 'startupCanvas'),
+      iconEl: elements.find((el) => el.id === 'favicon'),
     };
   }
 
@@ -270,11 +280,28 @@ test('SPA boot script applies stored preset, system, custom, mobile, and font pr
     false,
   );
 
-  // Auth routes keep default Geist font
-  const loginBoot = runBoot({ stored: customStored, pathname: '/login' });
-  assert.ok(
-    loginBoot.fontEl?.textContent.includes('font-family: Geist, sans-serif'),
+  // The favicon uses the resolved theme's main color, as the app does.
+  assert.equal(
+    runBoot({ dark: true }).iconEl?.href,
+    faviconDataUrl(themeMainColor('guage_dark')),
   );
+  assert.equal(
+    runBoot({
+      stored: JSON.stringify({
+        settings: {
+          themePreference: { mode: 'fixed', fixed: 'custom' },
+          customTheme: { mainColor: '#ABC' },
+        },
+      }),
+    }).iconEl?.href,
+    faviconDataUrl('#aabbcc'),
+  );
+
+  // Auth routes use the saved font, as the app does after it mounts.
+  const loginBoot = runBoot({ stored: customStored, pathname: '/login' });
+  assert.ok(loginBoot.fontEl?.textContent.includes('font-family: Inter'));
+  // Without saved settings, the font matches the app's default.
+  assert.ok(runBoot({}).fontEl?.textContent.includes('font-family: Nunito'));
 
   // Fixed mode + mobile override
   const mobileStored = JSON.stringify({

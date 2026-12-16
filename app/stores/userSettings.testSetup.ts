@@ -5,7 +5,10 @@ import { transformSync } from 'esbuild';
 import { createPinia, defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { normalizeCustomTheme } from '../utils/customTheme';
-import { normalizeBookTitleFont } from '../utils/fontFamilies';
+import {
+  defaultFontFamily,
+  normalizeBookTitleFont,
+} from '../utils/fontFamilies';
 import {
   DEFAULT_APPEARANCE_CONTRAST,
   normalizeAppearanceContrast,
@@ -46,6 +49,7 @@ export function createUserSettingsTestStore(globals: Record<string, unknown>) {
     DEFAULT_APPEARANCE_CONTRAST,
     normalizeAppearanceContrast,
     normalizeBookTitleFont,
+    defaultFontFamily,
     defaultThemePreference,
     normalizeFavoriteThemes,
     normalizeThemePreference,

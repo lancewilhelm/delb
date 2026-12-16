@@ -25,7 +25,7 @@ The [command palette](../../../app/composables/useCommandPalette.ts) uses the sa
 
 ## Client boot and sign-in
 
-1. The inline [SPA boot script](../../../app/utils/spaBootScript.ts) reads `delb.userSettings` from `localStorage` and sets the first-paint background and font in `<head>`. It applies custom theme CSS immediately. For a preset it keeps the app content hidden until the theme stylesheet loads or fails, while the page paints the selected background.
+1. The inline [SPA boot script](../../../app/utils/spaBootScript.ts) reads `delb.userSettings` from `localStorage` and sets the first-paint background, favicon, and font in `<head>`. The favicon is the Delb mark in the resolved theme's main color, built from the same [template](../../../app/utils/favicon.ts) that the app uses after it mounts. The font is the saved font on every route, or Nunito when nothing is saved, which matches what the app applies. It applies custom theme CSS immediately. For a preset it keeps the app content hidden until the theme stylesheet loads or fails, while the page paints the selected background.
 2. The [client auth plugin](../../../app/main.ts) fetches the active session via `GET /api/auth/get-session` before route middleware executes.
 3. The [sync plugin](../../../app/plugins/init-sync.ts) pulls account and global settings via `GET /api/settings` when signed in, including after login and registration.
 
@@ -54,7 +54,7 @@ The current account field is `themePreference`, defined in [themePreference.ts](
 
 Fixed mode uses `fixed`. System mode chooses `light` or `dark` from the operating-system preference. The defaults use system mode with the Guage light/dark pair. A legacy `theme` value migrates to a fixed preference when the store normalizes it.
 
-The [SPA boot script](../../../app/utils/spaBootScript.ts) injects the initial fixed, system, or custom theme resource synchronously before first paint. The [client plugin](../../../app/plugins/init-theme.ts) watches the OS preference, resolved theme, preview, and custom palette.
+The [SPA boot script](../../../app/utils/spaBootScript.ts) injects the initial fixed, system, or custom theme resource synchronously before first paint. The [client plugin](../../../app/plugins/init-theme.ts) watches the OS preference, resolved theme, preview, and custom palette. `useThemeAppearance` reads the OS preference when the module loads, so the first render resolves the same theme as the boot script.
 
 [useThemeAppearance](../../../app/composables/useThemeAppearance.ts) selects a fixed theme, assigns a light/dark slot, or returns to system mode. Theme previews do not become saved selections until a selection action updates the settings.
 

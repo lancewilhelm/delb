@@ -16,6 +16,7 @@ export const fontFamilies = [
 
 export type FontFamily = (typeof fontFamilies)[number][0];
 export const fontFamilyOptions = fontFamilies.map(([family]) => family);
+export const defaultFontFamily: FontFamily = 'Nunito';
 
 export const bookTitleFonts = ['interface', 'PT Serif', 'Noto Serif'] as const;
 export type BookTitleFont = (typeof bookTitleFonts)[number];

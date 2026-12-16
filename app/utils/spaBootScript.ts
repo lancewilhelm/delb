@@ -1,15 +1,21 @@
 import { defaultCustomTheme } from './customTheme.ts';
-import { fontFamilyOptions } from './fontFamilies';
+import { faviconColorToken, faviconTemplate } from './favicon.ts';
+import { defaultFontFamily, fontFamilyOptions } from './fontFamilies';
 import { defaultThemePreference, themeNamePattern } from './themePreference.ts';
 import themes from '../assets/json/themes.json';
 
 const presetCanvasColors = Object.fromEntries(
-  themes.map(({ name, bgColor, textColor }) => [name, [bgColor, textColor]]),
+  themes.map(({ name, bgColor, textColor, mainColor }) => [
+    name,
+    [bgColor, textColor, mainColor],
+  ]),
 );
 
 /**
- * Builds the synchronous inline `<head>` script that applies persisted theme
- * and font preferences from `localStorage` before first paint in SPA mode.
+ * Builds the synchronous inline `<head>` script that applies persisted theme,
+ * favicon, and font preferences from `localStorage` before first paint in SPA
+ * mode. Each value must match what the app applies after it mounts, or the
+ * page visibly changes when the app takes over.
  *
  * The generated script runs independently of the app bundle.
  */
@@ -30,6 +36,7 @@ export function buildSpaBootScript(): string {
     var defaultCustom = ${JSON.stringify(defaultCustomTheme)};
     var allowedFonts = ${JSON.stringify(fontFamilyOptions)};
     var presetCanvasColors = ${JSON.stringify(presetCanvasColors)};
+    var faviconTemplate = ${JSON.stringify(faviconTemplate)};
     var parsed = null;
     try {
       var raw = localStorage.getItem('delb.userSettings');
@@ -85,6 +92,7 @@ export function buildSpaBootScript(): string {
         : fallback;
       var canvasBg = normHex(canvas[0], fallback[0]);
       var canvasText = normHex(canvas[1], fallback[1]);
+      var iconColor = normHex(canvas[2], fallback[2]);
       var existingTheme = document.getElementById('currentTheme');
       if (existingTheme) existingTheme.remove();
       if (theme === 'custom') {
@@ -94,6 +102,7 @@ export function buildSpaBootScript(): string {
         canvasBg = bg;
         canvasText = text;
         var main = normHex(src.mainColor, defaultCustom.mainColor);
+        iconColor = main;
         var sub = normHex(src.subColor, defaultCustom.subColor);
         var subAlt = normHex(src.subAltColor, defaultCustom.subAltColor);
         var err = normHex(src.errorColor, defaultCustom.errorColor);
@@ -120,11 +129,18 @@ export function buildSpaBootScript(): string {
         'html:has(#currentTheme[data-boot-loading]) #app{visibility:hidden}';
       head.appendChild(canvasEl);
 
-      var pathname = typeof location !== 'undefined' ? location.pathname : '';
-      var isAuthRoute = pathname === '/login' || pathname === '/register';
-      var font = !isAuthRoute && allowedFonts.includes(active.fontFamily)
+      var existingIcon = document.getElementById('favicon');
+      if (existingIcon) existingIcon.remove();
+      var iconEl = document.createElement('link');
+      iconEl.id = 'favicon';
+      iconEl.rel = 'icon';
+      iconEl.type = 'image/svg+xml';
+      iconEl.href = 'data:image/svg+xml;base64,' + btoa(faviconTemplate.replace(${JSON.stringify(faviconColorToken)}, iconColor));
+      head.appendChild(iconEl);
+
+      var font = allowedFonts.includes(active.fontFamily)
         ? active.fontFamily
-        : 'Geist, sans-serif';
+        : ${JSON.stringify(defaultFontFamily)};
       var existingFont = document.getElementById('currentFontFamilyStyle');
       if (existingFont) existingFont.remove();
       var fontEl = document.createElement('style');
@@ -133,5 +149,14 @@ export function buildSpaBootScript(): string {
       head.appendChild(fontEl);
     }
   } catch (_e) {}
+  // Without a themed icon, fall back to the static mark rather than none.
+  if (document.head && !document.getElementById('favicon')) {
+    var staticIcon = document.createElement('link');
+    staticIcon.id = 'favicon';
+    staticIcon.rel = 'icon';
+    staticIcon.type = 'image/svg+xml';
+    staticIcon.href = '/favicon.svg';
+    document.head.appendChild(staticIcon);
+  }
 })();`;
 }
