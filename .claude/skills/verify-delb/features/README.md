@@ -5,7 +5,7 @@ This directory is the maintained source for verifying Delb's user-facing behavio
 ## Baseline preconditions
 
 - A run launched with `scripts/launch.sh <name>` that passes `scripts/doctor.sh <name>`.
-- A fresh run has no accounts and no books. Its worktree has `review/demo/ordinary.epub` (title `Synthetic ordinary book`, author `Synthetic Author`, two chapters).
+- A fresh run has no accounts and no books. Its worktree has `review/demo/ordinary.epub` (title `Synthetic ordinary book`, author `Synthetic Author`, two chapters) and `review/demo/long.epub` (title `Synthetic long book`, six chapters with numbered paragraphs, for reader checks).
 - The first registered account is the system owner. Register it before any journey that adds or edits books.
 - Never drive a server that this run did not start.
 
@@ -33,5 +33,6 @@ Each feature file starts with an H1 title and a paragraph about the user-visible
 - [Accounts](./accounts.md): registration, owner bootstrap, sign-in, and sign-out. The journey `register-and-upload.mjs` covers `acct-register`.
 - [Add books](./add-books.md): upload of ebook files, manual entry, metadata lookup, and duplicate review. The journey `register-and-upload.mjs` covers `add-upload`.
 - [Reading status](./reading-status.md): status from the details page and from cover context menus, with dates and filtered views.
-- [Read an EPUB](./read-epub.md): the EPUB reader, page turns, the table of contents, settings, and saved position.
+- [Read an EPUB](./read-epub.md): the EPUB reader, page turns, the table of contents, search, links, settings, focus mode, and saved position.
+- [Read a PDF](./read-pdf.md): the PDF reader, the outline, search with a text layer, layouts, themes, saved page, and conversion of MOBI and AZW3 from the reader.
 - [Find books](./find-books.md): global search, the Books view's filters, sorting, and the grid and list views.

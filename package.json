@@ -12,7 +12,6 @@
     "typecheck": "vue-tsc --noEmit",
     "test:page-sort": "node --import tsx --test app/stores/ui.pages.test.ts",
     "test:theme": "node --import tsx --test app/utils/customTheme.test.ts app/utils/themePreference.test.ts app/stores/userSettings.customTheme.test.ts",
-    "test:reader-fullscreen": "node --import tsx --test app/utils/readerFullscreen.test.ts",
     "test:cover-upload": "node --import tsx --test app/utils/coverUpload.test.ts",
     "test": "node scripts/test.mjs",
     "test:integration": "node review/run-api-regressions.mjs",
@@ -25,6 +24,8 @@
     "format:fix": "prettier --write ."
   },
   "dependencies": {
+    "@fontsource-variable/literata": "^5.3.1",
+    "@fontsource/charis-sil": "^5.3.1",
     "@fontsource/fira-code": "^5.2.5",
     "@fontsource/geist": "^5.2.5",
     "@fontsource/ibm-plex-mono": "^5.2.5",
@@ -42,7 +43,6 @@
     "@tiptap/starter-kit": "^3.31.4",
     "@tiptap/vue-3": "^3.31.4",
     "@vueuse/core": "^14.4.0",
-    "epubjs": "^0.3.93",
     "fuzzysort": "^3.1.0",
     "ofetch": "^1.5.1",
     "pdfjs-dist": "6.5.438",

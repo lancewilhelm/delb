@@ -203,6 +203,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/genres/{id}/merge", reqSess(withKind(entityGenres, s.handleMergeCatalogTerm)))
 
 	mux.HandleFunc("GET /api/search", reqSess(s.handleGlobalSearch))
+
+	s.registerReaderRoutes(mux, reqSess)
 }
 
 func (s *Service) writeErr(w http.ResponseWriter, logMsg string, err error) {

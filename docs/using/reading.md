@@ -11,18 +11,44 @@ Choose **Settings → Appearance → Font → Book title font** to use PT Serif 
 ## Read an EPUB
 
 1. Open a book with an EPUB file.
-2. Select **Read book**.
-3. Use previous/next controls or the left/right arrow keys to turn pages.
-4. Open the table of contents to jump to a chapter.
-5. Close reader settings or the table of contents if open, then press Escape to return to book details.
+2. Select **Read book**. The reader opens at your saved place.
+3. Turn pages with the arrow buttons, the left and right arrow keys, Page Up and Page Down, or the space bar. On a touch screen, tap near the left or right edge or swipe.
+4. Select **Table of contents** to jump to a chapter. The header shows the chapter that you are in.
+5. Press Escape to close an open panel. Press it again to return to the book details.
 
-The reader restores your saved position and saves subsequent location changes. Use its controls to change the reading mode, font, and appearance.
+The bar at the bottom shows how many pages are left in the chapter and how far you are through the book. The progress bar has one segment for each chapter. Drag it to jump to another part of the book.
 
-For MOBI or AZW3, you can download the file for an external reader, or an editor can convert it to EPUB directly on the book page. A reference-only entry has no file to read or download.
+In a window at least 1024 pixels wide, the contents and search panel opens beside the text, so you can keep reading while it is open. In a narrower window, it opens over the page.
+
+![EPUB reader showing one column of text, the chapter name, and a progress bar with one segment for each chapter](../images/reader.png)
+
+Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted. The highlight goes away when you turn the page or close search.
+
+Links inside the book work as they do in other readers. A footnote link opens the note, and the note's back link returns you to the text. Links to websites open in a new browser tab.
+
+Select **Reader settings** (the **Aa** button) to change how the book looks. Your choices are saved to your account:
+
+- **Typeface**: Charis, Literata, Geist, or **Original**, which uses the book's own fonts. Delb includes these fonts, so the book looks the same on every device.
+- **Theme**: Light, Sepia, Gray, Shadow, or App, which follows your app theme. The dark themes also recolor text that the book styles itself.
+- **Size** of the text.
+- **Line spacing**: Compact, Normal, or Relaxed.
+- **Layout**: **Pages** turns pages like a printed book. **Scroll** shows one chapter as a long page; scroll past the end to move to the next chapter.
+- **Columns**: in Pages layout, **Single** shows one column of text and **Double** shows two pages side by side. The **Columns** choice appears only when the window is wide enough for two pages.
+- Under **More options**: **Alignment** (the book's own alignment, left-aligned, or justified with hyphenation) and **Line length** (narrow, medium, wide, or the full width of the window).
+
+With a mouse, select **Focus mode**, or press F, to hide the toolbars. Press F or Escape to bring them back. On a touch screen, the toolbars start hidden, and a tap in the middle of the page shows or hides them.
+
+The reader keeps the screen awake while it is open, where the browser supports this. It saves your place as you read and again when you switch tabs or close the window.
+
+The reader cannot open an EPUB that is protected with DRM. Upload a DRM-free copy instead.
+
+For MOBI or AZW3, you can download the file for an external reader, or an editor can convert it to EPUB. A reference-only entry has no file to read or download.
 
 ### Convert MOBI or AZW3 to EPUB
 
-Editors and Admins can convert an unencrypted MOBI or AZW3 file into an EPUB directly inside Delb:
+Editors and Admins can convert an unencrypted MOBI or AZW3 file into an EPUB directly inside Delb. The quickest way is from the reader: on a book that has only MOBI or AZW3 files, select **Read book**, then select **Convert to EPUB**. The reader opens the new EPUB when the conversion finishes. Readers who cannot edit the book see a message that asks them to have an editor convert it.
+
+To choose the source file or replace an existing EPUB, use the book page:
 
 1. Open the book detail page and go to **Files and copies**.
 2. Select **Convert to EPUB** (if the book has both AZW3 and MOBI files, choose which source file to convert).
@@ -46,20 +72,31 @@ Open the book and select **Edit**. Under **Files and copies**, Delb checks each 
 
 To check older books across the library, an Admin or Owner can select **Run deep checks** under **Settings → Admin → Library**, then select **Sync out-of-sync book files** to queue updates for mismatched EPUB, PDF, MOBI, and AZW3 files.
 
-![EPUB reader with navigation and reading controls](../images/reader.png)
-
 ## Read a PDF
 
 1. Open a book with a PDF file and select **Read book**. If the book also has an EPUB, select **Read PDF**.
-2. Use the previous/next controls, left/right arrows, or page-number field to navigate.
-3. Choose **Fit page** or a zoom level. Enlarged pages can be scrolled.
-4. Select the back arrow or press Escape to return to book details.
+2. Scroll through the pages, or use the arrow buttons, the left and right arrow keys, or the page-number field in the bottom bar.
+3. Select **Table of contents** to jump to a chapter, if the PDF has an outline. The header shows the chapter that you are in, and the progress bar has one segment for each chapter.
+4. Press Escape to close an open panel. Press it again to return to the book details.
+
+The PDF reader shares the look and controls of the EPUB reader. The contents and search panel opens beside the page in a wide window, focus mode hides the toolbars, and the reader keeps the screen awake while it is open.
+
+Select **Search in book**, or press `/`, to find a word or phrase. Results show the page and chapter of each match. Select a result to open its page with the match highlighted. The highlight goes away when you move to another page or close search. You can also select and copy the text on a page. Search and selection work only when the PDF contains text; a scanned PDF without a text layer has nothing to find.
+
+Use the plus and minus buttons in the header to zoom, and select the zoom percentage to fit the page again. On a phone, the zoom buttons are in **Reader settings**. The settings also offer:
+
+- **Theme**: colors the area around the page. The page itself keeps the colors of the PDF.
+- **Layout**: **Scroll** shows the pages one after another. **Pages** shows one page at a time and fits it to the window.
+- **Columns**: in Pages layout, **Double** shows two pages side by side, like an open book. The **Columns** choice appears only when the window is wide enough. This choice is shared with the EPUB reader.
+- **Download PDF**, which opens the file in another reader.
+
+PDFs open in Scroll layout until you choose Pages. The layout choice for PDFs is separate from the one for EPUBs.
 
 The PDF reader saves your page for your account and restores it when you return. Progress sync uses the displayed page divided by the PDF's actual page count; when enabled, the latest logged percentage can also select the opening page. Replacing the file starts at page 1 unless progress sync supplies a position. A book has one saved position, so switching between EPUB and PDF replaces that position.
 
-Scroll continuously between pages, use the page controls to jump, and use the plus and minus buttons to adjust zoom. Select the zoom percentage to return to fit page. Text selection, search, annotations, interactive forms, and password-protected files are not supported. **Download PDF** opens the existing download flow for use in another reader. See the [PDF reader reference](../developing/reference/pdf-reader.md) for file access and persistence details.
+Annotations, interactive forms, and password-protected files are not supported. See the [PDF reader reference](../developing/reference/pdf-reader.md) for file access and persistence details.
 
-![PDF reader with page navigation and zoom](../images/pdf-reader.png)
+![PDF reader with the contents panel beside a page, and a progress bar with one segment for each chapter](../images/pdf-reader.png)
 
 ## Send a book to Kindle
 
@@ -275,7 +312,7 @@ New and re-added books join the end. A book leaves the queue when you lose all a
 
 Delb records the time you save. Choose an earlier date to log past reading. The latest reading event sets the displayed progress, even if its page or percentage is lower. A backdated entry stays in its place in history. A manual entry wins when it and a reader save have the same timestamp.
 
-A manual entry records reading history. With Progress sync disabled, it does not change the saved reading position. With Progress sync enabled, reopening the reader can restore from the latest logged percentage: after EPUB locations finish generating, or by selecting the corresponding PDF page.
+A manual entry records reading history. With Progress sync disabled, it does not change the saved reading position. With Progress sync enabled, reopening the reader can restore from the latest logged percentage, for example after you read on KOReader. The EPUB reader opens at that percentage of the book, and the PDF reader opens at the matching page.
 
 To connect the reader with your progress, turn on **Update progress from Delb’s reader** under **My reading**. It starts off. With the switch off, Delb saves your place in the EPUB or PDF and shows only logged progress on the book page and dashboard. With the switch on, Delb also updates progress from the reader.
 

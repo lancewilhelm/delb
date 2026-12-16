@@ -564,6 +564,15 @@ const hasPdf = computed(() =>
   ),
 );
 
+/** An editor can open the reader on a MOBI or AZW3 book to convert it there. */
+const canConvertInReader = computed(
+  () =>
+    canEditBook.value &&
+    (book.value?.files ?? []).some((file) =>
+      ['mobi', 'azw3'].includes(file.format?.trim().toLowerCase() ?? ''),
+    ),
+);
+
 const downloading = ref(false);
 
 const downloadDropdownOpen = ref(false);
@@ -968,7 +977,7 @@ const { copy } = useClipboard();
           </div>
           <div class="mast-actions">
             <RouterLink
-              v-if="hasEpub || hasPdf"
+              v-if="hasEpub || hasPdf || canConvertInReader"
               v-tooltip="'Read book'"
               aria-label="Read book"
               class="bd-btn primary"

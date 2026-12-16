@@ -1,1152 +1,284 @@
 <script setup lang="ts">
-import ReaderScaleInput from '~/components/Books/ReaderScaleInput.vue';
-import { useHead } from '~/composables/useHead';
-import { useIsMobileDevice } from '~/composables/useIsMobileDevice';
-import { useUserSettingsStore } from '~/stores/userSettings';
 import {
   computed,
   defineAsyncComponent,
-  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
-  watch,
 } from 'vue';
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
-
-const PdfReader = defineAsyncComponent(
-  () => import('~/components/Readers/PdfReader.vue'),
-);
-import type Book from 'epubjs/types/book';
-import type Rendition from 'epubjs/types/rendition';
+import { useRoute, useRouter } from 'vue-router';
+import { useHead } from '~/composables/useHead';
+import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
+import { readerPalette } from '~/utils/epub/themes';
 import { navigateBackOrReplace } from '~/utils/navigation';
 import {
   readerEndpoints,
   selectReaderFile,
   type ReaderSource,
 } from '~/utils/readerFile';
-import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
-import { extractFetchErrorMessage } from '~/utils/responseError';
+import { readResponseError } from '~/utils/responseError';
+import '~/components/Readers/reader-chrome.css';
 
-useHead({
-  title: 'Reader',
-});
+const EpubReader = defineAsyncComponent(
+  () => import('~/components/Readers/EpubReader.vue'),
+);
+const PdfReader = defineAsyncComponent(
+  () => import('~/components/Readers/PdfReader.vue'),
+);
 
-type ReaderDisplayMode = 'scroll' | 'pages';
-
-const DISPLAY_MODES: Record<ReaderDisplayMode, string> = {
-  pages: 'Pages',
-  scroll: 'Scroll',
-};
-
-type ReaderThemeStyle = {
-  label: string;
-  /** Classes for the theme's option in the settings menu. */
-  swatch: string;
-  /** Classes for the page surface and the page buttons. */
-  surface: string;
-  hover: string;
-  /** Colors for the EPUB content. `null` reads them from the app theme. */
-  tokens: { bg: string; text: string; link: string } | null;
-};
-
-const READER_THEMES: Record<
-  Exclude<ReaderTheme, 'system'>,
-  ReaderThemeStyle
-> = {
-  light: {
-    label: 'Light',
-    swatch: 'bg-white text-[#111] border-white',
-    surface: 'bg-[#fff] text-[#111]',
-    hover: 'hover:bg-[#eee]',
-    tokens: { bg: '#ffffff', text: '#111111', link: '#2563eb' },
-  },
-  gray: {
-    label: 'Gray',
-    swatch: 'bg-[#1b1b1b] text-[#ddd] border-[#1b1b1b]',
-    surface: 'bg-[#1b1b1b] text-[#ddd]',
-    hover: 'hover:bg-[#222]',
-    tokens: { bg: '#1b1b1b', text: '#dddddd', link: '#93c5fd' },
-  },
-  shadow: {
-    label: 'Shadow',
-    swatch: 'bg-black text-[#eee] border-black',
-    surface: 'bg-black text-[#eee]',
-    hover: 'hover:bg-[#111]',
-    tokens: { bg: '#000000', text: '#eeeeee', link: '#eeeeee' },
-  },
-  app: {
-    label: 'Delb',
-    swatch:
-      'bg-(--bg-color) text-(--contrast-text-color) border-(--contrast-border-color)',
-    surface: '',
-    hover: 'hover:bg-(--sub-color)/5',
-    tokens: null,
-  },
-};
-
-type TocItem = {
-  label: string;
-  href: string;
-  subitems?: TocItem[];
-};
+useHead({ title: 'Reader' });
 
 type ReaderFileRow = { id?: string; format?: string | null };
+type ConversionStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+type ConversionTask = { status: ConversionStatus; error: string | null };
 
-type FlatTocItem = {
-  label: string;
-  href: string;
-  depth: number;
-};
+const POLL_INTERVAL_MS = 1500;
 
 const props = defineProps<{ source: ReaderSource }>();
 const route = useRoute();
-const endpoints = computed(() => readerEndpoints(props.source));
+const router = useRouter();
+const endpoints = readerEndpoints(props.source);
 
-const readerAreaRef = ref<HTMLElement | null>(null);
-const readerContainer = ref<HTMLElement | null>(null);
 const loading = ref(true);
 const errorMessage = ref<string | null>(null);
-const bookTitle = ref<string>('Reader');
-const currentProgress = ref<number | null>(null);
-const saveErrorMessage = ref<string | null>(null);
-const epubFileId = ref<string | null>(null);
-const pdfFileId = ref<string | null>(null);
+const bookTitle = ref('');
 const progressSyncEnabled = ref(false);
-const syncedProgressPercent = ref<number | null>(null);
+const file = ref<{ id: string; format: 'epub' | 'pdf' } | null>(null);
+/** The MOBI or AZW3 file that an editor can convert, when nothing else can be read. */
+const convertibleFileId = ref('');
+const converting = ref(false);
+const convertError = ref('');
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+let disposed = false;
 
-// While EPUB.js locations are generating, progress derived from CFI can be wrong
-// (often 0.0%). We keep showing cached progress and display a pending indicator.
-const isAwaitingLocations = ref(false);
-
-let bookInstance: Book | null = null;
-const renditionRef = ref<Rendition | null>(null);
-
-let navigationVersion = 0;
-let readerActive = true;
-const positionQueue = createReadingPositionQueue({
-  debounceMs: 1500,
-  getEndpoint: () => endpoints.value.tracking?.position,
-  async save(endpoint, body) {
-    try {
-      const res = await fetch(endpoint, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        throw new Error(`Failed to save reading position (${res.status})`);
-      }
-      saveErrorMessage.value = null;
-    } catch (err) {
-      saveErrorMessage.value =
-        extractFetchErrorMessage(err) ?? 'Could not save reading position';
-    }
-  },
+const userSettings = useUserSettingsStore();
+const theme = userSettings.settingRef<ReaderTheme>('reader.theme');
+const rootStyle = computed(() => {
+  const palette = readerPalette(theme.value);
+  return {
+    '--reader-bg': palette.bg,
+    '--reader-text': palette.text,
+    '--reader-link': palette.link,
+  };
 });
 
-const userSettingsStore = useUserSettingsStore();
-const isSettingsOpen = ref(false);
-const isTocOpen = ref(false);
-const tocLoading = ref(false);
-const tocErrorMessage = ref<string | null>(null);
-const tocItems = ref<TocItem[]>([]);
-const currentSectionHref = ref<string | null>(null);
-
-const readerFontSize = userSettingsStore.settingRef<number>('reader.fontSize');
-const readerLineHeight =
-  userSettingsStore.settingRef<number>('reader.lineHeight');
-const readerTheme = userSettingsStore.settingRef<ReaderTheme>('reader.theme');
-const readerThemeStyle = computed(
-  () =>
-    READER_THEMES[readerTheme.value as Exclude<ReaderTheme, 'system'>] ??
-    READER_THEMES.app,
+const bookApi = computed(() =>
+  props.source.kind === 'book'
+    ? `/api/books/${encodeURIComponent(props.source.bookId)}`
+    : null,
 );
-const readerDisplayMode =
-  userSettingsStore.settingRef<ReaderDisplayMode>('reader.displayMode');
 
-const themesRegistered = ref(false);
-
-const router = useRouter();
-
-/** Navigate back to the book page. */
 function backToBook() {
-  navigateBackOrReplace(router, endpoints.value.back);
+  navigateBackOrReplace(router, endpoints.back);
 }
 
-/** Toggle the settings menu. */
-function toggleSettings() {
-  if (!isSettingsOpen.value) {
-    isTocOpen.value = false;
-  }
-  isSettingsOpen.value = !isSettingsOpen.value;
+function isConvertible(format: string) {
+  const value = format.trim().toLowerCase();
+  return value === 'azw3' || value === 'mobi';
 }
 
-/** Close the settings menu. */
-function closeSettings() {
-  isSettingsOpen.value = false;
-}
-
-function toggleToc() {
-  if (!isTocOpen.value) {
-    isSettingsOpen.value = false;
-  }
-  isTocOpen.value = !isTocOpen.value;
-}
-
-function closeToc() {
-  isTocOpen.value = false;
-}
-
-/**
- * Format the progress percentage.
- * @param pct The progress percentage.
- * @returns The formatted progress percentage string.
- */
-function formatProgress(pct: number | null) {
-  if (pct == null) return '—';
-  return `${pct.toFixed(1)}%`;
-}
-
-function isMeaningfullyNonZero(pct: number | null) {
-  return pct != null && Number.isFinite(pct) && pct >= 0.05;
-}
-
-/**
- * Extracts the progress percentage from the given CFI.
- * @param cfi The CFI string.
- * @returns The progress percentage or null if extraction fails.
- */
-function extractProgress(cfi: string | null) {
-  if (!bookInstance || !cfi || !bookInstance.locations?.length()) return null;
-
-  const pct = bookInstance.locations.percentageFromCfi(cfi);
-  if (!Number.isFinite(pct)) return null;
-  return Math.max(0, Math.min(100, pct * 100));
-}
-
-function scheduleSave(location: string | null, progress: number | null) {
-  if (location) positionQueue.schedule(location, progress);
-}
-
-function flushPositionOnPageHide() {
-  void positionQueue.sendOnPageHide('pending');
-}
-
-onBeforeRouteLeave(async () => {
-  readerActive = false;
-  await positionQueue.flush();
-});
-
-/** Navigate to the previous book page. */
-function goPrev() {
-  navigationVersion += 1;
-  renditionRef.value?.prev();
-}
-
-/** Navigate to the next book page. */
-function goNext() {
-  navigationVersion += 1;
-  renditionRef.value?.next();
-}
-
-/**
- * Gets the current theme tokens.
- * @returns The theme tokens object.
- */
-function getThemeTokens() {
-  const tokens = readerThemeStyle.value.tokens;
-  if (tokens) return tokens;
-  const rootStyles = getComputedStyle(document.documentElement);
-  const read = (name: string) => rootStyles.getPropertyValue(name).trim();
-  return {
-    bg: read('--bg-color'),
-    text: read('--text-color'),
-    link: read('--main-color'),
-  };
-}
-
-/**
- * Registers the base reader theme.
- * @param rendition The rendition object.
- */
-function registerBaseReaderTheme(rendition: { themes: Rendition['themes'] }) {
-  if (themesRegistered.value) return;
-
-  rendition.themes.register('reader-base', {
-    body: {
-      background: 'var(--reader-bg)',
-      color: 'var(--reader-text)',
-      'line-height': 'var(--reader-line-height)',
-    },
-    a: {
-      color: 'var(--reader-link)',
-    },
-  });
-
-  themesRegistered.value = true;
-}
-
-/** Applies reader settings to the rendition. */
-function applyReaderSettings() {
-  const rendition = renditionRef.value;
-  if (!rendition || typeof window === 'undefined') return;
-
-  registerBaseReaderTheme(rendition);
-
-  const themeTokens = getThemeTokens();
-
-  // Apply base theme + CSS vars
-  rendition.themes.select('reader-base');
-  rendition.themes.override('--reader-bg', themeTokens.bg);
-  rendition.themes.override('--reader-text', themeTokens.text);
-  rendition.themes.override('--reader-link', themeTokens.link);
-
-  // Force a theme refresh in case the rendition just recreated and the first
-  // section rendered before overrides were applied.
-  rendition.themes.select('reader-base');
-
-  // Apply font size + line height
-  const fontSize = readerFontSize.value ?? 100;
-  const lineHeight = readerLineHeight.value ?? 120;
-  rendition.themes.fontSize(`${fontSize}%`);
-  rendition.themes.override('--reader-line-height', `${lineHeight}%`);
-}
-
-/**
- * Gets the rendition options for the reader.
- * @param mode The display mode.
- */
-function getRenditionOptions(mode: ReaderDisplayMode) {
-  // Determine swipe capability at call time (avoids referencing `isMobileDevice` before init).
-  const swipe = 'ontouchstart' in window || useIsMobileDevice().value;
-
-  if (mode === 'pages') {
-    return {
-      // On mobile, use continuous manager + snap for swipe paging.
-      manager: 'continuous',
-      flow: 'paginated',
-      snap: swipe ? {} : undefined,
-      width: '100%',
-      height: '100%',
-      minSpreadWidth: 1100,
-      allowScriptedContent: false,
-    };
-  }
-
-  return {
-    manager: 'continuous',
-    flow: 'scrolled',
-    width: '100%',
-    height: '100%',
-    spread: 'none',
-    minSpreadWidth: 900,
-    allowScriptedContent: false,
-  };
-}
-
-function flattenToc(items: TocItem[], depth = 0): FlatTocItem[] {
-  const out: FlatTocItem[] = [];
-  for (const item of items) {
-    out.push({ label: item.label, href: item.href, depth });
-    if (item.subitems?.length) {
-      out.push(...flattenToc(item.subitems, depth + 1));
-    }
-  }
-  return out;
-}
-
-const flatToc = computed(() => flattenToc(tocItems.value));
-
-function normalizeHref(href: string) {
-  return href.split('#')[0] || href;
-}
-
-function isActiveTocHref(href: string) {
-  const current = currentSectionHref.value;
-  if (!current) return false;
-  return normalizeHref(current) === normalizeHref(href);
-}
-
-function normalizeToc(raw: unknown): TocItem[] {
-  if (!Array.isArray(raw)) return [];
-
-  const normalizeItem = (v: unknown): TocItem | null => {
-    if (!v || typeof v !== 'object') return null;
-    const obj = v as Record<string, unknown>;
-
-    const labelRaw = obj.label;
-    const hrefRaw = obj.href;
-
-    const label =
-      typeof labelRaw === 'string'
-        ? labelRaw.trim()
-        : typeof labelRaw === 'number'
-          ? String(labelRaw)
-          : '';
-    const href = typeof hrefRaw === 'string' ? hrefRaw.trim() : '';
-
-    if (!href) return null;
-
-    const subitems = normalizeToc(obj.subitems);
-
-    return {
-      label: label || href,
-      href,
-      subitems: subitems.length ? subitems : undefined,
-    };
-  };
-
-  return raw.map(normalizeItem).filter((v): v is TocItem => Boolean(v));
-}
-
-async function loadToc() {
-  if (!bookInstance) return;
-
-  tocLoading.value = true;
-  tocErrorMessage.value = null;
-
+async function loadBook() {
+  loading.value = true;
+  errorMessage.value = null;
+  convertibleFileId.value = '';
   try {
-    const loaded = (bookInstance as unknown as { loaded?: unknown })?.loaded as
-      { navigation?: Promise<unknown> } | undefined;
-
-    const rawNav = await loaded?.navigation;
-
-    // epubjs examples resolve navigation directly to a toc array; some builds
-    // expose an object with a `toc` property.
-    const rawToc =
-      Array.isArray(rawNav) && rawNav.length
-        ? rawNav
-        : (rawNav as { toc?: unknown } | null)?.toc;
-
-    tocItems.value = normalizeToc(rawToc);
-  } catch {
-    tocItems.value = [];
-    tocErrorMessage.value = 'Could not load table of contents';
-  } finally {
-    tocLoading.value = false;
-  }
-}
-
-async function goToTocHref(href: string) {
-  navigationVersion += 1;
-  if (!href) return;
-
-  try {
-    await renditionRef.value?.display(href);
-  } finally {
-    if (isMobileDevice.value) {
-      closeToc();
-    }
-  }
-}
-
-async function refreshRenditionLayout() {
-  const rendition = renditionRef.value;
-  const container = readerContainer.value ?? readerAreaRef.value;
-  if (!rendition || !container) return;
-
-  await nextTick();
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-  const rect = container.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-
-  rendition.resize(Math.floor(rect.width), Math.floor(rect.height));
-  void rendition.reportLocation();
-}
-
-/**
- * Attaches event handlers to the rendition.
- * @param rendition The rendition object.
- */
-function attachRenditionHandlers(
-  rendition: Pick<Rendition, 'on'> & Partial<Pick<Rendition, 'off'>>,
-) {
-  rendition.on(
-    'relocated',
-    (loc: { start?: { cfi?: string; href?: string } }) => {
-      const cfi = loc?.start?.cfi ?? null;
-      navigationVersion += 1;
-      if (cfi) scheduleSave(cfi, null);
-      currentSectionHref.value = loc?.start?.href ?? null;
-      const progress = extractProgress(cfi);
-
-      // While locations are missing (or still generating), `extractProgress` is null.
-      // Also, right after navigation it can transiently show ~0.0% even though the
-      // true progress (from percentageFromCfi) is not known yet.
-      //
-      // Behavior:
-      // - If progress is null: keep cached UI value, show pending indicator.
-      // - If progress is ~0 but we were previously showing a non-zero value: treat
-      //   as pending to avoid misleading 0.0% while awaiting locations.
-      // - Otherwise: accept and persist computed progress.
-      if (progress == null) {
-        isAwaitingLocations.value = true;
-        return;
-      }
-
-      if (
-        isAwaitingLocations.value &&
-        !isMeaningfullyNonZero(progress) &&
-        isMeaningfullyNonZero(currentProgress.value)
-      ) {
-        return;
-      }
-
-      isAwaitingLocations.value = false;
-      currentProgress.value = progress;
-      scheduleSave(cfi, progress);
-    },
-  );
-
-  rendition.on('click', showFullscreenTemporarily);
-
-  // Re-apply theme after sections render (prevents "black text" after mode switch)
-  rendition.on('rendered', applyReaderSettings);
-}
-
-/**
- * Creates new rendition and applies settings and themes
- * @param displayCfi The display cfi.
- */
-async function recreateRendition({
-  displayCfi,
-}: {
-  displayCfi?: string | null;
-} = {}) {
-  if (!bookInstance) {
-    throw new Error('Book instance not initialized.');
-  }
-
-  await bookInstance.ready;
-
-  if (!readerContainer.value) {
-    throw new Error('Reader container not ready.');
-  }
-
-  renditionRef.value?.destroy();
-  renditionRef.value = null;
-
-  // Needed to properly generate the new theme, if necessary
-  themesRegistered.value = false;
-
-  renditionRef.value = bookInstance.renderTo(
-    readerContainer.value,
-    getRenditionOptions(readerDisplayMode.value),
-  );
-
-  const rendition = renditionRef.value;
-  if (!rendition) {
-    throw new Error('Reader not initialized.');
-  }
-
-  attachRenditionHandlers(rendition);
-
-  // Apply theme/font settings to the new rendition (and register the base theme)
-  applyReaderSettings();
-
-  // Display the requested location (or default)
-  await rendition.display(displayCfi || undefined);
-}
-
-/**
- * Fetches the reading position from the backend db
- * @returns The reading position data
- */
-async function loadReadingPosition() {
-  const tracking = endpoints.value.tracking;
-  if (!tracking) return null;
-
-  const res = await fetch(tracking.position, { method: 'GET' });
-  if (!res.ok) return null;
-
-  const json = (await res.json().catch(() => null)) as {
-    success?: boolean;
-    data?: { location?: string | null; progress?: number | null };
-  } | null;
-  return json?.success ? json.data : null;
-}
-
-async function loadLatestProgressLog() {
-  const tracking = endpoints.value.tracking;
-  if (!tracking) return null;
-
-  const res = await fetch(`${tracking.progressLogs}?limit=1`, {
-    method: 'GET',
-  });
-
-  if (!res.ok) return null;
-
-  const json = (await res.json().catch(() => null)) as {
-    success?: boolean;
-    data?: {
-      logs?: Array<{ progressPercent?: number | string | null }>;
-    };
-  } | null;
-
-  if (!json?.success) return null;
-
-  const raw = json?.data?.logs?.[0]?.progressPercent;
-  const parsed =
-    typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
-  if (!Number.isFinite(parsed)) return null;
-  return parsed;
-}
-
-/**
- * Fetch the book information and assigns it to applicaple refs
- */
-async function loadBookMetadata() {
-  try {
-    const res = await fetch(endpoints.value.book, { method: 'GET' });
-
-    if (!res.ok) return;
-
+    const res = await fetch(endpoints.book, { cache: 'no-store' });
+    if (!res.ok) throw new Error('This book could not be found.');
     const json = (await res.json().catch(() => null)) as {
       data?: {
         book?: {
           title?: string;
+          canEdit?: boolean;
           userProgressSyncEnabled?: boolean | null;
           files?: ReaderFileRow[];
         };
         files?: ReaderFileRow[];
       };
     } | null;
-
     const book = json?.data?.book;
-    const title = book?.title?.trim() ?? null;
-
-    bookTitle.value = title || bookTitle.value;
+    const title = book?.title?.trim() ?? '';
+    bookTitle.value = title;
+    if (title) useHead({ title: `Reading · ${title}` });
     progressSyncEnabled.value = Boolean(book?.userProgressSyncEnabled);
-    if (title) {
-      useHead({ title: `Reading · ${title}` });
-    }
-
-    const files = json?.data?.files ?? book?.files ?? [];
-
-    const selected = selectReaderFile(
-      files.filter(
-        (file): file is { id: string; format: string | null } =>
-          typeof file.id === 'string' && typeof file.format === 'string',
-      ),
-      route.query.format,
+    const files = (json?.data?.files ?? book?.files ?? []).filter(
+      (f): f is { id: string; format: string } =>
+        typeof f.id === 'string' && typeof f.format === 'string',
     );
-    if (selected?.format?.trim().toLowerCase() === 'pdf') {
-      pdfFileId.value = selected.id;
-    } else {
-      epubFileId.value = selected?.id ?? null;
+    const selected = selectReaderFile(files, route.query.format);
+    if (!selected) {
+      const convertible = files
+        .filter((f) => isConvertible(f.format))
+        .sort(
+          (a, b) =>
+            Number(b.format.trim().toLowerCase() === 'azw3') -
+            Number(a.format.trim().toLowerCase() === 'azw3'),
+        );
+      if (bookApi.value && book?.canEdit && convertible[0]) {
+        convertibleFileId.value = convertible[0].id;
+        void pollConversion();
+        throw new Error(
+          'This book has no EPUB or PDF file to read. Convert its ' +
+            `${convertible[0].format.trim().toUpperCase()} file to EPUB to read it here.`,
+        );
+      }
+      throw new Error(
+        convertible.length
+          ? 'This book has no EPUB or PDF file to read. Ask an editor to convert it to EPUB, or download the file.'
+          : 'This book has no EPUB or PDF file to read.',
+      );
     }
-  } catch {
-    // Title is best-effort; ignore failures.
-  }
-}
-
-/**
- * Fetches the book file
- */
-async function fetchBook() {
-  const url = new URL(endpoints.value.download, window.location.origin);
-
-  // Reader only supports EPUB for now. Force an EPUB response.
-  url.searchParams.set('format', 'epub');
-  if (epubFileId.value) {
-    url.searchParams.set('fileId', epubFileId.value);
-  }
-
-  const res = await fetch(url.toString(), { method: 'GET' });
-
-  if (!res.ok) {
-    if (res.status === 404) {
-      throw new Error('This book is not available as an EPUB.');
-    }
-    throw new Error(`Failed to download book (${res.status})`);
-  }
-
-  const contentType = res.headers.get('content-type') || '';
-  if (!contentType.includes('application/epub+zip')) {
-    throw new Error('This book is not available as an EPUB.');
-  }
-
-  const data = await res.arrayBuffer();
-  const { default: ePub } = await import('epubjs');
-
-  bookInstance = ePub(data);
-}
-
-/**
- * Load the epub, fetches the book file and initializes the reader
- */
-async function loadEpub() {
-  loading.value = true;
-  errorMessage.value = null;
-
-  try {
-    await fetchBook();
-
-    const [saved, syncedProgress] = await Promise.all([
-      loadReadingPosition(),
-      progressSyncEnabled.value
-        ? loadLatestProgressLog()
-        : Promise.resolve(null),
-    ]);
-    const savedLocation = saved?.location?.startsWith('epubcfi(')
-      ? saved.location
-      : null;
-    syncedProgressPercent.value =
-      progressSyncEnabled.value && syncedProgress != null
-        ? syncedProgress
-        : null;
-
-    await recreateRendition({ displayCfi: savedLocation });
-    void loadToc();
-
-    const rendition = renditionRef.value;
-    if (!rendition) {
-      throw new Error('Reader not initialized.');
-    }
-
-    // Prefer cached progress immediately (fast) and only replace it once
-    // locations are generated and we can compute an authoritative value.
-    const initialProgress =
-      progressSyncEnabled.value && syncedProgressPercent.value != null
-        ? syncedProgressPercent.value
-        : (saved?.progress ?? null);
-
-    if (initialProgress != null) {
-      currentProgress.value = initialProgress;
-    }
-
-    // Always kick off location generation in the background. It can be slow,
-    // but it should not block the initial render or cached progress display.
-    isAwaitingLocations.value = true;
-    const generationNavigationVersion = navigationVersion;
-    setTimeout(() => {
-      bookInstance?.locations
-        .generate(400)
-        .then(() => {
-          if (!readerActive) return;
-          const navigated = navigationVersion !== generationNavigationVersion;
-          const fallbackLocation =
-            renditionRef.value?.location?.start?.cfi ?? savedLocation;
-          let targetLocation = fallbackLocation;
-
-          if (
-            !navigated &&
-            progressSyncEnabled.value &&
-            syncedProgressPercent.value != null &&
-            bookInstance?.locations?.cfiFromPercentage
-          ) {
-            const pct = Math.max(0, Math.min(100, syncedProgressPercent.value));
-            const syncedLocation = bookInstance.locations.cfiFromPercentage(
-              pct / 100,
-            );
-            if (syncedLocation) {
-              targetLocation = syncedLocation;
-              if (syncedLocation !== fallbackLocation) {
-                void rendition.display(syncedLocation).catch(() => null);
-              }
-            }
-          }
-
-          const progress = extractProgress(targetLocation);
-
-          // Only update UI and persist if we computed progress from
-          // `percentageFromCfi` (i.e., not null).
-          if (progress != null) {
-            isAwaitingLocations.value = false;
-            currentProgress.value = progress;
-            if (targetLocation) {
-              scheduleSave(targetLocation, progress);
-            }
-          }
-        })
-        .catch(() => null);
-    }, 0);
-
-    showFullscreenTemporarily();
+    file.value = {
+      id: selected.id,
+      format: selected.format.trim().toLowerCase() === 'pdf' ? 'pdf' : 'epub',
+    };
   } catch (err) {
     errorMessage.value =
-      extractFetchErrorMessage(err) ?? 'Failed to load reader';
+      err instanceof Error ? err.message : 'This book could not be opened.';
   } finally {
     loading.value = false;
   }
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'ArrowLeft') {
-    goPrev();
-  } else if (event.key === 'ArrowRight') {
-    goNext();
-  } else if (event.key === 'Escape') {
-    if (isSettingsOpen.value) {
-      closeSettings();
-    } else if (isTocOpen.value) {
-      closeToc();
-    } else {
-      backToBook();
+/** Follow the book's latest conversion, and open the EPUB when it succeeds. */
+async function pollConversion() {
+  clearTimeout(pollTimer);
+  if (!bookApi.value || disposed) return;
+  let task: ConversionTask | null = null;
+  try {
+    const res = await fetch(`${bookApi.value}/file-tasks`, {
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const json = (await res.json().catch(() => null)) as {
+        data?: { latestConversion?: ConversionTask | null };
+      } | null;
+      task = json?.data?.latestConversion ?? null;
     }
+  } catch {
+    // A failed poll is retried while a conversion runs.
+  }
+  if (disposed) return;
+  const active = task?.status === 'queued' || task?.status === 'running';
+  if (active || (converting.value && !task)) {
+    converting.value = true;
+    pollTimer = setTimeout(() => void pollConversion(), POLL_INTERVAL_MS);
+    return;
+  }
+  if (!converting.value) return;
+  converting.value = false;
+  if (task?.status === 'succeeded') {
+    await loadBook();
+  } else if (task?.status === 'failed') {
+    convertError.value = task.error || 'The conversion failed.';
   }
 }
 
-onMounted(async () => {
-  await loadBookMetadata();
-  if (pdfFileId.value) return;
-  await nextTick();
-  await loadEpub();
-  window.addEventListener('keydown', onKeydown);
-  window.addEventListener('pagehide', flushPositionOnPageHide);
-});
+async function convertToEpub() {
+  const sourceFileId = convertibleFileId.value;
+  if (!bookApi.value || !sourceFileId || converting.value) return;
+  convertError.value = '';
+  converting.value = true;
+  try {
+    const res = await fetch(`${bookApi.value}/conversions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceFileId, replaceExisting: false }),
+    });
+    if (res.status === 409) {
+      const body = (await res.json().catch(() => null)) as {
+        data?: { code?: string };
+        message?: string;
+      } | null;
+      const code = body?.data?.code;
+      // Someone else converted the book or started a conversion meanwhile.
+      if (code === 'epub_exists') {
+        converting.value = false;
+        await loadBook();
+        return;
+      }
+      if (code !== 'conversion_in_progress') {
+        throw new Error(body?.message || 'Could not start the conversion.');
+      }
+    } else if (!res.ok) {
+      throw new Error(
+        await readResponseError(res, 'Could not start the conversion.'),
+      );
+    }
+    await pollConversion();
+  } catch (err) {
+    converting.value = false;
+    convertError.value =
+      err instanceof Error ? err.message : 'Could not start the conversion.';
+  }
+}
 
+onMounted(() => void loadBook());
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeydown);
-  window.removeEventListener('pagehide', flushPositionOnPageHide);
-  readerActive = false;
-  void positionQueue.flush();
-  if (fullscreenHideTimeout) clearTimeout(fullscreenHideTimeout);
-  (
-    renditionRef.value as { off?: (event: string, handler: () => void) => void }
-  )?.off?.('click', showFullscreenTemporarily);
-  renditionRef.value?.destroy();
-  bookInstance?.destroy();
+  disposed = true;
+  clearTimeout(pollTimer);
 });
-
-const isMobileDevice = useIsMobileDevice();
-const isFullscreen = ref<boolean>(false);
-const fullscreenVisible = ref(false);
-let fullscreenHideTimeout: ReturnType<typeof setTimeout> | null = null;
-
-function showFullscreenTemporarily() {
-  if (!isMobileDevice.value) return;
-  fullscreenVisible.value = true;
-
-  if (fullscreenHideTimeout) clearTimeout(fullscreenHideTimeout);
-  fullscreenHideTimeout = setTimeout(() => {
-    fullscreenVisible.value = false;
-  }, 2000);
-}
-
-async function toggleFullscreen() {
-  isSettingsOpen.value = false;
-  isTocOpen.value = false;
-  isFullscreen.value = !isFullscreen.value;
-  // The rendition is already started. Restarting it duplicates manager listeners.
-  await refreshRenditionLayout();
-}
-
-watch([readerFontSize, readerLineHeight, readerTheme], applyReaderSettings);
-
-watch(readerDisplayMode, async () => {
-  // Preserve current location while switching modes (the container width changes
-  // because the prev/next buttons hide/show, so we recreate the rendition to
-  // force a fresh layout pass).
-  const displayCfi = renditionRef.value?.location?.start?.cfi ?? null;
-  await nextTick();
-  await recreateRendition({ displayCfi });
-});
-
-watch(
-  isTocOpen,
-  () => {
-    void refreshRenditionLayout();
-  },
-  { flush: 'post' },
-);
 </script>
 
 <template>
   <PdfReader
-    v-if="pdfFileId"
+    v-if="file?.format === 'pdf'"
     :source="source"
-    :file-id="pdfFileId"
+    :file-id="file.id"
     :title="bookTitle"
     :progress-sync-enabled="progressSyncEnabled"
     @back="backToBook"
   />
-  <div v-else class="flex flex-col h-full w-full overflow-hidden">
-    <!-- Page header -->
-    <div
-      v-if="!isFullscreen"
-      class="relative z-60 flex items-center justify-between p-2 border-b border-t border-(--contrast-border-color) bg-(--sub-alt-color)"
-    >
-      <div class="flex items-center gap-3 min-w-0">
-        <!-- Back button -->
+  <EpubReader
+    v-else-if="file"
+    :source="source"
+    :file-id="file.id"
+    :title="bookTitle"
+    :progress-sync-enabled="progressSyncEnabled"
+    @back="backToBook"
+  />
+  <section
+    v-else
+    class="reader-root flex h-full w-full flex-col items-center justify-center gap-4 p-6 text-center"
+    :style="rootStyle"
+    aria-label="Reader"
+  >
+    <p v-if="loading" role="status" class="text-sm reader-muted">
+      Opening book…
+    </p>
+    <template v-else>
+      <h1 v-if="bookTitle" class="max-w-md text-lg font-medium">
+        {{ bookTitle }}
+      </h1>
+      <p role="alert" class="max-w-md text-sm reader-muted">
+        {{ errorMessage }}
+      </p>
+      <p v-if="convertError" role="alert" class="max-w-md text-sm">
+        {{ convertError }}
+      </p>
+      <div class="flex flex-wrap justify-center gap-2">
         <button
+          v-if="convertibleFileId"
           type="button"
-          aria-label="Back to book"
-          @click.stop="backToBook"
+          class="reader-pill reader-pill--primary"
+          :disabled="converting"
+          :aria-busy="converting"
+          @click="convertToEpub"
         >
           <Icon
-            v-tooltip="'Back to book'"
-            name="lucide:arrow-left"
-            class="text-3xl opacity-80 hover:opacity-100 cursor-pointer shrink-0"
+            :name="converting ? 'lucide:loader-circle' : 'lucide:book-open'"
+            class="text-sm"
+            :class="{ 'animate-spin': converting }"
           />
+          {{ converting ? 'Converting to EPUB…' : 'Convert to EPUB' }}
         </button>
-
-        <div class="min-w-0">
-          <div class="text-lg font-semibold truncate">{{ bookTitle }}</div>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-3 text-sm">
-        <button
-          type="button"
-          aria-label="Table of contents"
-          @click.stop="toggleToc"
-        >
-          <Icon
-            v-tooltip="'Table of contents'"
-            name="lucide:list"
-            class="text-2xl opacity-80 hover:opacity-100 cursor-pointer"
-            :class="{ 'text-(--contrast-main-color) opacity-100': isTocOpen }"
-          />
-        </button>
-        <div class="relative">
-          <div class="flex">
-            <button
-              type="button"
-              aria-label="Reader settings"
-              @click.stop="toggleSettings"
-            >
-              <Icon
-                v-tooltip="'Reader settings'"
-                name="lucide:settings-2"
-                class="text-2xl opacity-80 hover:opacity-100 cursor-pointer"
-              />
-            </button>
-          </div>
-
-          <!-- Settings menu -->
-          <div
-            v-if="isSettingsOpen"
-            class="absolute right-0 mt-2 w-72 rounded-md border border-(--contrast-border-color) bg-(--bg-color) p-3 shadow-lg"
-            @click.stop
-          >
-            <div class="space-y-3">
-              <ReaderScaleInput
-                v-model="readerFontSize"
-                label="Font size"
-                :min="70"
-                :max="150"
-              />
-              <ReaderScaleInput
-                v-model="readerLineHeight"
-                label="Line height"
-                :min="100"
-                :max="200"
-              />
-
-              <div class="space-y-2">
-                <div class="text-sm">Theme</div>
-                <div class="grid grid-cols-4 gap-2">
-                  <label
-                    v-for="(theme, value) in READER_THEMES"
-                    :key="value"
-                    class="cursor-pointer"
-                  >
-                    <input
-                      v-model="readerTheme"
-                      type="radio"
-                      :value="value"
-                      class="sr-only peer"
-                    />
-                    <span
-                      class="flex items-center justify-center rounded-md px-2 py-1 text-center text-xs font-medium peer-checked:border-(--main-color) border-2"
-                      :class="theme.swatch"
-                    >
-                      {{ theme.label }}
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="space-y-2">
-                <div class="text-sm">Display Mode</div>
-                <div class="grid grid-cols-2 gap-2">
-                  <label
-                    v-for="(label, value) in DISPLAY_MODES"
-                    :key="value"
-                    class="cursor-pointer"
-                  >
-                    <input
-                      v-model="readerDisplayMode"
-                      type="radio"
-                      :value="value"
-                      class="sr-only peer"
-                    />
-                    <span
-                      class="block rounded-md px-2 py-1 text-center text-xs font-medium bg-(--sub-alt-color) text-(--contrast-text-color) peer-checked:bg-(--main-color) peer-checked:text-(--contrast-inverse-color)"
-                    >
-                      {{ label }}
-                    </span>
-                  </label>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <span class="font-medium">
-          {{ formatProgress(currentProgress)
-          }}<span
-            v-if="isAwaitingLocations"
-            class="align-top text-xs text-(--muted-color)"
-            title="Awaiting updated book locations"
-            >*</span
-          >
-        </span>
-        <span
-          v-if="saveErrorMessage"
-          class="text-(--contrast-error-color) text-xs"
-        >
-          {{ saveErrorMessage }}
-        </span>
-      </div>
-    </div>
-
-    <!-- Page content -->
-    <div
-      ref="readerAreaRef"
-      class="relative flex h-full w-full overflow-hidden"
-      @click="showFullscreenTemporarily"
-    >
-      <!-- Table of contents -->
-      <div
-        v-if="isTocOpen"
-        class="absolute inset-0 z-50 flex md:static md:inset-auto md:z-auto md:shrink-0 md:w-80"
-        @click.stop
-      >
-        <div
-          class="flex h-full w-full flex-col border-r border-(--contrast-border-color) bg-(--bg-color)"
-        >
-          <div
-            class="flex items-center justify-between px-3 py-1 border-b border-(--contrast-border-color)"
-          >
-            <div class="text-sm font-semibold">Contents</div>
-            <button
-              type="button"
-              aria-label="Close table of contents"
-              @click.stop="closeToc"
-            >
-              <Icon
-                v-tooltip="'Close'"
-                name="lucide:x"
-                class="text-2xl opacity-80 hover:opacity-100 cursor-pointer md:hidden"
-              />
-            </button>
-          </div>
-
-          <div class="min-h-0 flex-1 overflow-y-auto p-2">
-            <div v-if="tocLoading" class="text-sm opacity-80 p-2">
-              Loading table of contents…
-            </div>
-            <div
-              v-else-if="tocErrorMessage"
-              class="text-sm text-(--contrast-error-color) p-2"
-            >
-              {{ tocErrorMessage }}
-            </div>
-            <div v-else-if="!flatToc.length" class="text-sm opacity-80 p-2">
-              No table of contents found.
-            </div>
-
-            <button
-              v-for="item in flatToc"
-              :key="item.href"
-              type="button"
-              class="w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-(--sub-color)/10"
-              :class="{
-                'bg-(--sub-color)/10 text-(--contrast-main-color)':
-                  isActiveTocHref(item.href),
-              }"
-              :style="{ paddingLeft: `${8 + item.depth * 14}px` }"
-              @click="goToTocHref(item.href)"
-            >
-              {{ item.label }}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Overlay: when settings are open, capture any click/tap over the reader (including the epubjs iframe)
-           and close the settings menu. -->
-      <div
-        v-if="isSettingsOpen"
-        class="absolute inset-0 z-40"
-        @pointerdown="closeSettings"
-        @click="closeSettings"
-      />
-      <!-- Previous page button -->
-      <button
-        v-if="readerDisplayMode === 'pages' && !isMobileDevice"
-        type="button"
-        aria-label="Previous page"
-        class="flex items-center p-2 cursor-pointer shrink-0"
-        :class="[readerThemeStyle.surface, readerThemeStyle.hover]"
-        @click.stop="goPrev"
-      >
-        <Icon name="lucide:arrow-left" class="text-2xl opacity-80" />
-      </button>
-
-      <!-- Page content -->
-      <div class="h-full flex-1 min-w-0" :class="readerThemeStyle.surface">
-        <div ref="readerContainer" class="w-full h-full" />
-
-        <div
-          v-if="loading"
-          class="flex items-center justify-center w-full h-full"
-        >
-          <div class="text-sm opacity-80">Loading reader…</div>
-        </div>
-
-        <div
-          v-else-if="errorMessage"
-          class="flex items-center justify-center w-full h-full"
-        >
-          <div class="text-sm text-(--contrast-error-color)">
-            {{ errorMessage }}
-          </div>
-        </div>
-      </div>
-
-      <!-- Next page button -->
-      <button
-        v-if="readerDisplayMode === 'pages' && !isMobileDevice"
-        type="button"
-        aria-label="Next page"
-        class="flex items-center p-2 hover:bg-(--sub-color)/5 cursor-pointer shrink-0"
-        :class="[readerThemeStyle.surface, readerThemeStyle.hover]"
-        @click.stop="goNext"
-      >
-        <Icon name="lucide:arrow-right" class="text-2xl opacity-80" />
-      </button>
-
-      <!-- Full screen toggle -->
-      <div class="absolute right-0 top-0 h-40 w-40 group">
-        <button
-          type="button"
-          aria-label="Toggle fullscreen"
-          class="flex items-center justify-center absolute right-4 top-4 w-13 h-13 rounded-full bg-(--sub-alt-color) transition-opacity cursor-pointer full-screen-toggle-btn"
-          :class="
-            isMobileDevice
-              ? fullscreenVisible
-                ? 'opacity-90 pointer-events-auto'
-                : 'opacity-0 pointer-events-none'
-              : 'opacity-0 pointer-events-none group-hover:opacity-90 group-hover:pointer-events-auto focus:opacity-90 focus:pointer-events-auto'
-          "
-          @click.stop="toggleFullscreen"
-        >
-          <Icon
-            :name="
-              isFullscreen
-                ? 'mingcute:fullscreen-exit-2-fill'
-                : 'mingcute:fullscreen-2-fill'
-            "
-            class="text-3xl"
-          />
+        <button type="button" class="reader-pill" @click="backToBook">
+          Back to book
         </button>
       </div>
-    </div>
-  </div>
+      <p v-if="converting" role="status" class="text-xs reader-muted">
+        The reader opens when the EPUB is ready. This takes up to a minute.
+      </p>
+    </template>
+  </section>
 </template>

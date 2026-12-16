@@ -40,8 +40,21 @@ import {
 
 export type BookDeleteMode = 'db_only' | 'everything';
 
-const readerThemes = ['system', 'light', 'gray', 'shadow', 'app'] as const;
+const readerThemes = [
+  'system',
+  'light',
+  'sepia',
+  'gray',
+  'shadow',
+  'app',
+] as const;
 export type ReaderTheme = (typeof readerThemes)[number];
+const readerTypefaces = ['charis', 'literata', 'geist', 'publisher'] as const;
+const readerSpacings = ['compact', 'normal', 'relaxed'] as const;
+const readerColumnChoices = ['single', 'double'] as const;
+const readerDisplayModes = ['pages', 'scroll'] as const;
+const readerTextAligns = ['publisher', 'start', 'justify'] as const;
+const readerPageWidths = ['narrow', 'medium', 'wide', 'full'] as const;
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';
 export type BookshelfTexture = 'wood' | 'smooth';
 
@@ -129,10 +142,16 @@ export interface BaseUserSettings {
    */
   reader: {
     fontSize: number;
-    lineHeight: number;
+    spacing: (typeof readerSpacings)[number];
     displayMode: 'pages' | 'scroll';
+    columns: (typeof readerColumnChoices)[number];
+    /** Layout of the PDF reader, separate from the EPUB layout. */
+    pdfDisplayMode: (typeof readerDisplayModes)[number];
     theme: ReaderTheme;
     minSpreadWidth: number;
+    typeface: (typeof readerTypefaces)[number];
+    textAlign: (typeof readerTextAligns)[number];
+    pageWidth: (typeof readerPageWidths)[number];
   };
 }
 
@@ -198,10 +217,15 @@ function getBaseDefaults(): BaseUserSettings {
     },
     reader: {
       fontSize: 100,
-      lineHeight: 120,
+      spacing: 'normal',
       displayMode: 'pages',
+      columns: 'single',
+      pdfDisplayMode: 'scroll',
       theme: 'app',
       minSpreadWidth: 1100,
+      typeface: 'charis',
+      textAlign: 'publisher',
+      pageWidth: 'medium',
     },
   };
 }
@@ -260,6 +284,14 @@ function mergeRecord<T extends object>(base: T, overrides: object): T {
   return merged as T;
 }
 
+function oneOf<T extends string>(
+  allowed: readonly T[],
+  value: unknown,
+  fallback: T,
+): T {
+  return allowed.find((known) => known === value) ?? fallback;
+}
+
 function normalizeReaderTheme(theme: unknown): ReaderTheme {
   if (theme === 'dark') return 'gray';
   return readerThemes.find((known) => known === theme) ?? 'app';
@@ -306,6 +338,20 @@ function normalizeProfileSettings(
     reader: {
       ...settings.reader,
       theme: normalizeReaderTheme(settings.reader?.theme),
+      typeface: oneOf(readerTypefaces, settings.reader?.typeface, 'charis'),
+      spacing: oneOf(readerSpacings, settings.reader?.spacing, 'normal'),
+      columns: oneOf(readerColumnChoices, settings.reader?.columns, 'single'),
+      pdfDisplayMode: oneOf(
+        readerDisplayModes,
+        settings.reader?.pdfDisplayMode,
+        'scroll',
+      ),
+      textAlign: oneOf(
+        readerTextAligns,
+        settings.reader?.textAlign,
+        'publisher',
+      ),
+      pageWidth: oneOf(readerPageWidths, settings.reader?.pageWidth, 'medium'),
     },
   };
 }

@@ -28,7 +28,7 @@ The script does the following:
 
 1. It creates a detached worktree from `HEAD`. It applies your uncommitted diff and copies untracked, non-ignored files, so the run tests the code that you are editing.
 2. It runs `pnpm install --frozen-lockfile`, then `pnpm build` (Vite build, then `go build` into `bin/delb`).
-3. It runs `node review/setup-demo.mjs`, which applies every migration to `review/demo/synthetic.db`, enables registration, turns off Dropbox ingestion, and writes `review/demo/ordinary.epub`.
+3. It runs `node review/setup-demo.mjs`, which applies every migration to `review/demo/synthetic.db`, enables registration, turns off Dropbox ingestion, and writes `review/demo/ordinary.epub` and `review/demo/long.epub`.
 4. It starts `node review/start-demo.mjs` in the background on a free loopback port (or `[port]`). It records the pids and the port in `<worktree>/.verify/`.
 
 The run is ready when the script prints `READY http://127.0.0.1:<port>`. Ready means usable: `GET /api/books` returns 401 to a guest and `GET /` serves the app shell. With warm pnpm and Go caches, a launch takes under 10 seconds. Logs are in `<worktree>/.verify/{install,build,setup,server}.log`.
@@ -113,6 +113,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/cleanup.sh <name>`                | Stop the run's processes and remove its worktree. Keep the evidence. |
 | `scripts/cdp.mjs`                          | The driver library that journeys import.                             |
 | `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects. |
+| `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.  |
 
 Overrides: `DELB_VERIFY_ROOT` (worktree parent), `DELB_VERIFY_EVIDENCE` (evidence parent), `DELB_VERIFY_PORT`, and `CHROME_BIN` (default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
 
