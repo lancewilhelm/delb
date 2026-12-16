@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in Delb does not work as the documentation describes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Please leave out real book titles, account names, email addresses, and API keys. To report a security problem, use the [private advisory form](https://github.com/lancewilhelm/delb/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe what you saw and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a book's details page.
+        2. Select Read.
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Delb version
+      description: Shown at the bottom of Settings → General.
+      placeholder: v1.2.3
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - Docker or Docker Compose
+        - Unraid
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      description: Include the operating system. If the problem is with an e-reader app, name the app.
+      placeholder: Safari on iOS 19, Chrome 140 on Windows 11, KOReader on a Kobo Clara
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server log lines
+      description: Copy the relevant lines from Settings → Admin → Logs or from `docker logs`. Remove anything private first.
+      render: text
