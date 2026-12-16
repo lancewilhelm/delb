@@ -24,7 +24,7 @@ The contents panel lists the PDF outline. `loadPdfOutline` flattens it to at mos
 
 Each rendered page also gets a PDF.js text layer: transparent text positioned over the canvas. It makes text selectable and gives assistive technology the page text. A scanned page without text has an empty layer.
 
-Search reads the text content of each page in order, matches accent- and case-insensitively with the same folding as EPUB search, and stops at 500 results. Results arrive in batches, and a new query cancels the old search. Opening a result shows its page and marks the match in the text layer with the CSS Custom Highlight API (`delb-pdf-search`). The mark is cleared when its page leaves the screen or a new search starts.
+Search reads the text content of each page in order, matches accent- and case-insensitively with the same folding as EPUB search, and stops at 500 results. Results arrive in batches, and a new query cancels the old search. Opening a result shows its page and marks the match in the text layer with the CSS Custom Highlight API (`delb-pdf-search`). The mark is cleared when its page leaves the screen, the search panel closes, or a new search starts. A jump to a page leaves 16 pixels above it, less than the 24-pixel gap between pages, so no edge of the previous page shows.
 
 ### Theme
 

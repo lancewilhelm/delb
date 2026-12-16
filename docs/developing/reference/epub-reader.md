@@ -47,7 +47,7 @@ The view finds the first visible word with a binary search over the text nodes a
 
 Progress through the book uses section sizes: the bytes of the linear sections before the current one, plus the fraction of the current section. The reader therefore knows the progress at once, without generating locations first.
 
-Search ([`search.ts`](../../../app/utils/epub/search.ts)) fetches and parses each section in the browser and matches text with accents and case folded. It highlights a match with the CSS Custom Highlight API.
+Search ([`search.ts`](../../../app/utils/epub/search.ts)) fetches and parses each section in the browser and matches text with accents and case folded. It highlights a match with the CSS Custom Highlight API. The view clears the highlight when the match leaves the visible page, and the reader clears it when the search panel closes.
 
 Links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
 

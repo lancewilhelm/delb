@@ -889,10 +889,27 @@ html { background: ${this.settings.typography.colors.bg}; }`;
     if (animate) this.emitRelocate();
   }
 
+  /** Whether the search highlight is on the visible page. */
+  private highlightOnScreen(): boolean {
+    const range = this.highlightRange;
+    const layout = this.layout;
+    if (!range || !layout) return false;
+    if (this.fixed) return true;
+    const rect =
+      [...range.getClientRects()].find((r) => r.width > 0) ??
+      range.getBoundingClientRect();
+    if (this.settings.flow === 'paginated') {
+      return Math.floor((rect.left + 1) / layout.width) === this.page;
+    }
+    return rect.bottom > 0 && rect.top < layout.height;
+  }
+
   private emitRelocate() {
     const doc = this.doc;
     const layout = this.layout;
     if (!doc || !layout || this.sectionIndex < 0) return;
+    // The highlight goes away once its page leaves the screen.
+    if (this.highlightRange && !this.highlightOnScreen()) this.clearHighlight();
     const anchor = this.anchor ?? this.computeAnchor();
     this.anchor = anchor;
     const cfi = anchor

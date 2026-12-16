@@ -543,6 +543,12 @@ watch(searchQuery, (query) => {
   searchTimer = setTimeout(() => void runSearch(), trimmed ? 350 : 0);
 });
 
+// Closing search removes the highlight. Opening a result in a narrow window
+// also closes the panel, but this watcher runs before the new highlight is set.
+watch(panel, (now, before) => {
+  if (before === 'search' && now !== 'search') view?.clearHighlight();
+});
+
 async function openSearchResult(result: SearchResult) {
   if (!dockedPanel.value) panel.value = null;
   await navigate(async () => {

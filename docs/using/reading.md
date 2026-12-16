@@ -22,7 +22,7 @@ In a window at least 1024 pixels wide, the contents and search panel opens besid
 
 ![EPUB reader showing one column of text, the chapter name, and a progress bar with one segment for each chapter](../images/reader.png)
 
-Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted.
+Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted. The highlight goes away when you turn the page or close search.
 
 Links inside the book work as they do in other readers. A footnote link opens the note, and the note's back link returns you to the text. Links to websites open in a new browser tab.
 
@@ -81,7 +81,7 @@ To check older books across the library, an Admin or Owner can select **Run deep
 
 The PDF reader shares the look and controls of the EPUB reader. The contents and search panel opens beside the page in a wide window, focus mode hides the toolbars, and the reader keeps the screen awake while it is open.
 
-Select **Search in book**, or press `/`, to find a word or phrase. Results show the page and chapter of each match. Select a result to open its page with the match highlighted. You can also select and copy the text on a page. Search and selection work only when the PDF contains text; a scanned PDF without a text layer has nothing to find.
+Select **Search in book**, or press `/`, to find a word or phrase. Results show the page and chapter of each match. Select a result to open its page with the match highlighted. The highlight goes away when you move to another page or close search. You can also select and copy the text on a page. Search and selection work only when the PDF contains text; a scanned PDF without a text layer has nothing to find.
 
 Use the plus and minus buttons in the header to zoom, and select the zoom percentage to fit the page again. On a phone, the zoom buttons are in **Reader settings**. The settings also offer:
 

@@ -251,11 +251,20 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
     `(()=>{const f=${FRAME};const r=[...f.contentWindow.CSS.highlights.get('delb-search')][0].getBoundingClientRect();const fr=f.getBoundingClientRect();const h=f.parentElement.getBoundingClientRect();const x=fr.left+r.left;return x>=h.left&&x<h.right})()`,
   );
   assert.ok(visibleMatch, 'the match is on the visible page');
-  await ui.click(byLabel('Close search'));
   await ui.proof('10-search-hit');
   ui.pass(
     'search finds a word in a later chapter, opens it, and highlights it',
   );
+
+  // The highlight clears after a page turn and when search closes.
+  const HIGHLIGHTED = `Boolean(${FRAME}?.contentWindow.CSS.highlights?.has('delb-search'))`;
+  await ui.click(byLabel('Next page'));
+  await ui.until(`!${HIGHLIGHTED}`, 'highlight cleared after a page turn');
+  await ui.click(`[...document.querySelectorAll('aside li button')][0]`);
+  await ui.until(HIGHLIGHTED, 'highlight back on the result');
+  await ui.click(byLabel('Close search'));
+  await ui.until(`!${HIGHLIGHTED}`, 'highlight cleared when search closes');
+  ui.pass('the highlight clears after a page turn and when search closes');
 
   // Accent-insensitive search.
   await ui.click(byLabel('Search in book'));

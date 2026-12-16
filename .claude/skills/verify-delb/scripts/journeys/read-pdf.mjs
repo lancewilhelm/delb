@@ -231,6 +231,10 @@ await journey('read-pdf', { width: 1440, height: 900 }, async (ui) => {
     `document.querySelector('aside[aria-label="Contents"]') && !document.querySelector('.reader-scrim')`,
   );
   assert.ok(docked, 'the panel stays docked on a wide screen');
+  const previousHidden = await ui.evaluate(
+    `document.querySelector('[data-pdf-page="4"]').getBoundingClientRect().bottom < document.querySelector('.pdf-area').getBoundingClientRect().top`,
+  );
+  assert.ok(previousHidden, 'no edge of page 4 shows above page 5');
   await ui.proof('03-contents-jump');
   ui.pass(
     'a nested outline entry opens its page, and the docked panel stays open',
@@ -261,8 +265,18 @@ await journey('read-pdf', { width: 1440, height: 900 }, async (ui) => {
       snippets,
     },
   );
+  // The highlight clears after a page turn and when search closes.
+  const HIGHLIGHTED = `CSS.highlights.has('delb-pdf-search')`;
+  await ui.click(byLabel('Next page'));
+  await ui.until(pageReady(7), 'next page');
+  await ui.until(`!${HIGHLIGHTED}`, 'highlight cleared after a page turn');
+  await ui.click(`document.querySelectorAll('.reader-result')[1]`);
+  await ui.until(pageReady(6), 'back on page 6');
+  await ui.until(HIGHLIGHTED, 'highlight back on the result');
   await ui.click(byLabel('Close search'));
   await ui.until(`!document.querySelector('aside')`, 'panel closed');
+  await ui.until(`!${HIGHLIGHTED}`, 'highlight cleared when search closes');
+  ui.pass('the highlight clears after a page turn and when search closes');
 
   // Saved position.
   let position;

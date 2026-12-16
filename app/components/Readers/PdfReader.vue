@@ -257,7 +257,13 @@ function scrollToPage(page: number) {
     `[data-pdf-page="${page}"]`,
   );
   if (!container || !target) return;
-  container.scrollTop = target.offsetTop - PAD;
+  // Leave less room above the page than the gap between pages, so that no
+  // edge of the previous page shows under the toolbar.
+  const margin = PAGE_GAP - 8;
+  container.scrollTop +=
+    target.getBoundingClientRect().top -
+    container.getBoundingClientRect().top -
+    margin;
 }
 
 function onScroll() {
@@ -639,6 +645,12 @@ async function openSearchResult(result: PdfSearchResult) {
     occurrence: result.occurrence,
   };
 }
+
+// Closing search removes the highlight. Opening a result in a narrow window
+// also closes the panel, but this watcher runs before the new highlight is set.
+watch(panel, (now, before) => {
+  if (before === 'search' && now !== 'search') clearHighlight();
+});
 
 // The highlight goes away once its page leaves the screen.
 watch(pageNumber, (page) => {
