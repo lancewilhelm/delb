@@ -446,6 +446,7 @@ async function setUserPassword() {
     <SettingsUIGroup title="Allow Registration" icon="lucide:lock">
       <SettingsUIToggle
         v-model="allowRegistration"
+        label="Allow Registration"
         description="allow users to register themselves at /register"
       />
     </SettingsUIGroup>
