@@ -51,6 +51,7 @@ export type ReaderTheme = (typeof readerThemes)[number];
 const readerTypefaces = ['charis', 'literata', 'geist', 'publisher'] as const;
 const readerSpacings = ['compact', 'normal', 'relaxed'] as const;
 const readerColumnChoices = ['single', 'double'] as const;
+const readerDisplayModes = ['pages', 'scroll'] as const;
 const readerTextAligns = ['publisher', 'start', 'justify'] as const;
 const readerPageWidths = ['narrow', 'medium', 'wide', 'full'] as const;
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';
@@ -143,6 +144,8 @@ export interface BaseUserSettings {
     spacing: (typeof readerSpacings)[number];
     displayMode: 'pages' | 'scroll';
     columns: (typeof readerColumnChoices)[number];
+    /** Layout of the PDF reader, separate from the EPUB layout. */
+    pdfDisplayMode: (typeof readerDisplayModes)[number];
     theme: ReaderTheme;
     minSpreadWidth: number;
     typeface: (typeof readerTypefaces)[number];
@@ -216,6 +219,7 @@ function getBaseDefaults(): BaseUserSettings {
       spacing: 'normal',
       displayMode: 'pages',
       columns: 'single',
+      pdfDisplayMode: 'scroll',
       theme: 'app',
       minSpreadWidth: 1100,
       typeface: 'charis',
@@ -336,6 +340,11 @@ function normalizeProfileSettings(
       typeface: oneOf(readerTypefaces, settings.reader?.typeface, 'charis'),
       spacing: oneOf(readerSpacings, settings.reader?.spacing, 'normal'),
       columns: oneOf(readerColumnChoices, settings.reader?.columns, 'single'),
+      pdfDisplayMode: oneOf(
+        readerDisplayModes,
+        settings.reader?.pdfDisplayMode,
+        'scroll',
+      ),
       textAlign: oneOf(
         readerTextAligns,
         settings.reader?.textAlign,

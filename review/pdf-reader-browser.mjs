@@ -40,7 +40,17 @@ try {
   const until = (expression) => waitFor(() => evaluate(expression), expression);
   const control = (label) =>
     `document.querySelector('[aria-label="${label}"]')`;
-  const click = (label) => evaluate(`${control(label)}.click()`);
+  // At phone width the zoom controls live in the reader settings sheet.
+  const click = async (label) => {
+    if (
+      ['Zoom in', 'Zoom out', 'Reset zoom'].includes(label) &&
+      !(await evaluate(`Boolean(${control(label)})`))
+    ) {
+      await evaluate(`${control('Reader settings')}.click()`);
+      await until(control(label));
+    }
+    return evaluate(`${control(label)}.click()`);
+  };
   async function navigate(route) {
     await call('Page.navigate', { url: base + route });
     await until('document.readyState === "complete"');
@@ -294,6 +304,12 @@ try {
   onRequestPaused = undefined;
   await call('Fetch.disable');
   assert.match(await positionSentOnPageHide(), /:2$/);
+  // Escape closes the open settings sheet first, then leaves the reader.
+  const sheet = `document.querySelector('[role="dialog"][aria-label="Reader settings"]')`;
+  if (await evaluate(`Boolean(${sheet})`)) {
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
+    await until(`!${sheet} && location.pathname.endsWith('/read')`);
+  }
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
   await until(`location.pathname==='/books/${pdf.id}'`);
   pass('failed-save feedback, retry, page-hide resend, and Escape return');
@@ -407,13 +423,15 @@ try {
   assert.notEqual(failedCfi, savedCfi);
   await heldEpub.fail();
   await until(
-    "document.body.textContent.includes('Failed to save reading position (503)')",
+    "document.body.textContent.includes('Could not save your position.')",
   );
   assert.equal(await epubPosition(), savedCfi);
-  assert.equal(await positionSentOnPageHide(), null);
+  // A failed save stays pending, so page hide sends it again.
+  assert.equal(await positionSentOnPageHide(), failedCfi);
   await heldEpub.close();
   const newerEpub = await holdPositionSave(epub);
   await openChapter(1);
+  await chapterReady(1);
   const resumedCfi = await waitFor(
     positionSentOnPageHide,
     'pending EPUB position sent on page hide',
@@ -438,7 +456,7 @@ try {
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
   await until(`location.pathname==='/books/${epub.id}'`);
   pass(
-    'EPUB page hide sends only a pending position and reopening restores the newer location',
+    'EPUB page hide resends a failed or pending position, and reopening restores the newer location',
   );
   pass(
     'mixed-format books offer Read PDF, prefer EPUB, ignore PDF positions in EPUB, navigate, display the TOC, and return to details',

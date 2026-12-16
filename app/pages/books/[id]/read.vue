@@ -1,13 +1,24 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted, ref } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useHead } from '~/composables/useHead';
+import { useUserSettingsStore } from '~/stores/userSettings';
+import type { ReaderTheme } from '~/stores/userSettings';
+import { readerPalette } from '~/utils/epub/themes';
 import { navigateBackOrReplace } from '~/utils/navigation';
 import {
   readerEndpoints,
   selectReaderFile,
   type ReaderSource,
 } from '~/utils/readerFile';
+import { readResponseError } from '~/utils/responseError';
+import '~/components/Readers/reader-chrome.css';
 
 const EpubReader = defineAsyncComponent(
   () => import('~/components/Readers/EpubReader.vue'),
@@ -19,6 +30,10 @@ const PdfReader = defineAsyncComponent(
 useHead({ title: 'Reader' });
 
 type ReaderFileRow = { id?: string; format?: string | null };
+type ConversionStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+type ConversionTask = { status: ConversionStatus; error: string | null };
+
+const POLL_INTERVAL_MS = 1500;
 
 const props = defineProps<{ source: ReaderSource }>();
 const route = useRoute();
@@ -30,19 +45,51 @@ const errorMessage = ref<string | null>(null);
 const bookTitle = ref('');
 const progressSyncEnabled = ref(false);
 const file = ref<{ id: string; format: 'epub' | 'pdf' } | null>(null);
+/** The MOBI or AZW3 file that an editor can convert, when nothing else can be read. */
+const convertibleFileId = ref('');
+const converting = ref(false);
+const convertError = ref('');
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+let disposed = false;
+
+const userSettings = useUserSettingsStore();
+const theme = userSettings.settingRef<ReaderTheme>('reader.theme');
+const rootStyle = computed(() => {
+  const palette = readerPalette(theme.value);
+  return {
+    '--reader-bg': palette.bg,
+    '--reader-text': palette.text,
+    '--reader-link': palette.link,
+  };
+});
+
+const bookApi = computed(() =>
+  props.source.kind === 'book'
+    ? `/api/books/${encodeURIComponent(props.source.bookId)}`
+    : null,
+);
 
 function backToBook() {
   navigateBackOrReplace(router, endpoints.back);
 }
 
-onMounted(async () => {
+function isConvertible(format: string) {
+  const value = format.trim().toLowerCase();
+  return value === 'azw3' || value === 'mobi';
+}
+
+async function loadBook() {
+  loading.value = true;
+  errorMessage.value = null;
+  convertibleFileId.value = '';
   try {
-    const res = await fetch(endpoints.book);
+    const res = await fetch(endpoints.book, { cache: 'no-store' });
     if (!res.ok) throw new Error('This book could not be found.');
     const json = (await res.json().catch(() => null)) as {
       data?: {
         book?: {
           title?: string;
+          canEdit?: boolean;
           userProgressSyncEnabled?: boolean | null;
           files?: ReaderFileRow[];
         };
@@ -60,8 +107,25 @@ onMounted(async () => {
     );
     const selected = selectReaderFile(files, route.query.format);
     if (!selected) {
+      const convertible = files
+        .filter((f) => isConvertible(f.format))
+        .sort(
+          (a, b) =>
+            Number(b.format.trim().toLowerCase() === 'azw3') -
+            Number(a.format.trim().toLowerCase() === 'azw3'),
+        );
+      if (bookApi.value && book?.canEdit && convertible[0]) {
+        convertibleFileId.value = convertible[0].id;
+        void pollConversion();
+        throw new Error(
+          'This book has no EPUB or PDF file to read. Convert its ' +
+            `${convertible[0].format.trim().toUpperCase()} file to EPUB to read it here.`,
+        );
+      }
       throw new Error(
-        'This book has no EPUB or PDF file to read. Convert a MOBI or AZW3 file to EPUB from the book page.',
+        convertible.length
+          ? 'This book has no EPUB or PDF file to read. Ask an editor to convert it to EPUB, or download the file.'
+          : 'This book has no EPUB or PDF file to read.',
       );
     }
     file.value = {
@@ -74,6 +138,85 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
+}
+
+/** Follow the book's latest conversion, and open the EPUB when it succeeds. */
+async function pollConversion() {
+  clearTimeout(pollTimer);
+  if (!bookApi.value || disposed) return;
+  let task: ConversionTask | null = null;
+  try {
+    const res = await fetch(`${bookApi.value}/file-tasks`, {
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const json = (await res.json().catch(() => null)) as {
+        data?: { latestConversion?: ConversionTask | null };
+      } | null;
+      task = json?.data?.latestConversion ?? null;
+    }
+  } catch {
+    // A failed poll is retried while a conversion runs.
+  }
+  if (disposed) return;
+  const active = task?.status === 'queued' || task?.status === 'running';
+  if (active || (converting.value && !task)) {
+    converting.value = true;
+    pollTimer = setTimeout(() => void pollConversion(), POLL_INTERVAL_MS);
+    return;
+  }
+  if (!converting.value) return;
+  converting.value = false;
+  if (task?.status === 'succeeded') {
+    await loadBook();
+  } else if (task?.status === 'failed') {
+    convertError.value = task.error || 'The conversion failed.';
+  }
+}
+
+async function convertToEpub() {
+  const sourceFileId = convertibleFileId.value;
+  if (!bookApi.value || !sourceFileId || converting.value) return;
+  convertError.value = '';
+  converting.value = true;
+  try {
+    const res = await fetch(`${bookApi.value}/conversions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceFileId, replaceExisting: false }),
+    });
+    if (res.status === 409) {
+      const body = (await res.json().catch(() => null)) as {
+        data?: { code?: string };
+        message?: string;
+      } | null;
+      const code = body?.data?.code;
+      // Someone else converted the book or started a conversion meanwhile.
+      if (code === 'epub_exists') {
+        converting.value = false;
+        await loadBook();
+        return;
+      }
+      if (code !== 'conversion_in_progress') {
+        throw new Error(body?.message || 'Could not start the conversion.');
+      }
+    } else if (!res.ok) {
+      throw new Error(
+        await readResponseError(res, 'Could not start the conversion.'),
+      );
+    }
+    await pollConversion();
+  } catch (err) {
+    converting.value = false;
+    convertError.value =
+      err instanceof Error ? err.message : 'Could not start the conversion.';
+  }
+}
+
+onMounted(() => void loadBook());
+onBeforeUnmount(() => {
+  disposed = true;
+  clearTimeout(pollTimer);
 });
 </script>
 
@@ -94,21 +237,48 @@ onMounted(async () => {
     :progress-sync-enabled="progressSyncEnabled"
     @back="backToBook"
   />
-  <div
+  <section
     v-else
-    class="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center"
+    class="reader-root flex h-full w-full flex-col items-center justify-center gap-4 p-6 text-center"
+    :style="rootStyle"
+    aria-label="Reader"
   >
-    <p v-if="loading" role="status" class="text-sm opacity-80">Opening book…</p>
+    <p v-if="loading" role="status" class="text-sm reader-muted">
+      Opening book…
+    </p>
     <template v-else>
-      <p role="alert" class="max-w-md text-sm">{{ errorMessage }}</p>
-      <button
-        type="button"
-        class="rounded-md border border-(--contrast-border-color) px-3 py-1.5 text-sm"
-        aria-label="Back to book"
-        @click="backToBook"
-      >
-        Back to book
-      </button>
+      <h1 v-if="bookTitle" class="max-w-md text-lg font-medium">
+        {{ bookTitle }}
+      </h1>
+      <p role="alert" class="max-w-md text-sm reader-muted">
+        {{ errorMessage }}
+      </p>
+      <p v-if="convertError" role="alert" class="max-w-md text-sm">
+        {{ convertError }}
+      </p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <button
+          v-if="convertibleFileId"
+          type="button"
+          class="reader-pill reader-pill--primary"
+          :disabled="converting"
+          :aria-busy="converting"
+          @click="convertToEpub"
+        >
+          <Icon
+            :name="converting ? 'lucide:loader-circle' : 'lucide:book-open'"
+            class="text-sm"
+            :class="{ 'animate-spin': converting }"
+          />
+          {{ converting ? 'Converting to EPUB…' : 'Convert to EPUB' }}
+        </button>
+        <button type="button" class="reader-pill" @click="backToBook">
+          Back to book
+        </button>
+      </div>
+      <p v-if="converting" role="status" class="text-xs reader-muted">
+        The reader opens when the EPUB is ready. This takes up to a minute.
+      </p>
     </template>
-  </div>
+  </section>
 </template>

@@ -68,6 +68,7 @@ Reader settings persist through account settings under `reader`:
 | `typeface`       | `charis`, `literata`, `geist`, or `publisher` (the book's own) | `charis`    |
 | `theme`          | `app`, `light`, `sepia`, `gray`, or `shadow`                   | `app`       |
 | `displayMode`    | `pages` or `scroll`                                            | `pages`     |
+| `pdfDisplayMode` | `pages` or `scroll`; the layout of the PDF reader              | `scroll`    |
 | `columns`        | `single` or `double`; applies in `pages` mode                  | `single`    |
 | `minSpreadWidth` | Narrowest reading area, in pixels, that shows `double` columns | `1100`      |
 | `textAlign`      | `publisher`, `start`, or `justify`                             | `publisher` |

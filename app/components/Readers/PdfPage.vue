@@ -1,25 +1,32 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
+import { PDF_SEARCH_HIGHLIGHT, textLayerRange } from '~/utils/pdfReader';
 
 const props = defineProps<{
   pdf: PDFDocumentProxy;
   page: number;
   viewport: HTMLElement;
+  /** The box that the page fits inside at 100% zoom. */
   width: number;
   height: number;
   zoom: number;
   defaultRatio: number;
+  /** A search match to mark on this page. */
+  highlight?: { query: string; occurrence: number } | null;
 }>();
 const emit = defineEmits<{ rendered: [page: number]; failed: [] }>();
 const host = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
+const layer = ref<HTMLElement | null>(null);
 const ratio = ref(props.defaultRatio);
 const naturalWidth = ref(0);
 const naturalHeight = ref(0);
 const visible = ref(false);
 let observer: IntersectionObserver | null = null;
 let task: RenderTask | null = null;
+let textLayer: TextLayer | null = null;
+let textReady = false;
 let version = 0;
 
 const pageWidth = computed(() => {
@@ -33,6 +40,13 @@ const pageWidth = computed(() => {
     ) * props.zoom
   );
 });
+
+function clearTextLayer() {
+  textLayer?.cancel();
+  textLayer = null;
+  textReady = false;
+  layer.value?.replaceChildren();
+}
 
 async function render() {
   const current = ++version;
@@ -68,6 +82,28 @@ async function render() {
     canvas.value.height = target.height;
     canvas.value.getContext('2d')?.drawImage(target, 0, 0);
     emit('rendered', props.page);
+
+    // The text layer lets a reader select and copy text, and it carries the
+    // search highlight. It is drawn after the canvas, so a page shows first.
+    clearTextLayer();
+    if (layer.value) {
+      const { TextLayer: PdfTextLayer } = await import('pdfjs-dist');
+      if (current !== version || !layer.value) return;
+      layer.value.style.setProperty('--total-scale-factor', String(view.scale));
+      const text = new PdfTextLayer({
+        textContentSource: page.streamTextContent({
+          includeMarkedContent: true,
+          disableNormalization: true,
+        }),
+        container: layer.value,
+        viewport: view,
+      });
+      textLayer = text;
+      await text.render().catch(() => {});
+      if (current !== version) return;
+      textReady = true;
+      applyHighlight();
+    }
     page.cleanup();
   } catch (error) {
     if (current === version) {
@@ -77,10 +113,30 @@ async function render() {
   }
 }
 
+function applyHighlight() {
+  if (!props.highlight || !textReady || !layer.value) return;
+  if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
+  if (typeof globalThis.Highlight !== 'function') return;
+  const range = textLayerRange(
+    layer.value,
+    props.highlight.query,
+    props.highlight.occurrence,
+  );
+  if (!range) return;
+  CSS.highlights.set(PDF_SEARCH_HIGHLIGHT, new globalThis.Highlight(range));
+  const rect = range.getBoundingClientRect();
+  const scroller = props.viewport;
+  const box = scroller.getBoundingClientRect();
+  if (rect.top < box.top + 40 || rect.bottom > box.bottom - 40) {
+    scroller.scrollBy({ top: rect.top - box.top - box.height / 3 });
+  }
+}
+
 watch(
   [visible, () => props.width, () => props.height, () => props.zoom],
   render,
 );
+watch(() => props.highlight, applyHighlight);
 onMounted(() => {
   observer = new IntersectionObserver(
     ([entry]) => {
@@ -88,6 +144,7 @@ onMounted(() => {
       if (!visible.value && canvas.value) {
         canvas.value.width = 0;
         canvas.value.height = 0;
+        clearTextLayer();
       }
     },
     { root: props.viewport, rootMargin: '100% 0px' },
@@ -97,6 +154,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   version++;
   task?.cancel();
+  clearTextLayer();
   observer?.disconnect();
 });
 </script>
@@ -105,7 +163,7 @@ onBeforeUnmount(() => {
   <div
     ref="host"
     :data-pdf-page="page"
-    class="relative mx-auto bg-white shadow-lg"
+    class="pdf-page relative shrink-0 bg-white"
     :style="{ width: `${pageWidth}px`, aspectRatio: `1 / ${ratio}` }"
   >
     <canvas
@@ -114,5 +172,61 @@ onBeforeUnmount(() => {
       :aria-label="`Page ${page}`"
       class="block h-full w-full"
     />
+    <div ref="layer" class="pdf-text-layer" />
   </div>
 </template>
+
+<style>
+/* The text layer that pdf.js draws over each page. Its spans are created at
+   run time, so these rules cannot be scoped. They follow the rules in
+   pdfjs-dist/web/pdf_viewer.css that the layer needs. */
+.pdf-page {
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.12),
+    0 8px 24px rgb(0 0 0 / 0.18);
+}
+.pdf-text-layer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+}
+.pdf-text-layer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.pdf-text-layer > :not(.markedContent),
+.pdf-text-layer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+    scale(var(--min-font-size-inv));
+}
+.pdf-text-layer .markedContent {
+  display: contents;
+}
+.pdf-text-layer ::selection {
+  background: rgb(0 110 255 / 0.28);
+}
+::highlight(delb-pdf-search) {
+  background-color: rgb(250 204 21 / 0.5);
+  color: transparent;
+}
+</style>

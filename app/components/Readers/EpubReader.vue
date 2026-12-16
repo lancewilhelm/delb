@@ -13,6 +13,7 @@ import { onBeforeRouteLeave } from 'vue-router';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
+import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import { installReaderFonts, READER_FONT_FACES } from '~/utils/epub/fonts';
 import {
   FONT_STACKS,
@@ -42,8 +43,10 @@ import {
   type ViewTarget,
 } from '~/utils/epub/view';
 import { readerEndpoints, type ReaderSource } from '~/utils/readerFile';
+import { progressSegments } from '~/utils/readerProgress';
 import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
 import { extractFetchErrorMessage } from '~/utils/responseError';
+import './reader-chrome.css';
 
 const props = defineProps<{
   source: ReaderSource;
@@ -67,7 +70,6 @@ const panel = ref<'contents' | 'search' | null>(null);
 const settingsOpen = ref(false);
 const chromeVisible = ref(true);
 const focusHint = ref(false);
-const scrubValue = ref<number | null>(null);
 let view: EpubView | null = null;
 let focusHintTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -241,43 +243,22 @@ const chapterStatus = computed(() => {
 const progressModel = computed(() =>
   publication.value ? createProgressModel(publication.value.sections) : null,
 );
-const scrubLabel = computed(() => {
+function scrubLabel(fraction: number): string {
   const model = progressModel.value;
-  if (scrubValue.value == null || !model) return '';
-  const label = sectionLabel(model.locate(scrubValue.value / 1000).section);
-  return `${label ? `${label} · ` : ''}${Math.floor(scrubValue.value / 10)}%`;
-});
-const sliderValue = computed(
-  () =>
-    scrubValue.value ?? Math.round((relocation.value?.fraction ?? 0) * 1000),
-);
+  const label = model ? sectionLabel(model.locate(fraction).section) : '';
+  return `${label ? `${label} · ` : ''}${Math.floor(fraction * 100)}%`;
+}
 
-/**
- * One segment of the progress bar per top-level chapter, sized by its share
- * of the book. Books with very many chapters get one plain bar.
- */
+/** One progress bar segment per top-level chapter, sized by its share. */
 const chapterSegments = computed(() => {
   const model = progressModel.value;
-  if (!model) return [{ start: 0, end: 1 }];
-  const starts = [
-    ...new Set(
-      flatToc.value
-        .filter((entry) => entry.depth === 0 && entry.section >= 0)
-        .map((entry) => model.fractionOf(entry.section, 0)),
-    ),
-  ].sort((a, b) => a - b);
-  if (!starts.length || starts.length > 60) return [{ start: 0, end: 1 }];
-  starts[0] = 0;
-  return starts
-    .map((start, i) => ({ start, end: starts[i + 1] ?? 1 }))
-    .filter((segment) => segment.end - segment.start > 0.002);
+  if (!model) return progressSegments([]);
+  return progressSegments(
+    flatToc.value
+      .filter((entry) => entry.depth === 0 && entry.section >= 0)
+      .map((entry) => model.fractionOf(entry.section, 0)),
+  );
 });
-
-function segmentFill(segment: { start: number; end: number }): number {
-  const at = sliderValue.value / 1000;
-  const fill = (at - segment.start) / (segment.end - segment.start);
-  return Math.min(1, Math.max(0, fill)) * 100;
-}
 
 const positionQueue = createReadingPositionQueue({
   debounceMs: 1500,
@@ -286,9 +267,8 @@ const positionQueue = createReadingPositionQueue({
     try {
       await $fetch(endpoint, { method: 'PUT', body });
       saveErrorMessage.value = null;
-    } catch (err) {
-      saveErrorMessage.value =
-        extractFetchErrorMessage(err) ?? 'Could not save your place.';
+    } catch {
+      saveErrorMessage.value = 'Could not save your position.';
       return 'retry';
     }
   },
@@ -512,14 +492,8 @@ async function goToTocEntry(entry: FlatTocEntry) {
   );
 }
 
-function onScrubInput(event: Event) {
-  scrubValue.value = Number((event.target as HTMLInputElement).value);
-}
-
-async function onScrubCommit(event: Event) {
-  const value = Number((event.target as HTMLInputElement).value);
-  scrubValue.value = null;
-  await navigate(() => view?.goTo({ fraction: value / 1000 }));
+async function onScrubCommit(fraction: number) {
+  await navigate(() => view?.goTo({ fraction }));
 }
 
 // Search
@@ -969,45 +943,28 @@ onBeforeUnmount(() => {
         :aria-hidden="!chromeVisible"
         :inert="!chromeVisible || undefined"
       >
-        <div class="reader-progress relative">
-          <div class="flex h-1 gap-[3px]" aria-hidden="true">
-            <span
-              v-for="(segment, i) in chapterSegments"
-              :key="i"
-              class="reader-segment"
-              :style="{ flexGrow: segment.end - segment.start }"
-              ><span :style="{ width: `${segmentFill(segment)}%` }"
-            /></span>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="1000"
-            step="1"
-            aria-label="Book progress"
-            :aria-valuetext="`${percent ?? 0}%`"
-            class="reader-progress-input"
-            :value="sliderValue"
-            :disabled="!relocation"
-            @input="onScrubInput"
-            @change="onScrubCommit"
-          />
-          <span
-            v-if="scrubLabel"
-            class="reader-pill pointer-events-none absolute -top-12 left-1/2 max-w-full -translate-x-1/2 truncate whitespace-nowrap"
-          >
-            {{ scrubLabel }}
-          </span>
-        </div>
+        <ReaderProgress
+          :segments="chapterSegments"
+          :fraction="relocation ? relocation.fraction : null"
+          :value-text="`${percent ?? 0}%`"
+          :label="scrubLabel"
+          @commit="onScrubCommit"
+        />
         <div class="flex items-center justify-between gap-3 tabular-nums">
           <span class="min-w-0 truncate reader-muted">{{ chapterStatus }}</span>
           <span
             v-if="saveErrorMessage"
             role="alert"
-            class="min-w-0 truncate text-(--contrast-error-color)"
-            :title="saveErrorMessage"
+            class="flex min-w-0 items-center gap-2 text-(--contrast-error-color)"
           >
-            {{ saveErrorMessage }}
+            <span class="truncate">{{ saveErrorMessage }}</span>
+            <button
+              type="button"
+              class="shrink-0 underline"
+              @click="positionQueue.flush"
+            >
+              Retry save
+            </button>
           </span>
           <span class="shrink-0 reader-muted" aria-label="Progress">
             {{ percent == null ? '—' : `${percent}%` }}
@@ -1207,415 +1164,3 @@ onBeforeUnmount(() => {
     </div>
   </section>
 </template>
-
-<style scoped>
-.reader-root {
-  --reader-accent: var(--reader-link);
-  --reader-line: color-mix(in srgb, var(--reader-text) 14%, transparent);
-  --reader-muted: color-mix(in srgb, var(--reader-text) 64%, var(--reader-bg));
-  --reader-hover: color-mix(in srgb, var(--reader-text) 8%, transparent);
-  --reader-raised: color-mix(in srgb, var(--reader-text) 5%, var(--reader-bg));
-  --reader-accent-tint: color-mix(
-    in srgb,
-    var(--reader-accent) 16%,
-    transparent
-  );
-  background: var(--reader-bg);
-  color: var(--reader-text);
-  font-family: Geist, system-ui, sans-serif;
-}
-.reader-muted {
-  color: var(--reader-muted);
-}
-/* The app's global button style uses app colors; the reader follows its own
-   theme instead. */
-.reader-root button:hover {
-  background: var(--reader-hover);
-}
-.reader-root button:active {
-  background-color: var(--reader-hover);
-}
-.reader-main {
-  transition: left 200ms ease;
-}
-.reader-bar {
-  background: var(--reader-bg);
-  transition:
-    opacity 160ms ease,
-    transform 160ms ease;
-}
-.reader-bar--shown {
-  opacity: 1;
-  transform: none;
-}
-.reader-bar--hidden {
-  opacity: 0;
-  transform: translateY(-100%);
-  pointer-events: none;
-}
-.reader-bar--hidden-bottom {
-  opacity: 0;
-  transform: translateY(100%);
-  pointer-events: none;
-}
-.reader-icon-btn {
-  display: inline-flex;
-  height: 2.25rem;
-  width: 2.25rem;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.625rem;
-  cursor: pointer;
-  color: var(--reader-muted);
-  transition:
-    color 120ms ease,
-    background-color 120ms ease;
-}
-.reader-icon-btn:hover {
-  color: var(--reader-text);
-}
-.reader-root .reader-icon-btn[aria-pressed='true'],
-.reader-root .reader-icon-btn[aria-expanded='true'] {
-  color: var(--reader-accent);
-  background: var(--reader-accent-tint);
-}
-.reader-icon-btn:disabled {
-  cursor: default;
-  opacity: 0.4;
-}
-.reader-icon-btn:focus-visible,
-.reader-row:focus-visible,
-.reader-tab:focus-visible {
-  outline: 2px solid var(--reader-accent);
-  outline-offset: -2px;
-}
-.reader-aa {
-  font-family: 'Charis SIL', Georgia, serif;
-  font-size: 1.0625rem;
-  letter-spacing: -0.02em;
-  line-height: 1;
-}
-.reader-edge-btn {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 10;
-  display: flex;
-  width: 2rem;
-  align-items: center;
-  justify-content: center;
-  color: var(--reader-muted);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 150ms ease;
-}
-.reader-edge-btn:hover,
-.reader-edge-btn:focus-visible {
-  opacity: 1;
-  background: var(--reader-hover);
-}
-.reader-edge-btn:disabled {
-  cursor: default;
-  opacity: 0;
-}
-.reader-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  border-radius: 999px;
-  background: var(--reader-raised);
-  padding: 0.4rem 0.9rem;
-  font-size: 0.8125rem;
-  box-shadow:
-    0 0 0 1px var(--reader-line),
-    0 6px 20px rgb(0 0 0 / 0.14);
-  cursor: pointer;
-}
-
-/* Progress: one segment per chapter */
-.reader-segment {
-  position: relative;
-  min-width: 2px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--reader-line);
-}
-.reader-segment > span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--reader-accent);
-}
-.reader-progress-input {
-  position: absolute;
-  inset: -10px 0;
-  width: 100%;
-  height: calc(100% + 20px);
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.reader-progress-input:disabled {
-  cursor: default;
-}
-.reader-progress:has(.reader-progress-input:focus-visible) {
-  outline: 2px solid var(--reader-accent);
-  outline-offset: 6px;
-  border-radius: 4px;
-}
-.reader-track {
-  background: var(--reader-line);
-}
-.reader-track-fill {
-  background: var(--reader-accent);
-  opacity: 0.7;
-}
-
-/* Contents and search */
-.reader-panel {
-  background: var(--reader-raised);
-  color: var(--reader-text);
-}
-.reader-panel--floating {
-  box-shadow: 12px 0 40px rgb(0 0 0 / 0.25);
-}
-.reader-scrim {
-  background: rgb(0 0 0 / 0.38);
-}
-.reader-tab {
-  padding: 0.5rem 0;
-  font-size: 0.875rem;
-  color: var(--reader-muted);
-  cursor: pointer;
-}
-.reader-root .reader-tab:hover {
-  background: none;
-  color: var(--reader-text);
-}
-.reader-tab[aria-selected='true'] {
-  color: var(--reader-text);
-  box-shadow: inset 0 -2px var(--reader-accent);
-}
-.reader-row {
-  display: block;
-  width: 100%;
-  padding: 0.55rem 1.125rem;
-  border-left: 3px solid transparent;
-  text-align: left;
-  font-size: 0.9375rem;
-  line-height: 1.35;
-  cursor: pointer;
-}
-.reader-row--sub {
-  font-size: 0.875rem;
-  color: var(--reader-muted);
-}
-.reader-row:disabled {
-  cursor: default;
-  color: var(--reader-muted);
-  background: none;
-}
-.reader-row--active,
-.reader-root .reader-row--active:hover {
-  border-left-color: var(--reader-accent);
-  background: var(--reader-accent-tint);
-  color: var(--reader-text);
-}
-.reader-result {
-  padding-top: 0.75rem;
-  padding-bottom: 0.75rem;
-}
-.reader-snippet {
-  font-family: 'Charis SIL', Georgia, serif;
-  font-size: 0.9375rem;
-  line-height: 1.45;
-  color: color-mix(in srgb, var(--reader-text) 85%, var(--reader-bg));
-}
-.reader-search {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  border-radius: 0.75rem;
-  background: var(--reader-bg);
-  padding: 0.625rem 0.875rem;
-  font-size: 0.9375rem;
-  box-shadow: inset 0 0 0 1px var(--reader-line);
-}
-.reader-search:focus-within {
-  box-shadow: inset 0 0 0 2px var(--reader-accent);
-}
-.reader-mark {
-  background: color-mix(in srgb, var(--reader-accent) 32%, transparent);
-  color: inherit;
-  border-radius: 3px;
-  padding: 0 1px;
-}
-
-/* Settings */
-.reader-sheet {
-  background: var(--reader-raised);
-  color: var(--reader-text);
-  border-radius: 1.25rem 1.25rem 0 0;
-  box-shadow:
-    0 0 0 1px var(--reader-line),
-    0 -12px 40px rgb(0 0 0 / 0.3);
-}
-@media (min-width: 640px) {
-  .reader-sheet {
-    border-radius: 1rem;
-    box-shadow:
-      0 0 0 1px var(--reader-line),
-      0 18px 50px rgb(0 0 0 / 0.3);
-  }
-}
-.reader-grab {
-  width: 2.5rem;
-  height: 4px;
-  margin: 0 auto 1rem;
-  border-radius: 4px;
-  background: var(--reader-line);
-}
-.reader-label {
-  display: block;
-  width: 100%;
-  margin-bottom: 0.625rem;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--reader-muted);
-}
-.reader-label--row {
-  display: flex;
-  justify-content: space-between;
-}
-.reader-search input::-webkit-search-cancel-button {
-  display: none;
-}
-.reader-face {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  border-radius: 0.75rem;
-  padding: 0.625rem 0 0.5rem;
-  background: var(--reader-bg);
-  box-shadow: inset 0 0 0 1px var(--reader-line);
-}
-.reader-face-glyph {
-  font-size: 1.5rem;
-  line-height: 1.1;
-}
-.reader-face-name {
-  font-size: 0.6875rem;
-  color: var(--reader-muted);
-}
-input:checked + .reader-face {
-  box-shadow: inset 0 0 0 2px var(--reader-accent);
-}
-input:checked + .reader-face .reader-face-name {
-  color: var(--reader-text);
-}
-input:focus-visible + .reader-face,
-input:focus-visible + .reader-theme .reader-swatch {
-  outline: 2px solid var(--reader-accent);
-  outline-offset: 2px;
-}
-.reader-theme {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.375rem;
-}
-.reader-swatch {
-  display: flex;
-  width: 2.75rem;
-  height: 2.75rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  font-family: 'Charis SIL', Georgia, serif;
-  font-size: 0.9375rem;
-  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.35);
-}
-input:checked + .reader-theme .reader-swatch {
-  outline: 2px solid var(--reader-accent);
-  outline-offset: 2px;
-}
-.reader-theme-name {
-  font-size: 0.6875rem;
-  color: var(--reader-muted);
-}
-input:checked + .reader-theme .reader-theme-name {
-  color: var(--reader-text);
-}
-.reader-size {
-  display: flex;
-  align-items: center;
-  gap: 0.875rem;
-  border-radius: 0.75rem;
-  background: var(--reader-bg);
-  padding: 0.625rem 1rem;
-  font-family: 'Charis SIL', Georgia, serif;
-  color: var(--reader-muted);
-  box-shadow: inset 0 0 0 1px var(--reader-line);
-}
-.reader-slider {
-  accent-color: var(--reader-accent);
-}
-.reader-segmented {
-  display: grid;
-  gap: 0.25rem;
-  border-radius: 0.75rem;
-  background: var(--reader-hover);
-  padding: 0.25rem;
-}
-.reader-segmented label {
-  cursor: pointer;
-}
-.reader-segmented span {
-  display: block;
-  border-radius: 0.5rem;
-  padding: 0.375rem 0.25rem;
-  text-align: center;
-  font-size: 0.8125rem;
-  color: var(--reader-muted);
-}
-.reader-segmented input:checked + span {
-  background: var(--reader-bg);
-  color: var(--reader-text);
-  font-weight: 500;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
-}
-.reader-segmented input:focus-visible + span {
-  outline: 2px solid var(--reader-accent);
-}
-.reader-more summary {
-  display: flex;
-  cursor: pointer;
-  list-style: none;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.8125rem;
-  color: var(--reader-muted);
-}
-.reader-more summary::-webkit-details-marker {
-  display: none;
-}
-.reader-more summary:hover {
-  color: var(--reader-text);
-}
-.reader-more-icon {
-  transition: transform 150ms ease;
-}
-.reader-more[open] .reader-more-icon {
-  transform: rotate(180deg);
-}
-@media (prefers-reduced-motion: reduce) {
-  .reader-bar,
-  .reader-main,
-  .reader-more-icon {
-    transition: none;
-  }
-}
-</style>

@@ -47,4 +47,4 @@ Checks:
 - A link near the end of a page can sit on the next page at large font sizes. Turn pages until its rect is inside `.reader-host` before you click it.
 - Settings save to the server after a 400 ms pause. A later journey with a new browser profile reads the server copy, so wait for the save before the browser closes.
 - Escape first closes an open panel and then leaves focus mode. Only then does it leave the reader.
-- PDF reading has its own recipe in `review/pdf-reader-browser.mjs`.
+- PDF reading has its own feature file: [Read a PDF](./read-pdf.md).
