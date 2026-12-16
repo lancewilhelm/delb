@@ -48,7 +48,9 @@ const readerThemes = [
   'app',
 ] as const;
 export type ReaderTheme = (typeof readerThemes)[number];
-const readerTypefaces = ['publisher', 'serif', 'sans'] as const;
+const readerTypefaces = ['charis', 'literata', 'geist', 'publisher'] as const;
+const readerSpacings = ['compact', 'normal', 'relaxed'] as const;
+const readerColumnChoices = ['single', 'double'] as const;
 const readerTextAligns = ['publisher', 'start', 'justify'] as const;
 const readerPageWidths = ['narrow', 'medium', 'wide', 'full'] as const;
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';
@@ -138,8 +140,9 @@ export interface BaseUserSettings {
    */
   reader: {
     fontSize: number;
-    lineHeight: number;
+    spacing: (typeof readerSpacings)[number];
     displayMode: 'pages' | 'scroll';
+    columns: (typeof readerColumnChoices)[number];
     theme: ReaderTheme;
     minSpreadWidth: number;
     typeface: (typeof readerTypefaces)[number];
@@ -210,11 +213,12 @@ function getBaseDefaults(): BaseUserSettings {
     },
     reader: {
       fontSize: 100,
-      lineHeight: 120,
+      spacing: 'normal',
       displayMode: 'pages',
+      columns: 'single',
       theme: 'app',
       minSpreadWidth: 1100,
-      typeface: 'publisher',
+      typeface: 'charis',
       textAlign: 'publisher',
       pageWidth: 'medium',
     },
@@ -329,7 +333,9 @@ function normalizeProfileSettings(
     reader: {
       ...settings.reader,
       theme: normalizeReaderTheme(settings.reader?.theme),
-      typeface: oneOf(readerTypefaces, settings.reader?.typeface, 'publisher'),
+      typeface: oneOf(readerTypefaces, settings.reader?.typeface, 'charis'),
+      spacing: oneOf(readerSpacings, settings.reader?.spacing, 'normal'),
+      columns: oneOf(readerColumnChoices, settings.reader?.columns, 'single'),
       textAlign: oneOf(
         readerTextAligns,
         settings.reader?.textAlign,

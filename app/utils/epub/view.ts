@@ -9,6 +9,7 @@ import {
   buildSectionCss,
   computePageLayout,
   type PageLayout,
+  type ReaderColumns,
   type ReaderFlow,
   type ReaderPageWidth,
   type ReaderTypography,
@@ -45,6 +46,7 @@ export type TapZone = 'prev' | 'next' | 'center';
 export type ViewSettings = {
   flow: ReaderFlow;
   pageWidth: ReaderPageWidth;
+  columns: ReaderColumns;
   minSpreadWidth: number;
   typography: ReaderTypography;
 };
@@ -172,6 +174,7 @@ export class EpubView {
     this.settings = {
       flow: opts.flow,
       pageWidth: opts.pageWidth,
+      columns: opts.columns,
       minSpreadWidth: opts.minSpreadWidth,
       typography: opts.typography,
     };
@@ -557,6 +560,7 @@ export class EpubView {
       height,
       fontSize: this.settings.typography.fontSize,
       pageWidth: this.settings.pageWidth,
+      columns: this.settings.columns,
       minSpreadWidth: this.settings.minSpreadWidth,
     });
     this.layout = layout;

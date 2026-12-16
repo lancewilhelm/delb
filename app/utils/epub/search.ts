@@ -5,6 +5,7 @@ export type SearchResult = {
   section: number;
   startCfi: string;
   endCfi: string;
+  /** Context before the match, starting with an ellipsis when it was cut. */
   before: string;
   match: string;
   after: string;
@@ -31,6 +32,77 @@ function parseSection(text: string, mediaType: string): Document {
     if (!doc.getElementsByTagName('parsererror').length) return doc;
   }
   return parser.parseFromString(text, 'text/html');
+}
+
+const BLOCKS = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'body',
+  'br',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'figcaption',
+  'figure',
+  'footer',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'table',
+  'td',
+  'th',
+  'tr',
+  'ul',
+]);
+
+/** The nearest block-level ancestor, so that paragraphs stay apart. */
+function blockOf(node: Node): Element | null {
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    if (BLOCKS.has(el.localName.toLowerCase())) return el;
+  }
+  return null;
+}
+
+/**
+ * The context on one side of a match. It stops at the edge of the paragraph
+ * and otherwise at a word boundary, with an ellipsis where it was cut.
+ */
+export function snippetSide(
+  text: string,
+  side: 'before' | 'after',
+  atEdge: boolean,
+): string {
+  const nl = side === 'before' ? text.lastIndexOf('\n') : text.indexOf('\n');
+  let part = text;
+  let whole = atEdge;
+  if (nl >= 0) {
+    part = side === 'before' ? text.slice(nl + 1) : text.slice(0, nl);
+    whole = true;
+  }
+  const flat = part.replace(/\s+/g, ' ');
+  if (side === 'before') {
+    if (whole) return flat.trimStart();
+    const space = flat.indexOf(' ');
+    return `…${(space >= 0 ? flat.slice(space + 1) : flat).trimStart()}`;
+  }
+  if (whole) return flat.trimEnd();
+  const space = flat.lastIndexOf(' ');
+  return `${(space >= 0 ? flat.slice(0, space) : flat).trimEnd()}…`;
 }
 
 function collectText(doc: Document): Text[] {
@@ -77,7 +149,13 @@ export async function* searchPublication(
     const nodes = collectText(doc);
     const starts: number[] = [];
     let joined = '';
+    let lastBlock: Element | null = null;
     for (const node of nodes) {
+      // A line break between blocks keeps a match or a snippet from running
+      // two paragraphs together.
+      const block = blockOf(node);
+      if (joined && block !== lastBlock) joined += '\n';
+      lastBlock = block;
       starts.push(joined.length);
       joined += node.data;
     }
@@ -101,19 +179,19 @@ export async function* searchPublication(
     ) {
       const start = locate(at, false);
       const end = locate(at + needle.length, true);
+      const from = Math.max(0, at - CONTEXT_CHARS);
+      const to = Math.min(joined.length, at + needle.length + CONTEXT_CHARS);
       found.push({
         section: index,
         startCfi: cfiFromPoint(base, start.node, start.offset),
         endCfi: cfiFromPoint(base, end.node, end.offset),
-        before: joined
-          .slice(Math.max(0, at - CONTEXT_CHARS), at)
-          .replace(/\s+/g, ' ')
-          .trimStart(),
+        before: snippetSide(joined.slice(from, at), 'before', from === 0),
         match: joined.slice(at, at + needle.length),
-        after: joined
-          .slice(at + needle.length, at + needle.length + CONTEXT_CHARS)
-          .replace(/\s+/g, ' ')
-          .trimEnd(),
+        after: snippetSide(
+          joined.slice(at + needle.length, to),
+          'after',
+          to === joined.length,
+        ),
       });
       count += 1;
     }

@@ -31,7 +31,7 @@ export const READER_THEMES: Record<
     label: 'Shadow',
     palette: { bg: '#000000', text: '#e2e2e2', link: '#c8c8c8', dark: true },
   },
-  app: { label: 'Delb', palette: null },
+  app: { label: 'App', palette: null },
 };
 
 export function readerThemeId(theme: ReaderTheme | undefined): ReaderThemeId {

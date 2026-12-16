@@ -1,14 +1,17 @@
 export type ReaderFlow = 'paginated' | 'scrolled';
-export type ReaderFontFamily = 'publisher' | 'serif' | 'sans';
+export type ReaderFontFamily = 'charis' | 'literata' | 'geist' | 'publisher';
+export type ReaderSpacing = 'compact' | 'normal' | 'relaxed';
+export type ReaderColumns = 'single' | 'double';
 export type ReaderTextAlign = 'publisher' | 'start' | 'justify';
 export type ReaderPageWidth = 'narrow' | 'medium' | 'wide' | 'full';
 
 export type ReaderTypography = {
-  /** Percent of the book's base font size. */
+  /** Percent of the reader's base font size, which is 18px at 100. */
   fontSize: number;
-  /** Percent of the font size. */
-  lineHeight: number;
+  spacing: ReaderSpacing;
   fontFamily: ReaderFontFamily;
+  /** @font-face rules for the bundled typefaces. */
+  fontFaces?: string;
   textAlign: ReaderTextAlign;
   colors: { bg: string; text: string; link: string };
   /** Replace the book's own text and background colors, for dark themes. */
@@ -31,6 +34,16 @@ export type PageLayout = {
   padBottom: number;
 };
 
+/** The reader's base font size at 100%, in CSS pixels. */
+const BASE_FONT_PX = 18;
+
+/** Line height of each spacing choice, as a multiple of the font size. */
+const LINE_HEIGHTS: Record<ReaderSpacing, number> = {
+  compact: 1.35,
+  normal: 1.55,
+  relaxed: 1.8,
+};
+
 /** Maximum line length, in ems of the reader's font size. */
 const LINE_LENGTH_EM: Record<ReaderPageWidth, number> = {
   narrow: 30,
@@ -45,18 +58,26 @@ export function computePageLayout(opts: {
   height: number;
   fontSize: number;
   pageWidth: ReaderPageWidth;
-  /** Viewports at least this wide show two columns in paginated flow. */
+  columns: ReaderColumns;
+  /** Viewports at least this wide can show two columns in paginated flow. */
   minSpreadWidth: number;
 }): PageLayout {
   const compact = opts.width < 600;
-  const margin = compact ? 16 : 32;
-  const padTop = compact ? 20 : 36;
-  const padBottom = compact ? 24 : 40;
-  const em = 16 * (Math.max(50, opts.fontSize) / 100);
+  const columns =
+    opts.flow === 'paginated' &&
+    opts.columns === 'double' &&
+    opts.width >= opts.minSpreadWidth
+      ? 2
+      : 1;
+  // Side margins grow with the window, so a spread keeps a clear gutter.
+  const margin = compact
+    ? 22
+    : Math.round(Math.min(80, Math.max(32, opts.width * 0.045)));
+  const padTop = compact ? 24 : 40;
+  const padBottom = compact ? 28 : 44;
+  const em = BASE_FONT_PX * (Math.max(50, opts.fontSize) / 100);
   const maxLine =
     (LINE_LENGTH_EM[opts.pageWidth] ?? LINE_LENGTH_EM.medium) * em;
-  const columns =
-    opts.flow === 'paginated' && opts.width >= opts.minSpreadWidth ? 2 : 1;
   // Whole pixels keep the page stride exact: each page is `width` wide.
   const width = Math.max(200, Math.floor(opts.width / columns) * columns);
   const height = Math.max(200, Math.floor(opts.height));
@@ -74,10 +95,13 @@ export function computePageLayout(opts: {
   };
 }
 
-const FONT_STACKS: Record<Exclude<ReaderFontFamily, 'publisher'>, string> = {
-  serif:
-    "Charter, 'Bitstream Charter', 'Iowan Old Style', 'Sitka Text', Cambria, 'Noto Serif', Georgia, serif",
-  sans: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif",
+export const FONT_STACKS: Record<
+  Exclude<ReaderFontFamily, 'publisher'>,
+  string
+> = {
+  charis: "'Charis SIL', Charter, 'Bitstream Charter', Georgia, serif",
+  literata: "'Literata Variable', Literata, Georgia, serif",
+  geist: "Geist, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
 };
 
 /** The stylesheet that the reader adds to each section document. */
@@ -88,11 +112,14 @@ export function buildSectionCss(
   const { colors } = type;
   const contentHeight = layout.height - layout.padTop - layout.padBottom;
   const rules: string[] = [];
+  if (type.fontFaces && type.fontFamily !== 'publisher') {
+    rules.push(type.fontFaces);
+  }
 
   rules.push(`html {
   -webkit-text-size-adjust: none;
   text-size-adjust: none;
-  font-size: ${type.fontSize}% !important;
+  font-size: ${(type.fontSize * BASE_FONT_PX) / 16}% !important;
   background: ${colors.bg} !important;
   color: ${colors.text};
   color-scheme: ${type.forceColors ? 'dark' : 'light'};
@@ -153,11 +180,15 @@ table { max-width: 100%; }
 ::highlight(delb-search) { background-color: ${type.highlight}; color: inherit; }`);
 
   rules.push(`body, p, li, blockquote, dd, dt, div, span, td, th {
-  line-height: ${type.lineHeight / 100} !important;
+  line-height: ${LINE_HEIGHTS[type.spacing] ?? LINE_HEIGHTS.normal} !important;
 }`);
 
   if (type.fontFamily !== 'publisher') {
-    rules.push(`body { font-family: ${FONT_STACKS[type.fontFamily]} !important; }
+    rules.push(`body {
+  font-family: ${FONT_STACKS[type.fontFamily]} !important;
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+}
 body *:not(code):not(pre):not(kbd):not(samp):not(tt):not(var):not(math):not(math *) {
   font-family: inherit !important;
 }`);

@@ -39,7 +39,7 @@ Resource responses:
 
 [`app/utils/epub/view.ts`](../../../app/utils/epub/view.ts) loads each section into an iframe with `sandbox="allow-same-origin allow-scripts"`. The server's policy still blocks book scripts. `allow-scripts` lets WebKit run the listeners that the reader adds to the frame. The reader appends one style element to each section for the user's settings and leaves the book's own markup in place.
 
-- **Pages** uses CSS columns on the section's root element. The frame is as wide as all of its pages, and a page turn moves it by one page width. At or above the minimum spread width (1100 pixels by default), each page shows two columns.
+- **Pages** uses CSS columns on the section's root element. The frame is as wide as all of its pages, and a page turn moves it by one page width. When the reader chooses **Double** columns and the reading area is at least the minimum spread width (1100 pixels by default), each page shows two columns. Side margins grow with the window, from 32 to 80 pixels.
 - **Scroll** shows one section as a scrolling document. Scrolling past the end or the start by a small margin opens the next or previous section.
 - Pre-paginated (fixed-layout) sections are scaled to fit, using their viewport metadata or SVG `viewBox`.
 
@@ -51,9 +51,29 @@ Search ([`search.ts`](../../../app/utils/epub/search.ts)) fetches and parses eac
 
 Links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
 
+### Typefaces
+
+The reader bundles three typefaces under the SIL Open Font License: Charis SIL (`@fontsource/charis-sil`), Literata (`@fontsource-variable/literata`), and Geist, which the app already uses. [`fonts.ts`](../../../app/utils/epub/fonts.ts) collects their `@font-face` rules. The reader adds the rules to each section's style element, and once to the page for the previews in the settings panel. The font files are served from the app's own origin, which the section policy's `default-src 'self'` allows. The rules include every subset with its `unicode-range`, so a browser downloads only the files that a book's text needs. **Original** leaves the book's own fonts in place and adds no rules.
+
+The base font size is 18 pixels at 100%. The section stylesheet sets the root font size to that percentage, so a book's own relative sizes scale with it.
+
 ## Settings
 
-Reader settings persist through account settings under `reader`: `fontSize`, `lineHeight`, `displayMode` (`pages` or `scroll`), `theme` (`app`, `light`, `sepia`, `gray`, or `shadow`), `minSpreadWidth`, `typeface` (`publisher`, `serif`, or `sans`), `textAlign` (`publisher`, `start`, or `justify`), and `pageWidth` (`narrow`, `medium`, `wide`, or `full`). Unknown values load as the default. The `gray` and `shadow` themes override the book's text and background colors.
+Reader settings persist through account settings under `reader`:
+
+| Key              | Values                                                         | Default     |
+| ---------------- | -------------------------------------------------------------- | ----------- |
+| `fontSize`       | Percent of the 18-pixel base size                              | `100`       |
+| `spacing`        | `compact` (1.35), `normal` (1.55), or `relaxed` (1.8)          | `normal`    |
+| `typeface`       | `charis`, `literata`, `geist`, or `publisher` (the book's own) | `charis`    |
+| `theme`          | `app`, `light`, `sepia`, `gray`, or `shadow`                   | `app`       |
+| `displayMode`    | `pages` or `scroll`                                            | `pages`     |
+| `columns`        | `single` or `double`; applies in `pages` mode                  | `single`    |
+| `minSpreadWidth` | Narrowest reading area, in pixels, that shows `double` columns | `1100`      |
+| `textAlign`      | `publisher`, `start`, or `justify`                             | `publisher` |
+| `pageWidth`      | `narrow`, `medium`, `wide`, or `full`                          | `medium`    |
+
+Unknown values load as the default. The `gray` and `shadow` themes override the book's text and background colors. Earlier versions stored a numeric `lineHeight`. The reader no longer reads it, and the store keeps it unchanged.
 
 ## Position and progress records
 

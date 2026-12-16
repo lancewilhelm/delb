@@ -16,22 +16,25 @@ Choose **Settings → Appearance → Font → Book title font** to use PT Serif 
 4. Select **Table of contents** to jump to a chapter. The header shows the chapter that you are in.
 5. Press Escape to close an open panel. Press it again to return to the book details.
 
-The bar at the bottom shows how many pages are left in the chapter and how far you are through the book. Drag the progress bar to jump to another part of the book.
+The bar at the bottom shows how many pages are left in the chapter and how far you are through the book. The progress bar has one segment for each chapter. Drag it to jump to another part of the book.
 
-![EPUB reader showing a two-page spread, the chapter name, and the pages left in the chapter](../images/reader.png)
+In a window at least 1024 pixels wide, the contents and search panel opens beside the text, so you can keep reading while it is open. In a narrower window, it opens over the page.
+
+![EPUB reader showing one column of text, the chapter name, and a progress bar with one segment for each chapter](../images/reader.png)
 
 Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted.
 
 Links inside the book work as they do in other readers. A footnote link opens the note, and the note's back link returns you to the text. Links to websites open in a new browser tab.
 
-Select **Reader settings** to change how the book looks. Your choices are saved to your account:
+Select **Reader settings** (the **Aa** button) to change how the book looks. Your choices are saved to your account:
 
-- **Font size** and **Line height**.
-- **Font**: the book's own font, or a serif or sans-serif font.
-- **Alignment**: the book's own alignment, left-aligned, or justified with hyphenation.
-- **Line length**: narrow, medium, wide, or the full width of the window.
-- **Theme**: Light, Sepia, Gray, Shadow, or Delb, which follows your app theme. The dark themes also recolor text that the book styles itself.
-- **Layout**: **Pages** turns pages like a printed book and shows two pages side by side in a wide window. **Scroll** shows one chapter as a long page; scroll past the end to move to the next chapter.
+- **Typeface**: Charis, Literata, Geist, or **Original**, which uses the book's own fonts. Delb includes these fonts, so the book looks the same on every device.
+- **Theme**: Light, Sepia, Gray, Shadow, or App, which follows your app theme. The dark themes also recolor text that the book styles itself.
+- **Size** of the text.
+- **Line spacing**: Compact, Normal, or Relaxed.
+- **Layout**: **Pages** turns pages like a printed book. **Scroll** shows one chapter as a long page; scroll past the end to move to the next chapter.
+- **Columns**: in Pages layout, **Single** shows one column of text and **Double** shows two pages side by side. The **Columns** choice appears only when the window is wide enough for two pages.
+- Under **More options**: **Alignment** (the book's own alignment, left-aligned, or justified with hyphenation) and **Line length** (narrow, medium, wide, or the full width of the window).
 
 With a mouse, select **Focus mode**, or press F, to hide the toolbars. Press F or Escape to bring them back. On a touch screen, the toolbars start hidden, and a tap in the middle of the page shows or hides them.
 

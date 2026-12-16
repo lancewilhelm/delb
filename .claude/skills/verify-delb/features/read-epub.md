@@ -11,7 +11,7 @@ The `scripts/journeys/read-epub.mjs` journey covers all of this on a desktop win
 - `read-toc`: **Table of contents** lists nested entries. Choosing one jumps to it, and the header shows the current chapter.
 - `read-search`: **Search in book** (or `/`) finds text in any chapter, ignores accents, and highlights the match.
 - `read-links`: footnote links open the note and its back link returns. Links to websites open in a new tab.
-- `read-settings`: **Reader settings** changes font size, line height, font, alignment, line length, theme, and layout (Pages or Scroll). The choices persist in account settings under `reader`.
+- `read-settings`: **Reader settings** (the **Aa** button) changes typeface, theme, size, line spacing, layout (Pages or Scroll), columns (Single or Double, shown only in a wide window), and, under **More options**, alignment and line length. The choices persist in account settings under `reader`.
 - `read-focus`: F hides the toolbars, and F or Escape brings them back.
 - `read-position`: leaving and reopening the reader restores the saved position.
 - `read-exit`: **Back to book** or Escape returns to the details page.

@@ -48,7 +48,7 @@ test('a saved blob with retired keys loads and keeps them on the next save', asy
   );
   assert.equal(store.activeSettings.reader.fontSize, 130);
   assert.equal(store.activeSettings.reader.theme, 'gray');
-  assert.equal(store.activeSettings.reader.lineHeight, 120);
+  assert.equal(store.activeSettings.reader.spacing, 'normal');
   assert.equal(store.activeSettings.appearanceContrast, 100);
   mobile.value = true;
   assert.equal(store.activeSettings.appearanceContrast, 150);

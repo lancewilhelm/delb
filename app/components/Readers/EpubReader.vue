@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useWakeLock } from '@vueuse/core';
+import { useMediaQuery, useWakeLock, useWindowSize } from '@vueuse/core';
 import {
   computed,
   nextTick,
@@ -10,15 +10,18 @@ import {
   watch,
 } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
-import ReaderScaleInput from '~/components/Books/ReaderScaleInput.vue';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
-import type {
-  ReaderFontFamily,
-  ReaderPageWidth,
-  ReaderTextAlign,
-  ReaderTypography,
+import { installReaderFonts, READER_FONT_FACES } from '~/utils/epub/fonts';
+import {
+  FONT_STACKS,
+  type ReaderColumns,
+  type ReaderFontFamily,
+  type ReaderPageWidth,
+  type ReaderSpacing,
+  type ReaderTextAlign,
+  type ReaderTypography,
 } from '~/utils/epub/layout';
 import {
   createProgressModel,
@@ -77,9 +80,18 @@ const coarsePointer =
 // their own space until focus mode hides them.
 const pinnedChrome = computed(() => !coarsePointer && chromeVisible.value);
 
+// On wide screens the contents and search panel sits beside the text, so the
+// book stays readable while it is open. Narrower screens show it over a
+// dimmed page.
+const PANEL_WIDTH = 320;
+const wideScreen = useMediaQuery('(min-width: 1024px)');
+const dockedPanel = computed(() => panel.value != null && wideScreen.value);
+const { width: windowWidth } = useWindowSize();
+
 const userSettings = useUserSettingsStore();
 const fontSize = userSettings.settingRef<number>('reader.fontSize');
-const lineHeight = userSettings.settingRef<number>('reader.lineHeight');
+const spacing = userSettings.settingRef<ReaderSpacing>('reader.spacing');
+const columns = userSettings.settingRef<ReaderColumns>('reader.columns');
 const theme = userSettings.settingRef<ReaderTheme>('reader.theme');
 const displayMode = userSettings.settingRef<'pages' | 'scroll'>(
   'reader.displayMode',
@@ -101,8 +113,9 @@ const flow = computed(() =>
 );
 const typography = computed<ReaderTypography>(() => ({
   fontSize: fontSize.value ?? 100,
-  lineHeight: lineHeight.value ?? 120,
-  fontFamily: fontFamily.value ?? 'publisher',
+  spacing: spacing.value ?? 'normal',
+  fontFamily: fontFamily.value ?? 'charis',
+  fontFaces: READER_FONT_FACES,
   textAlign: textAlign.value ?? 'publisher',
   colors: {
     bg: palette.value.bg,
@@ -121,13 +134,43 @@ const rootStyle = computed(() => ({
   '--reader-link': palette.value.link,
 }));
 
-const FONT_CHOICES: Array<{ value: ReaderFontFamily; label: string }> = [
-  { value: 'publisher', label: 'Book' },
-  { value: 'serif', label: 'Serif' },
-  { value: 'sans', label: 'Sans' },
+const FONT_CHOICES: Array<{
+  value: ReaderFontFamily;
+  label: string;
+  preview: Record<string, string>;
+}> = [
+  {
+    value: 'charis',
+    label: 'Charis',
+    preview: { fontFamily: FONT_STACKS.charis },
+  },
+  {
+    value: 'literata',
+    label: 'Literata',
+    preview: { fontFamily: FONT_STACKS.literata },
+  },
+  {
+    value: 'geist',
+    label: 'Geist',
+    preview: { fontFamily: FONT_STACKS.geist },
+  },
+  {
+    value: 'publisher',
+    label: 'Original',
+    preview: { fontFamily: 'Georgia, serif', fontStyle: 'italic' },
+  },
+];
+const SPACING_CHOICES: Array<{ value: ReaderSpacing; label: string }> = [
+  { value: 'compact', label: 'Compact' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'relaxed', label: 'Relaxed' },
+];
+const COLUMN_CHOICES: Array<{ value: ReaderColumns; label: string }> = [
+  { value: 'single', label: 'Single' },
+  { value: 'double', label: 'Double' },
 ];
 const ALIGN_CHOICES: Array<{ value: ReaderTextAlign; label: string }> = [
-  { value: 'publisher', label: 'Book' },
+  { value: 'publisher', label: 'Original' },
   { value: 'start', label: 'Left' },
   { value: 'justify', label: 'Justified' },
 ];
@@ -141,6 +184,13 @@ const LAYOUT_CHOICES: Array<{ value: 'pages' | 'scroll'; label: string }> = [
   { value: 'pages', label: 'Pages' },
   { value: 'scroll', label: 'Scroll' },
 ];
+
+/** Whether the window is wide enough for the Double columns choice. */
+const spreadFits = computed(
+  () =>
+    windowWidth.value - (dockedPanel.value ? PANEL_WIDTH : 0) >=
+    (minSpreadWidth.value ?? 1100),
+);
 
 const flatToc = computed(() => flattenToc(publication.value?.toc));
 const bookTitle = computed(
@@ -201,6 +251,33 @@ const sliderValue = computed(
   () =>
     scrubValue.value ?? Math.round((relocation.value?.fraction ?? 0) * 1000),
 );
+
+/**
+ * One segment of the progress bar per top-level chapter, sized by its share
+ * of the book. Books with very many chapters get one plain bar.
+ */
+const chapterSegments = computed(() => {
+  const model = progressModel.value;
+  if (!model) return [{ start: 0, end: 1 }];
+  const starts = [
+    ...new Set(
+      flatToc.value
+        .filter((entry) => entry.depth === 0 && entry.section >= 0)
+        .map((entry) => model.fractionOf(entry.section, 0)),
+    ),
+  ].sort((a, b) => a - b);
+  if (!starts.length || starts.length > 60) return [{ start: 0, end: 1 }];
+  starts[0] = 0;
+  return starts
+    .map((start, i) => ({ start, end: starts[i + 1] ?? 1 }))
+    .filter((segment) => segment.end - segment.start > 0.002);
+});
+
+function segmentFill(segment: { start: number; end: number }): number {
+  const at = sliderValue.value / 1000;
+  const fill = (at - segment.start) / (segment.end - segment.start);
+  return Math.min(1, Math.max(0, fill)) * 100;
+}
 
 const positionQueue = createReadingPositionQueue({
   debounceMs: 1500,
@@ -299,6 +376,7 @@ async function open() {
       baseUrl: res.data.baseUrl,
       flow: flow.value,
       pageWidth: pageWidth.value ?? 'medium',
+      columns: columns.value ?? 'single',
       minSpreadWidth: minSpreadWidth.value ?? 1100,
       typography: typography.value,
       onRelocate,
@@ -373,6 +451,14 @@ function toggleSettings() {
   settingsOpen.value = !settingsOpen.value;
 }
 
+// The hint only makes sense while the toolbars are hidden.
+watch(chromeVisible, (visible) => {
+  if (visible) {
+    clearTimeout(focusHintTimer);
+    focusHint.value = false;
+  }
+});
+
 function toggleFocus() {
   closeOverlays();
   chromeVisible.value = !chromeVisible.value;
@@ -417,7 +503,7 @@ function onKeydown(e: KeyboardEvent): boolean {
 
 async function goToTocEntry(entry: FlatTocEntry) {
   if (entry.section < 0) return;
-  if (window.innerWidth < 768) panel.value = null;
+  if (!dockedPanel.value) panel.value = null;
   await navigate(() =>
     view?.goTo({
       section: entry.section,
@@ -484,7 +570,7 @@ watch(searchQuery, (query) => {
 });
 
 async function openSearchResult(result: SearchResult) {
-  if (window.innerWidth < 768) panel.value = null;
+  if (!dockedPanel.value) panel.value = null;
   await navigate(async () => {
     await view?.goTo({ cfi: result.startCfi });
     view?.highlight(result.startCfi, result.endCfi);
@@ -512,16 +598,18 @@ function flushOnPageHide() {
   void positionQueue.sendOnPageHide('pending')?.catch(() => {});
 }
 
-watch([typography, flow, pageWidth, minSpreadWidth], () => {
+watch([typography, flow, pageWidth, columns, minSpreadWidth], () => {
   view?.updateSettings({
     typography: typography.value,
     flow: flow.value,
     pageWidth: pageWidth.value ?? 'medium',
+    columns: columns.value ?? 'single',
     minSpreadWidth: minSpreadWidth.value ?? 1100,
   });
 });
 
 onMounted(() => {
+  installReaderFonts();
   document.addEventListener('visibilitychange', flushOnHide);
   window.addEventListener('pagehide', flushOnPageHide);
   if (wakeLock.isSupported.value)
@@ -552,251 +640,16 @@ onBeforeUnmount(() => {
     :style="rootStyle"
     aria-label="EPUB reader"
   >
-    <!-- Top bar -->
-    <header
-      class="reader-bar absolute inset-x-0 top-0 z-30 flex h-12 items-center gap-1 border-b px-1 sm:px-2"
-      :class="chromeVisible ? 'reader-bar--shown' : 'reader-bar--hidden'"
-      :aria-hidden="!chromeVisible"
-      :inert="!chromeVisible || undefined"
-    >
-      <button
-        type="button"
-        aria-label="Back to book"
-        class="reader-icon-btn"
-        @click="emit('back')"
-      >
-        <Icon name="lucide:arrow-left" class="text-xl" />
-      </button>
-      <div class="min-w-0 flex-1 px-1 leading-tight">
-        <h1 class="truncate text-sm font-semibold">{{ bookTitle }}</h1>
-        <p
-          v-if="activeTocEntry"
-          class="truncate text-xs reader-muted"
-          aria-live="polite"
-        >
-          {{ activeTocEntry.label }}
-        </p>
-      </div>
-      <button
-        type="button"
-        aria-label="Search in book"
-        class="reader-icon-btn"
-        :aria-pressed="panel === 'search'"
-        :disabled="!publication"
-        @click.stop="togglePanel('search')"
-      >
-        <Icon v-tooltip="'Search (/)'" name="lucide:search" class="text-xl" />
-      </button>
-      <button
-        type="button"
-        aria-label="Table of contents"
-        class="reader-icon-btn"
-        :aria-pressed="panel === 'contents'"
-        :disabled="!publication"
-        @click.stop="togglePanel('contents')"
-      >
-        <Icon v-tooltip="'Contents'" name="lucide:list" class="text-xl" />
-      </button>
-      <button
-        type="button"
-        aria-label="Reader settings"
-        class="reader-icon-btn"
-        :aria-expanded="settingsOpen"
-        @click.stop="toggleSettings"
-      >
-        <Icon
-          v-tooltip="'Reader settings'"
-          name="lucide:type"
-          class="text-xl"
-        />
-      </button>
-      <button
-        v-if="!coarsePointer"
-        type="button"
-        aria-label="Focus mode"
-        class="reader-icon-btn"
-        @click.stop="toggleFocus"
-      >
-        <Icon
-          v-tooltip="'Focus mode (F)'"
-          name="lucide:maximize-2"
-          class="text-lg"
-        />
-      </button>
-    </header>
-
-    <!-- Reading area -->
-    <div
-      class="absolute inset-x-0 transition-[top,bottom] duration-150"
-      :class="pinnedChrome ? 'top-12 bottom-12' : 'top-0 bottom-0'"
-    >
-      <div
-        ref="host"
-        class="reader-host absolute inset-0 overflow-hidden"
-        :aria-busy="opening || sectionLoading"
-      />
-
-      <template
-        v-if="
-          publication && !errorMessage && flow === 'paginated' && !coarsePointer
-        "
-      >
-        <button
-          type="button"
-          aria-label="Previous page"
-          class="reader-edge-btn left-0"
-          :disabled="relocation?.atBookStart"
-          @click.stop="goPrev"
-        >
-          <Icon name="lucide:chevron-left" class="text-2xl" />
-        </button>
-        <button
-          type="button"
-          aria-label="Next page"
-          class="reader-edge-btn right-0"
-          :disabled="relocation?.atBookEnd"
-          @click.stop="goNext"
-        >
-          <Icon name="lucide:chevron-right" class="text-2xl" />
-        </button>
-      </template>
-
-      <button
-        v-if="
-          flow === 'scrolled' &&
-          relocation?.atSectionEnd &&
-          !relocation.atBookEnd &&
-          !sectionLoading
-        "
-        type="button"
-        class="reader-pill absolute bottom-6 left-1/2 z-10 -translate-x-1/2"
-        @click="goNext"
-      >
-        Next chapter
-        <Icon name="lucide:arrow-down" class="text-base" />
-      </button>
-
-      <div
-        v-if="opening"
-        role="status"
-        class="absolute inset-0 z-10 flex items-center justify-center text-sm reader-muted"
-      >
-        Opening book…
-      </div>
-      <div
-        v-else-if="sectionLoading"
-        role="status"
-        class="reader-pill absolute top-3 left-1/2 z-10 -translate-x-1/2 text-xs"
-      >
-        Loading…
-      </div>
-      <div
-        v-if="errorMessage"
-        role="alert"
-        class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 p-6 text-center"
-      >
-        <p class="max-w-md text-sm">{{ errorMessage }}</p>
-        <div class="flex gap-2">
-          <button type="button" class="reader-pill" @click="open">
-            Try again
-          </button>
-          <button type="button" class="reader-pill" @click="emit('back')">
-            Back to book
-          </button>
-        </div>
-      </div>
-
-      <!-- Clicks outside an open panel close it. The book's iframe would
-           otherwise receive them. -->
-      <div
-        v-if="panel || settingsOpen"
-        class="absolute inset-0 z-20"
-        @pointerdown="closeOverlays"
-      />
-
-      <!-- Focus mode: a thin progress line and a way back -->
-      <template v-if="!chromeVisible && !coarsePointer">
-        <div
-          class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-0.5 reader-track"
-        >
-          <div
-            class="h-full reader-track-fill"
-            :style="{ width: `${(relocation?.fraction ?? 0) * 100}%` }"
-          />
-        </div>
-        <div class="group absolute right-0 top-0 z-10 h-16 w-16">
-          <button
-            type="button"
-            aria-label="Exit focus mode"
-            class="reader-icon-btn absolute right-3 top-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-            @click="toggleFocus"
-          >
-            <Icon name="lucide:minimize-2" class="text-lg" />
-          </button>
-        </div>
-      </template>
-      <div
-        v-if="focusHint"
-        role="status"
-        class="reader-pill pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 text-xs"
-      >
-        Press F or Esc to show the toolbar
-      </div>
-    </div>
-
-    <!-- Bottom bar -->
-    <footer
-      class="reader-bar absolute inset-x-0 bottom-0 z-30 flex h-12 items-center gap-3 border-t px-3 text-xs"
-      :class="chromeVisible ? 'reader-bar--shown' : 'reader-bar--hidden-bottom'"
-      :aria-hidden="!chromeVisible"
-      :inert="!chromeVisible || undefined"
-    >
-      <span class="hidden min-w-0 max-w-[30%] truncate reader-muted sm:block">
-        {{ chapterStatus }}
-      </span>
-      <div class="relative flex min-w-0 flex-1 items-center">
-        <span
-          v-if="scrubLabel"
-          class="reader-pill pointer-events-none absolute -top-10 left-1/2 max-w-full -translate-x-1/2 truncate whitespace-nowrap"
-        >
-          {{ scrubLabel }}
-        </span>
-        <input
-          type="range"
-          min="0"
-          max="1000"
-          step="1"
-          aria-label="Book progress"
-          :aria-valuetext="`${percent ?? 0}%`"
-          class="reader-range w-full"
-          :value="sliderValue"
-          :disabled="!relocation"
-          @input="onScrubInput"
-          @change="onScrubCommit"
-        />
-      </div>
-      <span class="w-10 text-right tabular-nums" aria-label="Progress">
-        {{ percent == null ? '—' : `${percent}%` }}
-      </span>
-      <span
-        v-if="saveErrorMessage"
-        role="alert"
-        class="max-w-[40%] truncate text-(--contrast-error-color)"
-        :title="saveErrorMessage"
-      >
-        {{ saveErrorMessage }}
-      </span>
-    </footer>
-
     <!-- Contents and search panel -->
     <aside
       v-if="panel"
-      class="reader-panel absolute bottom-0 left-0 top-0 z-40 flex w-full flex-col border-r sm:w-80"
+      class="reader-panel absolute inset-y-0 left-0 z-40 flex w-full flex-col sm:w-80"
+      :class="{ 'reader-panel--floating': !dockedPanel }"
       :aria-label="panel === 'contents' ? 'Contents' : 'Search'"
       @keydown.esc.stop="panel = null"
     >
-      <div class="flex h-12 shrink-0 items-center gap-1 border-b px-2">
-        <div class="flex flex-1 gap-1" role="tablist">
+      <div class="flex h-14 shrink-0 items-center gap-1 px-3">
+        <div class="flex flex-1 gap-4 pl-1" role="tablist">
           <button
             type="button"
             role="tab"
@@ -824,32 +677,33 @@ onBeforeUnmount(() => {
           class="reader-icon-btn"
           @click="panel = null"
         >
-          <Icon name="lucide:x" class="text-xl" />
+          <Icon name="lucide:x" class="text-lg" />
         </button>
       </div>
 
       <nav
         v-if="panel === 'contents'"
-        class="min-h-0 flex-1 overflow-y-auto p-2"
+        class="min-h-0 flex-1 overflow-y-auto pb-4"
         aria-label="Table of contents"
       >
-        <p v-if="!flatToc.length" class="p-2 text-sm reader-muted">
+        <p v-if="!flatToc.length" class="px-4 py-2 text-sm reader-muted">
           This book has no table of contents.
         </p>
         <button
           v-for="entry in flatToc"
           :key="entry.key"
           type="button"
-          class="reader-list-item"
+          class="reader-row"
           :class="{
-            'reader-list-item--active': activeTocEntry?.key === entry.key,
+            'reader-row--active': activeTocEntry?.key === entry.key,
+            'reader-row--sub': entry.depth > 0,
           }"
           :data-toc-active="activeTocEntry?.key === entry.key"
           :aria-current="
             activeTocEntry?.key === entry.key ? 'location' : undefined
           "
           :disabled="entry.section < 0"
-          :style="{ paddingLeft: `${10 + entry.depth * 14}px` }"
+          :style="{ paddingLeft: `${18 + entry.depth * 16}px` }"
           @click="goToTocEntry(entry)"
         >
           {{ entry.label }}
@@ -857,168 +711,498 @@ onBeforeUnmount(() => {
       </nav>
 
       <div v-else class="flex min-h-0 flex-1 flex-col">
-        <form class="p-3" role="search" @submit.prevent="runSearch">
-          <input
-            ref="searchInput"
-            v-model="searchQuery"
-            type="search"
-            aria-label="Search in book"
-            placeholder="Search in book"
-            class="reader-input w-full"
-            enterkeyhint="search"
-          />
+        <form class="px-3 pb-2" role="search" @submit.prevent="runSearch">
+          <label class="reader-search">
+            <Icon
+              name="lucide:search"
+              class="shrink-0 text-base reader-muted"
+            />
+            <input
+              ref="searchInput"
+              v-model="searchQuery"
+              type="search"
+              aria-label="Search in book"
+              placeholder="Search in book"
+              class="min-w-0 flex-1 bg-transparent outline-none"
+              enterkeyhint="search"
+            />
+          </label>
         </form>
         <p
           v-if="searchStatus"
-          class="px-3 pb-2 text-xs reader-muted"
+          class="px-4 pb-2 text-xs reader-muted"
           role="status"
         >
           {{ searchStatus }}
         </p>
-        <ol class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <ol class="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0 pb-4">
           <li v-for="(result, i) in searchResults" :key="i">
             <button
               type="button"
-              class="reader-list-item block"
+              class="reader-row reader-result"
               @click="openSearchResult(result)"
             >
               <span
                 v-if="sectionLabel(result.section)"
-                class="mb-0.5 block truncate text-xs reader-muted"
+                class="mb-1 block truncate text-xs reader-muted"
                 >{{ sectionLabel(result.section) }}</span
               >
-              <span class="block text-sm"
-                >…{{ result.before
+              <span class="reader-snippet block"
+                >{{ result.before
                 }}<mark class="reader-mark">{{ result.match }}</mark
-                >{{ result.after }}…</span
+                >{{ result.after }}</span
               >
             </button>
           </li>
         </ol>
       </div>
     </aside>
-
-    <!-- Settings -->
     <div
-      v-if="settingsOpen"
-      class="reader-panel reader-settings fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-t-xl border p-4 shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-2 sm:top-14 sm:w-80 sm:rounded-xl"
-      role="dialog"
-      aria-label="Reader settings"
-      @click.stop
-      @keydown.esc.stop="settingsOpen = false"
+      v-if="panel && !dockedPanel"
+      class="reader-scrim absolute inset-0 z-[35]"
+      @pointerdown="panel = null"
+    />
+
+    <div
+      class="reader-main absolute inset-y-0 right-0"
+      :style="{ left: dockedPanel ? `${PANEL_WIDTH}px` : '0px' }"
     >
-      <div class="space-y-4">
-        <ReaderScaleInput
-          v-model="fontSize"
-          label="Font size"
-          :min="70"
-          :max="200"
+      <!-- Top bar -->
+      <header
+        class="reader-bar absolute inset-x-0 top-0 z-30 flex h-14 items-center gap-1 px-2 sm:px-3"
+        :class="chromeVisible ? 'reader-bar--shown' : 'reader-bar--hidden'"
+        :aria-hidden="!chromeVisible"
+        :inert="!chromeVisible || undefined"
+      >
+        <button
+          type="button"
+          aria-label="Back to book"
+          class="reader-icon-btn"
+          @click="emit('back')"
+        >
+          <Icon name="lucide:chevron-left" class="text-xl" />
+        </button>
+        <div class="min-w-0 flex-1 px-1 leading-tight">
+          <h1 class="truncate text-sm font-medium">{{ bookTitle }}</h1>
+          <p
+            v-if="activeTocEntry"
+            class="truncate text-xs reader-muted"
+            aria-live="polite"
+          >
+            {{ activeTocEntry.label }}
+          </p>
+        </div>
+        <button
+          v-tooltip="'Contents'"
+          type="button"
+          aria-label="Table of contents"
+          class="reader-icon-btn"
+          :aria-pressed="panel === 'contents'"
+          :disabled="!publication"
+          @click.stop="togglePanel('contents')"
+        >
+          <Icon name="lucide:list" class="text-lg" />
+        </button>
+        <button
+          v-tooltip="'Search (/)'"
+          type="button"
+          aria-label="Search in book"
+          class="reader-icon-btn"
+          :aria-pressed="panel === 'search'"
+          :disabled="!publication"
+          @click.stop="togglePanel('search')"
+        >
+          <Icon name="lucide:search" class="text-lg" />
+        </button>
+        <button
+          v-tooltip="'Reader settings'"
+          type="button"
+          aria-label="Reader settings"
+          class="reader-icon-btn"
+          :aria-expanded="settingsOpen"
+          @click.stop="toggleSettings"
+        >
+          <span class="reader-aa" aria-hidden="true"
+            ><span class="text-[0.8em]">A</span>a</span
+          >
+        </button>
+        <button
+          v-if="!coarsePointer"
+          v-tooltip="'Focus mode (F)'"
+          type="button"
+          aria-label="Focus mode"
+          class="reader-icon-btn"
+          @click.stop="toggleFocus"
+        >
+          <Icon name="lucide:maximize-2" class="text-base" />
+        </button>
+      </header>
+
+      <!-- Reading area -->
+      <div
+        class="absolute inset-x-0 transition-[top,bottom] duration-150"
+        :class="pinnedChrome ? 'top-14 bottom-16' : 'top-0 bottom-0'"
+      >
+        <div
+          ref="host"
+          class="reader-host absolute inset-0 overflow-hidden"
+          :aria-busy="opening || sectionLoading"
         />
-        <ReaderScaleInput
-          v-model="lineHeight"
-          label="Line height"
-          :min="100"
-          :max="200"
+
+        <template
+          v-if="
+            publication &&
+            !errorMessage &&
+            flow === 'paginated' &&
+            !coarsePointer
+          "
+        >
+          <button
+            type="button"
+            aria-label="Previous page"
+            class="reader-edge-btn left-0"
+            :disabled="relocation?.atBookStart"
+            @click.stop="goPrev"
+          >
+            <Icon name="lucide:chevron-left" class="text-2xl" />
+          </button>
+          <button
+            type="button"
+            aria-label="Next page"
+            class="reader-edge-btn right-0"
+            :disabled="relocation?.atBookEnd"
+            @click.stop="goNext"
+          >
+            <Icon name="lucide:chevron-right" class="text-2xl" />
+          </button>
+        </template>
+
+        <button
+          v-if="
+            flow === 'scrolled' &&
+            relocation?.atSectionEnd &&
+            !relocation.atBookEnd &&
+            !sectionLoading
+          "
+          type="button"
+          class="reader-pill absolute bottom-6 left-1/2 z-10 -translate-x-1/2"
+          @click="goNext"
+        >
+          Next chapter
+          <Icon name="lucide:arrow-down" class="text-base" />
+        </button>
+
+        <div
+          v-if="opening"
+          role="status"
+          class="absolute inset-0 z-10 flex items-center justify-center text-sm reader-muted"
+        >
+          Opening book…
+        </div>
+        <div
+          v-else-if="sectionLoading"
+          role="status"
+          class="reader-pill absolute top-3 left-1/2 z-10 -translate-x-1/2 text-xs"
+        >
+          Loading…
+        </div>
+        <div
+          v-if="errorMessage"
+          role="alert"
+          class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 p-6 text-center"
+        >
+          <p class="max-w-md text-sm">{{ errorMessage }}</p>
+          <div class="flex gap-2">
+            <button type="button" class="reader-pill" @click="open">
+              Try again
+            </button>
+            <button type="button" class="reader-pill" @click="emit('back')">
+              Back to book
+            </button>
+          </div>
+        </div>
+
+        <!-- Clicks outside the settings close them. The book's iframe would
+             otherwise receive them. -->
+        <div
+          v-if="settingsOpen"
+          class="absolute inset-0 z-20"
+          @pointerdown="closeOverlays"
         />
 
-        <fieldset class="space-y-1.5">
-          <legend class="text-sm">Font</legend>
-          <div class="reader-segmented grid-cols-3">
-            <label v-for="choice in FONT_CHOICES" :key="choice.value">
-              <input
-                v-model="fontFamily"
-                type="radio"
-                name="reader-font"
-                :value="choice.value"
-                class="peer sr-only"
-              />
-              <span>{{ choice.label }}</span>
-            </label>
+        <!-- Focus mode: a thin progress line and a way back -->
+        <template v-if="!chromeVisible && !coarsePointer">
+          <div
+            class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-0.5 reader-track"
+          >
+            <div
+              class="h-full reader-track-fill"
+              :style="{ width: `${(relocation?.fraction ?? 0) * 100}%` }"
+            />
           </div>
-        </fieldset>
-
-        <fieldset class="space-y-1.5">
-          <legend class="text-sm">Alignment</legend>
-          <div class="reader-segmented grid-cols-3">
-            <label v-for="choice in ALIGN_CHOICES" :key="choice.value">
-              <input
-                v-model="textAlign"
-                type="radio"
-                name="reader-align"
-                :value="choice.value"
-                class="peer sr-only"
-              />
-              <span>{{ choice.label }}</span>
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset class="space-y-1.5">
-          <legend class="text-sm">Line length</legend>
-          <div class="reader-segmented grid-cols-4">
-            <label v-for="choice in WIDTH_CHOICES" :key="choice.value">
-              <input
-                v-model="pageWidth"
-                type="radio"
-                name="reader-width"
-                :value="choice.value"
-                class="peer sr-only"
-              />
-              <span>{{ choice.label }}</span>
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset class="space-y-1.5">
-          <legend class="text-sm">Theme</legend>
-          <div class="grid grid-cols-5 gap-1.5">
-            <label
-              v-for="(choice, value) in READER_THEMES"
-              :key="value"
-              class="cursor-pointer"
+          <div class="group absolute right-0 top-0 z-10 h-16 w-16">
+            <button
+              type="button"
+              aria-label="Exit focus mode"
+              class="reader-icon-btn absolute right-3 top-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              @click="toggleFocus"
             >
-              <input
-                v-model="themeChoice"
-                type="radio"
-                name="reader-theme"
-                :value="value"
-                class="peer sr-only"
-              />
-              <span
-                class="reader-swatch"
-                :style="
-                  choice.palette
-                    ? {
-                        background: choice.palette.bg,
-                        color: choice.palette.text,
-                      }
-                    : {
-                        background: 'var(--bg-color)',
-                        color: 'var(--text-color)',
-                      }
-                "
-              >
-                {{ choice.label }}
-              </span>
-            </label>
+              <Icon name="lucide:minimize-2" class="text-lg" />
+            </button>
           </div>
-        </fieldset>
+        </template>
+        <div
+          v-if="focusHint"
+          role="status"
+          class="reader-pill pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 text-xs"
+        >
+          Press F or Esc to show the toolbars
+        </div>
+      </div>
 
-        <fieldset class="space-y-1.5">
-          <legend class="text-sm">Layout</legend>
-          <div class="reader-segmented grid-cols-2">
-            <label v-for="choice in LAYOUT_CHOICES" :key="choice.value">
-              <input
-                v-model="displayMode"
-                type="radio"
-                name="reader-layout"
-                :value="choice.value"
-                class="peer sr-only"
-              />
-              <span>{{ choice.label }}</span>
-            </label>
+      <!-- Bottom bar -->
+      <footer
+        class="reader-bar absolute inset-x-0 bottom-0 z-30 flex h-16 flex-col justify-center gap-2.5 px-4 text-xs sm:px-6"
+        :class="
+          chromeVisible ? 'reader-bar--shown' : 'reader-bar--hidden-bottom'
+        "
+        :aria-hidden="!chromeVisible"
+        :inert="!chromeVisible || undefined"
+      >
+        <div class="reader-progress relative">
+          <div class="flex h-1 gap-[3px]" aria-hidden="true">
+            <span
+              v-for="(segment, i) in chapterSegments"
+              :key="i"
+              class="reader-segment"
+              :style="{ flexGrow: segment.end - segment.start }"
+              ><span :style="{ width: `${segmentFill(segment)}%` }"
+            /></span>
           </div>
-        </fieldset>
+          <input
+            type="range"
+            min="0"
+            max="1000"
+            step="1"
+            aria-label="Book progress"
+            :aria-valuetext="`${percent ?? 0}%`"
+            class="reader-progress-input"
+            :value="sliderValue"
+            :disabled="!relocation"
+            @input="onScrubInput"
+            @change="onScrubCommit"
+          />
+          <span
+            v-if="scrubLabel"
+            class="reader-pill pointer-events-none absolute -top-12 left-1/2 max-w-full -translate-x-1/2 truncate whitespace-nowrap"
+          >
+            {{ scrubLabel }}
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-3 tabular-nums">
+          <span class="min-w-0 truncate reader-muted">{{ chapterStatus }}</span>
+          <span
+            v-if="saveErrorMessage"
+            role="alert"
+            class="min-w-0 truncate text-(--contrast-error-color)"
+            :title="saveErrorMessage"
+          >
+            {{ saveErrorMessage }}
+          </span>
+          <span class="shrink-0 reader-muted" aria-label="Progress">
+            {{ percent == null ? '—' : `${percent}%` }}
+          </span>
+        </div>
+      </footer>
+
+      <!-- Settings -->
+      <div
+        v-if="settingsOpen"
+        class="reader-sheet fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto px-5 pb-6 pt-3 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-3 sm:top-16 sm:w-[22rem] sm:p-5"
+        role="dialog"
+        aria-label="Reader settings"
+        @click.stop
+        @keydown.esc.stop="settingsOpen = false"
+      >
+        <div class="reader-grab sm:hidden" aria-hidden="true" />
+        <div class="space-y-5">
+          <fieldset>
+            <legend class="reader-label">Typeface</legend>
+            <div class="grid grid-cols-4 gap-2">
+              <label
+                v-for="choice in FONT_CHOICES"
+                :key="choice.value"
+                class="cursor-pointer"
+              >
+                <input
+                  v-model="fontFamily"
+                  type="radio"
+                  name="reader-font"
+                  :value="choice.value"
+                  class="peer sr-only"
+                />
+                <span class="reader-face">
+                  <span class="reader-face-glyph" :style="choice.preview"
+                    >Ag</span
+                  >
+                  <span class="reader-face-name">{{ choice.label }}</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend class="reader-label">Theme</legend>
+            <div class="grid grid-cols-5 gap-2">
+              <label
+                v-for="(choice, value) in READER_THEMES"
+                :key="value"
+                class="cursor-pointer"
+              >
+                <input
+                  v-model="themeChoice"
+                  type="radio"
+                  name="reader-theme"
+                  :value="value"
+                  class="peer sr-only"
+                />
+                <span class="reader-theme">
+                  <span
+                    class="reader-swatch"
+                    aria-hidden="true"
+                    :style="
+                      choice.palette
+                        ? {
+                            background: choice.palette.bg,
+                            color: choice.palette.text,
+                          }
+                        : {
+                            background: 'var(--bg-color)',
+                            color: 'var(--text-color)',
+                          }
+                    "
+                    >Aa</span
+                  >
+                  <span class="reader-theme-name">{{ choice.label }}</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div>
+            <div class="reader-label reader-label--row">
+              <span>Size</span>
+              <span class="tabular-nums normal-case tracking-normal"
+                >{{ fontSize ?? 100 }}%</span
+              >
+            </div>
+            <div class="reader-size">
+              <span class="text-xs" aria-hidden="true">A</span>
+              <input
+                v-model.number="fontSize"
+                type="range"
+                min="70"
+                max="200"
+                step="5"
+                aria-label="Font size"
+                :aria-valuetext="`${fontSize ?? 100}%`"
+                class="reader-slider min-w-0 flex-1"
+              />
+              <span class="text-lg" aria-hidden="true">A</span>
+            </div>
+          </div>
+
+          <fieldset>
+            <legend class="reader-label">Line spacing</legend>
+            <div class="reader-segmented grid-cols-3">
+              <label v-for="choice in SPACING_CHOICES" :key="choice.value">
+                <input
+                  v-model="spacing"
+                  type="radio"
+                  name="reader-spacing"
+                  :value="choice.value"
+                  class="peer sr-only"
+                />
+                <span>{{ choice.label }}</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div
+            class="grid gap-5"
+            :class="{ 'grid-cols-2': flow === 'paginated' && spreadFits }"
+          >
+            <fieldset>
+              <legend class="reader-label">Layout</legend>
+              <div class="reader-segmented grid-cols-2">
+                <label v-for="choice in LAYOUT_CHOICES" :key="choice.value">
+                  <input
+                    v-model="displayMode"
+                    type="radio"
+                    name="reader-layout"
+                    :value="choice.value"
+                    class="peer sr-only"
+                  />
+                  <span>{{ choice.label }}</span>
+                </label>
+              </div>
+            </fieldset>
+            <fieldset v-if="flow === 'paginated' && spreadFits">
+              <legend class="reader-label">Columns</legend>
+              <div class="reader-segmented grid-cols-2">
+                <label v-for="choice in COLUMN_CHOICES" :key="choice.value">
+                  <input
+                    v-model="columns"
+                    type="radio"
+                    name="reader-columns"
+                    :value="choice.value"
+                    class="peer sr-only"
+                  />
+                  <span>{{ choice.label }}</span>
+                </label>
+              </div>
+            </fieldset>
+          </div>
+
+          <details class="reader-more">
+            <summary>
+              More options
+              <Icon name="lucide:chevron-down" class="reader-more-icon" />
+            </summary>
+            <div class="space-y-5 pt-4">
+              <fieldset>
+                <legend class="reader-label">Alignment</legend>
+                <div class="reader-segmented grid-cols-3">
+                  <label v-for="choice in ALIGN_CHOICES" :key="choice.value">
+                    <input
+                      v-model="textAlign"
+                      type="radio"
+                      name="reader-align"
+                      :value="choice.value"
+                      class="peer sr-only"
+                    />
+                    <span>{{ choice.label }}</span>
+                  </label>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend class="reader-label">Line length</legend>
+                <div class="reader-segmented grid-cols-4">
+                  <label v-for="choice in WIDTH_CHOICES" :key="choice.value">
+                    <input
+                      v-model="pageWidth"
+                      type="radio"
+                      name="reader-width"
+                      :value="choice.value"
+                      class="peer sr-only"
+                    />
+                    <span>{{ choice.label }}</span>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+          </details>
+        </div>
       </div>
     </div>
   </section>
@@ -1026,12 +1210,19 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .reader-root {
+  --reader-accent: var(--reader-link);
   --reader-line: color-mix(in srgb, var(--reader-text) 14%, transparent);
-  --reader-muted: color-mix(in srgb, var(--reader-text) 62%, transparent);
+  --reader-muted: color-mix(in srgb, var(--reader-text) 64%, var(--reader-bg));
   --reader-hover: color-mix(in srgb, var(--reader-text) 8%, transparent);
   --reader-raised: color-mix(in srgb, var(--reader-text) 5%, var(--reader-bg));
+  --reader-accent-tint: color-mix(
+    in srgb,
+    var(--reader-accent) 16%,
+    transparent
+  );
   background: var(--reader-bg);
   color: var(--reader-text);
+  font-family: Geist, system-ui, sans-serif;
 }
 .reader-muted {
   color: var(--reader-muted);
@@ -1044,9 +1235,11 @@ onBeforeUnmount(() => {
 .reader-root button:active {
   background-color: var(--reader-hover);
 }
+.reader-main {
+  transition: left 200ms ease;
+}
 .reader-bar {
   background: var(--reader-bg);
-  border-color: var(--reader-line);
   transition:
     opacity 160ms ease,
     transform 160ms ease;
@@ -1072,20 +1265,36 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   cursor: pointer;
-  color: inherit;
-  opacity: 0.85;
+  color: var(--reader-muted);
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
 }
-.reader-icon-btn:hover,
-.reader-icon-btn[aria-pressed='true'],
-.reader-icon-btn[aria-expanded='true'] {
-  background: var(--reader-hover);
-  opacity: 1;
+.reader-icon-btn:hover {
+  color: var(--reader-text);
+}
+.reader-root .reader-icon-btn[aria-pressed='true'],
+.reader-root .reader-icon-btn[aria-expanded='true'] {
+  color: var(--reader-accent);
+  background: var(--reader-accent-tint);
 }
 .reader-icon-btn:disabled {
   cursor: default;
-  opacity: 0.35;
+  opacity: 0.4;
+}
+.reader-icon-btn:focus-visible,
+.reader-row:focus-visible,
+.reader-tab:focus-visible {
+  outline: 2px solid var(--reader-accent);
+  outline-offset: -2px;
+}
+.reader-aa {
+  font-family: 'Charis SIL', Georgia, serif;
+  font-size: 1.0625rem;
+  letter-spacing: -0.02em;
+  line-height: 1;
 }
 .reader-edge-btn {
   position: absolute;
@@ -1115,77 +1324,249 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.375rem;
   border-radius: 999px;
-  border: 1px solid var(--reader-line);
   background: var(--reader-raised);
-  padding: 0.375rem 0.875rem;
+  padding: 0.4rem 0.9rem;
   font-size: 0.8125rem;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+  box-shadow:
+    0 0 0 1px var(--reader-line),
+    0 6px 20px rgb(0 0 0 / 0.14);
   cursor: pointer;
 }
+
+/* Progress: one segment per chapter */
+.reader-segment {
+  position: relative;
+  min-width: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--reader-line);
+}
+.reader-segment > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--reader-accent);
+}
+.reader-progress-input {
+  position: absolute;
+  inset: -10px 0;
+  width: 100%;
+  height: calc(100% + 20px);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.reader-progress-input:disabled {
+  cursor: default;
+}
+.reader-progress:has(.reader-progress-input:focus-visible) {
+  outline: 2px solid var(--reader-accent);
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+.reader-track {
+  background: var(--reader-line);
+}
+.reader-track-fill {
+  background: var(--reader-accent);
+  opacity: 0.7;
+}
+
+/* Contents and search */
 .reader-panel {
-  background: var(--reader-bg);
-  border-color: var(--reader-line);
+  background: var(--reader-raised);
   color: var(--reader-text);
 }
-.reader-panel > div:first-child,
-.reader-panel form {
-  border-color: var(--reader-line);
+.reader-panel--floating {
+  box-shadow: 12px 0 40px rgb(0 0 0 / 0.25);
+}
+.reader-scrim {
+  background: rgb(0 0 0 / 0.38);
 }
 .reader-tab {
-  border-radius: 0.5rem;
-  padding: 0.375rem 0.75rem;
+  padding: 0.5rem 0;
   font-size: 0.875rem;
   color: var(--reader-muted);
   cursor: pointer;
 }
-.reader-tab[aria-selected='true'] {
-  background: var(--reader-hover);
+.reader-root .reader-tab:hover {
+  background: none;
   color: var(--reader-text);
-  font-weight: 600;
 }
-.reader-list-item {
+.reader-tab[aria-selected='true'] {
+  color: var(--reader-text);
+  box-shadow: inset 0 -2px var(--reader-accent);
+}
+.reader-row {
   display: block;
   width: 100%;
-  border-radius: 0.5rem;
-  padding: 0.4rem 0.625rem;
+  padding: 0.55rem 1.125rem;
+  border-left: 3px solid transparent;
   text-align: left;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
+  line-height: 1.35;
   cursor: pointer;
 }
-.reader-list-item:hover {
-  background: var(--reader-hover);
+.reader-row--sub {
+  font-size: 0.875rem;
+  color: var(--reader-muted);
 }
-.reader-list-item:disabled {
+.reader-row:disabled {
   cursor: default;
   color: var(--reader-muted);
   background: none;
 }
-.reader-list-item--active {
-  background: var(--reader-hover);
-  color: var(--reader-link);
-  font-weight: 600;
+.reader-row--active,
+.reader-root .reader-row--active:hover {
+  border-left-color: var(--reader-accent);
+  background: var(--reader-accent-tint);
+  color: var(--reader-text);
 }
-.reader-input {
-  border-radius: 0.5rem;
-  border: 1px solid var(--reader-line);
-  background: var(--reader-raised);
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  color: inherit;
+.reader-result {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
 }
-.reader-input:focus {
-  outline: 2px solid var(--reader-link);
-  outline-offset: -1px;
+.reader-snippet {
+  font-family: 'Charis SIL', Georgia, serif;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--reader-text) 85%, var(--reader-bg));
+}
+.reader-search {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  border-radius: 0.75rem;
+  background: var(--reader-bg);
+  padding: 0.625rem 0.875rem;
+  font-size: 0.9375rem;
+  box-shadow: inset 0 0 0 1px var(--reader-line);
+}
+.reader-search:focus-within {
+  box-shadow: inset 0 0 0 2px var(--reader-accent);
 }
 .reader-mark {
-  background: rgba(250, 204, 21, 0.45);
+  background: color-mix(in srgb, var(--reader-accent) 32%, transparent);
   color: inherit;
-  border-radius: 2px;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+/* Settings */
+.reader-sheet {
+  background: var(--reader-raised);
+  color: var(--reader-text);
+  border-radius: 1.25rem 1.25rem 0 0;
+  box-shadow:
+    0 0 0 1px var(--reader-line),
+    0 -12px 40px rgb(0 0 0 / 0.3);
+}
+@media (min-width: 640px) {
+  .reader-sheet {
+    border-radius: 1rem;
+    box-shadow:
+      0 0 0 1px var(--reader-line),
+      0 18px 50px rgb(0 0 0 / 0.3);
+  }
+}
+.reader-grab {
+  width: 2.5rem;
+  height: 4px;
+  margin: 0 auto 1rem;
+  border-radius: 4px;
+  background: var(--reader-line);
+}
+.reader-label {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.625rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--reader-muted);
+}
+.reader-label--row {
+  display: flex;
+  justify-content: space-between;
+}
+.reader-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.reader-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.75rem;
+  padding: 0.625rem 0 0.5rem;
+  background: var(--reader-bg);
+  box-shadow: inset 0 0 0 1px var(--reader-line);
+}
+.reader-face-glyph {
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+.reader-face-name {
+  font-size: 0.6875rem;
+  color: var(--reader-muted);
+}
+input:checked + .reader-face {
+  box-shadow: inset 0 0 0 2px var(--reader-accent);
+}
+input:checked + .reader-face .reader-face-name {
+  color: var(--reader-text);
+}
+input:focus-visible + .reader-face,
+input:focus-visible + .reader-theme .reader-swatch {
+  outline: 2px solid var(--reader-accent);
+  outline-offset: 2px;
+}
+.reader-theme {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+}
+.reader-swatch {
+  display: flex;
+  width: 2.75rem;
+  height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-family: 'Charis SIL', Georgia, serif;
+  font-size: 0.9375rem;
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.35);
+}
+input:checked + .reader-theme .reader-swatch {
+  outline: 2px solid var(--reader-accent);
+  outline-offset: 2px;
+}
+.reader-theme-name {
+  font-size: 0.6875rem;
+  color: var(--reader-muted);
+}
+input:checked + .reader-theme .reader-theme-name {
+  color: var(--reader-text);
+}
+.reader-size {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  border-radius: 0.75rem;
+  background: var(--reader-bg);
+  padding: 0.625rem 1rem;
+  font-family: 'Charis SIL', Georgia, serif;
+  color: var(--reader-muted);
+  box-shadow: inset 0 0 0 1px var(--reader-line);
+}
+.reader-slider {
+  accent-color: var(--reader-accent);
 }
 .reader-segmented {
   display: grid;
   gap: 0.25rem;
-  border-radius: 0.625rem;
+  border-radius: 0.75rem;
   background: var(--reader-hover);
   padding: 0.25rem;
 }
@@ -1194,44 +1575,46 @@ onBeforeUnmount(() => {
 }
 .reader-segmented span {
   display: block;
-  border-radius: 0.4rem;
-  padding: 0.3rem 0.25rem;
+  border-radius: 0.5rem;
+  padding: 0.375rem 0.25rem;
   text-align: center;
   font-size: 0.8125rem;
+  color: var(--reader-muted);
 }
 .reader-segmented input:checked + span {
   background: var(--reader-bg);
-  font-weight: 600;
+  color: var(--reader-text);
+  font-weight: 500;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
 }
-.reader-segmented input:focus-visible + span,
-.reader-swatch:is(input:focus-visible + *) {
-  outline: 2px solid var(--reader-link);
+.reader-segmented input:focus-visible + span {
+  outline: 2px solid var(--reader-accent);
 }
-.reader-swatch {
+.reader-more summary {
   display: flex;
-  height: 2.5rem;
+  cursor: pointer;
+  list-style: none;
   align-items: center;
-  justify-content: center;
-  border-radius: 0.5rem;
-  border: 2px solid var(--reader-line);
-  font-size: 0.6875rem;
-  font-weight: 600;
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  color: var(--reader-muted);
 }
-input:checked + .reader-swatch {
-  border-color: var(--reader-link);
+.reader-more summary::-webkit-details-marker {
+  display: none;
 }
-.reader-track {
-  background: var(--reader-line);
+.reader-more summary:hover {
+  color: var(--reader-text);
 }
-.reader-track-fill {
-  background: var(--reader-muted);
+.reader-more-icon {
+  transition: transform 150ms ease;
 }
-.reader-range {
-  accent-color: var(--reader-link);
+.reader-more[open] .reader-more-icon {
+  transform: rotate(180deg);
 }
 @media (prefers-reduced-motion: reduce) {
-  .reader-bar {
+  .reader-bar,
+  .reader-main,
+  .reader-more-icon {
     transition: none;
   }
 }

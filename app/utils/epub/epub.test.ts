@@ -15,7 +15,7 @@ import {
   resolveBookLink,
   type PublicationSection,
 } from './publication';
-import { foldForSearch } from './search';
+import { foldForSearch, snippetSide } from './search';
 
 type FakeNode = CfiNode & {
   childNodes: FakeNode[];
@@ -193,10 +193,11 @@ test('page layout keeps an exact page stride', () => {
     height: 700,
     fontSize: 100,
     pageWidth: 'medium',
+    columns: 'double',
     minSpreadWidth: 1100,
   });
   assert.equal(single.columns, 1);
-  assert.equal(single.columnWidth, 608);
+  assert.equal(single.columnWidth, 684);
   assert.equal(single.columnWidth + single.gap, single.width);
 
   const spread = computePageLayout({
@@ -205,11 +206,24 @@ test('page layout keeps an exact page stride', () => {
     height: 800,
     fontSize: 100,
     pageWidth: 'full',
+    columns: 'double',
     minSpreadWidth: 1100,
   });
   assert.equal(spread.columns, 2);
   assert.equal(spread.width, 1500);
   assert.equal((spread.columnWidth + spread.gap) * 2, spread.width);
+
+  const chosenSingle = computePageLayout({
+    flow: 'paginated',
+    width: 1501,
+    height: 800,
+    fontSize: 100,
+    pageWidth: 'medium',
+    columns: 'single',
+    minSpreadWidth: 1100,
+  });
+  assert.equal(chosenSingle.columns, 1);
+  assert.equal(chosenSingle.columnWidth, 684);
 
   const phone = computePageLayout({
     flow: 'scrolled',
@@ -217,10 +231,11 @@ test('page layout keeps an exact page stride', () => {
     height: 700,
     fontSize: 120,
     pageWidth: 'narrow',
+    columns: 'double',
     minSpreadWidth: 300,
   });
   assert.equal(phone.columns, 1);
-  assert.equal(phone.columnWidth, 390 - 32);
+  assert.equal(phone.columnWidth, 390 - 44);
 });
 
 test('section CSS reflects reader settings', () => {
@@ -230,14 +245,16 @@ test('section CSS reflects reader settings', () => {
     height: 600,
     fontSize: 110,
     pageWidth: 'medium',
+    columns: 'single',
     minSpreadWidth: 1100,
   });
   const colors = { bg: '#000000', text: '#eeeeee', link: '#cccccc' };
   const css = buildSectionCss(
     {
       fontSize: 110,
-      lineHeight: 150,
-      fontFamily: 'serif',
+      spacing: 'relaxed',
+      fontFamily: 'charis',
+      fontFaces: '@font-face { font-family: Test; }',
       textAlign: 'justify',
       colors,
       forceColors: true,
@@ -245,18 +262,20 @@ test('section CSS reflects reader settings', () => {
     },
     layout,
   );
-  assert.match(css, /font-size: 110% !important/);
-  assert.match(css, /line-height: 1\.5 !important/);
+  assert.match(css, /font-size: 123\.75% !important/);
+  assert.match(css, /line-height: 1\.8 !important/);
+  assert.match(css, /@font-face \{ font-family: Test; \}/);
   assert.match(css, new RegExp(`column-width: ${layout.columnWidth}px`));
   assert.match(css, /text-align: justify !important/);
-  assert.match(css, /font-family: Charter/);
+  assert.match(css, /font-family: 'Charis SIL'/);
   assert.match(css, /color: inherit !important/);
 
   const plain = buildSectionCss(
     {
       fontSize: 100,
-      lineHeight: 120,
+      spacing: 'normal',
       fontFamily: 'publisher',
+      fontFaces: '@font-face { font-family: Test; }',
       textAlign: 'publisher',
       colors,
       forceColors: false,
@@ -266,6 +285,7 @@ test('section CSS reflects reader settings', () => {
   );
   assert.doesNotMatch(plain, /column-width/);
   assert.doesNotMatch(plain, /font-family/);
+  assert.match(plain, /line-height: 1\.55 !important/);
   assert.doesNotMatch(plain, /text-align/);
   assert.doesNotMatch(plain, /color: inherit !important/);
 });
@@ -276,4 +296,18 @@ test('search folding keeps offsets aligned', () => {
   assert.equal(folded.length, source.length);
   assert.ok(folded.startsWith('angstrom'));
   assert.ok(folded.endsWith('cafe'));
+});
+
+test('search snippets stop at paragraph edges and whole words', () => {
+  assert.equal(
+    snippetSide('the end.\nHer mother had called it the ', 'before', false),
+    'Her mother had called it the ',
+  );
+  assert.equal(snippetSide('ed it the ', 'before', false), '…it the ');
+  assert.equal(
+    snippetSide(' and told her never to fo', 'after', false),
+    ' and told her never to…',
+  );
+  assert.equal(snippetSide(' waved.\nParagraph 4', 'after', false), ' waved.');
+  assert.equal(snippetSide('Start of the ', 'before', true), 'Start of the ');
 });
