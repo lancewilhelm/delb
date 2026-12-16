@@ -66,9 +66,15 @@ volumes:
 ```
 
 Open `http://localhost:3000` and register the first account. That account becomes
-the Owner. Before making Delb reachable from other machines, review **Allow
-Registration** under **Settings → Admin → Users**. If you later use a different
-address, update `BETTER_AUTH_URL` to match the address you open in your browser.
+the Owner. Register it before making Delb reachable from other machines, because
+whoever registers first on a new installation gets the Owner account. Until
+then, the server logs a warning at each start that no accounts exist.
+
+After the Owner exists, registration is closed. To add people, create their
+accounts or turn on **Allow Registration** under **Settings → Admin → Users**. See
+[Add accounts](../using/library-access.md#add-accounts). If you later use a
+different address, update `BETTER_AUTH_URL` to match the address you open in
+your browser.
 
 See [Host Delb](README.md#deployment-configuration) for all supported environment variables, including `BETTER_AUTH_TRUSTED_ORIGINS`, `DATABASE_URL`, `DELB_LIBRARY_DIR`, and log settings.
 

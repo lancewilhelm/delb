@@ -18,6 +18,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/settings"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 type settingsTestEnv struct {
@@ -37,6 +38,7 @@ func newSettingsTestEnv(t *testing.T) *settingsTestEnv {
 	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatalf("db.Migrate: %v", err)
 	}
+	testfixture.OpenRegistration(t, opened.DB)
 
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authSvc := auth.NewService(auth.ServiceOptions{

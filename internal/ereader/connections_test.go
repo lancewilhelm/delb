@@ -20,6 +20,7 @@ import (
 	"github.com/lancewilhelm/delb"
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/db"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 func testStore(t *testing.T) *Store {
@@ -33,6 +34,7 @@ func testStore(t *testing.T) *Store {
 	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatal(err)
 	}
+	testfixture.OpenRegistration(t, opened.DB)
 	return NewStore(opened.DB, slog.Default())
 }
 

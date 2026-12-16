@@ -8,9 +8,11 @@ You need a running Delb installation and its URL. For a local demonstration with
 2. Enter your name, email address, password, and matching password confirmation. The current minimum password length is six characters.
 3. Select **Register**.
 
-Delb signs you in and opens the dashboard. On a fresh installation, the first successful bootstrap claimant becomes the system owner. Subsequent self-registrations create [Reader](library-access.md#server-roles) accounts, which can browse and read but not change the library. Registration can be closed by an administrator after initial setup.
+Delb signs you in and opens the dashboard. On a fresh installation, the first account that registers becomes the system Owner.
 
-If registration is closed, ask the installation administrator to create your account. Delb does not send invitation email.
+After the Owner exists, registration is closed until an administrator turns on **Allow Registration**. While it is on, each new self-registration creates a [Reader](library-access.md#server-roles) account, which can browse and read but not change the library.
+
+If registration is closed, ask the installation administrator to [create your account](library-access.md#add-accounts). Delb does not send invitation email.
 
 ## Find your library
 

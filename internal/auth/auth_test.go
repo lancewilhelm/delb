@@ -17,6 +17,7 @@ import (
 	"github.com/lancewilhelm/delb"
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/db"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 func TestPasswordBetterAuthCompatibility(t *testing.T) {
@@ -244,6 +245,7 @@ func TestLookupAndListUsersDecodeTheSameFields(t *testing.T) {
 
 func TestBootstrapOwnerConcurrency(t *testing.T) {
 	env := newTestEnv(t)
+	testfixture.OpenRegistration(t, env.opened.DB)
 	ctx := context.Background()
 
 	const workers = 6
@@ -310,6 +312,72 @@ func TestBootstrapOwnerConcurrency(t *testing.T) {
 	}
 	if ownerCount != 0 {
 		t.Fatalf("late signup must not become owner; ownerCount = %d", ownerCount)
+	}
+}
+
+func TestSelfRegistrationStaysClosedUnlessAllowed(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	code, ownerBody, _ := env.doJSON(http.MethodPost, "/api/auth/sign-up/email", "", map[string]any{
+		"name":     "Owner One",
+		"email":    "owner@example.invalid",
+		"password": "owner-password-123",
+	})
+	if code != http.StatusOK || ownerBody["user"].(map[string]any)["role"] != "owner" {
+		t.Fatalf("first signup = %d %v, want 200 as owner", code, ownerBody)
+	}
+
+	setSettings := func(raw string) {
+		t.Helper()
+		if _, err := env.opened.DB.ExecContext(ctx, `
+			INSERT INTO global_settings (user_id, settings, updated_at)
+			VALUES ('00000000-0000-0000-0000-000000000000', ?, 1700000000)
+			ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings
+		`, raw); err != nil {
+			t.Fatalf("save global_settings %q: %v", raw, err)
+		}
+	}
+	signUp := func(email string) (int, map[string]any) {
+		t.Helper()
+		code, body, _ := env.doJSON(http.MethodPost, "/api/auth/sign-up/email", "", map[string]any{
+			"name":     "Second Reader",
+			"email":    email,
+			"password": "reader-password-123",
+		})
+		return code, body
+	}
+
+	closed := []struct {
+		name  string
+		setup func()
+	}{
+		{"no global settings row", func() {}},
+		{"setting never saved", func() { setSettings(`{"dropbox":{"enabled":false}}`) }},
+		{"malformed settings", func() { setSettings(`{not json`) }},
+		{"setting not a boolean", func() { setSettings(`{"allowRegistration":"yes"}`) }},
+		{"registration turned off", func() { setSettings(`{"allowRegistration":false}`) }},
+	}
+	for _, tc := range closed {
+		tc.setup()
+		code, body := signUp("closed@example.invalid")
+		if code != http.StatusUnauthorized || body["code"] != "REGISTRATION_CLOSED" {
+			t.Fatalf("%s: signup = %d %v, want 401 REGISTRATION_CLOSED", tc.name, code, body)
+		}
+	}
+
+	setSettings(`{"allowRegistration":true}`)
+	code, body := signUp("open@example.invalid")
+	if code != http.StatusOK || body["user"].(map[string]any)["role"] != "reader" {
+		t.Fatalf("open registration: signup = %d %v, want 200 as reader", code, body)
+	}
+
+	var users int
+	if err := env.opened.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users); err != nil {
+		t.Fatalf("count users: %v", err)
+	}
+	if users != 2 {
+		t.Fatalf("users = %d, want 2 (owner and one reader)", users)
 	}
 }
 
@@ -563,6 +631,7 @@ func TestAuthRateLimiting(t *testing.T) {
 	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatalf("db.Migrate: %v", err)
 	}
+	testfixture.OpenRegistration(t, opened.DB)
 
 	mux := http.NewServeMux()
 	svc := auth.NewService(auth.ServiceOptions{

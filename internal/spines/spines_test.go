@@ -166,6 +166,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatalf("db.Migrate: %v", err)
 	}
+	testfixture.OpenRegistration(t, opened.DB)
 
 	var refreshCount atomic.Int32
 	var imageCallCount atomic.Int32

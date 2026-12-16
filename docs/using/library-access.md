@@ -16,7 +16,14 @@ Two settings decide what an account can do:
 | **Editor** | Add books, edit book metadata and tags, upload and replace files, arrange the library bookshelf, and delete books.                 |
 | **Reader** | Browse, read, and download the books they can see, and keep their own reading data. A Reader cannot add, edit, or delete any book. |
 
-New accounts are Readers, both when someone signs up and when an Admin creates the account. A Reader who opens a Goodreads import can still bring in statuses, ratings, reviews, and Shelves for books that are already in the library, but cannot create the missing books.
+New accounts are Readers, both when someone signs up and when an Admin creates the account, unless the Admin chooses another role. A Reader who opens a Goodreads import can still bring in statuses, ratings, reviews, and Shelves for books that are already in the library, but cannot create the missing books.
+
+### Add accounts
+
+Registration is closed after the Owner account exists, so new people cannot sign up on their own. An Admin can add accounts in either of two ways:
+
+- **Create the account.** Open **Settings → Admin → Users**, select **Add user**, and enter a name, an email address, a password, and a role. Give the password to the person out of band. Delb does not send email.
+- **Open registration.** Turn on **Allow Registration** under **Settings → Admin → Users**. Anyone who can reach the server can then create a Reader account at `/register`. Turn it off again after the people you expect have signed up.
 
 ### Change an account's role
 

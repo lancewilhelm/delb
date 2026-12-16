@@ -40,11 +40,14 @@ func (s *Store) UserCount(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// allowRegistrationQ reports whether self-registration is open after the
+// owner exists. Registration stays closed unless an administrator has saved
+// allowRegistration as true, so a missing or unreadable setting never opens it.
 func allowRegistrationQ(ctx context.Context, q queryable) (bool, error) {
 	var raw string
 	err := q.QueryRowContext(ctx, `SELECT settings FROM global_settings LIMIT 1`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return true, nil
+		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("read global_settings: %w", err)
@@ -52,11 +55,8 @@ func allowRegistrationQ(ctx context.Context, q queryable) (bool, error) {
 	var parsed struct {
 		AllowRegistration *bool `json:"allowRegistration"`
 	}
-	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		return true, nil
-	}
-	if parsed.AllowRegistration == nil {
-		return true, nil
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil || parsed.AllowRegistration == nil {
+		return false, nil
 	}
 	return *parsed.AllowRegistration, nil
 }

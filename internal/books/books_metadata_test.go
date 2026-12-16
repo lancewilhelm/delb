@@ -23,6 +23,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/db"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/settings"
+	"github.com/lancewilhelm/delb/internal/testfixture"
 )
 
 type metadataTestEnv struct {
@@ -47,6 +48,7 @@ func newMetadataTestEnv(t *testing.T, googleBooksURL string, providerClient *htt
 	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatalf("db.Migrate: %v", err)
 	}
+	testfixture.OpenRegistration(t, opened.DB)
 
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))

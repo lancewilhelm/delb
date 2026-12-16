@@ -3,6 +3,7 @@ package testfixture
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 )
 
 // OpenMigratedDB opens an isolated database in the caller's temporary directory.
+// It opens self-registration so that tests can sign up several accounts.
 func OpenMigratedDB(t *testing.T, dir string) *db.OpenResult {
 	t.Helper()
 	ctx := context.Background()
@@ -26,7 +28,22 @@ func OpenMigratedDB(t *testing.T, dir string) *db.OpenResult {
 	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatalf("db.Migrate: %v", err)
 	}
+	OpenRegistration(t, opened.DB)
 	return opened
+}
+
+// OpenRegistration saves allowRegistration as true. Self-registration is
+// closed after the first account unless an administrator opens it, and most
+// tests sign up an owner and then other accounts.
+func OpenRegistration(t *testing.T, sqlDB *sql.DB) {
+	t.Helper()
+	if _, err := sqlDB.ExecContext(context.Background(), `
+		INSERT INTO global_settings (user_id, settings, updated_at)
+		VALUES ('00000000-0000-0000-0000-000000000000', '{"allowRegistration":true}', 0)
+		ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings
+	`); err != nil {
+		t.Fatalf("open registration: %v", err)
+	}
 }
 
 // SignUp creates a synthetic account through the caller's HTTP server.

@@ -40,6 +40,7 @@ func setupSpineTestEnv(t *testing.T) (*db.OpenResult, string, http.Handler, *htt
 	if _, err := db.Migrate(ctx, opened.DB, opened.FilePath, opened.IsMemory, delb.MigrationsFS); err != nil {
 		t.Fatalf("db.Migrate: %v", err)
 	}
+	testfixture.OpenRegistration(t, opened.DB)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authSvc := auth.NewService(auth.ServiceOptions{DB: opened.DB, Secret: "test-secret", Logger: logger})

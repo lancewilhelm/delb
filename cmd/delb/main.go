@@ -326,6 +326,11 @@ func main() {
 			"logDir", logDir,
 			"production", cfg.IsProduction,
 		)
+		if n, countErr := auth.NewStore(opened.DB).UserCount(ctx); countErr == nil && n == 0 {
+			logger.Warn("No accounts exist yet. The first account to register becomes the Owner, so register it before you expose Delb to other networks.",
+				"registerURL", strings.TrimSuffix(cfg.AuthURL, "/")+"/register",
+			)
+		}
 		if serveErr := srv.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			errCh <- serveErr
 		}
