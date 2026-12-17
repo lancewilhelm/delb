@@ -30,6 +30,8 @@ Search reads the text content of each page in order, matches accent- and case-in
 
 The theme colors the reader chrome and the area around the pages. The pages keep the colors of the PDF.
 
+The `reader.textOpacity` and `reader.dimInterface` settings are shared with the [EPUB reader](epub-reader.md#settings). The page container has the `reader-content` class, so lower opacity fades the rendered pages toward the theme background.
+
 ## Position and progress
 
 The existing [position endpoints](epub-reader.md#endpoints) store `pdf:<encoded-file-id>:<page-number>` in the current user's reading-position row. Restoration ignores EPUB locations and other file IDs, rejects invalid pages, and clamps pages beyond the current page count. EPUB restoration likewise ignores PDF positions. There is one position row per user/book, rather than one per format.

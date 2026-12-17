@@ -84,6 +84,31 @@ test('reader themes keep known values, map legacy dark to gray, and default to a
   }
 });
 
+test('reader text opacity defaults to full and stays in range', () => {
+  const { store } = createStore();
+  assert.equal(store.activeSettings.reader.textOpacity, 100);
+  assert.equal(store.activeSettings.reader.dimInterface, false);
+  for (const [saved, loaded] of [
+    [undefined, 100],
+    ['50', 100],
+    [Number.NaN, 100],
+    [55, 55],
+    [62.4, 62],
+    [5, 30],
+    [180, 100],
+  ] as const) {
+    store.applyRemoteSettings({
+      reader: { textOpacity: saved, dimInterface: 'yes' },
+    } as unknown as Partial<UserSettings>);
+    assert.equal(store.activeSettings.reader.textOpacity, loaded);
+    assert.equal(store.activeSettings.reader.dimInterface, false);
+  }
+  store.applyRemoteSettings({
+    reader: { textOpacity: 40, dimInterface: true },
+  } as unknown as Partial<UserSettings>);
+  assert.equal(store.activeSettings.reader.dimInterface, true);
+});
+
 test('enabling mobile settings copies the desktop profile once and saves immediately', async () => {
   const { store, puts } = createStore();
   await store.updateSettings({ appearanceContrast: 75 });

@@ -69,6 +69,9 @@ A reader's saved location within an ebook. It is distinct from the historical pr
 **Focus mode**:
 A state of the EPUB reader that hides its toolbars so that only the page shows. A reader with a mouse or keyboard turns it on and off with F.
 
+**Text opacity**:
+A reader setting that fades the book's text, or a PDF's pages, toward the theme background in order to dim the screen. An option applies the same dimming to the reader's toolbars and menus.
+
 **Progress log**:
 A reader's history of progress entries for a book, recorded manually, through reader sync, or when marking the book Finished.
 

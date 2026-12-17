@@ -30,6 +30,7 @@ Select **Reader settings** (the **Aa** button) to change how the book looks. You
 
 - **Typeface**: Charis, Literata, Geist, or **Original**, which uses the book's own fonts. Delb includes these fonts, so the book looks the same on every device.
 - **Theme**: Light, Sepia, Gray, Shadow, or App, which follows your app theme. The dark themes also recolor text that the book styles itself.
+- **Text opacity**: fades the book's text toward the page color, from 100% down to 30%. With a dark theme, this makes the screen dimmer for reading at night. Select **Dim toolbars and menus too** to fade the toolbars, the contents and search panel, and the settings by the same amount.
 - **Size** of the text.
 - **Line spacing**: Compact, Normal, or Relaxed.
 - **Layout**: **Pages** turns pages like a printed book. **Scroll** shows one chapter as a long page; scroll past the end to move to the next chapter.
@@ -86,6 +87,7 @@ Select **Search in book**, or press `/`, to find a word or phrase. Results show 
 Use the plus and minus buttons in the header to zoom, and select the zoom percentage to fit the page again. On a phone, the zoom buttons are in **Reader settings**. The settings also offer:
 
 - **Theme**: colors the area around the page. The page itself keeps the colors of the PDF.
+- **Text opacity**: fades the pages toward the theme color, so a white page turns gray on a dark theme. **Dim toolbars and menus too** fades the reader's controls as well. These choices are shared with the EPUB reader.
 - **Layout**: **Scroll** shows the pages one after another. **Pages** shows one page at a time and fits it to the window.
 - **Columns**: in Pages layout, **Double** shows two pages side by side, like an open book. The **Columns** choice appears only when the window is wide enough. This choice is shared with the EPUB reader.
 - **Download PDF**, which opens the file in another reader.

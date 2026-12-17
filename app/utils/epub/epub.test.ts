@@ -16,6 +16,7 @@ import {
   type PublicationSection,
 } from './publication';
 import { foldForSearch, snippetSide } from './search';
+import { READER_THEMES, readerRootStyle } from './themes';
 
 type FakeNode = CfiNode & {
   childNodes: FakeNode[];
@@ -310,4 +311,41 @@ test('search snippets stop at paragraph edges and whole words', () => {
   );
   assert.equal(snippetSide(' waved.\nParagraph 4', 'after', false), ' waved.');
   assert.equal(snippetSide('Start of the ', 'before', true), 'Start of the ');
+});
+
+test('reader dimming fades the content and, when asked, the toolbars', () => {
+  const palette = READER_THEMES.shadow.palette!;
+  assert.deepEqual(readerRootStyle(palette), {
+    '--reader-bg': '#000000',
+    '--reader-text': '#e2e2e2',
+    '--reader-link': '#c8c8c8',
+    '--reader-content-opacity': '1',
+  });
+
+  const textOnly = readerRootStyle(palette, { textOpacity: 40 });
+  assert.equal(textOnly['--reader-content-opacity'], '0.4');
+  assert.equal(textOnly['--reader-text'], '#e2e2e2');
+
+  const everything = readerRootStyle(palette, {
+    textOpacity: 40,
+    dimInterface: true,
+  });
+  assert.equal(everything['--reader-content-opacity'], '0.4');
+  assert.equal(everything['--reader-bg'], '#000000');
+  assert.equal(
+    everything['--reader-text'],
+    'color-mix(in srgb, #e2e2e2 40%, #000000)',
+  );
+  assert.equal(
+    everything['--reader-link'],
+    'color-mix(in srgb, #c8c8c8 40%, #000000)',
+  );
+
+  // At full opacity the toolbar colors stay plain.
+  assert.equal(
+    readerRootStyle(palette, { textOpacity: 100, dimInterface: true })[
+      '--reader-text'
+    ],
+    '#e2e2e2',
+  );
 });

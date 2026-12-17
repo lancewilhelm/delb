@@ -10,7 +10,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useHead } from '~/composables/useHead';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
-import { readerPalette } from '~/utils/epub/themes';
+import { readerPalette, readerRootStyle } from '~/utils/epub/themes';
 import { navigateBackOrReplace } from '~/utils/navigation';
 import {
   readerEndpoints,
@@ -54,14 +54,14 @@ let disposed = false;
 
 const userSettings = useUserSettingsStore();
 const theme = userSettings.settingRef<ReaderTheme>('reader.theme');
-const rootStyle = computed(() => {
-  const palette = readerPalette(theme.value);
-  return {
-    '--reader-bg': palette.bg,
-    '--reader-text': palette.text,
-    '--reader-link': palette.link,
-  };
-});
+const textOpacity = userSettings.settingRef<number>('reader.textOpacity');
+const dimInterface = userSettings.settingRef<boolean>('reader.dimInterface');
+const rootStyle = computed(() =>
+  readerRootStyle(readerPalette(theme.value), {
+    textOpacity: textOpacity.value,
+    dimInterface: dimInterface.value,
+  }),
+);
 
 const bookApi = computed(() =>
   props.source.kind === 'book'

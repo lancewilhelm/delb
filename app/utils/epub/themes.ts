@@ -53,3 +53,33 @@ export function readerPalette(theme: ReaderTheme | undefined): ReaderPalette {
     dark: relativeLuminance(bg) <= 0.179,
   };
 }
+
+export type ReaderDimming = {
+  /** Opacity of the book's text and pages, in percent. */
+  textOpacity?: number;
+  /** Also dim the reader's toolbars, panels, and settings. */
+  dimInterface?: boolean;
+};
+
+/**
+ * The CSS variables of a reader's root element. The book content fades by
+ * `--reader-content-opacity` over the theme background. When the toolbars are
+ * dimmed too, their text and accent colors move toward the background, so
+ * the bars and panels stay opaque.
+ */
+export function readerRootStyle(
+  palette: ReaderPalette,
+  dimming: ReaderDimming = {},
+): Record<string, string> {
+  const opacity = Math.min(100, Math.max(0, dimming.textOpacity ?? 100));
+  const dim = (color: string) =>
+    dimming.dimInterface && opacity < 100
+      ? `color-mix(in srgb, ${color} ${opacity}%, ${palette.bg})`
+      : color;
+  return {
+    '--reader-bg': palette.bg,
+    '--reader-text': dim(palette.text),
+    '--reader-link': dim(palette.link),
+    '--reader-content-opacity': String(opacity / 100),
+  };
+}
