@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a change or a new feature.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Delb is maintained by one person for their own household. Every request is read, but many will not be built. A clear description of the problem helps more than a detailed design.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task, and what makes it hard or impossible today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Describe the change that you have in mind, if you have one.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do now?
+      description: Any workaround, or another tool that handles this well.
