@@ -31,6 +31,16 @@ function normalizeAuthError(error: unknown): NormalizedAuthError {
   return { message: '' };
 }
 
+// The server refuses sign-in and sign-up from an address that does not match
+// BETTER_AUTH_URL or BETTER_AUTH_TRUSTED_ORIGINS. That is a setup problem, not
+// a problem with what the person typed.
+export const UNTRUSTED_ADDRESS_MESSAGE =
+  'Delb is set up for a different web address. Open Delb at the address in BETTER_AUTH_URL, or add this address to BETTER_AUTH_TRUSTED_ORIGINS.';
+
+export function isUntrustedAddressError(error: unknown): boolean {
+  return normalizeAuthError(error).code === 'INVALID_ORIGIN';
+}
+
 function looksLikeRateLimit(err: NormalizedAuthError) {
   return (
     err.status === 429 ||
@@ -42,6 +52,8 @@ function looksLikeRateLimit(err: NormalizedAuthError) {
 export function getRegisterErrorMessage(error: unknown): string {
   const err = normalizeAuthError(error);
   const msg = err.message || '';
+
+  if (err.code === 'INVALID_ORIGIN') return UNTRUSTED_ADDRESS_MESSAGE;
 
   if (looksLikeRateLimit(err)) {
     return 'Too many attempts. Please wait a moment and try again.';
@@ -68,6 +80,7 @@ export function getRegisterErrorMessage(error: unknown): string {
 
 export function getLoginErrorMessage(error: unknown): string {
   const err = normalizeAuthError(error);
+  if (err.code === 'INVALID_ORIGIN') return UNTRUSTED_ADDRESS_MESSAGE;
   if (looksLikeRateLimit(err)) {
     return 'Too many login attempts. Please wait a moment and try again.';
   }

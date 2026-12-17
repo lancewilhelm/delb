@@ -5,7 +5,10 @@ import { useHead } from '~/composables/useHead';
 import { navigateTo } from '~/utils/navigation';
 import { ref } from 'vue';
 import AuthFormError from '~/components/AuthFormError.vue';
-import { getLoginErrorMessage } from '~/utils/authErrors';
+import {
+  getLoginErrorMessage,
+  isUntrustedAddressError,
+} from '~/utils/authErrors';
 import { logger } from '~/utils/logger';
 useHead({
   title: 'Login',
@@ -38,7 +41,9 @@ async function handleSubmit() {
 
     if (error) {
       logger.error({ error }, 'Login failed');
-      showError(getLoginErrorMessage(error));
+      showError(getLoginErrorMessage(error), {
+        persist: isUntrustedAddressError(error),
+      });
       return;
     }
 
@@ -46,7 +51,9 @@ async function handleSubmit() {
     return navigateTo('/');
   } catch (error) {
     logger.error({ error }, 'Login failed');
-    showError(getLoginErrorMessage(error));
+    showError(getLoginErrorMessage(error), {
+      persist: isUntrustedAddressError(error),
+    });
   } finally {
     isSubmitting.value = false;
   }

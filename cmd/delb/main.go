@@ -111,6 +111,9 @@ func main() {
 	logger := rootLogger.With("component", "server")
 	dbLogger := rootLogger.With("component", "db")
 
+	for _, warning := range cfg.Warnings {
+		logger.Warn(warning)
+	}
 	if logDirWarn != nil {
 		logger.Warn("file log persistence disabled; falling back to stdout and memory buffer", "error", logDirWarn)
 	}
@@ -121,6 +124,10 @@ func main() {
 	opened, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		dbLogger.Error("failed to open sqlite database", "database_url", cfg.DatabaseURL, "error", err)
+		if errors.Is(err, fs.ErrPermission) {
+			dbLogger.Error("Delb cannot write to its data folder. Make the folder writable by this user and group, or run the container with --user set to the folder's owner.",
+				"uid", os.Getuid(), "gid", os.Getgid())
+		}
 		os.Exit(1)
 	}
 	dbLogger.Info("sqlite database opened", "path", opened.FilePath, "inMemory", opened.IsMemory)

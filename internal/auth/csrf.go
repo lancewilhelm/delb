@@ -7,7 +7,23 @@ import (
 )
 
 func (s *Service) ValidateCSRF(r *http.Request) *APIError {
-	return ValidateCSRF(r, s.baseURL, s.trustedOrigins)
+	err := ValidateCSRF(r, s.baseURL, s.trustedOrigins)
+	if err != nil && err.Code == "INVALID_ORIGIN" {
+		// The browser shows only a generic message, so the log names both
+		// addresses for the person who runs the server.
+		requestOrigin := strings.TrimSpace(r.Header.Get("Origin"))
+		if requestOrigin == "" {
+			requestOrigin = strings.TrimSpace(r.Header.Get("Referer"))
+		}
+		s.logger.WarnContext(r.Context(),
+			"refused a request from an address that Delb does not trust; set BETTER_AUTH_URL to the address that you open in the browser, or add this address to BETTER_AUTH_TRUSTED_ORIGINS",
+			"origin", normalizeOrigin(requestOrigin),
+			"betterAuthURL", s.PublicOrigin(r),
+			"trustedOrigins", s.trustedOrigins,
+			"path", r.URL.Path,
+		)
+	}
+	return err
 }
 
 // rejectInvalidCSRF writes the JSON error when CSRF validation rejects the request.

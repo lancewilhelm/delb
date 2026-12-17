@@ -53,24 +53,24 @@ and optional mounts.
 
 ## Deployment configuration
 
-| Setting or path               | Purpose                                                                                                                |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `BETTER_AUTH_SECRET`          | Stable authentication secret, required when `NODE_ENV=production` (the Docker default). `AUTH_SECRET` is also accepted |
-| `BETTER_AUTH_URL`             | Public origin used in the browser, including scheme and non-standard port; controls secure cookies and CSRF checks     |
-| `BETTER_AUTH_TRUSTED_ORIGINS` | Comma-separated additional trusted origins for auth requests (supports simple `*` wildcards)                           |
-| `DATABASE_URL`                | Local SQLite file path or `file:` URL; defaults to `file:./data/delb.db` (`/app/data/delb.db` in Docker)               |
-| `DELB_LIBRARY_DIR`            | Managed library directory; defaults to `library` (`/app/library` in Docker)                                            |
-| `HOST` and `PORT`             | Server bind address and port; the container sets `HOST=0.0.0.0` and `PORT=3000`                                        |
-| `LOG_LEVEL` and `LOG_FORMAT`  | Log verbosity (`debug`, `info`, `warn`, `error`) and format (`text` or `json`)                                         |
-| `DELB_LOG_DIR`                | Rotating log directory; defaults to `logs/` next to the database file (`/app/data/logs` in Docker)                     |
-| `DELB_AUTO_MIGRATE`           | Set to `false` or `0` to skip automatic startup migrations (defaults to `true`)                                        |
-| `/app/data`                   | Persistent SQLite database (`delb.db`) and default rotating log directory                                              |
-| `/app/library`                | Writable managed ebooks, covers, storage locks, and operation journals                                                 |
-| `/app/dropbox`                | Optional writable local ingestion directory                                                                            |
-| `/backups` (any path)         | Optional writable folder for [database backups](backups.md) on storage separate from `/app/data`                       |
-| `/app/calibre`                | Optional read-only Calibre import source                                                                               |
+| Setting or path               | Purpose                                                                                                                                                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`          | Stable authentication secret of at least 32 characters, required when `NODE_ENV=production` (the Docker default). Production refuses the Compose example's placeholder and warns about a shorter secret. `AUTH_SECRET` is also accepted |
+| `BETTER_AUTH_URL`             | Public origin used in the browser, including scheme and non-standard port; controls secure cookies and CSRF checks                                                                                                                      |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | Comma-separated additional trusted origins for auth requests (supports simple `*` wildcards)                                                                                                                                            |
+| `DATABASE_URL`                | Local SQLite file path or `file:` URL; defaults to `file:./data/delb.db` (`/app/data/delb.db` in Docker)                                                                                                                                |
+| `DELB_LIBRARY_DIR`            | Managed library directory; defaults to `library` (`/app/library` in Docker)                                                                                                                                                             |
+| `HOST` and `PORT`             | Server bind address and port; the container sets `HOST=0.0.0.0` and `PORT=3000`                                                                                                                                                         |
+| `LOG_LEVEL` and `LOG_FORMAT`  | Log verbosity (`debug`, `info`, `warn`, `error`) and format (`text` or `json`)                                                                                                                                                          |
+| `DELB_LOG_DIR`                | Rotating log directory; defaults to `logs/` next to the database file (`/app/data/logs` in Docker)                                                                                                                                      |
+| `DELB_AUTO_MIGRATE`           | Set to `false` or `0` to skip automatic startup migrations (defaults to `true`)                                                                                                                                                         |
+| `/app/data`                   | Persistent SQLite database (`delb.db`) and default rotating log directory                                                                                                                                                               |
+| `/app/library`                | Writable managed ebooks, covers, storage locks, and operation journals                                                                                                                                                                  |
+| `/app/dropbox`                | Optional writable local ingestion directory                                                                                                                                                                                             |
+| `/backups` (any path)         | Optional writable folder for [database backups](backups.md) on storage separate from `/app/data`                                                                                                                                        |
+| `/app/calibre`                | Optional read-only Calibre import source                                                                                                                                                                                                |
 
-Store `BETTER_AUTH_SECRET` through your deployment's secret configuration and keep it stable across restarts. Configure `BETTER_AUTH_URL` to match the address that users open in the browser.
+Store `BETTER_AUTH_SECRET` through your deployment's secret configuration and keep it stable across restarts. Configure `BETTER_AUTH_URL` to match the address that users open in the browser. Delb refuses sign-in and registration from any other address that isn't listed in `BETTER_AUTH_TRUSTED_ORIGINS`. See [Troubleshooting](docker.md#troubleshooting).
 
 Experimental ChatGPT spine generation uses one shared connection configured under **Settings → Admin → Spine generation**. Every book editor can use that connection for books that they can edit. Delb encrypts the provider tokens in the database with a key derived from `BETTER_AUTH_SECRET`. Use a persistent secret of at least 32 characters and keep it separate from database backups, because anyone with both the database and the secret can decrypt those tokens. Changing or losing the secret requires an administrator to reconnect ChatGPT. An interrupted token refresh also requires reconnecting, and restoring an older database backup can invalidate an active connection. Disconnecting removes the shared credentials locally without revoking them remotely. Active sign-in attempts live in server memory and must restart if the server restarts. In a multi-instance deployment, route the sign-in attempt and its polling requests to the same server process.
 

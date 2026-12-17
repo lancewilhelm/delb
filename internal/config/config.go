@@ -18,6 +18,14 @@ import (
 // neither BETTER_AUTH_SECRET nor AUTH_SECRET is set.
 const DefaultDevSecret = "better-auth-secret-12345678901234567890"
 
+// ExampleSecret is the placeholder in the Docker Compose example. Production
+// refuses it, because anyone who reads the docs knows it.
+const ExampleSecret = "replace-with-a-random-32-byte-secret"
+
+// RecommendedSecretLength is the shortest secret that can also encrypt
+// stored credentials (see internal/secretbox).
+const RecommendedSecretLength = 32
+
 const (
 	DefaultCodexAuthURL = "https://auth.openai.com"
 	DefaultCodexAPIURL  = "https://chatgpt.com"
@@ -43,6 +51,9 @@ type Config struct {
 	LogMaxTotalBytes int64
 	IsProduction     bool
 	AutoMigrate      bool
+	// Warnings are problems that do not stop the server. main logs them
+	// once the logger is ready.
+	Warnings []string
 }
 
 func Load() (Config, error) {
@@ -71,6 +82,12 @@ func Load() (Config, error) {
 		secret = DefaultDevSecret
 	} else if isProd && secret == DefaultDevSecret {
 		return Config{}, fmt.Errorf("BETTER_AUTH_SECRET must not use the default development secret in production")
+	} else if isProd && secret == ExampleSecret {
+		return Config{}, fmt.Errorf("BETTER_AUTH_SECRET is still the placeholder from the Docker Compose example; replace it with the output of `openssl rand -hex 32`")
+	}
+	var warnings []string
+	if isProd && len(secret) < RecommendedSecretLength {
+		warnings = append(warnings, fmt.Sprintf("BETTER_AUTH_SECRET is shorter than %d characters. Send to Kindle email and spine generation cannot store their credentials until you replace it with the output of `openssl rand -hex 32`. Changing the secret signs everyone out.", RecommendedSecretLength))
 	}
 
 	authURL := strings.TrimRight(strings.TrimSpace(os.Getenv("BETTER_AUTH_URL")), "/")
@@ -146,6 +163,7 @@ func Load() (Config, error) {
 		LogMaxTotalBytes: parsePositive(os.Getenv("DELB_LOG_MAX_TOTAL_BYTES"), logging.DefaultMaxTotalBytes),
 		IsProduction:     isProd,
 		AutoMigrate:      autoMigrate,
+		Warnings:         warnings,
 	}, nil
 }
 
