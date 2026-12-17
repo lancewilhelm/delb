@@ -1,7 +1,7 @@
 # Delb
 
-Delb is a self-hosted ebook library for a household or a small group. Everyone
-shares one library, and each person keeps their own reading progress, ratings,
+Delb is a self-hosted ebook library for a household. Everyone shares one
+library, and each person keeps their own reading progress, ratings,
 notes, and shelves.
 
 ![The Delb dashboard in dark mode, showing the Reading view with three books in progress and the Up next queue](docs/images/readme-hero.png)
@@ -14,23 +14,28 @@ notes, and shelves.
 
 ## Why Delb
 
-- **Built for a household.** Reading records belong to each reader, not to the
-  library. Tag rules can hide books from an account, such as a child's.
-- **A reader you'll want to use.** Read EPUBs and PDFs in the browser on a
-  desktop or a phone, with bundled typefaces, themes, search, and saved
-  positions.
-- **A bookshelf you arrange.** Books appear as spines on shelves that you lay
-  out, next to the usual grid and list views.
-- **Works with your devices.** Delb includes an OPDS catalog for e-reader apps,
-  KOReader progress sync, Send to Kindle, and an MCP server for AI agents.
-- **Small to run.** One container with SQLite. You can import from Calibre and
-  Goodreads.
+I built Delb after using Calibre and its web companion, Calibre-Web, which set
+the standard for a long time. I wanted most of what they do in one self-hosted
+web app. Delb is made for a single household with several readers. It has most
+of the features that you'd find in other ebook managers, plus some that you
+won't:
 
-Other projects cover different needs. Calibre-Web puts a web interface on an
-existing Calibre library. Kavita focuses on manga and comics as well as books.
-Grimmory handles ebooks, comics, and audiobooks on a Java server with MariaDB.
-Delb stays narrower: ebooks for a few people, with each person's reading kept
-separate.
+- Reading tracking for each person, with statuses, dates, ratings, reviews,
+  notes, and quotes, and import from Goodreads
+- One shared library for the household, with each person's reading kept
+  separate and tag rules that control which books each account can see
+- Import of an existing Calibre library
+- Metadata search with Google Books and Hardcover
+- Conversion of DRM-free MOBI and AZW3 files to EPUB
+- Catalog entries for books without a file, such as print copies
+- A modern interface with several ways to browse, including a shelf of book
+  spines that you arrange
+- An OPDS catalog for e-reader apps
+- Send to Kindle by email, plus a simplified view for the Kindle's browser
+- An MCP server, so that AI agents can search the library and update reading
+  data
+- Share links that expire
+- And much more...
 
 ## Get started
 
@@ -43,7 +48,7 @@ separate.
 
 ## Project status
 
-One person builds Delb for their own household, and it is in daily use there.
+I build Delb for my own household, and we use it every day.
 Bug reports are welcome. Feature requests are read, but they may not be built.
 Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 To work on Delb yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
