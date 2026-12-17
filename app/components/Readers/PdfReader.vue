@@ -12,6 +12,7 @@ import {
 } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import PdfPage from '~/components/Readers/PdfPage.vue';
+import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
@@ -20,6 +21,7 @@ import type { ReaderColumns } from '~/utils/epub/layout';
 import {
   READER_THEMES,
   readerPalette,
+  readerRootStyle,
   readerThemeId,
 } from '~/utils/epub/themes';
 import {
@@ -99,6 +101,8 @@ const displayMode = userSettings.settingRef<'pages' | 'scroll'>(
 );
 const columns = userSettings.settingRef<ReaderColumns>('reader.columns');
 const minSpreadWidth = userSettings.settingRef<number>('reader.minSpreadWidth');
+const textOpacity = userSettings.settingRef<number>('reader.textOpacity');
+const dimInterface = userSettings.settingRef<boolean>('reader.dimInterface');
 const themeChoice = computed({
   get: () => readerThemeId(theme.value),
   set: (value) => {
@@ -106,11 +110,12 @@ const themeChoice = computed({
   },
 });
 const palette = computed(() => readerPalette(theme.value));
-const rootStyle = computed(() => ({
-  '--reader-bg': palette.value.bg,
-  '--reader-text': palette.value.text,
-  '--reader-link': palette.value.link,
-}));
+const rootStyle = computed(() =>
+  readerRootStyle(palette.value, {
+    textOpacity: textOpacity.value,
+    dimInterface: dimInterface.value,
+  }),
+);
 const layout = computed(() =>
   displayMode.value === 'pages' ? 'pages' : 'scroll',
 );
@@ -972,7 +977,7 @@ onBeforeUnmount(() => {
         >
           <div
             v-if="pdf && viewport"
-            class="flex w-max min-w-full"
+            class="reader-content flex w-max min-w-full"
             :class="
               layout === 'pages'
                 ? 'min-h-full items-center justify-center'
@@ -1208,6 +1213,8 @@ onBeforeUnmount(() => {
               </label>
             </div>
           </fieldset>
+
+          <ReaderDimming />
 
           <div v-if="narrowScreen">
             <div class="reader-label">Zoom</div>

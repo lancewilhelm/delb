@@ -13,6 +13,7 @@ import { onBeforeRouteLeave } from 'vue-router';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
+import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import { installReaderFonts, READER_FONT_FACES } from '~/utils/epub/fonts';
 import {
@@ -34,6 +35,7 @@ import { searchPublication, type SearchResult } from '~/utils/epub/search';
 import {
   READER_THEMES,
   readerPalette,
+  readerRootStyle,
   readerThemeId,
 } from '~/utils/epub/themes';
 import {
@@ -102,6 +104,8 @@ const minSpreadWidth = userSettings.settingRef<number>('reader.minSpreadWidth');
 const fontFamily = userSettings.settingRef<ReaderFontFamily>('reader.typeface');
 const textAlign = userSettings.settingRef<ReaderTextAlign>('reader.textAlign');
 const pageWidth = userSettings.settingRef<ReaderPageWidth>('reader.pageWidth');
+const textOpacity = userSettings.settingRef<number>('reader.textOpacity');
+const dimInterface = userSettings.settingRef<boolean>('reader.dimInterface');
 
 const themeChoice = computed({
   get: () => readerThemeId(theme.value),
@@ -130,11 +134,12 @@ const typography = computed<ReaderTypography>(() => ({
     : 'rgba(250, 204, 21, 0.5)',
 }));
 
-const rootStyle = computed(() => ({
-  '--reader-bg': palette.value.bg,
-  '--reader-text': palette.value.text,
-  '--reader-link': palette.value.link,
-}));
+const rootStyle = computed(() =>
+  readerRootStyle(palette.value, {
+    textOpacity: textOpacity.value,
+    dimInterface: dimInterface.value,
+  }),
+);
 
 const FONT_CHOICES: Array<{
   value: ReaderFontFamily;
@@ -825,7 +830,7 @@ onBeforeUnmount(() => {
       >
         <div
           ref="host"
-          class="reader-host absolute inset-0 overflow-hidden"
+          class="reader-host reader-content absolute inset-0 overflow-hidden"
           :aria-busy="opening || sectionLoading"
         />
 
@@ -1051,6 +1056,8 @@ onBeforeUnmount(() => {
               </label>
             </div>
           </fieldset>
+
+          <ReaderDimming />
 
           <div>
             <div class="reader-label reader-label--row">

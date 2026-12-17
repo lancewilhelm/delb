@@ -152,6 +152,10 @@ export interface BaseUserSettings {
     typeface: (typeof readerTypefaces)[number];
     textAlign: (typeof readerTextAligns)[number];
     pageWidth: (typeof readerPageWidths)[number];
+    /** Opacity of the book's text and pages, in percent, for reading at night. */
+    textOpacity: number;
+    /** Also dim the toolbars, panels, and settings by the text opacity. */
+    dimInterface: boolean;
   };
 }
 
@@ -226,6 +230,8 @@ function getBaseDefaults(): BaseUserSettings {
       typeface: 'charis',
       textAlign: 'publisher',
       pageWidth: 'medium',
+      textOpacity: 100,
+      dimInterface: false,
     },
   };
 }
@@ -297,6 +303,14 @@ function normalizeReaderTheme(theme: unknown): ReaderTheme {
   return readerThemes.find((known) => known === theme) ?? 'app';
 }
 
+/** The lowest text opacity, so that the text never fades out completely. */
+export const READER_MIN_TEXT_OPACITY = 30;
+
+function normalizeTextOpacity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 100;
+  return Math.min(100, Math.max(READER_MIN_TEXT_OPACITY, Math.round(value)));
+}
+
 function normalizeProfileSettings(
   settings: BaseUserSettings,
 ): BaseUserSettings {
@@ -352,6 +366,8 @@ function normalizeProfileSettings(
         'publisher',
       ),
       pageWidth: oneOf(readerPageWidths, settings.reader?.pageWidth, 'medium'),
+      textOpacity: normalizeTextOpacity(settings.reader?.textOpacity),
+      dimInterface: settings.reader?.dimInterface === true,
     },
   };
 }

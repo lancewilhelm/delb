@@ -493,3 +493,26 @@ input:checked + .reader-theme .reader-theme-name {
   cursor: default;
   opacity: 0.7;
 }
+/* The book's text and pages, dimmed by the text opacity setting. They sit on
+   the theme background, so lower opacity fades them toward it. */
+.reader-content {
+  opacity: var(--reader-content-opacity, 1);
+}
+.reader-check {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--reader-muted);
+  cursor: pointer;
+}
+.reader-check input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--reader-accent);
+  cursor: pointer;
+}
+.reader-check:has(input:checked) {
+  color: var(--reader-text);
+}

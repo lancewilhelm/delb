@@ -73,8 +73,12 @@ Reader settings persist through account settings under `reader`:
 | `minSpreadWidth` | Narrowest reading area, in pixels, that shows `double` columns | `1100`      |
 | `textAlign`      | `publisher`, `start`, or `justify`                             | `publisher` |
 | `pageWidth`      | `narrow`, `medium`, `wide`, or `full`                          | `medium`    |
+| `textOpacity`    | Opacity of the book content, a whole percent from 30 to 100    | `100`       |
+| `dimInterface`   | `true` dims the reader chrome by `textOpacity` too             | `false`     |
 
-Unknown values load as the default. The `gray` and `shadow` themes override the book's text and background colors. Earlier versions stored a numeric `lineHeight`. The reader no longer reads it, and the store keeps it unchanged.
+Unknown values load as the default, and `textOpacity` is rounded and clamped to its range. The `gray` and `shadow` themes override the book's text and background colors.
+
+[`readerRootStyle`](../../../app/utils/epub/themes.ts) turns the theme and the dimming settings into the CSS variables of the reader's root element. The section iframe sits in an element with the `reader-content` class, whose opacity is `textOpacity`. The section's background is the theme background, so the text fades toward it, and the reader does not change the book's stylesheet. When `dimInterface` is `true`, `--reader-text` and `--reader-link` are mixed toward the theme background with `color-mix()`, so the bars, panels, and settings sheet dim but stay opaque. Earlier versions stored a numeric `lineHeight`. The reader no longer reads it, and the store keeps it unchanged.
 
 ## Position and progress records
 
