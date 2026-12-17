@@ -14,6 +14,7 @@ The guest-only auth pages use inline error messages instead of `alert()` popups.
 
 - Login errors avoid leaking account details by returning a generic invalid-credentials message.
 - Register errors map common backend failures (duplicate email, registration closed, rate limit) to readable messages.
+- Both pages map `INVALID_ORIGIN` to a message that names `BETTER_AUTH_URL` and `BETTER_AUTH_TRUSTED_ORIGINS`, because the cause is the server's setup rather than the form input. That message stays until the next submit; other messages clear after five seconds. The server logs a warning with the request's origin and the expected origin.
 - `AuthFormError` reserves vertical space so the form does not jump when an error appears or clears.
 
 ## Admin user management

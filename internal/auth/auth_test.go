@@ -126,6 +126,26 @@ func TestCSRFValidation(t *testing.T) {
 	}
 }
 
+func TestUntrustedOriginLogsBothAddresses(t *testing.T) {
+	var logs bytes.Buffer
+	svc := auth.NewService(auth.ServiceOptions{
+		Secret:  "test-auth-secret-0123456789abcdef0123456789abcdef",
+		BaseURL: "http://localhost:3000",
+		Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
+	})
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3000/api/auth/sign-up/email", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:3000")
+	err := svc.ValidateCSRF(req)
+	if err == nil || err.Code != "INVALID_ORIGIN" {
+		t.Fatalf("ValidateCSRF = %v, want INVALID_ORIGIN", err)
+	}
+	for _, want := range []string{"BETTER_AUTH_URL", "origin=http://127.0.0.1:3000", "betterAuthURL=http://localhost:3000"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log is missing %q:\n%s", want, logs.String())
+		}
+	}
+}
+
 type testEnv struct {
 	t      *testing.T
 	opened *db.OpenResult

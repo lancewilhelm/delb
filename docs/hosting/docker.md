@@ -18,14 +18,16 @@ Delb expects:
 
 - A persistent volume or bind mount at `/app/data` for `delb.db` and server logs.
 - A writable bind mount or volume at `/app/library` for managed ebooks, covers, storage locks, and operation journals.
-- `BETTER_AUTH_SECRET` set to a persistent random secret (at least 32 characters recommended).
+- `BETTER_AUTH_SECRET` set to a persistent random secret of at least 32 characters. Delb logs a warning at startup when the secret is shorter.
 - `BETTER_AUTH_URL` set to the URL that you open in your browser, including scheme and port when non-standard.
 - Optional `/app/dropbox` (writable) for local folder ingestion.
 - Optional `/app/calibre` (read-only) for migrating an existing Calibre library.
 - Optional writable folder, such as `/backups`, for [database backups](backups.md) on storage separate from `/app/data`.
 
 For a local install, run the following command. Save the generated secret if
-you plan to recreate the container.
+you plan to recreate the container. A new secret signs everyone out. Passwords
+still work, but an admin must enter the Send to Kindle and spine generation
+credentials again.
 
 ```sh
 DELB_AUTH_SECRET="$(openssl rand -hex 32)"
@@ -41,6 +43,7 @@ docker run -d \
 
 For Docker Compose, save this example as `compose.yaml`. Replace the secret
 with the output of `openssl rand -hex 32`, then run `docker compose up -d`.
+Delb refuses to start while the placeholder secret is still in the file.
 
 ```yaml
 services:
@@ -75,6 +78,25 @@ accounts or turn on **Allow Registration** under **Settings → Admin → Users*
 [Add accounts](../using/library-access.md#add-accounts). If you later use a
 different address, update `BETTER_AUTH_URL` to match the address you open in
 your browser.
+
+## Troubleshooting
+
+**Register or Login says that Delb is set up for a different web address.**
+The address in the browser doesn't match `BETTER_AUTH_URL`. For example, you
+opened `http://192.168.1.20:3000` but the setting says `http://localhost:3000`.
+Set `BETTER_AUTH_URL` to the address that you open, and recreate the container.
+To use more than one address, add the others to `BETTER_AUTH_TRUSTED_ORIGINS`.
+The server log names the address that the browser used and the address that
+Delb expected.
+
+**The container stops and logs `Delb cannot write to its data folder`.** The
+log line includes the user ID and group ID that Delb runs as. Make the folder
+writable by that user, or run the container as the folder's owner. See
+[Permissions](#permissions).
+
+**The container stops and logs that `BETTER_AUTH_SECRET` is still the
+placeholder.** Replace the secret in `compose.yaml` with the output of
+`openssl rand -hex 32`.
 
 See [Host Delb](README.md#deployment-configuration) for all supported environment variables, including `BETTER_AUTH_TRUSTED_ORIGINS`, `DATABASE_URL`, `DELB_LIBRARY_DIR`, and log settings.
 

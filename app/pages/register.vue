@@ -6,7 +6,10 @@ import { navigateTo } from '~/utils/navigation';
 import { ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import AuthFormError from '~/components/AuthFormError.vue';
-import { getRegisterErrorMessage } from '~/utils/authErrors';
+import {
+  getRegisterErrorMessage,
+  isUntrustedAddressError,
+} from '~/utils/authErrors';
 import { logger } from '~/utils/logger';
 useHead({
   title: 'Register',
@@ -61,7 +64,9 @@ async function handleSubmit() {
 
     if (error) {
       logger.error({ error }, 'Error signing up');
-      showError(getRegisterErrorMessage(error));
+      showError(getRegisterErrorMessage(error), {
+        persist: isUntrustedAddressError(error),
+      });
       return;
     }
 
@@ -69,7 +74,9 @@ async function handleSubmit() {
     return navigateTo('/');
   } catch (error) {
     logger.error({ error }, 'Error signing up');
-    showError(getRegisterErrorMessage(error));
+    showError(getRegisterErrorMessage(error), {
+      persist: isUntrustedAddressError(error),
+    });
   } finally {
     isSubmitting.value = false;
   }

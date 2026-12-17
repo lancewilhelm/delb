@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lancewilhelm/delb/internal/config"
@@ -58,9 +59,25 @@ func TestConfigLoadDefaultsAndValidation(t *testing.T) {
 	if _, err := config.Load(); err == nil {
 		t.Fatalf("expected error in production with default dev secret")
 	}
+	t.Setenv("BETTER_AUTH_SECRET", config.ExampleSecret)
+	if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "placeholder") {
+		t.Fatalf("expected the Compose example's placeholder secret to be refused, got %v", err)
+	}
+	t.Setenv("BETTER_AUTH_SECRET", "short-secret")
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatalf("a short secret should still start the server: %v", err)
+	}
+	if len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0], "shorter than 32 characters") {
+		t.Fatalf("Warnings = %q, want one short-secret warning", cfg.Warnings)
+	}
 	t.Setenv("BETTER_AUTH_SECRET", "prod-secret-0123456789abcdef0123456789abcdef")
-	if _, err := config.Load(); err != nil {
+	cfg, err = config.Load()
+	if err != nil {
 		t.Fatalf("expected success in production with strong secret: %v", err)
+	}
+	if len(cfg.Warnings) != 0 {
+		t.Fatalf("Warnings = %q, want none for a strong secret", cfg.Warnings)
 	}
 
 	// Custom Codex provider URLs validate scheme and trim trailing slash.

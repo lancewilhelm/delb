@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -61,6 +63,26 @@ func ParseDatabaseURL(raw string) (filePath string, isMemory bool, err error) {
 	return filepath.Clean(trimmed), false, nil
 }
 
+// checkWritable reports a permission problem before SQLite does, because
+// SQLite reports it only as "unable to open database file". The folder must
+// be writable as well as the file, because WAL mode creates files beside it.
+// Callers can test the result with errors.Is(err, fs.ErrPermission).
+func checkWritable(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err == nil {
+		_ = f.Close()
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("open database file %q for writing: %w", path, err)
+	}
+	probe, err := os.CreateTemp(filepath.Dir(path), ".delb-write-check-*")
+	if err != nil {
+		return fmt.Errorf("write to database folder %q: %w", filepath.Dir(path), err)
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	return os.Remove(name)
+}
+
 // Open opens a pure-Go SQLite connection pool configured with WAL mode,
 // foreign_keys=ON, busy_timeout=10000ms, and IMMEDIATE write transactions.
 func Open(ctx context.Context, databaseURL string) (*OpenResult, error) {
@@ -84,6 +106,9 @@ func Open(ctx context.Context, databaseURL string) (*OpenResult, error) {
 			return nil, fmt.Errorf("resolve database path %q: %w", filePath, err)
 		}
 		filePath = absPath
+		if err := checkWritable(absPath); err != nil {
+			return nil, err
+		}
 		q := url.Values{}
 		q.Add("_pragma", "foreign_keys(1)")
 		q.Add("_pragma", "busy_timeout(10000)")
