@@ -3,6 +3,11 @@ export const SHELF_CASE_GAP = 10;
 const SHELF_MIN_WIDTH = 120;
 export const SHELF_MAX_WIDTH = 700;
 export const SHELF_FLOOR = 14;
+export const SHELF_EDGE = 2;
+export const BOOK_MIN_HEIGHT = 120;
+export const BOOK_MAX_HEIGHT = 230;
+export const BOOK_MIN_WIDTH = 20;
+export const BOOK_MAX_WIDTH = 55;
 const SHELF_MIN_HEIGHT = 120;
 export const SHELF_MAX_HEIGHT = 500;
 const BOOKSHELF_MAX_BOOKS = 20000;
@@ -107,79 +112,81 @@ export function emptyShelf(): Shelf {
     items: [],
   };
 }
-export function emptyBookshelf(): Bookshelf {
+export function emptyBookcase(): Bookcase {
   return {
-    version: 2,
-    pictures: [],
-    bookcases: [
-      {
-        id: crypto.randomUUID(),
-        width: SHELF_WIDTH,
-        shelves: [emptyShelf(), emptyShelf(), emptyShelf()],
-      },
-    ],
+    id: crypto.randomUUID(),
+    width: SHELF_WIDTH,
+    shelves: [emptyShelf(), emptyShelf(), emptyShelf()],
   };
 }
-function packShelf(
-  items: ShelfItem[],
-  moving: ShelfItem,
-  requestedX: number,
-  shelfHeight: number,
-  shelfWidth = SHELF_WIDTH,
-): ShelfItem[] | null {
-  if (
-    itemHeight(moving) > shelfHeight - SHELF_FLOOR ||
-    itemWidth(moving) > shelfWidth - 4
-  )
-    return null;
-  const entries = structuredClone(items).sort((a, b) => a.x - b.x);
-  const x = Math.max(
-    2,
-    Math.min(Math.round(requestedX), shelfWidth - itemWidth(moving) - 2),
-  );
-  let index = entries.findIndex((item) => item.x + itemWidth(item) / 2 > x);
-  if (index < 0) index = entries.length;
-  const left = index
-    ? entries[index - 1]!.x + itemWidth(entries[index - 1]!)
-    : 2;
-  entries.splice(index, 0, {
-    ...structuredClone(moving),
-    x: Math.max(x, left),
-  });
-  for (let i = index + 1; i < entries.length; i++) {
-    entries[i]!.x = Math.max(
-      entries[i]!.x,
-      entries[i - 1]!.x + itemWidth(entries[i - 1]!),
-    );
-  }
-  return entries.some((item) => item.x + itemWidth(item) > shelfWidth - 2)
-    ? null
-    : entries;
+export function emptyBookshelf(): Bookshelf {
+  return { version: 2, pictures: [], bookcases: [emptyBookcase()] };
 }
-export function closestPlacement(
+/**
+ * Map the items of a shelf and keep runs of touching items together. An item
+ * that becomes null is removed. Items behind a gap keep their position unless
+ * the items before them need the space.
+ */
+export function reflowItems(
   items: ShelfItem[],
-  moving: ShelfItem,
-  x: number,
-  shelfHeight: number,
-  shelfWidth = SHELF_WIDTH,
-): ShelfItem[] | null {
-  let best: ShelfItem[] | null = null;
-  let distance = Infinity;
-  for (let point = 2; point <= shelfWidth - itemWidth(moving) - 2; point++) {
-    const candidate = packShelf(items, moving, point, shelfHeight, shelfWidth);
-    const placed = candidate?.find((item) =>
-      item.books.some((book) => book.id === moving.books[0]!.id),
-    );
-    if (candidate && placed && Math.abs(placed.x - x) < distance) {
-      best = candidate;
-      distance = Math.abs(placed.x - x);
-    }
+  change: (item: ShelfItem) => ShelfItem | null,
+): ShelfItem[] {
+  const result: ShelfItem[] = [];
+  let oldEnd = SHELF_EDGE;
+  let end = SHELF_EDGE;
+  for (const item of items) {
+    const next = change(item);
+    const x = item.x === oldEnd ? end : Math.max(item.x, end);
+    oldEnd = item.x + itemWidth(item);
+    end = next ? x + itemWidth(next) : x;
+    if (next)
+      result.push(next === item && x === item.x ? item : { ...next, x });
   }
-  return best;
+  return result;
+}
+/** Insert a run of items at the position of its first item. */
+export function insertItems(
+  items: ShelfItem[],
+  moving: ShelfItem[],
+): ShelfItem[] {
+  const x = moving[0]!.x;
+  const at = items.findIndex((item) => item.x + itemWidth(item) / 2 > x);
+  return at < 0
+    ? [...items, ...moving]
+    : [...items.slice(0, at), ...moving, ...items.slice(at)];
+}
+/**
+ * Keep ordered items as close as possible to their requested positions without
+ * overlaps. Returns null when they cannot fit on the shelf.
+ */
+export function settleItems(
+  items: ShelfItem[],
+  shelfHeight: number,
+  shelfWidth: number,
+): ShelfItem[] | null {
+  if (items.some((item) => itemHeight(item) > shelfHeight - SHELF_FLOOR))
+    return null;
+  const positions: number[] = [];
+  let end = SHELF_EDGE;
+  for (const item of items) {
+    const x = Math.max(Math.round(item.x), end);
+    positions.push(x);
+    end = x + itemWidth(item);
+  }
+  let limit = shelfWidth - SHELF_EDGE;
+  for (let i = items.length - 1; i >= 0; i--) {
+    limit = Math.min(positions[i]!, limit - itemWidth(items[i]!));
+    positions[i] = limit;
+  }
+  if (limit < SHELF_EDGE) return null;
+  return items.map((item, i) =>
+    item.x === positions[i] ? item : { ...item, x: positions[i]! },
+  );
 }
 
 export type ShelfDrop = {
   sourceItems: ShelfItem[];
+  /** The destination in order. Positions are final only when valid. */
   items: ShelfItem[];
   moving: ShelfItem;
   x: number;
@@ -199,8 +206,7 @@ export function planShelfDrop(
   grabOffset: number,
   grabOffsetY = 0,
 ): ShelfDrop | null {
-  const sourceItems = structuredClone(origin.items);
-  const source = sourceItems.find((item) =>
+  const source = origin.items.find((item) =>
     item.books.some((book) => book.id === bookId),
   );
   const book = source?.books.find((entry) => entry.id === bookId);
@@ -226,16 +232,12 @@ export function planShelfDrop(
           : pointerY <= grabHeight - downThreshold,
         books: [{ ...structuredClone(book), offsetX: 0 }],
       };
-  if (whole) sourceItems.splice(sourceItems.indexOf(source), 1);
-  else {
-    source.books = source.books.filter((entry) => entry.id !== bookId);
-    if (!source.books.length)
-      sourceItems.splice(sourceItems.indexOf(source), 1);
-  }
-  const others =
-    destination.id === origin.id
-      ? sourceItems
-      : structuredClone(destination.items);
+  const sourceItems = reflowItems(origin.items, (item) => {
+    if (item !== source) return item;
+    const books = whole ? [] : item.books.filter((entry) => entry !== book);
+    return books.length ? { ...item, books } : null;
+  });
+  const others = destination.id === origin.id ? sourceItems : destination.items;
   const wantedX =
     pointerX -
     (whole || moving.horizontal || !source.horizontal
@@ -249,43 +251,35 @@ export function planShelfDrop(
       pointerY >= 0 &&
       pointerY <= itemHeight(item) + 12,
   );
-  let items: ShelfItem[] | null;
   let bottom = SHELF_FLOOR;
+  let wanted: ShelfItem[];
   if (target) {
     moving.horizontal = true;
-    const combined: ShelfItem = {
-      ...target,
-      books: [...target.books, ...moving.books],
-    };
-    items = packShelf(
-      others.filter((item) => item !== target),
-      combined,
-      target.x,
-      destination.height,
-      destinationWidth,
+    wanted = others.map((item) =>
+      item === target
+        ? { ...item, books: [...item.books, ...moving.books] }
+        : item,
     );
     bottom += itemHeight(target);
   } else {
-    items = closestPlacement(
-      others,
-      moving,
-      wantedX,
-      destination.height,
-      destinationWidth,
+    const x = Math.max(
+      SHELF_EDGE,
+      Math.min(
+        Math.round(wantedX),
+        destinationWidth - itemWidth(moving) - SHELF_EDGE,
+      ),
     );
+    wanted = insertItems(others, [{ ...moving, x }]);
   }
-  const placed = items?.find((item) =>
-    item.books.some((entry) => entry.id === bookId),
-  );
+  const settled = settleItems(wanted, destination.height, destinationWidth);
+  const items = settled ?? wanted;
   return {
     sourceItems,
-    items: items ?? [],
+    items,
     moving,
-    x:
-      placed?.x ??
-      Math.max(2, Math.min(wantedX, destinationWidth - itemWidth(moving) - 2)),
+    x: items.find((item) => item.books.some((entry) => entry.id === bookId))!.x,
     bottom,
-    valid: !!items,
+    valid: !!settled,
   };
 }
 
@@ -420,8 +414,8 @@ export function parseBookshelf(value: unknown): Bookshelf | null {
             !record(rawBook) ||
             !id(rawBook.id) ||
             bookIds.has(rawBook.id) ||
-            !integer(rawBook.width, 20, 55) ||
-            !integer(rawBook.height, 120, 230) ||
+            !integer(rawBook.width, BOOK_MIN_WIDTH, BOOK_MAX_WIDTH) ||
+            !integer(rawBook.height, BOOK_MIN_HEIGHT, BOOK_MAX_HEIGHT) ||
             typeof rawBook.manualWidth !== 'boolean' ||
             typeof rawBook.manualHeight !== 'boolean' ||
             !(

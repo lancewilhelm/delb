@@ -32,6 +32,10 @@ Bookshelf view shows the library's one shared arrangement. `GET /api/library/boo
 
 [BookshelfView](../../../app/components/Books/BookshelfView.vue) owns loading, local edits, saves, and camera controls. Editors and Admins without tag visibility rules can save; everyone else can browse. Each [bookcase](../../../app/components/Books/BookshelfBookcase.vue) retains shelf geometry and drop targets while rendering nearby books. Spine artwork loads asynchronously, with title text visible while an image is pending.
 
+The catalog also carries the fields that order books: `titleSort`, `authorSort`, `series`, `seriesIndex`, and `published`. They do not affect the catalog token, so changing them does not conflict with an open editor.
+
+Every arranging tool is a pure function in [bookshelf-arrange](../../../shared/bookshelf-arrange.ts). It takes a layout and returns a new one with the IDs of the books that it displaced, or `null` when the change cannot fit. The view shows that result as a preview during a drag and saves the same result on release. The [ordering rules](../../../shared/bookshelf-order.ts) put books without a value last. [BookshelfDock](../../../app/components/Books/BookshelfDock.vue) holds the actions for the selection. Undo history stays in the browser. It is cleared when the view loads a newer arrangement, because an older layout might not contain every book.
+
 ### Personal Shelves
 
 A Shelf is a private selection of book entries from the library. Its owner can add, remove, and arrange visible books. [Personal Shelf operations](../../../internal/bookshelf/shelves.go) store membership and placement separately from shelf geometry. Reads project only currently visible members and retain hidden placements for later restoration. Changing shared spine dimensions requires the Editor or Admin role. The grid, list, and visual bookshelf reuse the existing book view components.

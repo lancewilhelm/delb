@@ -485,10 +485,14 @@ try {
     await click('.spine-button');
     await until(`document.querySelector('[aria-label="Book options"]')`);
     const height = await evaluate(
-      `(()=>{const input=document.querySelector('.shelf-panel input');const before=Number(input.value);const next=before===120?121:before-1;input.value=next;input.dispatchEvent(new Event('change',{bubbles:true}));return next})()`,
+      `parseFloat(document.querySelector('.spine-button.selected').style.height)`,
+    );
+    const step = height === 120 ? 1 : -1;
+    await evaluate(
+      `document.querySelector('.size-handle[aria-label^="Change height"]').dispatchEvent(new KeyboardEvent('keydown',{key:'${step > 0 ? 'ArrowUp' : 'ArrowDown'}',bubbles:true,cancelable:true}))`,
     );
     await until(
-      `document.querySelector('.spine-button.selected').style.height==='${height}px'`,
+      `document.querySelector('.spine-button.selected').style.height==='${height + step}px'`,
     );
     await click('button[aria-label="Close book options"]');
     const order = await evaluate(

@@ -10,8 +10,6 @@ import { placementStyle } from '~/utils/bookshelfPlacement';
 import {
   itemWidth,
   itemHeight,
-  minimumShelfHeight,
-  minimumBookcaseWidth,
   type Bookcase,
   type Shelf,
   type ShelfItem,
@@ -26,7 +24,6 @@ const props = defineProps<{
   controlsLayer: HTMLElement | null;
   scale: number;
   editing: boolean;
-  selected: string | null;
   selectedBooks: Set<string>;
   adjustments: string[];
   matches: Set<string>;
@@ -35,9 +32,9 @@ const props = defineProps<{
   floorTop: number;
   viewportHeight: number;
   focusedShelfId: string | null;
-  movingShelfId: string | null;
-  movingBookId: string | null;
+  hoveredShelfId: string | null;
   movingBooks: Set<string> | null;
+  displaced: Set<string>;
   resizeShelfId: string | null;
   resizeCaseId: string | null;
   dragging: boolean;
@@ -61,6 +58,8 @@ const emit = defineEmits<{
   'resize-case': [event: PointerEvent, bookcase: Bookcase];
   'adjust-shelf': [shelf: Shelf, amount: number];
   'adjust-case': [bookcase: Bookcase, amount: number];
+  'fit-shelf': [shelf: Shelf];
+  'fit-case': [bookcase: Bookcase];
   'add-shelf': [shelf: Shelf];
   'remove-shelf': [shelf: Shelf];
 }>();
@@ -79,8 +78,7 @@ const shelfOffsets = computed(() => {
 function renderShelf(shelfIndex: number) {
   const shelf = props.bookcase.shelves[shelfIndex];
   if (!shelf) return false;
-  if (props.movingShelfId === shelf.id || props.focusedShelfId === shelf.id)
-    return true;
+  if (props.focusedShelfId === shelf.id) return true;
   if (!props.renderBooks) return false;
   const top =
     props.floorTop -
@@ -132,11 +130,7 @@ function onSpineCancelPrefetch(bookId: string) {
           v-for="item in renderShelf(shelfIndex) ? shelf.items : []"
           :key="item.books[0]?.id"
           class="shelf-item"
-          :class="{
-            moving:
-              movingShelfId === shelf.id &&
-              item.books.some((book) => book.id === movingBookId),
-          }"
+          :class="{ arranging: editing }"
           :style="{
             left: `${item.x}px`,
             width: `${itemWidth(item)}px`,
@@ -150,7 +144,8 @@ function onSpineCancelPrefetch(bookId: string) {
             class="spine-button"
             :data-book-id="book.id"
             :class="{
-              selected: selected === book.id || selectedBooks.has(book.id),
+              selected: selectedBooks.has(book.id),
+              displaced: displaced.has(book.id),
               moving: movingBooks?.has(book.id),
               needs: adjustments.includes(book.id),
               arranging: editing,
@@ -257,7 +252,7 @@ function onSpineCancelPrefetch(bookId: string) {
           </div>
           <div
             class="shelf-commands"
-            :class="{ compact: bookcase.width < 160 }"
+            :class="{ shown: hoveredShelfId === shelf.id }"
           >
             <button
               type="button"
@@ -290,12 +285,10 @@ function onSpineCancelPrefetch(bookId: string) {
           <button
             type="button"
             class="height-handle"
-            :class="{
-              active: resizeShelfId === shelf.id,
-              limit: shelf.height === minimumShelfHeight(shelf),
-            }"
+            :class="{ active: resizeShelfId === shelf.id }"
             :aria-label="`Resize bookcase ${caseIndex + 1}, shelf ${shelfIndex + 1}. Drag or use up and down arrow keys`"
-            title="Drag or use arrow keys to change shelf height"
+            title="Drag or use arrow keys to change the shelf height. Double-click to fit the books."
+            @dblclick="emit('fit-shelf', shelf)"
             @pointerdown.stop="emit('resize-shelf', $event, shelf)"
             @keydown.up.prevent="emit('adjust-shelf', shelf, 5)"
             @keydown.down.prevent="emit('adjust-shelf', shelf, -5)"
@@ -303,7 +296,7 @@ function onSpineCancelPrefetch(bookId: string) {
             <span
               ><Icon name="lucide:grip-horizontal" aria-hidden="true" /></span
             ><output v-if="resizeShelfId === shelf.id"
-              >{{ shelf.height }} px</output
+              >{{ shelf.height }} mm</output
             >
           </button>
         </div>
@@ -311,16 +304,17 @@ function onSpineCancelPrefetch(bookId: string) {
       <button
         type="button"
         class="width-handle"
-        :class="{ limit: bookcase.width === minimumBookcaseWidth(bookcase) }"
+        :class="{ active: resizeCaseId === bookcase.id }"
         :aria-label="`Resize bookcase ${caseIndex + 1}. Drag or use left and right arrow keys`"
-        title="Drag or use arrow keys to change bookcase width"
+        title="Drag or use arrow keys to change the bookcase width. Double-click to fit the books."
+        @dblclick="emit('fit-case', bookcase)"
         @pointerdown.stop="emit('resize-case', $event, bookcase)"
         @keydown.left.prevent="emit('adjust-case', bookcase, -5)"
         @keydown.right.prevent="emit('adjust-case', bookcase, 5)"
       >
         <span><Icon name="lucide:grip-vertical" aria-hidden="true" /></span
         ><output v-if="resizeCaseId === bookcase.id"
-          >{{ bookcase.width }} px</output
+          >{{ bookcase.width }} mm</output
         >
       </button>
     </div>
@@ -444,8 +438,13 @@ function onSpineCancelPrefetch(bookId: string) {
   bottom: 14px;
   z-index: 2;
 }
-.shelf-item.moving {
-  opacity: 0.35;
+.shelf-item.arranging {
+  transition: left 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf-item.arranging {
+    transition: none;
+  }
 }
 .spine-button {
   transition: none;
@@ -466,6 +465,11 @@ function onSpineCancelPrefetch(bookId: string) {
 .spine-button.selected {
   outline: 3px solid #e5ba72;
   outline-offset: 1px;
+  z-index: 3;
+}
+.spine-button.displaced {
+  outline: 2px dashed #e5ba72;
+  outline-offset: -3px;
   z-index: 3;
 }
 .spine-button.needs {
@@ -501,17 +505,27 @@ function onSpineCancelPrefetch(bookId: string) {
   bottom: 14px;
   pointer-events: none;
 }
+/* The controls sit on the shelf edges, so they do not cover the spines. */
 .shelf-commands {
   position: absolute;
   right: 3px;
-  top: 3px;
+  top: -17px;
   z-index: 8;
   display: flex;
   gap: 3px;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 120ms ease;
 }
-.shelf-commands.compact {
-  top: 28px;
+.shelf-commands.shown,
+.shelf-commands:hover,
+.shelf-commands:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .shelf-commands {
+    opacity: 1;
+  }
 }
 .shelf-action {
   display: grid;
@@ -546,64 +560,71 @@ function onSpineCancelPrefetch(bookId: string) {
   pointer-events: auto;
 }
 .height-handle {
-  top: 0;
-  left: 50%;
-  width: 44px;
-  transform: translateX(-50%);
+  top: -14px;
+  left: 0;
+  right: 62px;
+  height: 18px;
   z-index: 6;
-  height: 22px;
-  text-align: center;
   cursor: ns-resize;
 }
 .width-handle {
-  right: -5px;
-  top: 50%;
-  transform: translateY(-50%);
-  height: 44px;
-  width: 24px;
+  right: -11px;
+  top: 0;
+  bottom: 0;
+  width: 14px;
   z-index: 7;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   cursor: ew-resize;
+}
+.height-handle::after,
+.width-handle::after {
+  content: '';
+  position: absolute;
+  border-radius: 99px;
+  background: #e5ba72;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.height-handle::after {
+  inset: auto -62px 4px 0;
+  height: 4px;
+}
+.width-handle::after {
+  inset: 0 5px;
+}
+:is(.height-handle, .width-handle):is(:hover, :focus-visible, .active)::after {
+  opacity: 1;
 }
 .height-handle > span,
 .width-handle > span {
+  position: absolute;
+  z-index: 1;
+  display: grid;
   place-items: center;
   border-radius: 999px;
   background: #fffaf0ef;
   color: #594338;
+  font-size: 10px;
   box-shadow: 0 1px 4px #0004;
-  transition:
-    transform 150ms ease,
-    background-color 150ms ease;
 }
 .height-handle > span {
-  display: inline-grid;
-  width: 36px;
-  height: 16px;
+  top: 2px;
+  left: calc(50% + 13px);
+  width: 34px;
+  height: 10px;
+}
+/* The handle that moves the bookcase covers the middle of the top edge. */
+.shelf-control-viewport:first-of-type .height-handle > span {
+  left: 8px;
 }
 .width-handle > span {
-  display: grid;
-  width: 16px;
-  height: 36px;
-}
-.height-handle:hover > span,
-.height-handle:focus-visible > span,
-.height-handle.active > span,
-.width-handle:hover > span,
-.width-handle:focus-visible > span {
-  transform: scale(1.12);
-  background: #fffaf0;
+  top: calc(50% - 17px);
+  left: 2px;
+  width: 10px;
+  height: 34px;
 }
 .height-handle:focus-visible,
 .width-handle:focus-visible {
-  outline: 2px solid var(--contrast-main-color);
-  outline-offset: 2px;
-}
-.height-handle.limit > span,
-.width-handle.limit > span {
-  color: #795f4d;
+  outline: none;
 }
 .height-handle output,
 .width-handle output {

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
-import { reactive, ref } from 'vue';
+import { reactive, ref, toRaw } from 'vue';
+import { readingOrder } from '../shared/bookshelf-arrange.ts';
 
 async function navigation() {
   const raw = await readFile('app/components/Books/BookshelfView.vue', 'utf8');
@@ -33,6 +34,7 @@ async function navigation() {
     'onBookClick',
     'centerBookshelf',
     'clearSelection',
+    'selectBook',
     'gestureActive',
     'shelfCanvasAt',
     'bookcaseById',
@@ -73,6 +75,19 @@ async function navigation() {
   }
   const body = new TestElement('body');
   viewport.contains = (target) => target.kind === 'inside';
+  const history = [];
+  const arrangement = ref({
+    bookcases: [
+      { width: 200, shelves: [{ height: 150, items: [] }] },
+      {
+        width: 100,
+        shelves: [
+          { height: 200, items: [] },
+          { height: 120, items: [] },
+        ],
+      },
+    ],
+  });
   const state = {
     wall: ref(viewport),
     pan: ref(null),
@@ -85,7 +100,14 @@ async function navigation() {
     resizing: ref(null),
     bookcaseDrag: ref(null),
     editing: ref(false),
-    selected: ref(null),
+    activeBook: ref(null),
+    adding: ref(false),
+    bookResize: ref(null),
+    readingOrder,
+    toRaw,
+    stopNotice: () => {},
+    undo: () => history.push('undo'),
+    redo: () => history.push('redo'),
     selectedShelf: ref(null),
     navigateTo: (path) => {
       destination = path;
@@ -95,12 +117,8 @@ async function navigation() {
     zoom: ref(1),
     width: ref(300),
     viewportHeight: ref(300),
-    arrangement: ref({
-      bookcases: [
-        { width: 200, shelves: [{ height: 150 }] },
-        { width: 100, shelves: [{ height: 200 }, { height: 120 }] },
-      ],
-    }),
+    arrangement,
+    shown: arrangement,
     camera: reactive({ x: 0, y: 0 }),
     SHELF_WIDTH: 340,
     SHELF_CASE_GAP: 10,
@@ -135,11 +153,12 @@ async function navigation() {
   }).outputText;
   const actions = new Function(
     ...Object.keys(state),
-    `let suppressPanClick = false; let pinch = null; let touchPan = null; let scrollFrame = null; ${js}; return {startPan, onWheel, onKeyDown, onKeyUp, preventPanClick, onMove, onUp, updateBookcaseTarget, scrollBookcaseDrag, stopBookcaseScroll, onTouchStart, onTouchMove, onTouchEnd, onBookClick, centerBookshelf};`,
+    `let suppressPanClick = false; let pinch = null; let touchPan = null; let scrollFrame = null; ${js}; return {startPan, onWheel, onKeyDown, onKeyUp, preventPanClick, onMove, onUp, updateBookcaseTarget, scrollBookcaseDrag, stopBookcaseScroll, onTouchStart, onTouchMove, onTouchEnd, onBookClick, centerBookshelf, selectBook};`,
   )(...Object.values(state));
   return {
     actions,
     state,
+    history,
     viewport,
     body,
     TestElement,
@@ -173,12 +192,56 @@ test('keyboard activation opens book options in edit mode', async () => {
   const nav = await navigation();
   nav.state.editing.value = true;
   nav.actions.onBookClick({ detail: 0 }, 'book');
-  assert.equal(nav.state.selected.value, 'book');
+  assert.equal(nav.state.activeBook.value, 'book');
   nav.actions.onBookClick({ detail: 1 }, 'other');
-  assert.equal(nav.state.selected.value, 'book');
+  assert.deepEqual([...nav.state.selectedBooks.value], ['book']);
   nav.state.editing.value = false;
   nav.actions.onBookClick({ detail: 0 }, 'book');
   assert.equal(nav.destination, '/books/book');
+});
+
+test('modifier keys and the toggle extend the selection', async () => {
+  const nav = await navigation();
+  const { selectBook } = nav.actions;
+  const selected = () => [...nav.state.selectedBooks.value];
+  nav.state.arrangement.value.bookcases[0].shelves[0].items = [
+    'a',
+    'b',
+    'c',
+    'd',
+  ].map((id) => ({ horizontal: false, books: [{ id }] }));
+  selectBook('a', {});
+  selectBook('c', { shiftKey: true });
+  assert.deepEqual(selected(), ['a', 'b', 'c']);
+  selectBook('c', { metaKey: true });
+  assert.deepEqual(selected(), ['a', 'b']);
+  assert.equal(nav.state.activeBook.value, 'b');
+  nav.state.adding.value = true;
+  selectBook('d', {});
+  assert.deepEqual(selected(), ['a', 'b', 'd']);
+  nav.state.adding.value = false;
+  selectBook('d', {});
+  assert.deepEqual(selected(), ['d']);
+});
+
+test('undo and redo shortcuts work only while editing and not while typing', async () => {
+  const nav = await navigation();
+  const press = (key, shiftKey = false, target = nav.body) =>
+    nav.actions.onKeyDown({
+      key,
+      code: `Key${key.toUpperCase()}`,
+      ctrlKey: true,
+      shiftKey,
+      target,
+      preventDefault() {},
+    });
+  press('z');
+  nav.state.editing.value = true;
+  press('z');
+  press('Z', true);
+  press('y');
+  press('z', false, new nav.TestElement('input'));
+  assert.deepEqual(nav.history, ['undo', 'redo', 'redo']);
 });
 
 test('Space enables panning without stealing typing or focused shelf controls', async () => {
