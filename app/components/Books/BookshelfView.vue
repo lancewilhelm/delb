@@ -20,6 +20,7 @@ import {
 import { onBeforeRouteLeave } from 'vue-router';
 import BookshelfSpine from './BookshelfSpine.vue';
 import BookshelfBookcase from './BookshelfBookcase.vue';
+import BookshelfViewPicker from './BookshelfViewPicker.vue';
 import BookshelfDock, { type DockSelection } from './BookshelfDock.vue';
 import { placementStyle } from '~/utils/bookshelfPlacement';
 import {
@@ -41,13 +42,21 @@ import {
 } from '~~/shared/bookshelf-arrange';
 import { orderedIds, type BookOrder } from '~~/shared/bookshelf-order';
 import {
+  automaticBookshelf,
+  customFromView,
+  type AutomaticView,
+} from '~~/shared/bookshelf-views';
+import {
   booksInRectangle,
   bookshelfRows,
   moveSelectedBooks,
 } from '~~/shared/bookshelf-selection';
 import {
+  automaticViewKey,
   bookshelfViewKey,
+  readAutomaticView,
   readBookshelfView,
+  saveAutomaticView,
   saveBookshelfView,
 } from '~/utils/bookshelfViewPosition';
 import type { BookViewBook } from '~/utils/bookFields';
@@ -94,6 +103,7 @@ type CatalogBook = BookViewBook & {
   canResize?: boolean;
   titleSort?: string;
   authorSort?: string | null;
+  genre?: string | null;
 };
 type Saved = {
   revision: number;
@@ -191,7 +201,20 @@ const activeBook = ref<string | null>(null);
 const adding = ref(false);
 // The arrangement that the current gesture would make.
 const preview = ref<Arranged | null>(null);
-const shown = computed(() => preview.value?.layout ?? arrangement.value);
+// An automatic view replaces what the wall shows, not the arrangement itself.
+const automaticView = ref<AutomaticView | null>(null);
+const automatic = computed(() =>
+  automaticView.value && arrangement.value
+    ? automaticBookshelf(
+        toRaw(catalog.value),
+        toRaw(arrangement.value),
+        automaticView.value,
+      )
+    : null,
+);
+const shown = computed(
+  () => preview.value?.layout ?? automatic.value?.layout ?? arrangement.value,
+);
 const displaced = computed(() => new Set(preview.value?.displaced));
 const marquee = ref<{
   pointerId: number;
@@ -268,7 +291,7 @@ function saveView() {
   }
 }
 function fitBookshelf() {
-  const layout = arrangement.value;
+  const layout = shown.value;
   if (!layout) return;
   const width1 =
     layout.bookcases.reduce((sum, entry) => sum + entry.width, 0) +
@@ -963,8 +986,13 @@ onMounted(() => {
       saveView();
       viewKey = userId ? bookshelfViewKey(userId, shelfPath.value) : null;
       centerBookshelf();
-      if (viewKey) {
+      automaticView.value = null;
+      if (userId && viewKey) {
         try {
+          automaticView.value = readAutomaticView(
+            localStorage,
+            automaticViewKey(userId, shelfPath.value),
+          );
           const savedView = readBookshelfView(localStorage, viewKey);
           if (savedView) {
             camera.x = savedView.x;
@@ -1019,7 +1047,53 @@ onBeforeUnmount(() => {
   detachPointerListeners();
 });
 
+function setView(next: AutomaticView | null) {
+  if (gestureActive()) return;
+  const editsStop = editing.value && next;
+  clearSelection();
+  if (editsStop) editing.value = false;
+  // Keep the zoom, and return to the first shelf for a new arrangement.
+  if (!next !== !automaticView.value) {
+    camera.x = 0;
+    camera.y = 0;
+  }
+  automaticView.value = next;
+  const userId = authUser.value?.id;
+  if (!userId) return;
+  try {
+    saveAutomaticView(
+      localStorage,
+      automaticViewKey(userId, shelfPath.value),
+      next,
+    );
+  } catch {
+    // Accessing localStorage itself can fail in restricted browser contexts.
+  }
+}
+async function replaceCustom() {
+  const view = automatic.value;
+  if (!view || !canEdit.value) return;
+  const confirmed = await confirmDialog({
+    title: 'Use this view as the custom arrangement?',
+    message: `This replaces the custom arrangement${
+      props.personalShelfId ? '' : ' for everyone who uses this library'
+    }. You can undo it until you leave this page.`,
+    confirmLabel: 'Replace arrangement',
+  });
+  if (!confirmed || automatic.value !== view) return;
+  const layout = parseBookshelf(customFromView(view));
+  if (!layout) {
+    notice.value = 'This view needs too many bookcases to save.';
+    return;
+  }
+  setView(null);
+  arrangement.value = layout;
+  changed();
+  editing.value = true;
+  notice.value = 'This view is now the custom arrangement.';
+}
 function toggleEdit() {
+  if (automaticView.value) setView(null);
   editing.value = !editing.value;
   clearSelection();
 }
@@ -2200,7 +2274,7 @@ const lastOtherBookcaseId = computed(
           : 'none',
     }"
   >
-    <div class="bookshelf-toolbar" :class="{ editing }">
+    <div class="bookshelf-toolbar">
       <div class="toolbar-left">
         <button
           v-if="canEdit"
@@ -2214,6 +2288,12 @@ const lastOtherBookcaseId = computed(
         >
           <Icon name="lucide:pencil" aria-hidden="true" />
         </button>
+        <BookshelfViewPicker
+          :model-value="automaticView"
+          :can-edit="canEdit"
+          @update:model-value="setView"
+          @use-as-custom="replaceCustom"
+        />
         <details v-if="editing" class="case-menu">
           <summary aria-label="Bookshelf options">
             <Icon name="lucide:ellipsis" aria-hidden="true" />
@@ -2363,7 +2443,7 @@ const lastOtherBookcaseId = computed(
       <p v-if="notice" class="notice" role="status">
         {{ notice }} <button type="button" @click="stopNotice">Dismiss</button>
       </p>
-      <p v-if="adjustments.length" class="notice">
+      <p v-if="adjustments.length && !automatic" class="notice">
         Some page counts changed, but their books no longer fit at the updated
         thickness. Adjust the highlighted books manually.
       </p>
@@ -2438,6 +2518,7 @@ const lastOtherBookcaseId = computed(
           :hovered-shelf-id="gestureActive() ? null : hoveredShelfId"
           :moving-books="movingBooks"
           :displaced="displaced"
+          :labels="automatic?.labels ?? null"
           :resize-shelf-id="
             resizing?.axis === 'height' ? resizing.shelfId : null
           "
@@ -2478,7 +2559,7 @@ const lastOtherBookcaseId = computed(
       </div>
       <template v-if="arrangement && !loading">
         <div
-          v-for="picture in arrangement.pictures ?? []"
+          v-for="picture in automatic ? [] : (arrangement.pictures ?? [])"
           :key="picture.id"
           class="shelf-picture"
           :class="{ editable: editing, active: selectedPicture === picture.id }"
@@ -3074,7 +3155,7 @@ const lastOtherBookcaseId = computed(
   left: 0;
 }
 @media (max-width: 600px) {
-  .bookshelf-toolbar.editing .toolbar-left {
+  .bookshelf-toolbar .toolbar-left {
     grid-column: 1 / -1;
   }
   .shelf-panel {

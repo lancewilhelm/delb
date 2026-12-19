@@ -26,7 +26,7 @@ type shelfBookRow struct {
 	Pages         *int     `json:"pages"`
 	SpineRevision *string  `json:"spineRevision"`
 	AuthorNames   []string `json:"authorNames"`
-	// TitleSort, AuthorSort, Series, SeriesIndex, and Published let the editor gather and
+	// TitleSort, AuthorSort, Series, SeriesIndex, Published, and Genre let the editor gather and
 	// order books. They are not part of the catalog token, because a change to
 	// them does not affect a saved arrangement.
 	TitleSort   string           `json:"titleSort"`
@@ -34,6 +34,7 @@ type shelfBookRow struct {
 	Series      *shelfBookSeries `json:"series"`
 	SeriesIndex *float64         `json:"seriesIndex"`
 	Published   *string          `json:"published"`
+	Genre       *string          `json:"genre"`
 	Dimensions  *BookDimensions  `json:"-"`
 }
 
@@ -72,6 +73,14 @@ const shelfBookColumns = `
 	(SELECT name FROM series WHERE id = b.series_id),
 	b.series_index,
 	b.published,
+	(
+		SELECT g.name
+		FROM book_genres bg
+		JOIN genres g ON g.id = bg.genre_id
+		WHERE bg.book_id = b.id
+		ORDER BY g.name COLLATE NOCASE, g.id
+		LIMIT 1
+	),
 	bsd.width,
 	bsd.height,
 	bsd.manual_width,
@@ -90,6 +99,7 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 		seriesName  sql.NullString
 		seriesIndex sql.NullFloat64
 		published   sql.NullString
+		genre       sql.NullString
 		dimW        sql.NullInt64
 		dimH        sql.NullInt64
 		dimManualW  sql.NullInt64
@@ -98,7 +108,7 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 	)
 	targets := append([]any{
 		&r.ID, &r.Title, &pages, &spineRev, &authorJSON,
-		&r.TitleSort, &authorSort, &seriesID, &seriesName, &seriesIndex, &published,
+		&r.TitleSort, &authorSort, &seriesID, &seriesName, &seriesIndex, &published, &genre,
 		&dimW, &dimH, &dimManualW, &dimManualH, &dimSrcPages,
 	}, extra...)
 	if err := rows.Scan(targets...); err != nil {
@@ -111,6 +121,7 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 	r.SpineRevision = sqlutil.NullStringPtr(spineRev)
 	r.AuthorSort = sqlutil.NullStringPtr(authorSort)
 	r.Published = sqlutil.NullStringPtr(published)
+	r.Genre = sqlutil.NullStringPtr(genre)
 	if seriesID.Valid && seriesName.Valid {
 		r.Series = &shelfBookSeries{ID: seriesID.String, Name: seriesName.String}
 		if seriesIndex.Valid {

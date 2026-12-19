@@ -32,9 +32,11 @@ Bookshelf view shows the library's one shared arrangement. `GET /api/library/boo
 
 [BookshelfView](../../../app/components/Books/BookshelfView.vue) owns loading, local edits, saves, and camera controls. Editors and Admins without tag visibility rules can save; everyone else can browse. Each [bookcase](../../../app/components/Books/BookshelfBookcase.vue) retains shelf geometry and drop targets while rendering nearby books. Spine artwork loads asynchronously, with title text visible while an image is pending.
 
-The catalog also carries the fields that order books: `titleSort`, `authorSort`, `series`, `seriesIndex`, and `published`. They do not affect the catalog token, so changing them does not conflict with an open editor.
+The catalog also carries the fields that order books: `titleSort`, `authorSort`, `series`, `seriesIndex`, `published`, and `genre`. They do not affect the catalog token, so changing them does not conflict with an open editor.
 
 Every arranging tool is a pure function in [bookshelf-arrange](../../../shared/bookshelf-arrange.ts). It takes a layout and returns a new one with the IDs of the books that it displaced, or `null` when the change cannot fit. The view shows that result as a preview during a drag and saves the same result on release. The [ordering rules](../../../shared/bookshelf-order.ts) put books without a value last. [BookshelfDock](../../../app/components/Books/BookshelfDock.vue) holds the actions for the selection. Undo history stays in the browser. It is cleared when the view loads a newer arrangement, because an older layout might not contain every book.
+
+An [automatic view](../../../shared/bookshelf-views.ts) is computed in the browser from the catalog, the shape of the custom bookcases, and the spine dimensions. It is never saved, so it needs no server state and cannot conflict with another editor. `localStorage` keeps the chosen rules for each account and shelf. **Use as custom arrangement** saves the computed layout through the normal save request, which needs the same permission as any other change.
 
 ### Personal Shelves
 

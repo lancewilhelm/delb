@@ -1,3 +1,8 @@
+import {
+  parseAutomaticView,
+  type AutomaticView,
+} from '~~/shared/bookshelf-views';
+
 export interface BookshelfViewPosition {
   x: number;
   y: number;
@@ -42,6 +47,35 @@ export function saveBookshelfView(
 ): void {
   try {
     storage.setItem(key, JSON.stringify(position));
+  } catch {
+    // The bookshelf remains usable if browser storage is unavailable.
+  }
+}
+
+export function automaticViewKey(userId: string, shelfPath: string): string {
+  return `delb.bookshelfArrangement.v1:${encodeURIComponent(userId)}:${shelfPath}`;
+}
+
+/** The automatic view that this reader chose, or null for Custom. */
+export function readAutomaticView(
+  storage: Storage,
+  key: string,
+): AutomaticView | null {
+  try {
+    return parseAutomaticView(JSON.parse(storage.getItem(key) ?? 'null'));
+  } catch {
+    return null;
+  }
+}
+
+export function saveAutomaticView(
+  storage: Storage,
+  key: string,
+  view: AutomaticView | null,
+): void {
+  try {
+    if (view) storage.setItem(key, JSON.stringify(view));
+    else storage.removeItem(key);
   } catch {
     // The bookshelf remains usable if browser storage is unavailable.
   }

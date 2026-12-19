@@ -621,6 +621,7 @@ func TestLibraryBookshelfSuppliesSortFields(t *testing.T) {
 			"authors":     []string{"Ines Marrow"},
 			"seriesName":  "The Saltglass Cycle",
 			"seriesIndex": 2,
+			"genres":      []string{"Fantasy", "Adventure"},
 		},
 		{"title": "Wool", "authors": []string{"Nell Haverford"}},
 	} {
@@ -642,6 +643,7 @@ func TestLibraryBookshelfSuppliesSortFields(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"series"`
 		SeriesIndex *float64 `json:"seriesIndex"`
+		Genre       *string  `json:"genre"`
 	}
 	var snap struct {
 		Books []row `json:"books"`
@@ -660,6 +662,9 @@ func TestLibraryBookshelfSuppliesSortFields(t *testing.T) {
 	if bell.Series == nil || bell.Series.ID == "" || bell.Series.Name != "The Saltglass Cycle" ||
 		bell.SeriesIndex == nil || *bell.SeriesIndex != 2 {
 		t.Errorf("series = %+v, index = %v", bell.Series, bell.SeriesIndex)
+	}
+	if bell.Genre == nil || *bell.Genre != "Adventure" || wool.Genre != nil {
+		t.Errorf("genres = %v, %v", bell.Genre, wool.Genre)
 	}
 	if wool.TitleSort != "Wool" || wool.Series != nil || wool.SeriesIndex != nil {
 		t.Errorf("a book without a series = %+v", wool)
