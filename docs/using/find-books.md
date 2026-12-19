@@ -132,13 +132,23 @@ Drag the top of a selected book to change its height, or its side to change its 
 
 Drag the top edge of a shelf to change its height. The bottom of the shelf stays in place. Drag the side of a bookcase to change its width. A bookcase cannot be narrower than its books, and a shelf cannot be shorter than they are. Double-click either edge to fit it to the books.
 
+### Set up all bookcases at once
+
+In edit mode, select **Bookcases** in the toolbar to give every bookcase the same shape. This is the quickest way to arrange a large library. Set the number of shelves in each bookcase, the height of the shelves, and the width of the bookcases. The bookshelf shows the result while you move the sliders, and the panel shows how many bookcases it needs.
+
+**Fill each shelf** closes the gaps between books and moves books up, so you need fewer bookcases. The books keep their order, sizes, and stacks. Turn it off to keep the books on each shelf together, with their gaps. A shelf never becomes smaller than the tallest or widest book.
+
+Select **Apply** to save the result for everyone who sees this bookshelf, or **Cancel** to go back. **Undo** restores the earlier arrangement. Bookcases that become empty are removed. Pictures stay where they are, so you might need to move them.
+
+When a library needs another bookcase, for example after an import, the new one copies the shape of the last one.
+
 ### Decorate and change the furniture
 
 To change the bookshelf's color or finish, open **Settings → Appearance → Bookshelf**. The setting applies to your account and does not change another reader's bookshelf appearance. Choose the color swatch for a custom color, and select **Wood grain** or **Smooth** for the finish.
 
 To decorate the bookshelf, select **Add picture** in edit mode and choose an image from your device. Drag the picture anywhere on the bookshelf. Select it to change its size or rotation, or to remove it. Pictures appear in front of books and are shared with everyone who views the library bookshelf. Personal Shelf pictures are private to the Shelf owner. Delb accepts static JPEG, PNG, WebP, and AVIF files up to 10 MB and 24 megapixels.
 
-In edit mode, point at a shelf to show its buttons. The plus button adds a shelf directly above it. The trash button removes an empty shelf. An empty bookcase has a trash button beside its top handle. The bookshelf menu adds a bookcase to the right. Drag a bookcase by its top handle to change its order, or focus that handle and use the left and right arrow keys. Select the pencil button again (**Done editing shelves**) to lock the arrangement.
+In edit mode, point at a shelf to show its buttons. The plus button adds a shelf directly above it. The trash button removes an empty shelf. An empty bookcase has a trash button beside its top handle. To add one bookcase to the right, select **Bookcases > Add bookcase**. Drag a bookcase by its top handle to change its order, or focus that handle and use the left and right arrow keys. Select the pencil button again (**Done editing shelves**) to lock the arrangement.
 
 ### Look around and save
 

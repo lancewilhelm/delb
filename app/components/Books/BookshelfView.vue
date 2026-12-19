@@ -20,6 +20,7 @@ import {
 import { onBeforeRouteLeave } from 'vue-router';
 import BookshelfSpine from './BookshelfSpine.vue';
 import BookshelfBookcase from './BookshelfBookcase.vue';
+import BookcaseSetupPanel from './BookcaseSetup.vue';
 import BookshelfViewPicker from './BookshelfViewPicker.vue';
 import BookshelfDock, { type DockSelection } from './BookshelfDock.vue';
 import { placementStyle } from '~/utils/bookshelfPlacement';
@@ -41,6 +42,12 @@ import {
   type SizeAxis,
 } from '~~/shared/bookshelf-arrange';
 import { orderedIds, type BookOrder } from '~~/shared/bookshelf-order';
+import {
+  setUpBookcases,
+  shapeOf,
+  smallestShelf,
+  type BookcaseSetup,
+} from '~~/shared/bookshelf-setup';
 import {
   automaticBookshelf,
   customFromView,
@@ -212,8 +219,19 @@ const automatic = computed(() =>
       )
     : null,
 );
+// The shape for all bookcases that the open setup panel previews.
+const setup = ref<BookcaseSetup | null>(null);
+const planned = computed(() =>
+  setup.value && arrangement.value
+    ? setUpBookcases(toRaw(arrangement.value), setup.value)
+    : null,
+);
 const shown = computed(
-  () => preview.value?.layout ?? automatic.value?.layout ?? arrangement.value,
+  () =>
+    preview.value?.layout ??
+    planned.value ??
+    automatic.value?.layout ??
+    arrangement.value,
 );
 const displaced = computed(() => new Set(preview.value?.displaced));
 const marquee = ref<{
@@ -1070,6 +1088,37 @@ function setView(next: AutomaticView | null) {
     // Accessing localStorage itself can fail in restricted browser contexts.
   }
 }
+// While the setup panel previews a shape, show as many bookcases as possible.
+let cameraBeforeSetup: { x: number; y: number; zoom: number } | null = null;
+function previewSetup(next: BookcaseSetup | null) {
+  if (next && !setup.value) {
+    clearSelection();
+    cameraBeforeSetup = { ...camera, zoom: zoom.value };
+  }
+  setup.value = next;
+  if (next) fitBookshelf();
+  else if (cameraBeforeSetup) {
+    camera.x = cameraBeforeSetup.x;
+    camera.y = cameraBeforeSetup.y;
+    zoom.value = cameraBeforeSetup.zoom;
+    cameraBeforeSetup = null;
+  }
+}
+function applySetup() {
+  const layout = planned.value && parseBookshelf(planned.value);
+  if (!layout) {
+    notice.value = 'This needs too many bookcases to save.';
+    return;
+  }
+  cameraBeforeSetup = null;
+  setup.value = null;
+  arrangement.value = layout;
+  changed();
+}
+// The panel goes away with edit mode, so its preview must go away too.
+watch(editing, (isEditing) => {
+  if (!isEditing) previewSetup(null);
+});
 async function replaceCustom() {
   const view = automatic.value;
   if (!view || !canEdit.value) return;
@@ -1214,7 +1263,9 @@ function removePicture() {
 }
 function addBookcase() {
   if (!arrangement.value) return;
-  arrangement.value.bookcases.push(emptyBookcase());
+  arrangement.value.bookcases.push(
+    emptyBookcase(toRaw(arrangement.value).bookcases.at(-1)),
+  );
   changed();
   void nextTick(() => {
     const viewport = wall.value;
@@ -1235,7 +1286,7 @@ function addShelf(shelf: Shelf) {
   if (!bookcase) return;
   const index = bookcase.shelves.findIndex((entry) => entry.id === shelf.id);
   if (index < 0) return;
-  const added = emptyShelf();
+  const added = emptyShelf(shelf.height);
   keepFrame(() => bookcase.shelves.splice(index, 0, added));
   clearSelection();
   changed();
@@ -2294,14 +2345,17 @@ const lastOtherBookcaseId = computed(
           @update:model-value="setView"
           @use-as-custom="replaceCustom"
         />
-        <details v-if="editing" class="case-menu">
-          <summary aria-label="Bookshelf options">
-            <Icon name="lucide:ellipsis" aria-hidden="true" />
-          </summary>
-          <button type="button" @click="addBookcase">
-            <Icon name="lucide:plus" aria-hidden="true" /> Add bookcase
-          </button>
-        </details>
+        <BookcaseSetupPanel
+          v-if="editing && arrangement"
+          :model-value="setup"
+          :current="shapeOf(arrangement)"
+          :smallest="smallestShelf(arrangement)"
+          :bookcases="arrangement.bookcases.length"
+          :planned="planned?.bookcases.length ?? null"
+          @update:model-value="previewSetup"
+          @apply="applySetup"
+          @add="addBookcase"
+        />
         <button
           v-if="editing"
           type="button"
@@ -2457,6 +2511,7 @@ const lastOtherBookcaseId = computed(
       class="wall-viewport"
       :class="{ 'pan-ready': spaceHeld, panning: pan }"
       tabindex="0"
+      :inert="!!setup"
       aria-label="Bookshelf. Swipe, use arrow keys, or hold Space and drag to pan. Use Alt and an arrow key while focused on a book."
       @keydown="onWallKeydown"
       @pointerdown.capture="startPan"
@@ -2745,7 +2800,6 @@ const lastOtherBookcaseId = computed(
 }
 .bookshelf-toolbar button,
 .shelf-panel button,
-.case-menu summary,
 .navigation-help summary {
   display: inline-flex;
   align-items: center;
@@ -2767,7 +2821,6 @@ const lastOtherBookcaseId = computed(
 }
 .bookshelf-toolbar button:not(:disabled):hover,
 .shelf-panel button:hover,
-.case-menu summary:hover,
 .navigation-help summary:hover {
   background: color-mix(in srgb, var(--main-color) 10%, var(--bg-color));
   border-color: var(--contrast-main-color);
@@ -2784,7 +2837,6 @@ const lastOtherBookcaseId = computed(
 .bookshelf-toolbar .edit-button,
 .bookshelf-toolbar .center-button,
 .bookshelf-toolbar .zoom-controls button,
-.bookshelf-toolbar .case-menu summary,
 .bookshelf-toolbar .navigation-help summary {
   min-width: 30px;
   min-height: 30px;
@@ -2798,7 +2850,6 @@ const lastOtherBookcaseId = computed(
 .bookshelf-toolbar .edit-button:hover,
 .bookshelf-toolbar .center-button:hover,
 .bookshelf-toolbar .zoom-controls button:hover:not(:disabled),
-.bookshelf-toolbar .case-menu summary:hover,
 .bookshelf-toolbar .navigation-help summary:hover {
   background: color-mix(in srgb, var(--sub-color) 25%, transparent);
 }
@@ -2840,26 +2891,15 @@ const lastOtherBookcaseId = computed(
 .save-status.problem::before {
   background: var(--contrast-error-color);
 }
-.case-menu,
 .navigation-help {
   position: relative;
 }
-.case-menu summary,
 .navigation-help summary {
   list-style: none;
   cursor: pointer;
 }
-.case-menu summary::-webkit-details-marker,
 .navigation-help summary::-webkit-details-marker {
   display: none;
-}
-.case-menu button {
-  position: absolute;
-  top: calc(100% + 5px);
-  left: 0;
-  z-index: 12;
-  white-space: nowrap;
-  box-shadow: 0 8px 24px #0002;
 }
 .navigation-help-panel {
   position: absolute;
