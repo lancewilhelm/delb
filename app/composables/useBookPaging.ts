@@ -1,4 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
+import { onBeforeRouteLeave } from 'vue-router';
+import type { BookViewAnchor } from '~/components/Books/useBookViewViewport';
 import { useBookRangeSelection } from '~/composables/useBookRangeSelection';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import type { BooksSortKey } from '~/stores/ui';
@@ -6,10 +8,24 @@ import { $fetch } from '~/utils/apiFetch';
 import { fetchErrorText } from '~/utils/responseError';
 import type { BookViewBook } from '~/utils/bookFields';
 import { primeBookPreviews } from '~/utils/bookPreviewCache';
+import { historyEntryState } from '~/utils/historyEntryState';
 import {
   applyBookStatusChange,
   type BookStatusChange,
 } from '~/utils/bookReadingStatus';
+
+/** The books that a list had loaded when the reader left the page. */
+export type SavedBookList = {
+  endpoint: string;
+  sort: BooksSortKey;
+  sortDir: 'asc' | 'desc';
+  books: BookViewBook[];
+  nextCursor: string | null;
+  anchor: BookViewAnchor;
+};
+
+// The most books that the server returns in one page.
+const MAX_PAGE_SIZE = 200;
 
 type BookPagingOptions = {
   props: {
@@ -24,6 +40,8 @@ type BookPagingOptions = {
   sentinelRef: Ref<HTMLElement | null>;
   resetView: () => void;
   isNearBottom: () => boolean;
+  currentAnchor: () => BookViewAnchor;
+  holdAnchor: (anchor: BookViewAnchor) => void;
   onError: (message: string) => void;
   debugLog: (message: string, data: Record<string, unknown>) => void;
 };
@@ -42,6 +60,8 @@ export function useBookPaging({
   sentinelRef,
   resetView,
   isNearBottom,
+  currentAnchor,
+  holdAnchor,
   onError,
   debugLog,
 }: BookPagingOptions) {
@@ -93,7 +113,18 @@ export function useBookPaging({
     io.observe(sentinel);
   }
 
+  let requestGeneration = 0;
+  let refreshGeneration: number | null = null;
+
+  // A response that was requested before a change would undo it on screen.
+  function cancelRefresh() {
+    if (refreshGeneration !== requestGeneration) return;
+    requestGeneration += 1;
+    loading.value = false;
+  }
+
   function onBookStatusChanged(change: BookStatusChange) {
+    cancelRefresh();
     applyBookStatusChange({
       books: books.value,
       change,
@@ -103,6 +134,7 @@ export function useBookPaging({
   }
 
   function onBookDeleted(bookId: string) {
+    cancelRefresh();
     const index = books.value.findIndex((book) => book.id === bookId);
     if (index === -1) return;
     books.value.splice(index, 1);
@@ -117,9 +149,7 @@ export function useBookPaging({
     }
   }
 
-  let requestGeneration = 0;
-
-  function reset(preserveSelection: boolean) {
+  function reset() {
     requestGeneration += 1;
     loading.value = false;
     books.value = [];
@@ -128,12 +158,10 @@ export function useBookPaging({
     resetRangeAnchor();
     resetView();
 
-    if (props.selectionEnabled && !preserveSelection) {
-      selectionStore.clearSelection();
-    }
+    if (props.selectionEnabled) selectionStore.clearSelection();
   }
 
-  async function fetchPage(cursor: string | null) {
+  async function fetchPage(cursor: string | null, count = limit()) {
     if (loading.value) return;
 
     const generation = requestGeneration;
@@ -141,29 +169,32 @@ export function useBookPaging({
     errorMessage.value = null;
 
     try {
-      const pageLimit = limit();
       debugLog('fetchPage:start', {
         append: cursor !== null,
         cursor,
-        limit: pageLimit,
+        limit: count,
         current: books.value.length,
       });
 
-      const query: Record<string, string | number> = {
-        limit: pageLimit,
-      };
-      if (props.sort) query.sort = props.sort;
-      if (props.sortDir) query.sortDir = props.sortDir;
-      if (cursor) query.cursor = cursor;
+      const page: BookViewBook[] = [];
+      let followingCursor = cursor;
+      do {
+        const query: Record<string, string | number> = {
+          limit: Math.min(MAX_PAGE_SIZE, count - page.length),
+        };
+        if (props.sort) query.sort = props.sort;
+        if (props.sortDir) query.sortDir = props.sortDir;
+        if (followingCursor) query.cursor = followingCursor;
 
-      const res = await $fetch<BooksListResponse>(props.endpoint, {
-        method: 'GET',
-        query,
-      });
+        const res = await $fetch<BooksListResponse>(props.endpoint, {
+          method: 'GET',
+          query,
+        });
 
-      if (generation !== requestGeneration) return;
-      const page = res?.data?.books ?? [];
-      const followingCursor = res?.data?.nextCursor ?? null;
+        if (generation !== requestGeneration) return;
+        page.push(...(res?.data?.books ?? []));
+        followingCursor = res?.data?.nextCursor ?? null;
+      } while (followingCursor && page.length < count);
       primeBookPreviews(page);
 
       if (cursor !== null) {
@@ -199,13 +230,54 @@ export function useBookPaging({
     }
   }
 
-  async function loadFirstPage(preserveSelection = false) {
-    reset(preserveSelection);
+  // The history entry that shows this list. Read it on arrival, because the
+  // browser has already moved to another entry when a back step leaves.
+  let historyEntry = historyEntryState();
+
+  async function loadFirstPage() {
+    historyEntry = historyEntryState();
+    reset();
     await fetchPage(null);
 
     await nextTick();
     setupObserver();
   }
+
+  /**
+   * Shows the list as the reader left it when they come back to this history
+   * entry, then refreshes the same books in case any of them changed.
+   */
+  async function restoreOrLoadFirstPage() {
+    const saved = historyEntry.bookList;
+    delete historyEntry.bookList;
+    if (
+      !saved?.books.length ||
+      saved.endpoint !== props.endpoint ||
+      saved.sort !== props.sort ||
+      saved.sortDir !== props.sortDir
+    ) {
+      return loadFirstPage();
+    }
+    books.value = saved.books;
+    nextCursor.value = saved.nextCursor;
+    holdAnchor(saved.anchor);
+    await nextTick();
+    setupObserver();
+    refreshGeneration = requestGeneration;
+    await fetchPage(null, saved.books.length);
+    refreshGeneration = null;
+  }
+
+  onBeforeRouteLeave(() => {
+    historyEntry.bookList = {
+      endpoint: props.endpoint,
+      sort: props.sort,
+      sortDir: props.sortDir,
+      books: books.value,
+      nextCursor: nextCursor.value,
+      anchor: currentAnchor(),
+    };
+  });
 
   async function loadNextPage() {
     if (nextCursor.value) await fetchPage(nextCursor.value);
@@ -239,7 +311,7 @@ export function useBookPaging({
     onBookStatusChanged,
     onBookDeleted,
     onBookShelvesChanged,
-    loadFirstPage,
+    restoreOrLoadFirstPage,
     maybeLoadMoreNearBottom,
   };
 }

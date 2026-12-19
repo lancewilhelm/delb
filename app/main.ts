@@ -44,14 +44,13 @@ async function bootstrap() {
   // can race with `fetchSession()`, see `loggedIn === false`, redirect to
   // `/login`, and then bounce back to `/` once the session finishes loading.
   await useAuth().fetchSession();
-  const pullSettingsAfterMount = initSync();
+  initSync();
 
   app.use(router);
   await router.isReady();
   app.mount('#app');
 
   initTheme();
-  void pullSettingsAfterMount();
 }
 
 void bootstrap();

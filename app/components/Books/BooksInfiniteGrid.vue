@@ -72,6 +72,8 @@ const {
   onScroll,
   resetScroll,
   isNearBottom,
+  currentAnchor,
+  holdAnchor,
   trackLayout,
 } = useBookViewViewport(() => maybeLoadMoreNearBottom());
 const sentinelRef = ref<HTMLElement | null>(null);
@@ -139,7 +141,7 @@ const {
   onBookStatusChanged,
   onBookDeleted,
   onBookShelvesChanged,
-  loadFirstPage,
+  restoreOrLoadFirstPage,
   maybeLoadMoreNearBottom,
 } = useBookPaging({
   props,
@@ -148,6 +150,8 @@ const {
   sentinelRef,
   resetView: resetScroll,
   isNearBottom: () => isNearBottom(gridMetrics.value.totalHeight),
+  currentAnchor,
+  holdAnchor,
   onError: (message) => emit('error', message),
   debugLog,
 });
@@ -309,9 +313,11 @@ const gridOffsetStyle = computed<Record<string, string>>(() => ({
 }));
 
 trackLayout({
-  dimension: () => gridColumns.value,
-  hasBooks: () => books.value.length > 0,
-  loadFirstPage,
+  indexAt: (top) =>
+    Math.floor(top / gridMetrics.value.rowHeight) * gridMetrics.value.cols,
+  offsetOf: (index) =>
+    Math.floor(index / gridMetrics.value.cols) * gridMetrics.value.rowHeight,
+  loadBooks: restoreOrLoadFirstPage,
 });
 
 onBeforeUnmount(() => {

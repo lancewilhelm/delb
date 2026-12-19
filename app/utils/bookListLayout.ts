@@ -13,6 +13,18 @@ export function bookListOffsets(
   return offsets;
 }
 
+/** Returns the index of the row at a scroll position. */
+export function bookListRowAt(offsets: number[], position: number) {
+  let low = 0;
+  let high = Math.max(0, offsets.length - 1);
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if ((offsets[mid + 1] ?? Infinity) <= position) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 export function bookListWindow(
   offsets: number[],
   top: number,
@@ -20,18 +32,11 @@ export function bookListWindow(
   buffer: number,
 ) {
   const count = Math.max(0, offsets.length - 1);
-  function rowAt(position: number) {
-    let low = 0;
-    let high = count;
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2);
-      if ((offsets[mid + 1] ?? Infinity) <= position) low = mid + 1;
-      else high = mid;
-    }
-    return low;
-  }
-  const startIndex = Math.max(0, rowAt(top) - buffer);
-  const endIndex = Math.min(count, rowAt(top + height) + 1 + buffer);
+  const startIndex = Math.max(0, bookListRowAt(offsets, top) - buffer);
+  const endIndex = Math.min(
+    count,
+    bookListRowAt(offsets, top + height) + 1 + buffer,
+  );
   return {
     startIndex,
     endIndex,
