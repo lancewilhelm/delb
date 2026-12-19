@@ -116,6 +116,17 @@ func emptyBookcase() Bookcase {
 	}
 }
 
+// emptyBookcaseLike returns an empty bookcase with the shape of another one.
+// Its shelves grow when they are too short for item, so the item always fits.
+func emptyBookcaseLike(like Bookcase, item ShelfItem) Bookcase {
+	bc := Bookcase{ID: uuid.NewString(), Width: like.Width, Shelves: make([]Shelf, len(like.Shelves))}
+	for i, shelf := range like.Shelves {
+		bc.Shelves[i] = EmptyShelf()
+		bc.Shelves[i].Height = max(shelf.Height, ItemHeight(item)+ShelfFloor)
+	}
+	return bc
+}
+
 func EmptyBookshelf() *Bookshelf {
 	return &Bookshelf{
 		Version:   2,
@@ -767,8 +778,8 @@ func ReconcileBookshelf(value *Bookshelf, catalog []ShelfCatalogBook) (bookshelf
 
 		for {
 			if appendIndex >= len(shelves) {
-				nextCase := emptyBookcase()
 				ci := len(bs.Bookcases)
+				nextCase := emptyBookcaseLike(bs.Bookcases[ci-1], item)
 				bs.Bookcases = append(bs.Bookcases, nextCase)
 				for si := range nextCase.Shelves {
 					shelves = append(shelves, shelfRef{caseIdx: ci, shelfIdx: si})

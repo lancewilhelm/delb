@@ -1,6 +1,6 @@
 export const SHELF_WIDTH = 340;
 export const SHELF_CASE_GAP = 10;
-const SHELF_MIN_WIDTH = 120;
+export const SHELF_MIN_WIDTH = 120;
 export const SHELF_MAX_WIDTH = 700;
 export const SHELF_FLOOR = 14;
 export const SHELF_EDGE = 2;
@@ -8,7 +8,7 @@ export const BOOK_MIN_HEIGHT = 120;
 export const BOOK_MAX_HEIGHT = 230;
 export const BOOK_MIN_WIDTH = 20;
 export const BOOK_MAX_WIDTH = 55;
-const SHELF_MIN_HEIGHT = 120;
+export const SHELF_MIN_HEIGHT = 120;
 export const SHELF_MAX_HEIGHT = 500;
 const BOOKSHELF_MAX_BOOKS = 20000;
 
@@ -105,18 +105,21 @@ export function stableHeight(id: string): number {
   for (const c of id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
   return 180 + (hash % 41);
 }
-export function emptyShelf(): Shelf {
+export function emptyShelf(height = 245): Shelf {
   return {
     id: crypto.randomUUID(),
-    height: 245,
+    height,
     items: [],
   };
 }
-export function emptyBookcase(): Bookcase {
+/** A new bookcase. It copies the shape of a neighbor when there is one. */
+export function emptyBookcase(like?: Bookcase): Bookcase {
   return {
     id: crypto.randomUUID(),
-    width: SHELF_WIDTH,
-    shelves: [emptyShelf(), emptyShelf(), emptyShelf()],
+    width: like?.width ?? SHELF_WIDTH,
+    shelves: like
+      ? like.shelves.map((shelf) => emptyShelf(shelf.height))
+      : [emptyShelf(), emptyShelf(), emptyShelf()],
   };
 }
 export function emptyBookshelf(): Bookshelf {

@@ -1,8 +1,8 @@
 import {
+  BOOK_MAX_HEIGHT,
   itemWidth,
   SHELF_EDGE,
   SHELF_FLOOR,
-  SHELF_WIDTH,
   type Bookcase,
   type Bookshelf,
   type Shelf,
@@ -190,13 +190,16 @@ export function automaticBookshelf(
   const row = () => {
     if (at === rows.length) {
       const id = `view-${bookcases.length}`;
-      const shelves = [0, 1, 2].map((i): Shelf => ({
+      const like = bookcases.at(-1)!;
+      // Every book and every stack fits on the added shelves.
+      const width = Math.max(like.width, BOOK_MAX_HEIGHT + 2 * SHELF_EDGE);
+      const shelves = like.shelves.map(({ height }, i): Shelf => ({
         id: `${id}-${i}`,
-        height: 245,
+        height,
         items: [],
       }));
-      bookcases.push({ id, width: SHELF_WIDTH, shelves });
-      rows.push(...shelves.map((shelf) => ({ shelf, width: SHELF_WIDTH })));
+      bookcases.push({ id, width, shelves });
+      rows.push(...shelves.map((shelf) => ({ shelf, width })));
     }
     return rows[at]!;
   };

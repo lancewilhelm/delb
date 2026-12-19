@@ -123,7 +123,8 @@ function placeNearby(
       ...items.slice(at),
     ]);
   }
-  const bookcase = emptyBookcase();
+  const bookcase = emptyBookcase(layout.bookcases.at(-1));
+  bookcase.width = Math.max(bookcase.width, itemWidth(item) + 2 * SHELF_EDGE);
   const shelf = bookcase.shelves[0]!;
   shelf.height = Math.max(shelf.height, itemHeight(item) + SHELF_FLOOR);
   shelf.items = [{ ...item, x: SHELF_EDGE }];
@@ -242,6 +243,15 @@ export function dropItems(
   );
 }
 
+// The copied shelves grow when a book that still needs a place is too tall.
+function roomyBookcase(layout: Bookshelf, books: ShelfBook[]) {
+  const bookcase = emptyBookcase(layout.bookcases.at(-1));
+  const tallest = Math.max(...books.map((book) => book.height)) + SHELF_FLOOR;
+  for (const shelf of bookcase.shelves)
+    shelf.height = Math.max(shelf.height, tallest);
+  return bookcase;
+}
+
 /**
  * Stand books next to each other, in the given order, where the anchor is now.
  * A run that is wider than the shelf continues on the shelves after it.
@@ -280,7 +290,10 @@ export function gatherBooks(
         ...result,
         layout: {
           ...result.layout,
-          bookcases: [...result.layout.bookcases, emptyBookcase()],
+          bookcases: [
+            ...result.layout.bookcases,
+            roomyBookcase(result.layout, books.slice(next)),
+          ],
         },
       };
       row = bookshelfRows(result.layout)[at]!;

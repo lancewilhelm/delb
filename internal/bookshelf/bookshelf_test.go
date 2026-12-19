@@ -222,6 +222,27 @@ func TestReconcileBookshelfCatalogChanges(t *testing.T) {
 		}
 	})
 
+	t.Run("a new bookcase copies the last one and fits a tall book", func(t *testing.T) {
+		layout := bookshelf.EmptyBookshelf()
+		layout.Bookcases[0].Width = 120
+		layout.Bookcases[0].Shelves = layout.Bookcases[0].Shelves[:2]
+		for i := range layout.Bookcases[0].Shelves {
+			layout.Bookcases[0].Shelves[i].Height = 150
+		}
+		size := bookshelf.BookDimensions{Width: 30, Height: 220, ManualWidth: true, ManualHeight: true}
+		result, _, _ := bookshelf.ReconcileBookshelf(layout, []bookshelf.ShelfCatalogBook{{ID: "tall", Dimensions: &size}})
+		if len(result.Bookcases) != 2 {
+			t.Fatalf("bookcases = %d, want one new bookcase", len(result.Bookcases))
+		}
+		added := result.Bookcases[1]
+		if added.Width != 120 || len(added.Shelves) != 2 || added.Shelves[0].Height != 234 || len(added.Shelves[0].Items) != 1 {
+			t.Fatalf("new bookcase = %+v, want two shelves of 234 that are 120 wide", added)
+		}
+		if bookshelf.ParseBookshelfStruct(result) == nil {
+			t.Fatal("reconciled layout must parse")
+		}
+	})
+
 	t.Run("places new books from the first shelf with current dimensions", func(t *testing.T) {
 		priorPages, pages := 100, 900
 		auto := bookshelf.BookDimensions{Width: 24, Height: 200, SourcePages: &priorPages}

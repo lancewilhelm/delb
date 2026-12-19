@@ -456,7 +456,10 @@ try {
   await evaluate(
     'document.querySelector(\'[aria-label="Close book options"]\').click()',
   );
-  await evaluate('document.querySelector(".case-menu").open = true');
+  await evaluate(
+    'document.querySelector(\'[aria-label="Set up bookcases"]\').click()',
+  );
+  await until('!!document.querySelector(".setup-panel")');
   await clickText('Add bookcase');
   await until('document.querySelectorAll(".bookcase").length === 2');
   await until(
