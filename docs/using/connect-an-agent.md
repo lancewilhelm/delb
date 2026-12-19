@@ -8,6 +8,9 @@ Delb provides an MCP endpoint for agents such as Hermes. A connection acts as yo
 2. Enter a name such as `Hermes`. Select personal changes if the agent should update your reading data. Select shared metadata edits if it should edit book metadata. Metadata edits also require the Editor or Admin server role.
 3. Select **Create connection** and copy the token. Delb shows the token once.
 4. Store the token as a secret on the machine running the agent. Treat it like a password.
+5. Copy the **MCP server URL** from the same section and add it to your agent as a Streamable HTTP server. The agent must send the token in an `Authorization: Bearer` header. [Connect Hermes](#connect-hermes) shows a complete example.
+
+Delb builds the MCP server URL from the address in your browser. If you opened Delb at an address that the agent's machine cannot reach, such as `localhost`, replace that part of the URL with an address that it can reach.
 
 To let an existing connection edit shared metadata, enable **Allow shared metadata edits** for that connection in **Settings > Connections**. Your existing token stays the same. You can turn this permission off at any time.
 
@@ -23,7 +26,7 @@ Add the token to Hermes's protected `~/.hermes/.env` file:
 DELB_MCP_TOKEN=your-token
 ```
 
-Add this entry under `mcp_servers` in `~/.hermes/config.yaml`. Replace the URL with your Delb address and preserve any existing entries.
+Add this entry under `mcp_servers` in `~/.hermes/config.yaml`. Replace the URL with the **MCP server URL** from **Settings > Connections** and preserve any existing entries.
 
 ```yaml
 mcp_servers:

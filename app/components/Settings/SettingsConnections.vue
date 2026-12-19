@@ -14,6 +14,7 @@ type Connection = {
   createdAt: string;
   expiresAt: string;
 };
+const serverURL = `${window.location.origin}/api/mcp`;
 const connections = ref<Connection[]>([]);
 const name = ref('Hermes');
 const canWrite = ref(false);
@@ -21,7 +22,7 @@ const canEditMetadata = ref(false);
 const token = ref('');
 const error = ref('');
 const busy = ref(false);
-const copied = ref(false);
+const copied = ref<'server URL' | 'token' | null>(null);
 
 async function refresh() {
   connections.value = await $fetch<Connection[]>('/api/mcp-connections');
@@ -30,7 +31,7 @@ async function create() {
   busy.value = true;
   error.value = '';
   token.value = '';
-  copied.value = false;
+  copied.value = null;
   try {
     const created = await $fetch<Connection & { token: string }>(
       '/api/mcp-connections',
@@ -93,12 +94,14 @@ async function revoke(id: string) {
     busy.value = false;
   }
 }
-async function copy() {
+async function copy(field: 'server URL' | 'token', value: string) {
+  error.value = '';
   try {
-    await navigator.clipboard.writeText(token.value);
-    copied.value = true;
+    await navigator.clipboard.writeText(value);
+    copied.value = field;
   } catch {
-    error.value = 'Select and copy the token below.';
+    copied.value = null;
+    error.value = `Select and copy the ${field} from its field.`;
   }
 }
 onMounted(() => {
@@ -118,6 +121,39 @@ onMounted(() => {
           Connect an agent to the books you can access. Each connection has its
           own token and expires after one year.
         </p>
+        <div class="flex flex-col gap-1 text-sm">
+          <label for="mcp-server-url">MCP server URL</label>
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              id="mcp-server-url"
+              :value="serverURL"
+              readonly
+              aria-describedby="mcp-server-url-hint"
+              class="ui-input min-w-0 flex-1 font-mono text-xs"
+            />
+            <button
+              type="button"
+              class="ui-btn ui-btn--secondary ui-btn--sm shrink-0 self-start sm:self-auto"
+              :aria-label="`${copied === 'server URL' ? 'Copied' : 'Copy'} MCP server URL`"
+              @click="copy('server URL', serverURL)"
+            >
+              {{ copied === 'server URL' ? 'Copied' : 'Copy URL' }}
+            </button>
+          </div>
+          <p id="mcp-server-url-hint" class="text-xs text-(--ui-muted)">
+            Add this URL to your agent as a Streamable HTTP server, and send the
+            token as an <code>Authorization: Bearer</code> header. Your agent's
+            machine must be able to reach this address. Agents that only support
+            OAuth sign-in cannot connect.
+            <a
+              href="https://github.com/lancewilhelm/delb/blob/main/docs/using/connect-an-agent.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="underline"
+              >Setup guide</a
+            >
+          </p>
+        </div>
         <label class="flex flex-col gap-1 text-sm"
           >Connection name
           <input v-model="name" maxlength="80" class="ui-input max-w-96" />
@@ -157,9 +193,9 @@ onMounted(() => {
             <button
               type="button"
               class="ui-btn ui-btn--secondary ui-btn--sm"
-              @click="copy"
+              @click="copy('token', token)"
             >
-              {{ copied ? 'Copied' : 'Copy token' }}
+              {{ copied === 'token' ? 'Copied' : 'Copy token' }}
             </button>
             <button
               type="button"
