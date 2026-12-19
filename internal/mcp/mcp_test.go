@@ -593,3 +593,44 @@ func TestMCPBookListsKeepAuthorOrder(t *testing.T) {
 		t.Fatalf("list_my_tbr authors = %v", tbr)
 	}
 }
+
+// Delb opens ordinary transactions with BEGIN IMMEDIATE, so a read that takes
+// one waits for the write lock and fails when the busy timeout ends.
+func TestMCPReadsDoNotWaitForWriters(t *testing.T) {
+	env := newMCPEnv(t)
+	owner := env.signUp("Queue Owner", "queue-owner@example.invalid")
+	_, raw := env.reqJSON(&owner, http.MethodPost, "/api/books", map[string]any{
+		"title":   "Waiting Room",
+		"authors": []string{"Wren Example"},
+	})
+	var created struct {
+		Data struct {
+			Book struct{ ID string } `json:"book"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &created); err != nil || created.Data.Book.ID == "" {
+		t.Fatalf("create book = %s", raw)
+	}
+	sess := connectMetadataClient(t, env, owner, false)
+
+	writer, err := env.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback() }()
+	for _, call := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"list_my_tbr", map[string]any{}},
+		{"get_book", map[string]any{"bookId": created.Data.Book.ID}},
+	} {
+		t.Run(call.tool, func(t *testing.T) {
+			start := time.Now()
+			callToolJSON(t, sess, call.tool, call.args)
+			if waited := time.Since(start); waited > 5*time.Second {
+				t.Fatalf("%s waited %s for another write", call.tool, waited)
+			}
+		})
+	}
+}
