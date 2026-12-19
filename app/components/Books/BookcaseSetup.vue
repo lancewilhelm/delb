@@ -84,7 +84,7 @@ watch(open, (isOpen) => {
     </template>
     <template #default="{ close }">
       <strong>All bookcases</strong>
-      <label v-for="slider in sliders" :key="slider.key">
+      <label v-for="slider in sliders" :key="slider.key" class="setup-slider">
         <span
           >{{ slider.label }}
           <output>{{ shown[slider.key] }}{{ slider.unit }}</output></span
@@ -168,11 +168,11 @@ watch(open, (isOpen) => {
   color: var(--contrast-text-color);
   font-size: 13px;
 }
-label {
+.setup-slider {
   display: grid;
   gap: 4px;
 }
-label > span:first-child {
+.setup-slider > span {
   display: flex;
   justify-content: space-between;
 }
@@ -230,9 +230,14 @@ button:disabled {
   .setup-trigger span {
     display: none;
   }
-  /* The button stands further right than the panel is narrow. */
+  /* At the bottom, the panel leaves the top of the preview visible. */
   :deep(.setup-panel) {
-    left: -110px;
+    position: fixed;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+    margin: 0;
   }
 }
 </style>
