@@ -611,3 +611,57 @@ func TestLibraryBookshelfPicturesAndPersonalShelves(t *testing.T) {
 		t.Fatalf("GET deleted shelf = %d, want 404", resp.StatusCode)
 	}
 }
+
+func TestLibraryBookshelfSuppliesSortFields(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.signUp("Owner", "owner@example.invalid")
+	for _, book := range []map[string]any{
+		{
+			"title":       "The Drowned Bell",
+			"authors":     []string{"Ines Marrow"},
+			"seriesName":  "The Saltglass Cycle",
+			"seriesIndex": 2,
+		},
+		{"title": "Wool", "authors": []string{"Nell Haverford"}},
+	} {
+		resp, raw := env.reqJSON(&owner, http.MethodPost, "/api/books", book)
+		if resp.StatusCode != 200 {
+			t.Fatalf("create book: %d %s", resp.StatusCode, string(raw))
+		}
+	}
+	resp, raw := env.reqJSON(&owner, http.MethodGet, "/api/library/bookshelf", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET library bookshelf: %d %s", resp.StatusCode, string(raw))
+	}
+	type row struct {
+		Title      string  `json:"title"`
+		TitleSort  string  `json:"titleSort"`
+		AuthorSort *string `json:"authorSort"`
+		Series     *struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"series"`
+		SeriesIndex *float64 `json:"seriesIndex"`
+	}
+	var snap struct {
+		Books []row `json:"books"`
+	}
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatalf("decode bookshelf: %v", err)
+	}
+	found := map[string]row{}
+	for _, book := range snap.Books {
+		found[book.Title] = book
+	}
+	bell, wool := found["The Drowned Bell"], found["Wool"]
+	if bell.TitleSort != "Drowned Bell" || bell.AuthorSort == nil || *bell.AuthorSort != "Marrow, Ines" {
+		t.Errorf("sort names = %q, %v", bell.TitleSort, bell.AuthorSort)
+	}
+	if bell.Series == nil || bell.Series.ID == "" || bell.Series.Name != "The Saltglass Cycle" ||
+		bell.SeriesIndex == nil || *bell.SeriesIndex != 2 {
+		t.Errorf("series = %+v, index = %v", bell.Series, bell.SeriesIndex)
+	}
+	if wool.TitleSort != "Wool" || wool.Series != nil || wool.SeriesIndex != nil {
+		t.Errorf("a book without a series = %+v", wool)
+	}
+}

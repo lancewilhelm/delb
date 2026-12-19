@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
-import { ref, toRaw } from 'vue';
+import { ref, shallowRef, toRaw } from 'vue';
 import { parseBookshelf } from '../shared/bookshelf.ts';
 
 const bookcase = (id, items = []) => ({
@@ -51,6 +51,12 @@ async function shelfEditor() {
   const wanted = [
     'save',
     'changed',
+    'markDirty',
+    'keepFrame',
+    'snapshot',
+    'resetHistory',
+    'recordHistory',
+    'travel',
     'removeShelf',
     'removeBookcase',
     'moveBookcase',
@@ -99,9 +105,15 @@ async function shelfEditor() {
     canEdit: ref(true),
     props: { personalShelfId: undefined },
     shelfPath: ref('/api/library/bookshelf'),
-    shelfFrame: () => ({ floor: 0 }),
+    shelfFrame: () => ({ left: 0, floor: 0 }),
     zoom: ref(1),
-    camera: { y: 0 },
+    camera: { x: 0, y: 0 },
+    past: shallowRef([]),
+    future: shallowRef([]),
+    HISTORY_LIMIT: 20,
+    gestureActive: () => false,
+    clearSelection: () => {},
+    stopNotice: () => {},
     selectedShelf: ref(null),
     getBookcase: (id) =>
       arrangement.value.bookcases.find((item) =>
@@ -131,7 +143,7 @@ async function shelfEditor() {
   }).outputText;
   const actions = new Function(
     ...Object.keys(state),
-    `let dirtyVersion = 0; let catalogGeneration = 0; let refreshPending = false; let disposed = false; ${js}; return {removeShelf, removeBookcase, moveBookcase, moveBookcaseBy, refreshCatalog};`,
+    `let dirtyVersion = 0; let catalogGeneration = 0; let refreshPending = false; let disposed = false; let recorded = structuredClone(toRaw(arrangement.value)); ${js}; return {travel, removeShelf, removeBookcase, moveBookcase, moveBookcaseBy, refreshCatalog};`,
   )(...Object.values(state));
   return {
     actions,
@@ -244,6 +256,43 @@ test('an older catalog response cannot overwrite a newer refresh', async () => {
       .flatMap((item) => item.books.map((book) => book.id)),
     ['newer'],
   );
+});
+
+test('undo and redo save the arrangement that they restore', async () => {
+  const { actions, state, payloads } = await shelfEditor();
+  const order = () => state.arrangement.value.bookcases.map(({ id }) => id);
+  const settle = () => new Promise(setImmediate);
+  const undo = () => actions.travel(state.past, state.future);
+  const redo = () => actions.travel(state.future, state.past);
+  undo();
+  await settle();
+  assert.equal(payloads.length, 0);
+  actions.moveBookcase('first', null);
+  await settle();
+  undo();
+  await settle();
+  assert.deepEqual(order(), ['first', 'second']);
+  redo();
+  await settle();
+  assert.deepEqual(order(), ['second', 'first']);
+  assert.deepEqual(
+    payloads.map((saved) => saved.bookcases[0].id),
+    ['second', 'first', 'second'],
+  );
+  undo();
+  actions.moveBookcase('second', 'first');
+  actions.moveBookcase('first', null);
+  assert.equal(state.future.value.length, 0, 'a new change clears redo');
+});
+
+test('a catalog change clears the undo history', async () => {
+  const { actions, state, setFetchCatalog } = await shelfEditor();
+  actions.moveBookcase('first', null);
+  await new Promise(setImmediate);
+  assert.equal(state.past.value.length, 1);
+  setFetchCatalog(async () => snapshotWithBook('added'));
+  await actions.refreshCatalog();
+  assert.equal(state.past.value.length, 0);
 });
 
 test('reordering bookcases saves their order and remains editable', async () => {

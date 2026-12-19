@@ -21,12 +21,25 @@ import (
 // shelfBookRow holds the book columns that both bookshelf catalogs read. Its
 // JSON form is the book entry that both bookshelf responses send.
 type shelfBookRow struct {
-	ID            string          `json:"id"`
-	Title         string          `json:"title"`
-	Pages         *int            `json:"pages"`
-	SpineRevision *string         `json:"spineRevision"`
-	AuthorNames   []string        `json:"authorNames"`
-	Dimensions    *BookDimensions `json:"-"`
+	ID            string   `json:"id"`
+	Title         string   `json:"title"`
+	Pages         *int     `json:"pages"`
+	SpineRevision *string  `json:"spineRevision"`
+	AuthorNames   []string `json:"authorNames"`
+	// TitleSort, AuthorSort, Series, SeriesIndex, and Published let the editor gather and
+	// order books. They are not part of the catalog token, because a change to
+	// them does not affect a saved arrangement.
+	TitleSort   string           `json:"titleSort"`
+	AuthorSort  *string          `json:"authorSort"`
+	Series      *shelfBookSeries `json:"series"`
+	SeriesIndex *float64         `json:"seriesIndex"`
+	Published   *string          `json:"published"`
+	Dimensions  *BookDimensions  `json:"-"`
+}
+
+type shelfBookSeries struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // shelfBookColumns selects, from books b and book_shelf_dimensions bsd, the
@@ -46,6 +59,19 @@ const shelfBookColumns = `
 		)),
 		'[]'
 	),
+	b.sort_title,
+	(
+		SELECT COALESCE(NULLIF(a.sort_name, ''), a.name)
+		FROM book_authors ba
+		JOIN authors a ON a.id = ba.author_id
+		WHERE ba.book_id = b.id
+		ORDER BY COALESCE(ba.position, 10000), a.id
+		LIMIT 1
+	),
+	b.series_id,
+	(SELECT name FROM series WHERE id = b.series_id),
+	b.series_index,
+	b.published,
 	bsd.width,
 	bsd.height,
 	bsd.manual_width,
@@ -59,6 +85,11 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 		pages       sql.NullInt64
 		spineRev    sql.NullString
 		authorJSON  string
+		authorSort  sql.NullString
+		seriesID    sql.NullString
+		seriesName  sql.NullString
+		seriesIndex sql.NullFloat64
+		published   sql.NullString
 		dimW        sql.NullInt64
 		dimH        sql.NullInt64
 		dimManualW  sql.NullInt64
@@ -67,6 +98,7 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 	)
 	targets := append([]any{
 		&r.ID, &r.Title, &pages, &spineRev, &authorJSON,
+		&r.TitleSort, &authorSort, &seriesID, &seriesName, &seriesIndex, &published,
 		&dimW, &dimH, &dimManualW, &dimManualH, &dimSrcPages,
 	}, extra...)
 	if err := rows.Scan(targets...); err != nil {
@@ -77,6 +109,14 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 		r.Pages = &v
 	}
 	r.SpineRevision = sqlutil.NullStringPtr(spineRev)
+	r.AuthorSort = sqlutil.NullStringPtr(authorSort)
+	r.Published = sqlutil.NullStringPtr(published)
+	if seriesID.Valid && seriesName.Valid {
+		r.Series = &shelfBookSeries{ID: seriesID.String, Name: seriesName.String}
+		if seriesIndex.Valid {
+			r.SeriesIndex = &seriesIndex.Float64
+		}
+	}
 	if err := json.Unmarshal([]byte(authorJSON), &r.AuthorNames); err != nil || r.AuthorNames == nil {
 		r.AuthorNames = []string{}
 	}

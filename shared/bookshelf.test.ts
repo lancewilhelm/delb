@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  closestPlacement,
   emptyBookshelf,
+  insertItems,
   itemWidth,
   minimumShelfHeight,
   minimumBookcaseWidth,
   planShelfDrop,
+  reflowItems,
+  settleItems,
   parseBookshelf,
   shiftStackBook,
   type ShelfBook,
@@ -63,7 +65,11 @@ describe('personal bookshelf', () => {
   });
   it('snaps a placement inside the edge without overlapping its neighbors', () => {
     const others = [item('a', 2, 55), item('b', 100, 55)];
-    const packed = closestPlacement(others, item('c', 2, 50), 500, 245)!;
+    const packed = settleItems(
+      insertItems(others, [item('c', 500, 50)]),
+      245,
+      340,
+    )!;
     const last = packed.find((entry) => entry.books[0]!.id === 'c')!;
     assert.equal(last.x + itemWidth(last), 338);
     assert.ok(
@@ -71,6 +77,40 @@ describe('personal bookshelf', () => {
         (entry, i) =>
           !i || packed[i - 1]!.x + itemWidth(packed[i - 1]!) <= entry.x,
       ),
+    );
+  });
+  it('slides touching books along when one leaves, and keeps books behind a gap in place', () => {
+    const items = [item('a', 2), item('b', 32), item('c', 62), item('d', 200)];
+    const left = reflowItems(items, (entry) =>
+      entry.books[0]!.id === 'a' ? null : entry,
+    );
+    assert.deepEqual(
+      left.map((entry) => [entry.books[0]!.id, entry.x]),
+      [
+        ['b', 2],
+        ['c', 32],
+        ['d', 200],
+      ],
+    );
+  });
+  it('closes gaps on either side before it refuses a book', () => {
+    const items = [item('a', 40), item('b', 100)];
+    const settled = settleItems(
+      insertItems(items, [item('new', 60, 40)]),
+      245,
+      134,
+    )!;
+    assert.deepEqual(
+      settled.map((entry) => [entry.books[0]!.id, entry.x]),
+      [
+        ['a', 32],
+        ['new', 62],
+        ['b', 102],
+      ],
+    );
+    assert.equal(
+      settleItems(insertItems(items, [item('new', 60, 40)]), 245, 103),
+      null,
     );
   });
   it('uses the height of an entire stack as a shelf minimum', () => {
@@ -102,10 +142,8 @@ describe('personal bookshelf', () => {
     bookcase.width = 237;
     assert.ok(parseBookshelf(converted));
     bookcase.width = 500;
-    const placed = closestPlacement(
-      bookcase.shelves[0]!.items,
-      item('b', 2),
-      1000,
+    const placed = settleItems(
+      insertItems(bookcase.shelves[0]!.items, [item('b', 1000)]),
       245,
       bookcase.width,
     )!;

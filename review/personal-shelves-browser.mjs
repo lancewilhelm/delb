@@ -379,16 +379,44 @@ try {
   );
   await evaluate('document.querySelector(".spine-button").click()');
   await until('!!document.querySelector(\'[aria-label="Book options"]\')');
-  const uprightHeight = await dragSliderLive(
-    '[aria-label="Book options"] input[type=range]:nth-of-type(1)',
-    'document.querySelector(".spine-button.selected").style.height',
-    'smaller',
-  );
-  const uprightThickness = await dragSliderLive(
-    '[aria-label="Book options"] label:last-child input[type=range]',
-    'document.querySelector(".spine-button.selected").style.width',
-    'smaller',
-  );
+  const key = async (name, modifiers = 0) => {
+    for (const type of ['keyDown', 'keyUp'])
+      await call('Input.dispatchKeyEvent', {
+        type,
+        key: name,
+        code: name,
+        modifiers,
+      });
+  };
+  const saved = () =>
+    until(
+      'document.querySelector(".save-status")?.textContent.trim() === "Saved"',
+    );
+  // Drag a size handle and check that the spine follows before the release.
+  const dragBookSize = async (kind, side, dx, dy, modifiers = 0) => {
+    const size = () =>
+      evaluate(
+        `parseFloat(document.querySelector('.spine-button.selected').style.${side})`,
+      );
+    const point = await evaluate(
+      `(() => { const r = document.querySelector('.size-handle[aria-label^="Change ${kind}"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+    );
+    const before = await size();
+    await mouse('mousePressed', point.x, point.y, modifiers);
+    await mouse('mouseMoved', point.x + dx, point.y + dy, modifiers);
+    const during = await size();
+    assert.notEqual(during, before, `${kind} follows the pointer`);
+    const label = await evaluate(
+      "document.querySelector('.size-label')?.textContent",
+    );
+    assert.ok(label?.startsWith(`${during} mm`), 'The drag shows the size');
+    await mouse('mouseReleased', point.x + dx, point.y + dy, modifiers);
+    await saved();
+    assert.equal(await size(), during);
+    return { before, after: during, label };
+  };
+  const uprightHeight = await dragBookSize('height', 'height', 0, 24, 2);
+  const uprightThickness = await dragBookSize('thickness', 'width', 9, 0, 2);
   const selectedBookId = await evaluate(
     'document.querySelector(".spine-button.selected").dataset.bookId',
   );
@@ -403,6 +431,28 @@ try {
     .find((book) => book.id === selectedBookId);
   assert.equal(resizedUpright.height, uprightHeight.after);
   assert.equal(resizedUpright.width, uprightThickness.after);
+  const neighborHeight = await evaluate(
+    'parseFloat(document.querySelector(".spine-button:not(.selected)").style.height)',
+  );
+  const near = uprightHeight.after - neighborHeight + 3;
+  const free = await dragBookSize('height', 'height', 0, near, 2);
+  assert.equal(free.after, neighborHeight - 3, 'Control turns snapping off');
+  const snapped = await dragBookSize('height', 'height', 0, -1);
+  assert.equal(snapped.after, neighborHeight, 'A size snaps to its neighbor');
+  assert.match(snapped.label, /matches Shelf (first|second) book/);
+  const heightNow = () =>
+    evaluate(
+      'parseFloat(document.querySelector(".spine-button.selected").style.height)',
+    );
+  await evaluate('document.querySelector(\'[aria-label="Undo"]\').click()');
+  assert.equal(await heightNow(), free.after, 'Undo restores the size');
+  await evaluate('document.querySelector(\'[aria-label="Redo"]\').click()');
+  assert.equal(await heightNow(), neighborHeight, 'Redo applies it again');
+  await evaluate('document.querySelector(".size-handle.top").focus()');
+  await key('ArrowDown');
+  assert.equal(await heightNow(), neighborHeight - 1);
+  await key('ArrowUp');
+  await saved();
   await evaluate(
     'document.querySelector(\'[aria-label="Close book options"]\').click()',
   );
@@ -434,10 +484,8 @@ try {
     'document.querySelectorAll(".spine-button.selected").length === 2',
   );
   assert.equal(
-    await evaluate(
-      '!![...document.querySelectorAll(".stack-hint button")].find(button => button.textContent.includes("selected"))',
-    ),
-    false,
+    await evaluate('document.querySelector(".dock-title").textContent'),
+    '2 books',
   );
   assert.equal(
     await evaluate(
@@ -684,16 +732,8 @@ try {
   );
   await evaluate('document.querySelector(".spine-button").click()');
   await until('!!document.querySelector(\'[aria-label="Book options"]\')');
-  const bookHeight = await dragSliderLive(
-    '[aria-label="Book options"] input[type=range]:nth-of-type(1)',
-    'document.querySelector(".spine-button.selected").style.width',
-    'smaller',
-  );
-  const bookThickness = await dragSliderLive(
-    '[aria-label="Book options"] label:last-child input[type=range]',
-    'document.querySelector(".spine-button.selected").style.height',
-    'smaller',
-  );
+  const bookHeight = await dragBookSize('height', 'width', -20, 0, 2);
+  const bookThickness = await dragBookSize('thickness', 'height', 0, 6, 2);
   assert.ok(
     bookHeight.after < bookHeight.before &&
       bookThickness.after < bookThickness.before,

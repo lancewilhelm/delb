@@ -13,13 +13,33 @@ import {
   onMounted,
   reactive,
   ref,
+  shallowRef,
   toRaw,
   watch,
 } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import BookshelfSpine from './BookshelfSpine.vue';
 import BookshelfBookcase from './BookshelfBookcase.vue';
+import BookshelfDock, { type DockSelection } from './BookshelfDock.vue';
 import { placementStyle } from '~/utils/bookshelfPlacement';
+import {
+  changeBooks,
+  dropItems,
+  findBook,
+  gatherBooks,
+  layFlat,
+  liftBooks,
+  makeSpace,
+  neighborSizes,
+  orderBooks,
+  readingOrder,
+  snapSize,
+  standUp,
+  withShelfItems,
+  type Arranged,
+  type SizeAxis,
+} from '~~/shared/bookshelf-arrange';
+import { orderedIds, type BookOrder } from '~~/shared/bookshelf-order';
 import {
   booksInRectangle,
   bookshelfRows,
@@ -33,6 +53,10 @@ import {
 import type { BookViewBook } from '~/utils/bookFields';
 import { primeBookPreviews } from '~/utils/bookPreviewCache';
 import {
+  BOOK_MAX_HEIGHT,
+  BOOK_MAX_WIDTH,
+  BOOK_MIN_HEIGHT,
+  BOOK_MIN_WIDTH,
   SHELF_WIDTH,
   SHELF_CASE_GAP,
   SHELF_FLOOR,
@@ -44,6 +68,7 @@ import {
   itemWidth,
   itemHeight,
   shiftStackBook,
+  emptyBookcase,
   emptyShelf,
   parseBookshelf,
   type Bookshelf,
@@ -65,39 +90,51 @@ const shelfPath = computed(() =>
     ? `/api/shelves/${encodeURIComponent(props.personalShelfId)}`
     : '/api/library/bookshelf',
 );
+type CatalogBook = BookViewBook & {
+  canResize?: boolean;
+  titleSort?: string;
+  authorSort?: string | null;
+};
 type Saved = {
   revision: number;
   token: string;
   arrangement: unknown;
-  books: (BookViewBook & { canResize?: boolean })[];
+  books: CatalogBook[];
   canEdit: boolean;
   adjustments: string[];
-};
-type DropPlan = {
-  shelfId: string;
-  originId: string;
-  sourceItems: ShelfItem[];
-  items: ShelfItem[];
-  x: number;
-  bottom: number;
-  valid: boolean;
-  rect: DOMRect;
-  scale: number;
-  moving: ShelfItem;
 };
 type Drag = {
   bookId: string;
   shelfId: string;
   whole: boolean;
+  item: ShelfItem;
   startX: number;
   startY: number;
   offsetX: number;
   offsetY: number;
   scale: number;
   moved: boolean;
-  plan: DropPlan | null;
+  moving: ShelfItem;
   x: number;
   y: number;
+};
+type BookResize = {
+  pointerId: number;
+  axis: SizeAxis;
+  id: string;
+  ids: Set<string>;
+  alongX: boolean;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  free: boolean;
+  original: number;
+  size: number;
+  limit: number;
+  scale: number;
+  neighbors: { id: string; size: number }[];
+  match: { id: string; size: number } | null;
 };
 type Resize =
   | {
@@ -142,16 +179,25 @@ type BookcaseDrag = {
 };
 
 const arrangement = ref<Bookshelf | null>(null);
-const catalog = ref<(BookViewBook & { canResize?: boolean })[]>([]);
+const catalog = ref<CatalogBook[]>([]);
 const matches = ref<Set<string>>(new Set());
 const revision = ref(0);
 const catalogToken = ref('');
 const canEdit = ref(false);
 const editing = ref(false);
-const selected = ref<string | null>(null);
 const selectedBooks = ref<Set<string>>(new Set());
+// The last book that was selected. It shows the size handles.
+const activeBook = ref<string | null>(null);
+const adding = ref(false);
+// The arrangement that the current gesture would make.
+const preview = ref<Arranged | null>(null);
+const shown = computed(() => preview.value?.layout ?? arrangement.value);
+const displaced = computed(() => new Set(preview.value?.displaced));
 const marquee = ref<{
   pointerId: number;
+  bookId: string | null;
+  moved: boolean;
+  add: boolean;
   startX: number;
   startY: number;
   x: number;
@@ -161,6 +207,9 @@ const marquee = ref<{
 const groupDrag = ref<{
   pointerId: number;
   shelfId: string;
+  grabX: number;
+  severalShelves: boolean;
+  lifted: ReturnType<typeof liftBooks>;
   startX: number;
   startY: number;
   x: number;
@@ -200,6 +249,8 @@ const MAX_ZOOM = 4;
 const WALL_SIDE_PADDING = 28;
 const WALL_TOP_PADDING = 36;
 const FLOOR_LINE_HEIGHT = 2;
+const FIT_HEADROOM = 10;
+const SNAP_PIXELS = 7;
 const width = ref(340);
 const viewportHeight = ref(0);
 const camera = reactive({ x: 0, y: 0 });
@@ -215,6 +266,30 @@ function saveView() {
   } catch {
     // Accessing localStorage itself can fail in restricted browser contexts.
   }
+}
+function fitBookshelf() {
+  const layout = arrangement.value;
+  if (!layout) return;
+  const width1 =
+    layout.bookcases.reduce((sum, entry) => sum + entry.width, 0) +
+    (layout.bookcases.length - 1) * SHELF_CASE_GAP;
+  const height1 = Math.max(
+    ...layout.bookcases.map((entry) =>
+      entry.shelves.reduce((sum, shelf) => sum + shelf.height, 0),
+    ),
+  );
+  const base = Math.min(1, width.value / SHELF_WIDTH);
+  camera.x = 0;
+  camera.y = 0;
+  zoom.value = Math.max(
+    MIN_ZOOM,
+    Math.min(
+      1,
+      (width.value - 2 * WALL_SIDE_PADDING) / (width1 * base),
+      (viewportHeight.value - WALL_TOP_PADDING - FLOOR_LINE_HEIGHT) /
+        (height1 * base),
+    ),
+  );
 }
 function centerBookshelf() {
   camera.x = 0;
@@ -238,6 +313,12 @@ const notice = ref('');
 const adjustments = ref<string[]>([]);
 const drag = ref<Drag | null>(null);
 const resizing = ref<Resize | null>(null);
+const bookResize = ref<BookResize | null>(null);
+const hoveredShelfId = ref<string | null>(null);
+const HISTORY_LIMIT = 20;
+const past = shallowRef<Bookshelf[]>([]);
+const future = shallowRef<Bookshelf[]>([]);
+let recorded: Bookshelf | null = null;
 const pan = ref<Pan | null>(null);
 const bookcaseDrag = ref<BookcaseDrag | null>(null);
 const spaceHeld = ref(false);
@@ -301,7 +382,7 @@ const scale = computed(
 );
 function shelfFrame(atZoom: number) {
   const scaleAtZoom = Math.min(1, width.value / SHELF_WIDTH) * atZoom;
-  const bookcases = arrangement.value?.bookcases ?? [];
+  const bookcases = shown.value?.bookcases ?? [];
   const totalWidth =
     (bookcases.reduce((total, bookcase) => total + bookcase.width, 0) +
       Math.max(0, bookcases.length - 1) * SHELF_CASE_GAP) *
@@ -326,14 +407,14 @@ function shelfFrame(atZoom: number) {
 const floorTop = computed(() => shelfFrame(zoom.value).floor + camera.y);
 const casePositions = computed(() => {
   let left = shelfFrame(zoom.value).left + camera.x;
-  return (arrangement.value?.bookcases ?? []).map((bookcase) => {
+  return (shown.value?.bookcases ?? []).map((bookcase) => {
     const position = left;
     left += (bookcase.width + SHELF_CASE_GAP) * scale.value;
     return position;
   });
 });
 const visibleCaseIds = computed(() => {
-  const cases = arrangement.value?.bookcases ?? [];
+  const cases = shown.value?.bookcases ?? [];
   const result = new Set<string>();
   let left = shelfFrame(zoom.value).left + camera.x;
   for (const bookcase of cases) {
@@ -341,9 +422,8 @@ const visibleCaseIds = computed(() => {
     const active =
       bookcase.shelves.some(
         (shelf) =>
-          shelf.id === drag.value?.shelfId ||
-          (resizing.value?.axis === 'height' &&
-            resizing.value.shelfId === shelf.id),
+          resizing.value?.axis === 'height' &&
+          resizing.value.shelfId === shelf.id,
       ) ||
       (resizing.value?.axis === 'width' &&
         resizing.value.bookcaseId === bookcase.id);
@@ -381,21 +461,78 @@ function getBookcase(shelfId: string) {
     bookcase.shelves.some((shelf) => shelf.id === shelfId),
   );
 }
-function findPlacement(bookId: string) {
-  for (const bookcase of arrangement.value?.bookcases ?? []) {
-    for (const shelf of bookcase.shelves) {
-      for (const item of shelf.items) {
-        const book = item.books.find((entry) => entry.id === bookId);
-        if (book) return { bookcase, shelf, item, book };
-      }
-    }
-  }
+// Keep the floor and the first bookcase in place when the wall changes size.
+function keepFrame(change: () => void) {
+  const before = shelfFrame(zoom.value);
+  change();
+  const after = shelfFrame(zoom.value);
+  camera.x += before.left - after.left;
+  camera.y += before.floor - after.floor;
 }
+function setPreview(next: Arranged | null) {
+  if (next === preview.value) return;
+  keepFrame(() => {
+    preview.value = next;
+  });
+}
+function count(number: number, noun: string) {
+  return `${number} ${noun}${number === 1 ? '' : 's'}`;
+}
+/**
+ * Make a new arrangement the saved one, or explain why it is not possible.
+ * Leave `done` empty for a change that the user can see under the pointer.
+ */
+function apply(result: Arranged | null, done: string, refused: string) {
+  if (!result) {
+    setPreview(null);
+    notice.value = refused;
+    return;
+  }
+  const layout = toRaw(result.layout);
+  const moved = result.displaced.length;
+  keepFrame(() => {
+    preview.value = null;
+    arrangement.value = layout;
+  });
+  changed();
+  notice.value = moved
+    ? `${done} ${count(moved, 'other book')} moved to make space.`.trim()
+    : done;
+}
+// The layout is plain JSON. Unlike structuredClone, this also copies proxies.
+function snapshot(layout: Bookshelf | null): Bookshelf | null {
+  return JSON.parse(JSON.stringify(layout));
+}
+function resetHistory() {
+  past.value = [];
+  future.value = [];
+  recorded = snapshot(arrangement.value);
+}
+function recordHistory() {
+  if (recorded) past.value = [...past.value.slice(1 - HISTORY_LIMIT), recorded];
+  future.value = [];
+  recorded = snapshot(arrangement.value);
+}
+function travel(from: typeof past, to: typeof past) {
+  const target = from.value.at(-1);
+  if (!target || !recorded || gestureActive()) return;
+  from.value = from.value.slice(0, -1);
+  to.value = [...to.value, recorded];
+  recorded = target;
+  keepFrame(() => {
+    arrangement.value = snapshot(target);
+  });
+  stopNotice();
+  markDirty();
+}
+const undo = () => travel(past, future);
+const redo = () => travel(future, past);
 function stopNotice() {
   notice.value = '';
 }
 function clearSelection() {
-  selected.value = null;
+  activeBook.value = null;
+  adding.value = false;
   selectedBooks.value = new Set();
   selectedPicture.value = null;
 }
@@ -404,6 +541,7 @@ function gestureActive() {
   return Boolean(
     drag.value ||
     resizing.value ||
+    bookResize.value ||
     bookcaseDrag.value ||
     pictureDrag.value ||
     groupDrag.value ||
@@ -454,6 +592,7 @@ function applySavedBookshelf(saved: Saved, invalidArrangementMessage: string) {
   primeBookPreviews(saved.books);
   arrangement.value = parsed;
   adjustments.value = saved.adjustments;
+  resetHistory();
 }
 async function load() {
   catalogGeneration++;
@@ -533,7 +672,7 @@ async function save() {
           body: {
             revision: revision.value,
             token: catalogToken.value,
-            arrangement: structuredClone(toRaw(arrangement.value)),
+            arrangement: snapshot(arrangement.value),
           },
         },
       );
@@ -552,6 +691,10 @@ async function save() {
   resumePendingRefresh();
 }
 function changed() {
+  recordHistory();
+  markDirty();
+}
+function markDirty() {
   dirtyVersion++;
   dirty.value = true;
   void save();
@@ -560,7 +703,7 @@ function sliderChanged(commit: boolean) {
   dirtyVersion++;
   dirty.value = true;
   clearTimeout(sliderSaveTimer);
-  if (commit) void save();
+  if (commit) changed();
   else sliderSaveTimer = setTimeout(() => void save(), 250);
 }
 function retrySave() {
@@ -705,6 +848,24 @@ function onKeyDown(event: KeyboardEvent) {
     else clearSelection();
     return;
   }
+  if (bookResize.value && (event.key === 'Control' || event.key === 'Meta')) {
+    updateBookResize(true);
+    return;
+  }
+  if (
+    editing.value &&
+    (event.ctrlKey || event.metaKey) &&
+    ['z', 'y'].includes(event.key.toLowerCase()) &&
+    !(
+      event.target instanceof HTMLElement &&
+      event.target.closest('input, textarea, select, [contenteditable="true"]')
+    )
+  ) {
+    event.preventDefault();
+    if (event.shiftKey || event.key.toLowerCase() === 'y') redo();
+    else undo();
+    return;
+  }
   if (event.code !== 'Space' || event.altKey || event.ctrlKey || event.metaKey)
     return;
   const target = event.target;
@@ -729,6 +890,8 @@ function onKeyDown(event: KeyboardEvent) {
 }
 function onKeyUp(event: KeyboardEvent) {
   if (event.code === 'Space') spaceHeld.value = false;
+  if (bookResize.value && (event.key === 'Control' || event.key === 'Meta'))
+    updateBookResize(false);
 }
 function onWindowBlur() {
   spaceHeld.value = false;
@@ -736,35 +899,34 @@ function onWindowBlur() {
   onCancel();
 }
 function startPan(event: PointerEvent) {
-  if (
-    editing.value &&
-    event.button === 0 &&
-    (event.ctrlKey || event.metaKey) &&
-    wall.value
-  ) {
-    marquee.value = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      x: event.clientX,
-      y: event.clientY,
-      previousSelection: new Set(selectedBooks.value),
-    };
-    selected.value = null;
-    selectedPicture.value = null;
-    event.preventDefault();
-    event.stopPropagation();
-    attachPointerListeners();
-    return;
+  if (editing.value && event.button === 0 && !spaceHeld.value && wall.value) {
+    const target = event.target instanceof Element ? event.target : null;
+    const book = target?.closest<HTMLElement>('.spine-button') ?? null;
+    const byKey = event.ctrlKey || event.metaKey;
+    const empty = !target?.closest('button, .shelf-picture');
+    if (
+      (byKey && (empty || book)) ||
+      (empty && event.pointerType === 'mouse')
+    ) {
+      marquee.value = {
+        pointerId: event.pointerId,
+        bookId: book?.dataset.bookId ?? null,
+        moved: false,
+        add: event.shiftKey,
+        startX: event.clientX,
+        startY: event.clientY,
+        x: event.clientX,
+        y: event.clientY,
+        previousSelection: new Set(selectedBooks.value),
+      };
+      selectedPicture.value = null;
+      event.preventDefault();
+      event.stopPropagation();
+      attachPointerListeners();
+      return;
+    }
+    if (empty) clearSelection();
   }
-  if (
-    editing.value &&
-    event.button === 0 &&
-    !spaceHeld.value &&
-    event.target instanceof Element &&
-    !event.target.closest('button, .shelf-picture')
-  )
-    clearSelection();
   if (event.pointerType === 'touch' && !touchPan) suppressPanClick = false;
   if (
     !wall.value ||
@@ -910,9 +1072,8 @@ async function addPicture(event: Event) {
       rotation: 0,
     };
     (arrangement.value.pictures ??= []).push(picture);
+    clearSelection();
     selectedPicture.value = picture.id;
-    selected.value = null;
-    selectedBooks.value = new Set();
     changed();
   } catch (error) {
     notice.value = `Could not upload this picture: ${errorText(error)}`;
@@ -922,9 +1083,8 @@ async function addPicture(event: Event) {
 }
 function startPicture(event: PointerEvent, picture: ShelfPicture) {
   if (!editing.value || event.button !== 0) return;
+  clearSelection();
   selectedPicture.value = picture.id;
-  selected.value = null;
-  selectedBooks.value = new Set();
   pictureDrag.value = {
     pointerId: event.pointerId,
     id: picture.id,
@@ -980,11 +1140,7 @@ function removePicture() {
 }
 function addBookcase() {
   if (!arrangement.value) return;
-  arrangement.value.bookcases.push({
-    id: crypto.randomUUID(),
-    width: SHELF_WIDTH,
-    shelves: [emptyShelf(), emptyShelf(), emptyShelf()],
-  });
+  arrangement.value.bookcases.push(emptyBookcase());
   changed();
   void nextTick(() => {
     const viewport = wall.value;
@@ -1005,13 +1161,9 @@ function addShelf(shelf: Shelf) {
   if (!bookcase) return;
   const index = bookcase.shelves.findIndex((entry) => entry.id === shelf.id);
   if (index < 0) return;
-  const floor = shelfFrame(zoom.value).floor;
   const added = emptyShelf();
-  bookcase.shelves.splice(index, 0, added);
-  camera.y += floor - shelfFrame(zoom.value).floor;
-  selectedPicture.value = null;
-  selected.value = null;
-  selectedBooks.value = new Set();
+  keepFrame(() => bookcase.shelves.splice(index, 0, added));
+  clearSelection();
   changed();
   void nextTick(() => {
     const viewport = wall.value;
@@ -1037,9 +1189,7 @@ function removeShelf(shelf: Shelf) {
   }
   const index = bookcase.shelves.findIndex((item) => item.id === shelf.id);
   if (index < 0) return;
-  const floor = shelfFrame(zoom.value).floor;
-  bookcase.shelves.splice(index, 1);
-  camera.y += floor - shelfFrame(zoom.value).floor;
+  keepFrame(() => bookcase.shelves.splice(index, 1));
   changed();
 }
 function removeBookcase(shelf: Shelf) {
@@ -1060,34 +1210,8 @@ function removeBookcase(shelf: Shelf) {
   arrangement.value.bookcases.splice(index, 1);
   changed();
 }
-function changeSize(field: 'width' | 'height', event: Event, commit = false) {
-  const found = selection.value;
-  if (!found?.canResize || !(event.target instanceof HTMLInputElement)) return;
-  const { book } = found;
-  const old = book[field];
-  book[field] = Number(event.target.value);
-  const sorted = [...found.shelf.items].sort((a, b) => a.x - b.x);
-  if (
-    sorted.some(
-      (item, index) =>
-        itemHeight(item) > found.shelf.height - SHELF_FLOOR ||
-        item.x + itemWidth(item) > found.bookcase.width - 2 ||
-        (index > 0 &&
-          sorted[index - 1]!.x + itemWidth(sorted[index - 1]!) > item.x),
-    )
-  ) {
-    book[field] = old;
-    notice.value = 'That size does not fit. Make room first.';
-    event.target.value = String(old);
-    return;
-  }
-  if (field === 'width') book.manualWidth = true;
-  else book.manualHeight = true;
-  adjustments.value = adjustments.value.filter((id) => id !== book.id);
-  sliderChanged(commit);
-}
 function shiftBook(delta: number) {
-  const found = selection.value;
+  const found = activePlacement();
   if (!found) return;
   const items = shiftStackBook(
     toRaw(found.shelf),
@@ -1102,7 +1226,110 @@ function shiftBook(delta: number) {
   found.shelf.items = items;
   changed();
 }
-function bookFor(id: string): BookViewBook & { canResize?: boolean } {
+function activePlacement() {
+  return activeBook.value && arrangement.value
+    ? findBook(arrangement.value, activeBook.value)
+    : undefined;
+}
+function selectedInOrder() {
+  return arrangement.value
+    ? readingOrder(toRaw(arrangement.value)).filter((id) =>
+        selectedBooks.value.has(id),
+      )
+    : [];
+}
+function selectBook(
+  id: string,
+  keys: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
+) {
+  stopNotice();
+  selectedPicture.value = null;
+  const from = activeBook.value;
+  if (keys.shiftKey && from && arrangement.value) {
+    const order = readingOrder(toRaw(arrangement.value));
+    const ends = [order.indexOf(from), order.indexOf(id)];
+    selectedBooks.value = new Set([
+      ...selectedBooks.value,
+      ...order.slice(Math.min(...ends), Math.max(...ends) + 1),
+    ]);
+  } else if (keys.ctrlKey || keys.metaKey || adding.value) {
+    const next = new Set(selectedBooks.value);
+    if (next.delete(id)) {
+      selectedBooks.value = next;
+      activeBook.value = [...next].at(-1) ?? null;
+      return;
+    }
+    selectedBooks.value = next.add(id);
+  } else selectedBooks.value = new Set([id]);
+  activeBook.value = id;
+}
+function setSelection(books: Set<string>) {
+  selectedBooks.value = books;
+  if (!activeBook.value || !books.has(activeBook.value))
+    activeBook.value = [...books][0] ?? null;
+}
+function selectShelf() {
+  const found = activePlacement();
+  if (!found) return;
+  selectedBooks.value = new Set(
+    found.shelf.items.flatMap((item) => item.books.map((book) => book.id)),
+  );
+}
+function sizeOf(id: string) {
+  return arrangement.value
+    ? findBook(toRaw(arrangement.value), id)?.book
+    : undefined;
+}
+// A single book gathers its series, or its author when it has no series.
+const gatherable = computed<DockSelection['gather']>(() => {
+  const id = activeBook.value;
+  if (!id) return null;
+  if (selectedBooks.value.size > 1)
+    return { label: 'Gather together', ids: selectedInOrder() };
+  const { series, authorSort } = bookFor(id);
+  const books = catalog.value.filter((book) =>
+    series ? book.series?.id === series.id : book.authorSort === authorSort,
+  );
+  if ((!series && !authorSort) || books.length < 2) return null;
+  return {
+    label: `Gather ${series ? 'series' : 'author'} · ${books.length}`,
+    ids: orderedIds(books, series ? 'series' : 'author', () => undefined),
+  };
+});
+function gather() {
+  const group = gatherable.value;
+  if (!group || !arrangement.value || !activeBook.value) return;
+  apply(
+    gatherBooks(toRaw(arrangement.value), group.ids, activeBook.value),
+    `Gathered ${count(group.ids.length, 'book')}.`,
+    'This shelf is too short for these books. Make it taller, then gather them.',
+  );
+  selectedBooks.value = new Set(group.ids);
+}
+function orderSelection(order: BookOrder) {
+  if (!arrangement.value) return;
+  const books = catalog.value.filter((book) =>
+    selectedBooks.value.has(book.id),
+  );
+  apply(
+    orderBooks(toRaw(arrangement.value), orderedIds(books, order, sizeOf)),
+    `Put ${count(books.length, 'book')} in order.`,
+    'These books do not fit in that order. Make a shelf taller first.',
+  );
+}
+function setFlat(flat: boolean) {
+  if (!arrangement.value) return;
+  const ids = selectedInOrder();
+  const change = flat ? layFlat : standUp;
+  apply(
+    change(toRaw(arrangement.value), ids),
+    '',
+    flat
+      ? 'This stack does not fit on the shelf. Select fewer books.'
+      : 'These books do not fit upright on this shelf.',
+  );
+}
+function bookFor(id: string): CatalogBook {
   return byId.value.get(id) ?? { id, title: 'Unavailable book' };
 }
 function onBookClick(event: MouseEvent, id: string) {
@@ -1110,10 +1337,8 @@ function onBookClick(event: MouseEvent, id: string) {
     void navigateTo(`/books/${id}`);
     return;
   }
-  if (event.detail === 0) {
-    selected.value = id;
-    selectedPicture.value = null;
-  }
+  // The pointer gesture selects books. This handles the keyboard.
+  if (event.detail === 0) selectBook(id, event);
 }
 function startBook(
   event: PointerEvent,
@@ -1163,9 +1388,41 @@ function startBook(
         });
       }),
     );
+    const layout = toRaw(arrangement.value);
+    const lifted = liftBooks(layout, selectedBooks.value);
+    const grabbed = findBook(
+      {
+        bookcases: [
+          {
+            id: '',
+            width: 0,
+            shelves: [{ id: '', height: 0, items: lifted.items }],
+          },
+        ],
+      },
+      book.id,
+    );
+    const row = bookshelfRows(layout).find(
+      (entry) => entry.shelf.id === shelf.id,
+    );
+    if (!grabbed || !row) return;
     groupDrag.value = {
       pointerId: event.pointerId,
       shelfId: shelf.id,
+      grabX:
+        grabbed.item.x +
+        (grabbed.book.offsetX ?? 0) +
+        anchorX -
+        row.left -
+        item.x -
+        (item.horizontal ? (book.offsetX ?? 0) : 0),
+      severalShelves:
+        bookshelfRows(layout).filter((entry) =>
+          entry.shelf.items.some((placed) =>
+            placed.books.some((entry) => selectedBooks.value.has(entry.id)),
+          ),
+        ).length > 1,
+      lifted,
       startX: event.clientX,
       startY: event.clientY,
       x: event.clientX,
@@ -1174,11 +1431,11 @@ function startBook(
       books,
       moved: false,
     };
+    wall.value.setPointerCapture(event.pointerId);
     event.preventDefault();
     attachPointerListeners();
     return;
   }
-  selectedBooks.value = new Set();
   stopNotice();
   const target = event.currentTarget;
   if (!(target instanceof HTMLElement)) return;
@@ -1191,16 +1448,21 @@ function startBook(
     bookId: book.id,
     shelfId: shelf.id,
     whole,
+    item: toRaw(item),
     startX: event.clientX,
     startY: event.clientY,
     offsetX: (event.clientX - rect.left) / shelfScale,
     offsetY: (event.clientY - rect.top) / shelfScale,
     scale: shelfScale,
     moved: false,
-    plan: null,
+    moving: whole
+      ? toRaw(item)
+      : { ...toRaw(item), books: [{ ...toRaw(book), offsetX: 0 }] },
     x: event.clientX,
     y: event.clientY,
   };
+  // The preview can replace the pressed element, so the wall keeps the pointer.
+  wall.value?.setPointerCapture(event.pointerId);
   event.preventDefault();
   attachPointerListeners();
 }
@@ -1226,9 +1488,9 @@ function adjustShelfHeight(shelf: Shelf, amount: number) {
     Math.min(SHELF_MAX_HEIGHT, shelf.height + amount),
   );
   if (next !== shelf.height) {
-    const floor = shelfFrame(zoom.value).floor;
-    shelf.height = next;
-    camera.y += floor - shelfFrame(zoom.value).floor;
+    keepFrame(() => {
+      shelf.height = next;
+    });
     changed();
   }
 }
@@ -1241,6 +1503,19 @@ function adjustBookcaseWidth(bookcase: Bookcase, amount: number) {
     bookcase.width = next;
     changed();
   }
+}
+function fitShelf(shelf: Shelf) {
+  if (shelf.items.length)
+    adjustShelfHeight(
+      shelf,
+      minimumShelfHeight(shelf) + FIT_HEADROOM - shelf.height,
+    );
+}
+function fitBookcase(bookcase: Bookcase) {
+  adjustBookcaseWidth(
+    bookcase,
+    minimumBookcaseWidth(bookcase) - bookcase.width,
+  );
 }
 function startBookcaseResize(event: PointerEvent, bookcase: Bookcase) {
   if (!editing.value || event.button !== 0) return;
@@ -1267,7 +1542,7 @@ function startBookcaseDrag(event: PointerEvent, bookcase: Bookcase) {
     beforeId: null,
     moved: false,
   };
-  selected.value = null;
+  clearSelection();
   event.preventDefault();
   attachPointerListeners();
 }
@@ -1348,43 +1623,167 @@ function detachPointerListeners() {
   window.removeEventListener('pointerup', onUp);
   window.removeEventListener('pointercancel', onCancel);
 }
-function planDrop(
-  current: Drag,
-  clientX: number,
-  clientY: number,
-): DropPlan | null {
+/** Preview a drop, or clear the preview when the pointer is not on a shelf. */
+function previewDrop(clientX: number, clientY: number) {
+  const state = drag.value;
+  const group = groupDrag.value;
+  const layout = toRaw(arrangement.value);
   const canvas = shelfCanvasAt(clientX, clientY);
-  const destination = canvas?.dataset.shelfCanvas
-    ? getShelf(canvas.dataset.shelfCanvas)
-    : undefined;
-  const origin = getShelf(current.shelfId),
-    source = origin?.items.find((item) =>
-      item.books.some((book) => book.id === current.bookId),
+  const id = canvas?.dataset.shelfCanvas;
+  const row =
+    layout && bookshelfRows(layout).find((entry) => entry.shelf.id === id);
+  if (!canvas || !layout || !row) {
+    setPreview(null);
+    return false;
+  }
+  const rect = canvas.getBoundingClientRect();
+  const x = (clientX - rect.left) / scale.value;
+  if (group) {
+    const together = group.severalShelves
+      ? moveSelectedBooks(
+          layout,
+          selectedBooks.value,
+          group.shelfId,
+          row.shelf.id,
+          (clientX - group.startX) / group.scale,
+        )
+      : null;
+    setPreview(
+      together
+        ? { layout: together, displaced: [] }
+        : dropItems(toRaw(group.lifted), row.shelf.id, x - group.grabX),
     );
-  if (!canvas || !destination || !origin || !source) return null;
-  const bookcase = getBookcase(destination.id);
-  if (!bookcase) return null;
-  const rect = canvas.getBoundingClientRect(),
-    shelfScale = rect.width / bookcase.width;
-  const planned = planShelfDrop(
-    toRaw(origin),
-    toRaw(destination),
-    bookcase.width,
-    current.bookId,
-    current.whole,
-    (clientX - rect.left) / shelfScale,
-    (rect.bottom - clientY) / shelfScale - SHELF_FLOOR,
-    current.offsetX,
-    current.offsetY,
+    return true;
+  }
+  const origin = state && toRaw(getShelf(state.shelfId));
+  if (!state || !origin) return false;
+  const drop = planShelfDrop(
+    origin,
+    row.shelf,
+    row.right - row.left,
+    state.bookId,
+    state.whole,
+    x,
+    (rect.bottom - clientY) / scale.value - SHELF_FLOOR,
+    state.offsetX,
+    state.offsetY,
   );
-  if (!planned) return null;
-  return {
-    ...planned,
-    shelfId: destination.id,
-    originId: origin.id,
-    rect,
-    scale: shelfScale,
+  if (!drop) return false;
+  state.moving = drop.moving;
+  setPreview(
+    makeSpace(
+      withShelfItems(layout, origin.id, drop.sourceItems),
+      row.shelf.id,
+      drop.items,
+      new Set(drop.moving.books.map((book) => book.id)),
+    ),
+  );
+  return true;
+}
+function startBookResize(event: PointerEvent, axis: SizeAxis) {
+  const found = activePlacement();
+  if (!found || event.button !== 0) return;
+  const ids =
+    axis === 'height' ? new Set(selectedBooks.value) : new Set([found.book.id]);
+  bookResize.value = {
+    pointerId: event.pointerId,
+    axis,
+    id: found.book.id,
+    ids,
+    alongX: (axis === 'width') !== found.item.horizontal,
+    startX: event.clientX,
+    startY: event.clientY,
+    x: event.clientX,
+    y: event.clientY,
+    free: event.ctrlKey || event.metaKey,
+    original: found.book[axis],
+    size: found.book[axis],
+    limit: sizeLimit(axis, ids),
+    scale: scale.value,
+    neighbors: neighborSizes(
+      toRaw(arrangement.value!),
+      found.book.id,
+      axis,
+    ).filter((entry) => !ids.has(entry.id)),
+    match: null,
   };
+  stopNotice();
+  event.preventDefault();
+  attachPointerListeners();
+}
+// Upright books stop at the top of the shortest shelf that holds one of them.
+function sizeLimit(axis: SizeAxis, ids: ReadonlySet<string>) {
+  if (axis === 'width') return BOOK_MAX_WIDTH;
+  return Math.min(
+    BOOK_MAX_HEIGHT,
+    ...allShelves.value
+      .filter((shelf) =>
+        shelf.items.some(
+          (item) =>
+            !item.horizontal && item.books.some((book) => ids.has(book.id)),
+        ),
+      )
+      .map((shelf) => shelf.height - SHELF_FLOOR),
+  );
+}
+function resized(ids: ReadonlySet<string>, axis: SizeAxis, size: number) {
+  return changeBooks(toRaw(arrangement.value!), ids, (book) =>
+    axis === 'height'
+      ? { ...book, height: size, manualHeight: true }
+      : { ...book, width: size, manualWidth: true },
+  );
+}
+/** Follow the pointer, and match a neighbor within reach unless free is held. */
+function updateBookResize(free: boolean) {
+  const state = bookResize.value;
+  if (!state) return;
+  state.free = free;
+  const delta = state.alongX ? state.x - state.startX : state.startY - state.y;
+  const wanted = state.original + delta / state.scale;
+  const minimum = state.axis === 'height' ? BOOK_MIN_HEIGHT : BOOK_MIN_WIDTH;
+  const match = free
+    ? undefined
+    : snapSize(
+        wanted,
+        state.neighbors.filter(
+          ({ size }) => size >= minimum && size <= state.limit,
+        ),
+        SNAP_PIXELS / state.scale,
+      );
+  const size =
+    match?.size ?? Math.max(minimum, Math.min(state.limit, Math.round(wanted)));
+  if (size !== state.size) {
+    const result =
+      size === state.original ? null : resized(state.ids, state.axis, size);
+    if (!result && size !== state.original) return;
+    state.size = size;
+    setPreview(result);
+  }
+  state.match = match ?? null;
+}
+function finishResize(ids: ReadonlySet<string>, result: Arranged | null) {
+  if (result)
+    adjustments.value = adjustments.value.filter((id) => !ids.has(id));
+  apply(result, '', 'That size does not fit. Make room first.');
+}
+function nudgeSize(event: KeyboardEvent, axis: SizeAxis) {
+  const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[
+    event.key
+  ];
+  const found = activePlacement();
+  if (!step || !found) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const ids =
+    axis === 'height' ? new Set(selectedBooks.value) : new Set([found.book.id]);
+  const size = Math.max(
+    axis === 'height' ? BOOK_MIN_HEIGHT : BOOK_MIN_WIDTH,
+    Math.min(
+      sizeLimit(axis, ids),
+      found.book[axis] + step * (event.shiftKey ? 10 : 1),
+    ),
+  );
+  if (size !== found.book[axis]) finishResize(ids, resized(ids, axis, size));
 }
 function onMove(event: PointerEvent) {
   if (pictureDrag.value) {
@@ -1406,12 +1805,22 @@ function onMove(event: PointerEvent) {
     );
     return;
   }
+  if (bookResize.value) {
+    const state = bookResize.value;
+    if (event.pointerId !== state.pointerId) return;
+    state.x = event.clientX;
+    state.y = event.clientY;
+    updateBookResize(event.ctrlKey || event.metaKey);
+    return;
+  }
   if (marquee.value) {
-    if (event.pointerId === marquee.value.pointerId) {
-      marquee.value.x = event.clientX;
-      marquee.value.y = event.clientY;
-      updateMarqueeSelection(marquee.value);
-    }
+    const state = marquee.value;
+    if (event.pointerId !== state.pointerId) return;
+    state.x = event.clientX;
+    state.y = event.clientY;
+    if (Math.hypot(state.x - state.startX, state.y - state.startY) > 3)
+      state.moved = true;
+    if (state.moved) updateMarqueeSelection(state);
     return;
   }
   if (groupDrag.value) {
@@ -1425,6 +1834,7 @@ function onMove(event: PointerEvent) {
         ) > 5
       )
         groupDrag.value.moved = true;
+      if (groupDrag.value.moved) previewDrop(event.clientX, event.clientY);
     }
     return;
   }
@@ -1463,9 +1873,15 @@ function onMove(event: PointerEvent) {
     } else {
       const shelf = getShelf(state.shelfId);
       if (shelf) {
+        const fit = minimumShelfHeight(shelf) + FIT_HEADROOM;
+        const snaps =
+          shelf.items.length > 0 &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          Math.abs(proposed - fit) < SNAP_PIXELS / state.scale;
         shelf.height = Math.max(
           minimumShelfHeight(shelf),
-          Math.min(SHELF_MAX_HEIGHT, proposed),
+          Math.min(SHELF_MAX_HEIGHT, snaps ? fit : proposed),
         );
         camera.y = state.cameraY + state.floor - shelfFrame(zoom.value).floor;
       }
@@ -1480,7 +1896,7 @@ function onMove(event: PointerEvent) {
     Math.hypot(event.clientX - state.startX, event.clientY - state.startY) > 5
   )
     state.moved = true;
-  if (state.moved) state.plan = planDrop(state, event.clientX, event.clientY);
+  if (state.moved) previewDrop(event.clientX, event.clientY);
 }
 function updateMarqueeSelection(state: NonNullable<typeof marquee.value>) {
   if (!wall.value || !arrangement.value) return;
@@ -1490,12 +1906,15 @@ function updateMarqueeSelection(state: NonNullable<typeof marquee.value>) {
     (x - rect.left - frame.left - camera.x) / scale.value;
   const worldY = (y: number) =>
     (rect.top + frame.floor + camera.y - y) / scale.value;
-  selectedBooks.value = booksInRectangle(toRaw(arrangement.value), {
+  const found = booksInRectangle(toRaw(arrangement.value), {
     left: Math.min(worldX(state.startX), worldX(state.x)),
     right: Math.max(worldX(state.startX), worldX(state.x)),
     bottom: Math.min(worldY(state.startY), worldY(state.y)),
     top: Math.max(worldY(state.startY), worldY(state.y)),
   });
+  setSelection(
+    state.add ? new Set([...state.previousSelection, ...found]) : found,
+  );
 }
 function onUp(event: PointerEvent) {
   if (pictureDrag.value) {
@@ -1516,11 +1935,14 @@ function onUp(event: PointerEvent) {
   if (marquee.value) {
     if (event.pointerId !== marquee.value.pointerId) return;
     const state = marquee.value;
-    state.x = event.clientX;
-    state.y = event.clientY;
-    updateMarqueeSelection(state);
     marquee.value = null;
     detachPointerListeners();
+    if (state.moved) {
+      state.x = event.clientX;
+      state.y = event.clientY;
+      updateMarqueeSelection(state);
+    } else if (state.bookId) selectBook(state.bookId, event);
+    else if (!state.add) clearSelection();
     return;
   }
   if (groupDrag.value) {
@@ -1528,23 +1950,32 @@ function onUp(event: PointerEvent) {
     if (event.pointerId !== state.pointerId) return;
     groupDrag.value = null;
     detachPointerListeners();
-    if (!state.moved || !arrangement.value) return;
-    const canvas = shelfCanvasAt(event.clientX, event.clientY);
-    const moved =
-      canvas?.dataset.shelfCanvas &&
-      moveSelectedBooks(
-        toRaw(arrangement.value),
-        selectedBooks.value,
-        state.shelfId,
-        canvas.dataset.shelfCanvas,
-        (event.clientX - state.startX) / scale.value,
-      );
-    if (!moved) {
-      notice.value = 'The selected books do not fit together there.';
+    if (!state.moved) {
+      const id = document
+        .elementsFromPoint(event.clientX, event.clientY)
+        .map((el) => el.closest<HTMLElement>('.spine-button'))
+        .find(Boolean)?.dataset.bookId;
+      if (id) selectBook(id, event);
       return;
     }
-    arrangement.value = moved;
-    changed();
+    groupDrag.value = state;
+    const onShelf = previewDrop(event.clientX, event.clientY);
+    groupDrag.value = null;
+    apply(
+      preview.value,
+      '',
+      onShelf
+        ? 'The selected books do not fit together on that shelf.'
+        : 'Drop onto a shelf to move the books.',
+    );
+    return;
+  }
+  if (bookResize.value) {
+    const state = bookResize.value;
+    if (event.pointerId !== state.pointerId) return;
+    bookResize.value = null;
+    detachPointerListeners();
+    if (preview.value) finishResize(state.ids, preview.value);
     return;
   }
   if (pan.value && event.pointerId !== pan.value.pointerId) return;
@@ -1578,26 +2009,25 @@ function onUp(event: PointerEvent) {
     return;
   }
   const state = drag.value;
-  drag.value = null;
   if (!state) return;
   if (!state.moved) {
-    selected.value = state.bookId;
+    drag.value = null;
+    selectBook(state.bookId, event);
     return;
   }
-  const plan = planDrop(state, event.clientX, event.clientY);
-  if (!plan || !plan.valid) {
-    notice.value = plan
+  const onShelf = previewDrop(event.clientX, event.clientY);
+  drag.value = null;
+  apply(
+    preview.value,
+    '',
+    onShelf
       ? 'This book will not fit on that shelf.'
-      : 'Drop onto a shelf to move the book.';
-    return;
-  }
-  const destination = getShelf(plan.shelfId),
-    origin = getShelf(plan.originId);
-  if (!destination || !origin) return;
-  destination.items = plan.items;
-  if (destination.id !== origin.id) origin.items = plan.sourceItems;
-  selected.value = state.bookId;
-  changed();
+      : 'Drop onto a shelf to move the book.',
+  );
+  if (!state.whole) selectedBooks.value = new Set([state.bookId]);
+  activeBook.value = state.bookId;
+  if (state.whole)
+    selectedBooks.value = new Set(state.item.books.map((book) => book.id));
 }
 function onCancel() {
   detachPointerListeners();
@@ -1618,8 +2048,10 @@ function onCancel() {
     }
   }
   resizing.value = null;
+  bookResize.value = null;
   drag.value = null;
-  if (marquee.value) selectedBooks.value = marquee.value.previousSelection;
+  setPreview(null);
+  if (marquee.value) setSelection(marquee.value.previousSelection);
   marquee.value = null;
   groupDrag.value = null;
   pictureDrag.value = null;
@@ -1627,51 +2059,125 @@ function onCancel() {
 const ghost = computed(() => {
   const state = drag.value;
   if (!state?.moved) return null;
-  const found = findPlacement(state.bookId);
-  if (!found) return null;
-  const plan = state.plan;
-  const moving =
-    plan?.moving ??
-    (state.whole
-      ? found.item
-      : {
-          x: found.item.x,
-          horizontal: found.item.horizontal,
-          books: [found.book],
-        });
-  const currentScale = plan?.scale ?? state.scale;
-  const left = plan
-    ? plan.rect.left + plan.x * currentScale
-    : state.x - state.offsetX * currentScale;
-  const top = plan
-    ? plan.rect.bottom -
-      plan.bottom * currentScale -
-      itemHeight(moving) * currentScale
-    : state.y - state.offsetY * currentScale;
+  const { moving } = state;
+  const turned = moving.horizontal !== state.item.horizontal;
+  const width = itemWidth(moving);
+  const height = itemHeight(moving);
+  const offsetX = turned ? Math.min(state.offsetX, width / 2) : state.offsetX;
+  const offsetY = turned ? Math.min(state.offsetY, height / 2) : state.offsetY;
   return {
     item: moving,
-    invalid: !!plan && !plan.valid,
     style: {
-      left: `${left}px`,
-      top: `${top}px`,
-      width: `${itemWidth(moving)}px`,
-      height: `${itemHeight(moving)}px`,
-      transform: `scale(${currentScale})`,
+      left: `${state.x - offsetX * state.scale}px`,
+      top: `${state.y - offsetY * state.scale}px`,
+      width: `${width}px`,
+      height: `${height}px`,
+      transform: `scale(${state.scale})`,
     },
   };
 });
-const selection = computed(() => {
-  const id = selected.value;
-  if (!id) return;
-  const placement = findPlacement(id);
-  if (!placement) return;
-  const detail = bookFor(id);
+const movingBooks = computed(() => {
+  if (groupDrag.value?.moved) return selectedBooks.value;
+  const state = drag.value;
+  if (!state?.moved) return null;
+  return new Set(
+    state.whole ? state.item.books.map((book) => book.id) : [state.bookId],
+  );
+});
+const selection = computed<DockSelection | null>(() => {
+  const found = activeBook.value
+    ? shown.value && findBook(shown.value, activeBook.value)
+    : undefined;
+  if (!found || !shown.value) return null;
+  const ids = selectedBooks.value;
+  const placed = [...ids].map((id) => findBook(shown.value!, id));
+  const sole = ids.size === 1;
   return {
-    ...placement,
-    title: detail.title,
-    canResize: !props.personalShelfId || detail.canResize,
+    count: ids.size,
+    title: sole ? bookFor(found.book.id).title : null,
+    size: sole ? `${found.book.height} × ${found.book.width} mm` : null,
+    gather: gatherable.value,
+    allFlat: placed.every((entry) => entry?.item.horizontal),
+    stacked: sole && found.item.horizontal && found.item.books.length > 1,
+    canResize:
+      !props.personalShelfId || [...ids].every((id) => bookFor(id).canResize),
   };
 });
+// The active book in viewport pixels, and the guide to the size it matches.
+const sizeHandles = computed(() => {
+  const id = activeBook.value;
+  if (
+    !editing.value ||
+    !id ||
+    !shown.value ||
+    !selection.value?.canResize ||
+    drag.value?.moved ||
+    groupDrag.value?.moved ||
+    marquee.value
+  )
+    return null;
+  const frame = shelfFrame(zoom.value);
+  const box = (bookId: string) => {
+    for (const row of bookshelfRows(shown.value!))
+      for (const item of row.shelf.items) {
+        let bottom = row.floor + SHELF_FLOOR;
+        for (const book of item.books) {
+          const width = item.horizontal ? book.height : book.width;
+          const height = item.horizontal ? book.width : book.height;
+          if (book.id === bookId)
+            return {
+              horizontal: item.horizontal,
+              left:
+                frame.left +
+                camera.x +
+                (row.left +
+                  item.x +
+                  (item.horizontal ? (book.offsetX ?? 0) : 0)) *
+                  scale.value,
+              top: floorTop.value - (bottom + height) * scale.value,
+              width: width * scale.value,
+              height: height * scale.value,
+            };
+          if (item.horizontal) bottom += height;
+        }
+      }
+  };
+  const active = box(id);
+  if (!active) return null;
+  const state = bookResize.value;
+  const other = state?.match && box(state.match.id);
+  const left = other && Math.min(active.left, other.left);
+  const top = other && Math.min(active.top, other.top);
+  return {
+    ...active,
+    axes: (selectedBooks.value.size > 1
+      ? ['height']
+      : ['height', 'width']) as SizeAxis[],
+    label: state && {
+      text: `${state.size} mm${
+        state.match ? ` · matches ${bookFor(state.match.id).title}` : ''
+      }`,
+      x: active.left + active.width / 2,
+      y: active.top - 34,
+    },
+    guide: other && {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${Math.max(active.left + active.width, other.left + other.width) - left!}px`,
+      height: `${Math.max(active.top + active.height, other.top + other.height) - top!}px`,
+      side: state!.alongX ? 'right' : 'top',
+    },
+  };
+});
+function onWallPointerOver(event: PointerEvent) {
+  if (!(event.target instanceof HTMLElement)) return;
+  hoveredShelfId.value =
+    event.target.closest<HTMLElement>('[data-shelf-canvas]')?.dataset
+      .shelfCanvas ??
+    event.target.closest<HTMLElement>('[data-control-shelf-id]')?.dataset
+      .controlShelfId ??
+    null;
+}
 const lastOtherBookcaseId = computed(
   () =>
     arrangement.value?.bookcases
@@ -1694,7 +2200,7 @@ const lastOtherBookcaseId = computed(
           : 'none',
     }"
   >
-    <div class="bookshelf-toolbar">
+    <div class="bookshelf-toolbar" :class="{ editing }">
       <div class="toolbar-left">
         <button
           v-if="canEdit"
@@ -1733,6 +2239,26 @@ const lastOtherBookcaseId = computed(
           hidden
           @change="addPicture"
         />
+        <template v-if="editing">
+          <button
+            type="button"
+            aria-label="Undo"
+            title="Undo"
+            :disabled="!past.length"
+            @click="undo"
+          >
+            <Icon name="lucide:undo-2" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Redo"
+            title="Redo"
+            :disabled="!future.length"
+            @click="redo"
+          >
+            <Icon name="lucide:redo-2" aria-hidden="true" />
+          </button>
+        </template>
         <details class="navigation-help">
           <summary aria-label="How to navigate the bookshelf">
             <Icon name="lucide:circle-help" aria-hidden="true" />
@@ -1750,9 +2276,27 @@ const lastOtherBookcaseId = computed(
               Use the wheel or pinch to zoom. Hold Shift and use the wheel to
               move vertically.
             </p>
-            <p v-if="editing">
-              Drag a bookcase by its top handle to change its order.
-            </p>
+            <template v-if="editing">
+              <strong>Arrange</strong>
+              <p>
+                Drag across empty space to select several books. Hold Shift to
+                extend the selection, or Control or Command to add one book.
+              </p>
+              <p>
+                Pull a book down to lay it flat, or lift it to stand it up. Drag
+                a book onto a sideways spine to stack it.
+              </p>
+              <p>
+                Drag the top or side of a selected book to resize it. It snaps
+                to the books beside it. Hold Control or Command to choose any
+                size.
+              </p>
+              <p>
+                Drag the top of a shelf or the side of a bookcase to resize it.
+                Double-click to fit the books. Drag a bookcase by its top handle
+                to change its order.
+              </p>
+            </template>
           </div>
         </details>
         <button
@@ -1791,6 +2335,14 @@ const lastOtherBookcaseId = computed(
         >
           <Icon name="lucide:plus" aria-hidden="true" />
         </button>
+        <button
+          type="button"
+          aria-label="Fit to window"
+          title="Fit to window"
+          @click="fitBookshelf"
+        >
+          <Icon name="lucide:maximize" aria-hidden="true" />
+        </button>
       </div>
       <div class="toolbar-right" :class="{ problem: conflict || saveError }">
         <span
@@ -1807,22 +2359,19 @@ const lastOtherBookcaseId = computed(
         </button>
       </div>
     </div>
-    <p v-if="notice" class="notice" role="status">
-      {{ notice }} <button type="button" @click="stopNotice">Dismiss</button>
-    </p>
-    <p v-if="adjustments.length" class="notice">
-      Some page counts changed, but their books no longer fit at the updated
-      thickness. Adjust the highlighted books manually.
-    </p>
+    <div class="notices">
+      <p v-if="notice" class="notice" role="status">
+        {{ notice }} <button type="button" @click="stopNotice">Dismiss</button>
+      </p>
+      <p v-if="adjustments.length" class="notice">
+        Some page counts changed, but their books no longer fit at the updated
+        thickness. Adjust the highlighted books manually.
+      </p>
+    </div>
     <p v-if="loading">Loading your bookshelf…</p>
     <div v-else-if="loadError" role="alert">
       {{ loadError }} <button type="button" @click="load">Try again</button>
     </div>
-    <p v-if="editing" class="stack-hint">
-      Pull a book down to lay it flat or lift it to stand it upright. Drag a
-      book onto a sideways spine to stack it. Hold Control and drag to select
-      books, then drag the selection to move it.
-    </p>
     <div
       ref="wall"
       class="wall-viewport"
@@ -1832,7 +2381,11 @@ const lastOtherBookcaseId = computed(
       @keydown="onWallKeydown"
       @pointerdown.capture="startPan"
       @pointerenter="pointerOverWall = true"
-      @pointerleave="pointerOverWall = false"
+      @pointerover="onWallPointerOver"
+      @pointerleave="
+        pointerOverWall = false;
+        hoveredShelfId = null;
+      "
       @click.capture="preventPanClick"
       @contextmenu.prevent
       @focusin="onWallFocus"
@@ -1842,7 +2395,7 @@ const lastOtherBookcaseId = computed(
       "
     >
       <div
-        v-if="marquee"
+        v-if="marquee?.moved"
         class="selection-rectangle"
         :style="{
           left: `${Math.min(marquee.startX, marquee.x) - (wall?.getBoundingClientRect().left ?? 0)}px`,
@@ -1865,16 +2418,15 @@ const lastOtherBookcaseId = computed(
         }"
       >
         <BookshelfBookcase
-          v-for="(bookcase, caseIndex) in arrangement.bookcases"
+          v-for="(bookcase, caseIndex) in shown?.bookcases ?? []"
           :key="bookcase.id"
           :bookcase="bookcase"
           :case-index="caseIndex"
-          :bookcase-count="arrangement.bookcases.length"
+          :bookcase-count="shown?.bookcases.length ?? 0"
           :case-left="casePositions[caseIndex]!"
           :controls-layer="controlsLayer"
           :scale="scale"
           :editing="editing"
-          :selected="selected"
           :selected-books="selectedBooks"
           :adjustments="adjustments"
           :matches="matches"
@@ -1883,9 +2435,9 @@ const lastOtherBookcaseId = computed(
           :floor-top="floorTop"
           :viewport-height="viewportHeight"
           :focused-shelf-id="focusedShelfId"
-          :moving-shelf-id="drag?.moved ? drag.shelfId : null"
-          :moving-book-id="drag?.moved ? drag.bookId : null"
-          :moving-books="groupDrag?.moved ? selectedBooks : null"
+          :hovered-shelf-id="gestureActive() ? null : hoveredShelfId"
+          :moving-books="movingBooks"
+          :displaced="displaced"
           :resize-shelf-id="
             resizing?.axis === 'height' ? resizing.shelfId : null
           "
@@ -1917,6 +2469,8 @@ const lastOtherBookcaseId = computed(
           @resize-case="startBookcaseResize"
           @adjust-shelf="adjustShelfHeight"
           @adjust-case="adjustBookcaseWidth"
+          @fit-shelf="fitShelf"
+          @fit-case="fitBookcase"
           @add-shelf="addShelf"
           @remove-shelf="removeShelf"
           @remove-case="removeBookcase"
@@ -1945,7 +2499,56 @@ const lastOtherBookcaseId = computed(
         </div>
       </template>
       <div ref="controlsLayer" class="controls-layer" />
+      <template v-if="sizeHandles">
+        <div
+          v-if="sizeHandles.guide"
+          class="size-guide"
+          :class="sizeHandles.guide.side"
+          :style="sizeHandles.guide"
+        />
+        <button
+          v-for="axis in sizeHandles.axes"
+          :key="axis"
+          type="button"
+          class="size-handle"
+          :class="
+            (axis === 'height') === sizeHandles.horizontal ? 'side' : 'top'
+          "
+          :style="{
+            left: `${sizeHandles.left}px`,
+            top: `${sizeHandles.top}px`,
+            '--book-width': `${sizeHandles.width}px`,
+            '--book-height': `${sizeHandles.height}px`,
+          }"
+          :aria-label="`Change ${axis === 'height' ? 'height' : 'thickness'}; drag or use the arrow keys`"
+          :title="`Drag to change the ${axis === 'height' ? 'height' : 'thickness'}. Hold Control or Command to ignore the books beside it.`"
+          @pointerdown.stop="startBookResize($event, axis)"
+          @keydown="nudgeSize($event, axis)"
+        />
+        <output
+          v-if="sizeHandles.label"
+          class="size-label"
+          :style="{
+            left: `${sizeHandles.label.x}px`,
+            top: `${sizeHandles.label.y}px`,
+          }"
+          >{{ sizeHandles.label.text }}</output
+        >
+      </template>
     </div>
+    <BookshelfDock
+      v-if="editing"
+      :selection="selection"
+      :adding="adding"
+      @gather="gather"
+      @order="orderSelection"
+      @lay-flat="setFlat(true)"
+      @stand-up="setFlat(false)"
+      @shift="shiftBook"
+      @select-shelf="selectShelf"
+      @toggle-adding="adding = !adding"
+      @clear="clearSelection"
+    />
     <aside
       v-if="editing && currentPicture"
       class="shelf-panel"
@@ -1982,50 +2585,6 @@ const lastOtherBookcaseId = computed(
       /></label>
       <button type="button" @click="removePicture">Remove picture</button>
     </aside>
-    <aside
-      v-if="editing && selection"
-      class="shelf-panel"
-      aria-label="Book options"
-    >
-      <div class="panel-heading">
-        <strong>{{ selection.title }}</strong
-        ><button
-          type="button"
-          aria-label="Close book options"
-          @click="selected = null"
-        >
-          <Icon name="lucide:x" aria-hidden="true" />
-        </button>
-      </div>
-      <p v-if="!selection.canResize">
-        Only an editor or admin can change its size.
-      </p>
-      <div v-if="selection.item.horizontal && selection.item.books.length > 1">
-        <p>Shift this book in its stack</p>
-        <button type="button" @click="shiftBook(-5)">Left</button>
-        <button type="button" @click="shiftBook(5)">Right</button>
-      </div>
-      <label v-if="selection.canResize"
-        >Height · {{ selection.book.height }}
-        <input
-          type="range"
-          min="120"
-          max="230"
-          :value="selection.book.height"
-          @input="changeSize('height', $event)"
-          @change="changeSize('height', $event, true)"
-      /></label>
-      <label v-if="selection.canResize"
-        >Thickness · {{ selection.book.width }}
-        <input
-          type="range"
-          min="20"
-          max="55"
-          :value="selection.book.width"
-          @input="changeSize('width', $event)"
-          @change="changeSize('width', $event, true)"
-      /></label>
-    </aside>
     <Teleport to="body"
       ><div
         v-if="groupDrag?.moved"
@@ -2057,7 +2616,7 @@ const lastOtherBookcaseId = computed(
       <div
         v-if="ghost"
         class="shelf-ghost"
-        :class="{ invalid: ghost.invalid }"
+        :class="{ invalid: !preview }"
         :style="ghost.style"
       >
         <span
@@ -2245,6 +2804,13 @@ const lastOtherBookcaseId = computed(
   border-radius: 8px;
   background: color-mix(in srgb, var(--main-color) 9%, var(--bg-color));
 }
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--contrast-border-color);
+  box-shadow: 0 4px 14px #0002;
+}
 .notice button {
   text-decoration: underline;
 }
@@ -2412,6 +2978,93 @@ const lastOtherBookcaseId = computed(
   outline-offset: 3px;
   border-radius: 8px;
 }
+.notices {
+  position: absolute;
+  z-index: 12;
+  bottom: 64px;
+  left: 50%;
+  display: grid;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.notices button {
+  pointer-events: auto;
+}
+.size-handle {
+  position: absolute;
+  z-index: 8;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+.size-handle.top {
+  width: max(24px, var(--book-width));
+  height: 20px;
+  transform: translate(
+    calc((var(--book-width) - max(24px, var(--book-width))) / 2),
+    -12px
+  );
+  cursor: ns-resize;
+}
+.size-handle.side {
+  width: 18px;
+  height: max(24px, var(--book-height));
+  transform: translate(
+    calc(var(--book-width) - 7px),
+    calc((var(--book-height) - max(24px, var(--book-height))) / 2)
+  );
+  cursor: ew-resize;
+}
+.size-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 22px;
+  height: 8px;
+  margin: auto;
+  border: 2px solid #e5ba72;
+  border-radius: 99px;
+  background: var(--bg-color);
+}
+.size-handle.side::after {
+  width: 8px;
+  height: 22px;
+}
+.size-handle:focus-visible {
+  outline: none;
+}
+.size-handle:focus-visible::after {
+  outline: 2px solid var(--contrast-main-color);
+  outline-offset: 2px;
+}
+.size-guide {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+}
+.size-guide.top {
+  border-top: 2px dashed #e5ba72;
+}
+.size-guide.right {
+  border-right: 2px dashed #e5ba72;
+}
+.size-label {
+  position: absolute;
+  z-index: 9;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--contrast-main-color);
+  color: var(--bg-color);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
 .shelf-ghost.invalid {
   filter: grayscale(0.6) drop-shadow(0 0 4px #b23535);
   opacity: 0.7;
@@ -2421,6 +3074,9 @@ const lastOtherBookcaseId = computed(
   left: 0;
 }
 @media (max-width: 600px) {
+  .bookshelf-toolbar.editing .toolbar-left {
+    grid-column: 1 / -1;
+  }
   .shelf-panel {
     position: fixed;
     top: auto;
@@ -2435,10 +3091,5 @@ const lastOtherBookcaseId = computed(
     justify-content: flex-end;
     flex-wrap: wrap;
   }
-}
-.stack-hint {
-  font-size: 12px;
-  color: var(--contrast-text-color);
-  padding: 0 4px;
 }
 </style>

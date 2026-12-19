@@ -83,19 +83,54 @@ Select **Bookshelf View** in the Books view switcher. The library has one shared
 
 Bookshelf view supports up to 20,000 books. Larger libraries can use grid or list view.
 
-Editors and Admins can select the pencil button (**Edit shelves**) to move books. Drag the handle at the top of a shelf upward to make it taller, or downward to make it shorter. The bottom of the shelf stays in place. Drag the side handle to change the whole bookcase width. Readers can browse the shelf. An Editor whose account has tag visibility rules can also only browse it, because the shared arrangement includes books hidden from them. A bookcase cannot be narrower than its books. Select a book to change its shared spine size. Pull an upright book down to lay it flat when there is room. To add a book to a stack, drag it onto the center of a sideways spine. Slide a sideways book along the shelf to keep it flat. Lift it to stand it upright. Use the stack handle to move the whole stack.
+Editors and Admins can select the pencil button (**Edit shelves**) to arrange the bookshelf. Readers can browse it. An Editor whose account has tag visibility rules can also only browse it, because the shared arrangement includes books hidden from them.
 
-To move several books, hold Control and drag a box around them in edit mode. On a Mac, you can also hold Command. Drag any selected book to another shelf. The selected books keep their spacing, and the move is canceled if they do not all fit. Click an empty space or press Escape to clear the selection. Select a book in a stack and use **Left** or **Right** in its options to shift it within the stack.
+### Move books
+
+Drag a book to another place on any shelf. The other books move as you drag, so you can see the result before you let go. When a shelf has no room, Delb moves books from its end to the nearest free space and marks them with a dashed outline. If no shelf has room, Delb adds a bookcase. Press Escape to cancel a drag.
+
+Pull an upright book down to lay it flat when there is room. To add a book to a stack, drag it onto the center of a sideways spine. Slide a sideways book along the shelf to keep it flat. Lift it to stand it upright. Use the stack handle to move the whole stack.
+
+Select **Undo** or **Redo** in the toolbar to step through your last 20 changes. You can also use Control+Z and Control+Shift+Z, or Command on a Mac. The history ends when you leave the page or when the library gets new books.
+
+### Select and arrange several books
+
+- Select a book, then hold Shift and select another one to include everything between them.
+- Hold Control, or Command on a Mac, and select a book to add or remove it.
+- Drag across an empty space to draw a box around several books. Hold Shift to keep the books that are already selected. To start the box on top of a book, hold Control or Command.
+- On a touch screen or with a keyboard, turn on **Select more**, then select each book.
+
+Drag any selected book to move all of them. Select an empty space or press Escape to clear the selection.
+
+The bar below the bookshelf shows what you can do with the selection:
+
+- **Gather series** or **Gather author** brings the other books of the selected book's series or author next to it, in order. With several books selected, **Gather together** puts them side by side.
+- **Put in order…** sorts the selected books by author, title, series, date published, height, or thickness. They stay in the places that they already use.
+- **Lay flat** puts the selected books in one stack. **Stand up** puts them back upright.
+- **Left** and **Right** shift one book within its stack.
+- **Select shelf** selects every book on the same shelf.
+
+### Change sizes
+
+Drag the top of a selected book to change its height, or its side to change its thickness. For a book that lies flat, the side changes the height and the top changes the thickness. The size snaps to the books beside it, and a label names the book that it matches. Hold Control, or Command on a Mac, to ignore the books beside it and choose any size. When several books are selected, the handle gives all of them the same height. You can also focus a handle and use the arrow keys, with Shift for larger steps. Sizes are shared with everyone, and in a personal Shelf only an Editor or Admin can change them.
+
+Drag the top edge of a shelf to change its height. The bottom of the shelf stays in place. Drag the side of a bookcase to change its width. A bookcase cannot be narrower than its books, and a shelf cannot be shorter than they are. Double-click either edge to fit it to the books.
+
+### Decorate and change the furniture
 
 To change the bookshelf's color or finish, open **Settings → Appearance → Bookshelf**. The setting applies to your account and does not change another reader's bookshelf appearance. Choose the color swatch for a custom color, and select **Wood grain** or **Smooth** for the finish.
 
 To decorate the bookshelf, select **Add picture** in edit mode and choose an image from your device. Drag the picture anywhere on the bookshelf. Select it to change its size or rotation, or to remove it. Pictures appear in front of books and are shared with everyone who views the library bookshelf. Personal Shelf pictures are private to the Shelf owner. Delb accepts static JPEG, PNG, WebP, and AVIF files up to 10 MB and 24 megapixels.
 
-In edit mode, use the plus button on a shelf to add a shelf directly above it. Use the trash button to remove an empty shelf. An empty bookcase has a trash button beside its top handle. The bookshelf menu adds a bookcase to the right. Drag a bookcase by its top handle to change its order, or focus that handle and use the left and right arrow keys. Select the pencil button again (**Done editing shelves**) to lock the arrangement.
+In edit mode, point at a shelf to show its buttons. The plus button adds a shelf directly above it. The trash button removes an empty shelf. An empty bookcase has a trash button beside its top handle. The bookshelf menu adds a bookcase to the right. Drag a bookcase by its top handle to change its order, or focus that handle and use the left and right arrow keys. Select the pencil button again (**Done editing shelves**) to lock the arrangement.
 
-Bookcases sit on one continuous floor. Hold the right mouse button or hold Space and drag to move freely around the view. On a touch screen, swipe to move around. Focus the bookshelf and use the arrow keys to pan; while a book is focused, use Alt and an arrow key. Select **Center bookshelf** to return to the starting position. Use the zoom controls, scroll wheel, or a two-finger pinch to change the display size without changing book dimensions. Scroll-wheel zoom centers on the pointer. Hold Shift while using the scroll wheel to move vertically. The question-mark button in the shelf toolbar shows these navigation tips.
+### Look around and save
+
+Bookcases sit on one continuous floor. Hold the right mouse button or hold Space and drag to move freely around the view. On a touch screen, swipe to move around. Focus the bookshelf and use the arrow keys to pan; while a book is focused, use Alt and an arrow key. Select **Center bookshelf** to return to the starting position, or **Fit to window** to see as much of the bookshelf as possible. Use the zoom controls, scroll wheel, or a two-finger pinch to change the display size without changing book dimensions. Scroll-wheel zoom centers on the pointer. Hold Shift while using the scroll wheel to move vertically. The question-mark button in the shelf toolbar shows these tips.
 
 Delb saves the arrangement for everyone. Readers do not see the books that are hidden from them. If a save fails, use **Retry save**. If another editor has a newer arrangement, choose **Load newer arrangement** to discard your unsaved changes and load it. Books without spine artwork use a colored title and author placeholder. Artwork loads as you pan toward it.
+
+### Add spine artwork
 
 To add spine artwork, open a book and select **Edit book details**, then **Edit spine** beside the cover. Upload an image and adjust the crop. Select **Done** to close the editor, then **Save** the book to apply the changes. Delb keeps the original upload so you can adjust it later. The spine appears to the left of the cover on the book detail page and on the bookshelf. Editors and Admins can change or remove it; the artwork is shared with everyone who can see the book.
 
