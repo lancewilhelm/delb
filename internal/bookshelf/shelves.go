@@ -400,7 +400,7 @@ func (s *Service) ListShelves(ctx context.Context, userID string) ([]ShelfSummar
 // per shelf and, when pileLimit is positive, a random sample of up to
 // pileLimit books per shelf.
 func (s *Service) listShelvesWithPreviews(ctx context.Context, userID string, previewLimit, pileLimit int, dashboard bool) ([]ShelfSummaryDTO, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -573,7 +573,7 @@ func (s *Service) handleGetShelf(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 	shelfID := r.PathValue("id")
 
-	tx, err := s.db.BeginTx(r.Context(), nil)
+	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		s.writeErr(w, "GET /api/shelves/{id} begin tx failed", err)
 		return

@@ -85,6 +85,8 @@ func checkWritable(path string) error {
 
 // Open opens a pure-Go SQLite connection pool configured with WAL mode,
 // foreign_keys=ON, busy_timeout=10000ms, and IMMEDIATE write transactions.
+// A transaction that only reads should set sql.TxOptions.ReadOnly, so that it
+// does not take the write lock and wait for other writers.
 func Open(ctx context.Context, databaseURL string) (*OpenResult, error) {
 	filePath, isMemory, err := ParseDatabaseURL(databaseURL)
 	if err != nil {
