@@ -66,6 +66,16 @@ func scanBookRow(scanner rowScanner) (bookRow, error) {
 	return b, err
 }
 
+// bookCursorColumns are the only columns that an ID-only page needs: the ID and
+// the values that its next cursor can hold.
+const bookCursorColumns = `b.id, b.created_at, b.sort_title, b.published_at, b.pages`
+
+func scanBookCursorRow(scanner rowScanner) (bookRow, error) {
+	var b bookRow
+	err := scanner.Scan(&b.ID, &b.CreatedAt, &b.SortTitle, &b.PublishedAt, &b.Pages)
+	return b, err
+}
+
 type namedRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -620,7 +630,7 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, joins.String(), where, args)
+	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, idsOnly, joins.String(), where, args)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books query failed", "Failed to fetch books", err)
 		return
@@ -658,8 +668,9 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 
 // queryBookPage loads up to limit books b that match joins and where, in the
 // order and after the cursor of ordering, and returns the cursor of the next
-// page. Callers put their visibility check in joins or where.
-func (s *Service) queryBookPage(ctx context.Context, userID string, sortKey SortKey, ordering BookSortClause, limit int, joins string, where []string, args []any) ([]bookRow, *string, error) {
+// page. With idsOnly, the rows hold only bookCursorColumns. Callers put their
+// visibility check in joins or where.
+func (s *Service) queryBookPage(ctx context.Context, userID string, sortKey SortKey, ordering BookSortClause, limit int, idsOnly bool, joins string, where []string, args []any) ([]bookRow, *string, error) {
 	if ordering.WhereSQL != "" {
 		where = append(where, ordering.WhereSQL)
 		args = append(args, ordering.WhereArgs...)
@@ -668,8 +679,12 @@ func (s *Service) queryBookPage(ctx context.Context, userID string, sortKey Sort
 	if len(where) > 0 {
 		whereSQL = ` WHERE ` + strings.Join(where, " AND ")
 	}
-	page, err := queryList(ctx, s.db, `SELECT `+bookSelectColumns+` FROM books b `+joins+whereSQL+
-		` GROUP BY b.id ORDER BY `+ordering.OrderSQL+` LIMIT ?`, append(args, limit+1), scanBookRow)
+	columns, scan := bookSelectColumns, scanBookRow
+	if idsOnly {
+		columns, scan = bookCursorColumns, scanBookCursorRow
+	}
+	page, err := queryList(ctx, s.db, `SELECT `+columns+` FROM books b `+joins+whereSQL+
+		` GROUP BY b.id ORDER BY `+ordering.OrderSQL+` LIMIT ?`, append(args, limit+1), scan)
 	if err != nil {
 		return nil, nil, err
 	}

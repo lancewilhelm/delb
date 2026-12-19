@@ -418,7 +418,7 @@ func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, 
 		args = append(args, userID)
 	}
 	where := []string{ref + " = ?", library.VisibleBookFilter("b")}
-	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, joinSQL, where, append(args, entityID, userID))
+	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, false, joinSQL, where, append(args, entityID, userID))
 	if err != nil {
 		s.writeErrWithFallback(w, "entity books query failed", "Failed to fetch "+visKind+" books", err)
 		return
