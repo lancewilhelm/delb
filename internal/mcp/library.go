@@ -280,7 +280,7 @@ func truncateUTF16(s string, maxUnits int) (string, bool) {
 }
 
 func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mcpBookDetail, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -490,7 +490,7 @@ const tbrQueueWhere = `
 	  AND EXISTS (SELECT 1 FROM visible_books vb WHERE vb.book_id = b.id AND vb.user_id = ?)`
 
 func (s *Service) listMyTbr(ctx context.Context, actor *Actor, after string, limit int) (*listTbrResult, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
