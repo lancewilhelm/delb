@@ -34,8 +34,12 @@ function onOrder(event: Event) {
 <template>
   <div class="dock" role="group" aria-label="Arrange books">
     <p v-if="!selection" class="dock-hint">
-      Select a book to move, resize, or gather it. Drag across empty space to
-      select several.
+      <span
+        >Select a book to move, resize, or gather it.
+        <span class="with-mouse"
+          >Drag across empty space to select several.</span
+        ></span
+      >
     </p>
     <div v-else class="dock-tools" role="group" aria-label="Book options">
       <strong class="dock-title">{{
@@ -122,6 +126,11 @@ function onOrder(event: Event) {
   padding: 0 12px;
   text-align: center;
   text-wrap: balance;
+}
+@media (hover: none) {
+  .with-mouse {
+    display: none;
+  }
 }
 .dock-title {
   max-width: 220px;

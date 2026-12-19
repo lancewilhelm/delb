@@ -117,6 +117,12 @@ A presentation of books as a grid of cover cards, a list of rows, or a bookshelf
 **Library bookshelf**:
 The shared arrangement of the library's books in Bookshelf view. Editors and Admins without tag visibility rules can rearrange it; everyone else sees it read-only, without the books that are hidden from them.
 
+**Custom arrangement**:
+The saved arrangement of a library bookshelf or a personal Shelf that was made by hand.
+
+**Automatic view**:
+A bookshelf view that places every book by rule, such as by genre or by height. It is visible only to the reader who chose it and does not change the custom arrangement.
+
 **Shelf**:
 A reader's private, named selection of book entries from the library. A book can appear on several Shelves, and a Shelf can have its own bookshelf arrangement.
 

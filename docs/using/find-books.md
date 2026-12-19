@@ -83,6 +83,22 @@ Select **Bookshelf View** in the Books view switcher. The library has one shared
 
 Bookshelf view supports up to 20,000 books. Larger libraries can use grid or list view.
 
+### Choose a view
+
+The view menu in the bookshelf toolbar changes how the books are arranged. **Custom** is the arrangement made by hand. The other views place every book by rule, and they never change the custom arrangement:
+
+- **By genre**, **By author**, and **By series** put related books together and label each group. A book with several genres stands with the first one in alphabetical order.
+- **Skyline** orders the books from tallest to shortest.
+- **Styled** groups the books by genre, leaves space between the groups, and lays some books flat.
+
+Choose a view, then change its grouping, order, spacing, or labels in the same menu. **Start each group on a new shelf** keeps groups apart. A view uses the bookcases of the custom arrangement and adds more when it needs them. Pictures appear only in Custom.
+
+Everyone who can see the bookshelf can choose a view, including Readers. Your choice affects only you. Delb remembers it in this browser, separately for the library and for each personal Shelf. To return, choose **Custom**.
+
+If you can arrange the bookshelf, **Use as custom arrangement…** replaces the custom arrangement with the view that you see. In the library, this changes the arrangement for everyone. You can undo it until you leave the page. Select the pencil button in any view to return to Custom and edit it.
+
+### Edit the custom arrangement
+
 Editors and Admins can select the pencil button (**Edit shelves**) to arrange the bookshelf. Readers can browse it. An Editor whose account has tag visibility rules can also only browse it, because the shared arrangement includes books hidden from them.
 
 ### Move books

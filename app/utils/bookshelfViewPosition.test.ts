@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  automaticViewKey,
   bookshelfViewKey,
+  readAutomaticView,
   readBookshelfView,
+  saveAutomaticView,
   saveBookshelfView,
 } from './bookshelfViewPosition';
+import { VIEW_PRESETS } from '~~/shared/bookshelf-views';
 
 function memoryStorage(): Storage {
   const entries = new Map<string, string>();
@@ -67,4 +71,21 @@ test('invalid or unavailable browser storage does not prevent using a bookshelf'
   assert.doesNotThrow(() =>
     saveBookshelfView(storage, 'view', { x: 0, y: 0, zoom: 1 }),
   );
+});
+
+test('the automatic view is stored for one account and one shelf', () => {
+  const storage = memoryStorage();
+  const key = automaticViewKey('reader', '/api/library/bookshelf');
+  const { view } = VIEW_PRESETS[0]!;
+  saveAutomaticView(storage, key, view);
+  assert.deepEqual(readAutomaticView(storage, key), view);
+  for (const other of [
+    automaticViewKey('other', '/api/library/bookshelf'),
+    automaticViewKey('reader', '/api/shelves/one'),
+  ])
+    assert.equal(readAutomaticView(storage, other), null);
+  saveAutomaticView(storage, key, null);
+  assert.equal(readAutomaticView(storage, key), null);
+  storage.setItem(key, '{');
+  assert.equal(readAutomaticView(storage, key), null);
 });

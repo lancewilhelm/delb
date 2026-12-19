@@ -15,6 +15,7 @@ import {
   type ShelfItem,
   type ShelfBook,
 } from '~~/shared/bookshelf';
+import type { ShelfLabel } from '~~/shared/bookshelf-views';
 
 const props = defineProps<{
   bookcase: Bookcase;
@@ -35,6 +36,7 @@ const props = defineProps<{
   hoveredShelfId: string | null;
   movingBooks: Set<string> | null;
   displaced: Set<string>;
+  labels: Map<string, ShelfLabel[]> | null;
   resizeShelfId: string | null;
   resizeCaseId: string | null;
   dragging: boolean;
@@ -167,6 +169,16 @@ function onSpineCancelPrefetch(bookId: string) {
             />
           </button>
         </div>
+        <span
+          v-for="label in renderShelf(shelfIndex)
+            ? (labels?.get(shelf.id) ?? [])
+            : []"
+          :key="label.x"
+          class="shelf-label"
+          :title="label.text"
+          :style="{ left: `${label.x}px`, maxWidth: `${label.width}px` }"
+          >{{ label.text }}</span
+        >
       </div>
     </div>
   </div>
@@ -432,6 +444,22 @@ function onSpineCancelPrefetch(bookId: string) {
     inset 0 1px #ffffff55,
     inset 0 -1px #0004;
   pointer-events: none;
+}
+/* The frame of the next shelf covers the lowest 5px of the board. */
+.shelf-label {
+  position: absolute;
+  bottom: 5px;
+  z-index: 3;
+  padding: 0 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #fffaf0;
+  color: #4a382e;
+  font-size: 8.5px;
+  font-weight: 650;
+  line-height: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .shelf-item {
   position: absolute;
