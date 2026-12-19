@@ -144,7 +144,15 @@ When a library needs another bookcase, for example after an import, the new one 
 
 ### Decorate and change the furniture
 
-To change the bookshelf's color or finish, open **Settings → Appearance → Bookshelf**. The setting applies to your account and does not change another reader's bookshelf appearance. Choose the color swatch for a custom color, and select **Wood grain** or **Smooth** for the finish.
+To change how the bookcases look, open **Settings → Appearance → Bookshelf**. The setting applies to your account and does not change another reader's bookshelf appearance. Choose one of these designs:
+
+- **Classic** has a wooden frame and a light back panel.
+- **Traditional** has dark wood panels and a cornice along the top.
+- **Modern** has a pale frame around a back panel in your color.
+- **Industrial** has steel posts, wooden shelves, and an open back.
+- **Floating** shows only the shelves, without a frame or a back panel.
+
+Choose the color swatch for a custom color, and select **Wood grain** or **Smooth** for the finish. Each preview shows your color and finish. A design never changes the size or the arrangement of the books.
 
 To decorate the bookshelf, select **Add picture** in edit mode and choose an image from your device. Drag the picture anywhere on the bookshelf. Select it to change its size or rotation, or to remove it. Pictures appear in front of books and are shared with everyone who views the library bookshelf. Personal Shelf pictures are private to the Shelf owner. Delb accepts static JPEG, PNG, WebP, and AVIF files up to 10 MB and 24 megapixels.
 

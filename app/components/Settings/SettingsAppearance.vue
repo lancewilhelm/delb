@@ -4,6 +4,7 @@ import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { computed } from 'vue';
 import BooksViewFieldsSettings from '~/components/Books/BooksViewFieldsSettings.vue';
+import BookshelfDesignPicker from '~/components/Settings/BookshelfDesignPicker.vue';
 import SettingsAppearanceCustomTheme from '~/components/Settings/SettingsAppearanceCustomTheme.vue';
 import SettingsAppearanceFonts from '~/components/Settings/SettingsAppearanceFonts.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
@@ -17,6 +18,7 @@ import themesList from '~/assets/json/themes.json';
 import { normalizeCustomTheme } from '~/utils/customTheme';
 import {
   DEFAULT_BOOKSHELF_COLOR,
+  type BookshelfDesign,
   type BookshelfTexture,
 } from '~/stores/userSettings';
 import {
@@ -57,6 +59,9 @@ const userSettingsStore = useUserSettingsStore();
 const appearance = useThemeAppearance();
 const isMobileDevice = useIsMobileDevice();
 const contrast = userSettingsStore.settingRef<number>('appearanceContrast');
+const bookshelfDesign = userSettingsStore.settingRef<BookshelfDesign>(
+  'bookshelfStyle.design',
+);
 const bookshelfColor = userSettingsStore.settingRef<string>(
   'bookshelfStyle.color',
 );
@@ -302,10 +307,14 @@ function handleSortChange(byName: boolean) {
       description="Personalize your bookshelf"
     >
       <div class="bookshelf-appearance">
+        <BookshelfDesignPicker
+          :current="userSettingsStore.activeSettings.bookshelfStyle"
+          @select="bookshelfDesign = $event"
+        />
         <label class="bookshelf-color-choice">
           <span
-            ><strong>Wood color</strong
-            ><small>Choose a color for the frame and shelves.</small></span
+            ><strong>Color</strong
+            ><small>Choose a color for the bookcases.</small></span
           >
           <input
             v-model="bookshelfColor"
@@ -327,12 +336,14 @@ function handleSortChange(byName: boolean) {
         </div>
         <button
           v-if="
+            bookshelfDesign !== 'classic' ||
             bookshelfColor !== DEFAULT_BOOKSHELF_COLOR ||
             bookshelfTexture !== 'wood'
           "
           type="button"
           class="bookshelf-reset"
           @click="
+            bookshelfDesign = 'classic';
             bookshelfColor = DEFAULT_BOOKSHELF_COLOR;
             bookshelfTexture = 'wood';
           "

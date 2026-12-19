@@ -57,11 +57,24 @@ const readerTextAligns = ['publisher', 'start', 'justify'] as const;
 const readerPageWidths = ['narrow', 'medium', 'wide', 'full'] as const;
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';
 export type BookshelfTexture = 'wood' | 'smooth';
+export const BOOKSHELF_DESIGNS = [
+  'classic',
+  'traditional',
+  'modern',
+  'industrial',
+  'floating',
+] as const;
+export type BookshelfDesign = (typeof BOOKSHELF_DESIGNS)[number];
+export type BookshelfStyle = {
+  design: BookshelfDesign;
+  color: string;
+  texture: BookshelfTexture;
+};
 
 export interface BaseUserSettings {
   themePreference: ThemePreference;
   appearanceContrast: number;
-  bookshelfStyle: { color: string; texture: BookshelfTexture };
+  bookshelfStyle: BookshelfStyle;
   customTheme?: CustomTheme;
   fontFamily: FontFamily;
   bookTitleFont: BookTitleFont;
@@ -175,7 +188,11 @@ function getBaseDefaults(): BaseUserSettings {
   return {
     themePreference: defaultThemePreference(),
     appearanceContrast: DEFAULT_APPEARANCE_CONTRAST,
-    bookshelfStyle: { color: DEFAULT_BOOKSHELF_COLOR, texture: 'wood' },
+    bookshelfStyle: {
+      design: 'classic',
+      color: DEFAULT_BOOKSHELF_COLOR,
+      texture: 'wood',
+    },
     fontFamily: defaultFontFamily,
     bookTitleFont: 'interface',
     favoriteThemes: [],
@@ -324,6 +341,10 @@ function normalizeProfileSettings(
       settings.appearanceContrast,
     ),
     bookshelfStyle: {
+      design:
+        BOOKSHELF_DESIGNS.find(
+          (design) => design === settings.bookshelfStyle?.design,
+        ) ?? 'classic',
       color:
         typeof settings.bookshelfStyle?.color === 'string' &&
         /^#[0-9a-f]{6}$/i.test(settings.bookshelfStyle.color)

@@ -1126,6 +1126,9 @@ try {
     'document.querySelector(\'[aria-label^="Use guage_dark as fixed theme"]\')?.getAttribute("aria-pressed") === "true"',
   );
   await evaluate(
+    'document.querySelector(\'[aria-label="Bookcase design"] button:last-child\').click()',
+  );
+  await evaluate(
     'document.querySelector(\'[aria-label="Bookshelf texture"] button:last-child\').click()',
   );
   await until(
@@ -1137,7 +1140,11 @@ try {
   await waitFor(async () => {
     const response = await api('/api/settings');
     const style = response.data.userSettings?.settings?.bookshelfStyle;
-    return style?.color === '#305a72' && style?.texture === 'smooth';
+    return (
+      style?.design === 'floating' &&
+      style.color === '#305a72' &&
+      style.texture === 'smooth'
+    );
   }, 'bookshelf appearance to save');
   await writeFile(
     path.join(tmpdir(), 'delb-bookshelf-settings.png'),
@@ -1148,6 +1155,12 @@ try {
   );
   await call('Page.navigate', { url: `${base}/shelves/${shelfId}` });
   await until('!!document.querySelector(".shelf-picture img")');
+  assert.equal(
+    await evaluate(
+      'document.querySelector(".bookshelf-view").dataset.shelfDesign',
+    ),
+    'floating',
+  );
   assert.equal(
     await evaluate(
       'document.querySelector(".bookshelf-view").style.getPropertyValue("--shelf-color")',

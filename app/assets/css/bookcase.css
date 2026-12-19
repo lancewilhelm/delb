@@ -1,0 +1,158 @@
+/*
+ * The look of a bookcase. The bookshelf and the previews in Settings share it.
+ * An ancestor sets data-shelf-design, --shelf-color, and --shelf-grain.
+ *
+ * A design changes only paint, so that an arrangement fits every design. Books
+ * stand 14px above the bottom of a shelf, bookcases are 10px apart, and 36px
+ * are free above the top shelf at the normal zoom.
+ */
+.shelf-canvas {
+  --shelf-frame: color-mix(in srgb, var(--shelf-color) 86%, #21150e);
+  border: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--shelf-color) 15%, var(--bg-color)),
+    color-mix(in srgb, var(--shelf-color) 5%, var(--bg-color)) 38%,
+    color-mix(in srgb, var(--shelf-color) 9%, var(--bg-color))
+  );
+  box-shadow:
+    -5px -5px var(--shelf-frame),
+    5px -5px var(--shelf-frame),
+    -5px 0 var(--shelf-frame),
+    5px 0 var(--shelf-frame),
+    0 -5px var(--shelf-frame),
+    inset 0 5px 9px #0002,
+    inset 4px 0 7px #0001,
+    inset -4px 0 7px #0001;
+}
+.shelf-canvas::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+  background:
+    var(--shelf-grain),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--shelf-color) 72%, white),
+      var(--shelf-color) 34%,
+      color-mix(in srgb, var(--shelf-color) 76%, black)
+    );
+  box-shadow:
+    0 4px 7px #0003,
+    inset 0 1px #ffffff55,
+    inset 0 -1px #0004;
+  pointer-events: none;
+}
+
+/* Traditional: a fitted library case with panels and a cornice. */
+[data-shelf-design='traditional'] .shelf-canvas {
+  --shelf-frame: color-mix(in srgb, var(--shelf-color) 72%, #1a0f09);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      #0000 0 27px,
+      #0004 27px 28px,
+      #ffffff14 28px 29px
+    ),
+    linear-gradient(180deg, #0006, #0000 30%),
+    color-mix(in srgb, var(--shelf-color) 58%, #1a0f09);
+  box-shadow:
+    -5px -5px var(--shelf-frame),
+    5px -5px var(--shelf-frame),
+    -5px 0 var(--shelf-frame),
+    5px 0 var(--shelf-frame),
+    0 -5px var(--shelf-frame),
+    inset 0 8px 12px #0005,
+    inset 5px 0 8px #0003,
+    inset -5px 0 8px #0003;
+}
+[data-shelf-design='traditional']
+  .shelf-viewport:first-child
+  .shelf-canvas::before {
+  content: '';
+  position: absolute;
+  top: -21px;
+  right: -5px;
+  left: -5px;
+  height: 17px;
+  background:
+    repeating-linear-gradient(90deg, #0004 0 3px, #0000 3px 8px) 0 11px / 100%
+      4px no-repeat,
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--shelf-color) 68%, white) 0 1px,
+      var(--shelf-color) 1px 6px,
+      color-mix(in srgb, var(--shelf-color) 62%, black) 6px 7px,
+      color-mix(in srgb, var(--shelf-color) 88%, white) 7px 11px,
+      color-mix(in srgb, var(--shelf-color) 84%, black) 11px
+    );
+  box-shadow: 0 3px 5px #0004;
+  pointer-events: none;
+}
+/* Modern: a pale, flat frame around a back panel in the chosen color. */
+[data-shelf-design='modern'] .shelf-canvas {
+  --shelf-frame: color-mix(in srgb, var(--shelf-color) 10%, #f4f1ec);
+  background:
+    var(--shelf-grain), color-mix(in srgb, var(--shelf-color) 82%, #f4f1ec);
+  box-shadow:
+    -5px -5px var(--shelf-frame),
+    5px -5px var(--shelf-frame),
+    -5px 0 var(--shelf-frame),
+    5px 0 var(--shelf-frame),
+    0 -5px var(--shelf-frame),
+    inset 0 6px 8px -4px #0005;
+}
+[data-shelf-design='modern'] .shelf-canvas::after {
+  background: var(--shelf-frame);
+  box-shadow: none;
+}
+/* Industrial: steel posts and braces that carry boards, with an open back. */
+[data-shelf-design='industrial'] .shelf-canvas {
+  --shelf-frame: color-mix(in srgb, #1b1d20 64%, var(--contrast-text-color));
+  --brace: color-mix(in srgb, var(--shelf-frame) 34%, transparent);
+  background:
+    linear-gradient(
+      to top right,
+      #0000 calc(50% - 1px),
+      var(--brace) calc(50% - 0.6px) calc(50% + 0.6px),
+      #0000 calc(50% + 1px)
+    ),
+    linear-gradient(
+      to bottom right,
+      #0000 calc(50% - 1px),
+      var(--brace) calc(50% - 0.6px) calc(50% + 0.6px),
+      #0000 calc(50% + 1px)
+    );
+  box-shadow:
+    -5px 0 var(--shelf-frame),
+    5px 0 var(--shelf-frame);
+}
+[data-shelf-design='industrial'] .shelf-viewport:first-child .shelf-canvas {
+  box-shadow:
+    -5px 0 var(--shelf-frame),
+    5px 0 var(--shelf-frame),
+    -5px -5px var(--shelf-frame),
+    5px -5px var(--shelf-frame),
+    0 -5px var(--shelf-frame);
+}
+[data-shelf-design='industrial'] .shelf-canvas::after {
+  right: -5px;
+  left: -5px;
+  border-bottom: 3px solid var(--shelf-frame);
+}
+/* Floating: only the boards, on the wall. */
+[data-shelf-design='floating'] .shelf-canvas {
+  background: none;
+  box-shadow: none;
+}
+[data-shelf-design='floating'] .shelf-canvas::after {
+  border-radius: 2px;
+  box-shadow:
+    0 9px 12px -3px #0005,
+    0 2px 3px #0004,
+    inset 0 1px #ffffff55,
+    inset 0 -1px #0004;
+}

@@ -33,18 +33,22 @@ function createStore(
 
 test('bookshelf appearance has a brown default and preserves personal choices', async () => {
   const { store } = createStore(async () => ({}));
+  assert.equal(store.activeSettings.bookshelfStyle.design, 'classic');
   assert.equal(store.activeSettings.bookshelfStyle.color, '#895b3b');
   assert.equal(store.activeSettings.bookshelfStyle.texture, 'wood');
   await store.updateSettings({
-    bookshelfStyle: { color: '#305a72', texture: 'smooth' },
+    bookshelfStyle: { design: 'floating', color: '#305a72', texture: 'smooth' },
   });
+  assert.equal(store.activeSettings.bookshelfStyle.design, 'floating');
   assert.equal(store.activeSettings.bookshelfStyle.color, '#305a72');
   assert.equal(store.activeSettings.bookshelfStyle.texture, 'smooth');
   store.applyRemoteSettings(
+    // Settings that were saved before designs existed have no design.
     { bookshelfStyle: { color: 'not-a-color', texture: 'wood' } },
     new Date('2040-01-01'),
   );
   assert.equal(store.activeSettings.bookshelfStyle.color, '#895b3b');
+  assert.equal(store.activeSettings.bookshelfStyle.design, 'classic');
 });
 
 test('browse card art defaults to Fan and saves each page independently', async () => {
