@@ -24,6 +24,7 @@ import BookcaseSetupPanel from './BookcaseSetup.vue';
 import BookshelfViewPicker from './BookshelfViewPicker.vue';
 import BookshelfDock, { type DockSelection } from './BookshelfDock.vue';
 import { placementStyle } from '~/utils/bookshelfPlacement';
+import { bookshelfVariables } from '~/utils/bookshelfStyle';
 import {
   changeBooks,
   dropItems,
@@ -2314,15 +2315,12 @@ const lastOtherBookcaseId = computed(
 <template>
   <div
     class="bookshelf-view"
+    :data-shelf-design="userSettingsStore.activeSettings.bookshelfStyle.design"
     :style="{
       '--wall-side-padding': `${WALL_SIDE_PADDING}px`,
       '--wall-top-padding': `${WALL_TOP_PADDING}px`,
       '--floor-line-height': `${FLOOR_LINE_HEIGHT}px`,
-      '--shelf-color': userSettingsStore.activeSettings.bookshelfStyle.color,
-      '--shelf-grain':
-        userSettingsStore.activeSettings.bookshelfStyle.texture === 'wood'
-          ? 'repeating-linear-gradient(4deg, transparent 0 5px, #ffffff0d 6px, transparent 8px 15px, #00000012 16px, transparent 19px)'
-          : 'none',
+      ...bookshelfVariables(userSettingsStore.activeSettings.bookshelfStyle),
     }"
   >
     <div class="bookshelf-toolbar">

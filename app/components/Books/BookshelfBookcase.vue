@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import '~/assets/css/bookcase.css';
 import BookshelfSpine from './BookshelfSpine.vue';
 import type { BookViewBook } from '~/utils/bookFields';
 import {
@@ -405,45 +406,7 @@ function onSpineCancelPrefetch(bookId: string) {
   left: 0;
   width: 340px;
   transform-origin: top left;
-  --shelf-frame: color-mix(in srgb, var(--shelf-color) 86%, #21150e);
-  border: 0;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--shelf-color) 15%, var(--bg-color)),
-    color-mix(in srgb, var(--shelf-color) 5%, var(--bg-color)) 38%,
-    color-mix(in srgb, var(--shelf-color) 9%, var(--bg-color))
-  );
-  box-shadow:
-    -5px -5px var(--shelf-frame),
-    5px -5px var(--shelf-frame),
-    -5px 0 var(--shelf-frame),
-    5px 0 var(--shelf-frame),
-    0 -5px var(--shelf-frame),
-    inset 0 5px 9px #0002,
-    inset 4px 0 7px #0001,
-    inset -4px 0 7px #0001;
   box-sizing: border-box;
-}
-.shelf-canvas:after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 14px;
-  background:
-    var(--shelf-grain),
-    linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--shelf-color) 72%, white),
-      var(--shelf-color) 34%,
-      color-mix(in srgb, var(--shelf-color) 76%, black)
-    );
-  box-shadow:
-    0 4px 7px #0003,
-    inset 0 1px #ffffff55,
-    inset 0 -1px #0004;
-  pointer-events: none;
 }
 /* The frame of the next shelf covers the lowest 5px of the board. */
 .shelf-label {
