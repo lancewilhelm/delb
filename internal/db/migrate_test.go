@@ -81,8 +81,8 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate fresh: %v", err)
 	}
-	if res.Applied != 10 {
-		t.Fatalf("Applied = %d, want 10", res.Applied)
+	if res.Applied != 11 {
+		t.Fatalf("Applied = %d, want 11", res.Applied)
 	}
 	if res.BackupPath != "" {
 		t.Fatalf("expected no backup on fresh DB, got %q", res.BackupPath)
@@ -92,8 +92,8 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err := opened.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM "__drizzle_migrations"`).Scan(&count); err != nil {
 		t.Fatalf("count __drizzle_migrations: %v", err)
 	}
-	if count != 10 {
-		t.Fatalf("__drizzle_migrations count = %d, want 10", count)
+	if count != 11 {
+		t.Fatalf("__drizzle_migrations count = %d, want 11", count)
 	}
 
 	// Verify hash of the baseline matches sha256(0000_initial.sql).
@@ -263,9 +263,10 @@ func TestMigrateSkipsBaselineForDatabasesAtFinalPreBaselineMigration(t *testing.
 	// has the baseline schema, so only post-baseline migrations should apply.
 	opened, done := seedHistory(t, 1795300000000)
 	defer done()
-	// Seed the baseline tables that 0001 alters/references so the post-baseline migration can apply.
+	// Seed the baseline tables that later migrations alter, reference, or index.
 	for _, stmt := range []string{
-		`CREATE TABLE books (id text PRIMARY KEY NOT NULL)`,
+		`CREATE TABLE books (id text PRIMARY KEY NOT NULL, publisher_id text, series_id text, created_at integer NOT NULL)`,
+		`CREATE TABLE book_authors (book_id text NOT NULL, author_id text NOT NULL)`,
 		`CREATE TABLE book_spines (book_id text PRIMARY KEY NOT NULL, original_base64 text NOT NULL, original_type text NOT NULL, image_base64 text NOT NULL, edits text NOT NULL, revision text NOT NULL)`,
 	} {
 		if _, err := opened.DB.ExecContext(context.Background(), stmt); err != nil {
@@ -276,8 +277,8 @@ func TestMigrateSkipsBaselineForDatabasesAtFinalPreBaselineMigration(t *testing.
 	if err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if res.Applied != 9 || res.BackupPath == "" {
-		t.Fatalf("got %+v, want 9 post-baseline migrations applied with backup", res)
+	if res.Applied != 10 || res.BackupPath == "" {
+		t.Fatalf("got %+v, want 10 post-baseline migrations applied with backup", res)
 	}
 }
 
