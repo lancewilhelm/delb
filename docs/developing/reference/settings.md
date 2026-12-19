@@ -27,7 +27,7 @@ The [command palette](../../../app/composables/useCommandPalette.ts) uses the sa
 
 1. The inline [SPA boot script](../../../app/utils/spaBootScript.ts) reads `delb.userSettings` from `localStorage` and sets the first-paint background, favicon, and font in `<head>`. The favicon is the Delb mark in the resolved theme's main color, built from the same [template](../../../app/utils/favicon.ts) that the app uses after it mounts. The font is the saved font on every route, or Nunito when nothing is saved, which matches what the app applies. It applies custom theme CSS immediately. For a preset it keeps the app content hidden until the theme stylesheet loads or fails, while the page paints the selected background.
 2. The [client auth plugin](../../../app/main.ts) fetches the active session via `GET /api/auth/get-session` before route middleware executes.
-3. The [sync plugin](../../../app/plugins/init-sync.ts) pulls account and global settings via `GET /api/settings` when signed in, including after login and registration.
+3. The [sync plugin](../../../app/plugins/init-sync.ts) pulls account and global settings via `GET /api/settings` when signed in, including after login and registration. [One request](../../../app/utils/pullSettings.ts) fills both stores.
 
 This keeps initial paint fast without server-side rendering while still reconciling persisted local preferences with database-backed account settings on load.
 

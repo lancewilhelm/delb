@@ -58,6 +58,12 @@ Books selection supports explicit IDs and all-in-scope with exclusions. The clie
 
 `POST /api/books/bulk/delete` requires a session and a trusted origin. It checks that the editor can see each book and uses the same storage lock and delete journal as single-book deletion. It counts deleted, skipped, and failed books separately. Each book has its own transaction, so one failed deletion does not roll back successful deletions.
 
+## List position
+
+Book grids and lists load pages as the reader scrolls and render only the rows near the viewport. An anchor, which is a book's index and the distance scrolled past the top of its row, keeps the view in place when the width or row height changes. The anchor is released when the reader scrolls.
+
+Each browser history entry has its own [state in memory](../../../app/utils/historyEntryState.ts), found through an ID in `history.state`. Leaving a page saves the loaded books, cursor, anchor, and title filter there. Going back shows the saved books at once and then requests the same number of books again. A change that the reader makes to a book during that refresh cancels it. Delb keeps the ten most recently used entries, and clears them on sign-out and when the account changes.
+
 ## Browse card art
 
 Shelves, Authors, Series, Publishers, Genres, and Tags share the dashboard's
@@ -75,5 +81,5 @@ Shared metadata changes affect the existing book for everyone who can see it. A 
 
 - [Header](../../../app/components/AppHeader.vue).
 - [Books page](../../../app/pages/books/index.vue), [filter store](../../../app/stores/booksIndexFilters.ts), and [selection store](../../../app/stores/bookSelection.ts).
-- [Shared grid](../../../app/components/Books/BooksInfiniteGrid.vue), [list](../../../app/components/Books/BooksInfiniteList.vue), and [view settings](../../../app/components/Books/BooksViewSettings.vue).
+- [Shared grid](../../../app/components/Books/BooksInfiniteGrid.vue), [list](../../../app/components/Books/BooksInfiniteList.vue), [view settings](../../../app/components/Books/BooksViewSettings.vue), [paging](../../../app/composables/useBookPaging.ts), and [scroll position](../../../app/components/Books/useBookViewViewport.ts).
 - [Core request flows](../core-workflows.md) for the backend connections.

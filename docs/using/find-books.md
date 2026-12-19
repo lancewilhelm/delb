@@ -17,6 +17,8 @@ return to the dashboard.
 
 Book grids and lists support title, page count, publication date, date-added, and date-finished sorting in either direction. Date finished uses your own finish dates; books without one come last. The separate series presentation has its own layout.
 
+Delb keeps your place in a grid or list. When you go back from a book, you return to the same spot with the same title filter, and Delb then updates the books in case anything changed. Resizing the window or turning your phone keeps the same books in view. Opening the page from the navigation, reloading it, or changing the filters or sort order starts at the top.
+
 ### Choose a card style
 
 On Shelves, Authors, Series, Publishers, Genres, or Tags, use **Card style**

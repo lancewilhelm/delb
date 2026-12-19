@@ -17,6 +17,12 @@ import * as bookSelection from '../../stores/bookSelection';
 import * as booksIndexFilters from '../../stores/booksIndexFilters';
 import * as ui from '../../stores/ui';
 
+// Vue's v-model directive checks the focused element against these classes.
+Object.assign(globalThis, {
+  Document: class {},
+  ShadowRoot: class {},
+});
+
 const code = compileVueTestComponent(
   new URL('./LibraryView.vue', import.meta.url),
   'library-view-test',
@@ -51,6 +57,7 @@ function mountLibrary(opts: {
   persisted: Record<string, unknown>;
   query?: Record<string, string>;
   selectMode?: boolean;
+  entry?: { titleFilter?: string };
 }) {
   const values = new Map(
     Object.entries(opts.persisted).map(([id, state]) => [
@@ -70,6 +77,7 @@ function mountLibrary(opts: {
   );
 
   const route = vue.reactive({ params: {}, query: opts.query ?? {} });
+  const entry = opts.entry ?? {};
   const modules: Record<string, unknown> = {
     vue,
     ofetch: { FetchError: class FetchError extends Error {} },
@@ -83,6 +91,7 @@ function mountLibrary(opts: {
     '~/utils/responseError': responseError,
     '~/utils/apiFetch': { $fetch: async () => ({}) },
     '~/utils/dashboardCache': { clearDashboardCache: () => {} },
+    '~/utils/historyEntryState': { historyEntryState: () => entry },
     '~/composables/useHead': { useHead: () => {} },
     '~/composables/useAuth': {
       useAuth: () => ({ canEditCatalog: vue.ref(true) }),
@@ -131,6 +140,7 @@ function mountLibrary(opts: {
       const listeners = {
         addEventListener() {},
         removeEventListener() {},
+        getRootNode: () => null,
       };
       if (type !== 'select') return listeners;
       const options: VueTestNode[] = new Proxy([], {
@@ -329,6 +339,26 @@ test('opening the library in bookshelf mode shows the bookshelf and leaves selec
       0,
     );
     view.one((n) => n.type === 'button' && n.props['aria-label'] === 'Select');
+  } finally {
+    view.app.unmount();
+  }
+});
+
+test('the title filter comes back with its history entry', async () => {
+  const entry = { titleFilter: 'lantern' };
+  const view = mountLibrary({ persisted: {}, entry });
+  try {
+    await vue.nextTick();
+
+    const grid = view.one((n) => n.type === 'books-grid');
+    assert.equal(grid.props.endpoint, '/api/books?title=lantern');
+
+    const input = view.one(
+      (n) => n.type === 'input' && 'onUpdate:modelValue' in n.props,
+    );
+    (input.props['onUpdate:modelValue'] as (value: string) => void)('harbor');
+    await vue.nextTick();
+    assert.equal(entry.titleFilter, 'harbor');
   } finally {
     view.app.unmount();
   }

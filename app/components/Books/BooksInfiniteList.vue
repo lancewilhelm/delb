@@ -5,7 +5,11 @@ import { useUserSettingsStore } from '~/stores/userSettings';
 import { computed, reactive, ref, watch } from 'vue';
 import BooksListRow from '~/components/Books/BooksListRow.vue';
 import { bookColumnStyle, bookFieldDefinition } from '~/utils/bookFields';
-import { bookListOffsets, bookListWindow } from '~/utils/bookListLayout';
+import {
+  bookListOffsets,
+  bookListRowAt,
+  bookListWindow,
+} from '~/utils/bookListLayout';
 import {
   clampInt,
   createDebugLog,
@@ -88,6 +92,8 @@ const {
   onScroll,
   resetScroll,
   isNearBottom,
+  currentAnchor,
+  holdAnchor,
   trackLayout,
 } = useBookViewViewport(() => maybeLoadMoreNearBottom());
 const sentinelRef = ref<HTMLElement | null>(null);
@@ -118,7 +124,7 @@ const {
   onBookStatusChanged,
   onBookDeleted,
   onBookShelvesChanged,
-  loadFirstPage,
+  restoreOrLoadFirstPage,
   maybeLoadMoreNearBottom,
 } = useBookPaging({
   props,
@@ -127,6 +133,8 @@ const {
   sentinelRef,
   resetView,
   isNearBottom: () => isNearBottom(listMetrics.value.totalHeight),
+  currentAnchor,
+  holdAnchor,
   onError: (message) => emit('error', message),
   debugLog,
 });
@@ -194,9 +202,9 @@ function resetView() {
 }
 
 trackLayout({
-  dimension: () => listRowHeightPx.value,
-  hasBooks: () => books.value.length > 0,
-  loadFirstPage,
+  indexAt: (top) => bookListRowAt(rowOffsets.value, top),
+  offsetOf: (index) => rowOffsets.value[index] ?? listMetrics.value.totalHeight,
+  loadBooks: restoreOrLoadFirstPage,
 });
 </script>
 

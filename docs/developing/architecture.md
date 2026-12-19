@@ -39,7 +39,7 @@ flowchart TD
 
 ## Page initialization
 
-The inline [SPA boot script](../../app/utils/spaBootScript.ts) reads cached preferences from `localStorage` and applies theme, favicon, and font styles synchronously in `<head>` before first paint. In [main.ts](../../app/main.ts), the client runs `initContrast()` and `initFont()`, fetches the active session via `GET /api/auth/get-session` before installing Vue Router, mounts the app, starts `initTheme()`, and pulls account and global settings via [init-sync.ts](../../app/plugins/init-sync.ts).
+The inline [SPA boot script](../../app/utils/spaBootScript.ts) reads cached preferences from `localStorage` and applies theme, favicon, and font styles synchronously in `<head>` before first paint. In [main.ts](../../app/main.ts), the client runs `initContrast()` and `initFont()`, fetches the active session via `GET /api/auth/get-session` before installing Vue Router, starts pulling account and global settings via [init-sync.ts](../../app/plugins/init-sync.ts), mounts the app, and starts `initTheme()`.
 
 Pinia persistence keeps supported client preferences in `localStorage` for fast startup, while server rows remain the source of truth for account settings and authorization. The [router](../../app/router.ts) redirects a fresh installation with zero users to `/register` and applies guest and signed-in navigation rules. Each Go API handler still checks its own session and permissions. Hiding a control in the UI never enforces access.
 

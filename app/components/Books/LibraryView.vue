@@ -20,6 +20,7 @@ import { useAuth } from '~/composables/useAuth';
 import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { clearDashboardCache } from '~/utils/dashboardCache';
+import { historyEntryState } from '~/utils/historyEntryState';
 import { $fetch } from '~/utils/apiFetch';
 import {
   extractFetchErrorMessage,
@@ -433,9 +434,10 @@ async function applyBulkStatus() {
 // Books filters
 // ------------------------------
 const filtersOpen = ref(false);
-const titleFilter = ref('');
+const titleFilter = ref(historyEntryState().titleFilter ?? '');
 
-watch(titleFilter, () => {
+watch(titleFilter, (title) => {
+  historyEntryState().titleFilter = title;
   selectionStore.clearSelection();
 });
 

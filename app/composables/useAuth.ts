@@ -6,6 +6,7 @@ import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import { clearBookPreviewCache } from '~/utils/bookPreviewCache';
 import { clearDashboardCache } from '~/utils/dashboardCache';
+import { clearHistoryEntryStates } from '~/utils/historyEntryState';
 import {
   createDelbAuthClient,
   type AuthFetcher,
@@ -15,6 +16,7 @@ import {
 } from '~/utils/authClient';
 import { logger } from '~/utils/logger';
 import { navigateTo } from '~/utils/navigation';
+import { pullSettings } from '~/utils/pullSettings';
 import { roleCanEditCatalog, roleIsAdmin } from '~/utils/roles';
 
 export interface RuntimeAuthConfig {
@@ -51,6 +53,7 @@ function clearUserStoresAndStorage(clearAuthUserId: boolean) {
   useBooksIndexFiltersStore().clearAll();
   clearBookPreviewCache();
   clearDashboardCache();
+  clearHistoryEntryStates();
 
   if (typeof localStorage !== 'undefined') {
     for (const key of PERSISTED_USER_STORES) {
@@ -110,13 +113,8 @@ export function useAuth() {
   async function refreshAfterSignIn(source: 'login' | 'registration') {
     await fetchSession();
 
-    const userSettingsStore = useUserSettingsStore();
-    const globalSettingsStore = useGlobalSettingsStore();
     try {
-      await Promise.all([
-        userSettingsStore.pull(),
-        globalSettingsStore.pullLatest(),
-      ]);
+      await pullSettings();
     } catch (error) {
       logger.warn(
         { error },

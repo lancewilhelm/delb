@@ -48,7 +48,7 @@ function getDefaultSettings(): GlobalSettings {
   };
 }
 
-type GlobalSettingsApiGetResponse = {
+export type GlobalSettingsApiGetResponse = {
   success: boolean;
   data?: {
     globalSettings: {
@@ -94,14 +94,18 @@ export const useGlobalSettingsStore = defineStore(
     /**
      * Pull the latest global settings (requires being logged in).
      * Safe to call multiple times; it just overwrites local cache with server state.
+     * Pass a response to share one request with the user settings store.
      */
-    async function pullLatest() {
+    async function pullLatest(
+      response?: Promise<GlobalSettingsApiGetResponse>,
+    ) {
       const { session } = useAuth();
       if (!session.value) return;
 
-      const res = await $fetch<GlobalSettingsApiGetResponse>('/api/settings', {
-        method: 'GET',
-      });
+      const res = await (response ??
+        $fetch<GlobalSettingsApiGetResponse>('/api/settings', {
+          method: 'GET',
+        }));
 
       if (!res?.success) return;
 

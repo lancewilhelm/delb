@@ -266,7 +266,7 @@ function getDefaultSettings(): UserSettings {
   };
 }
 
-type SettingsApiGetResponse = {
+export type SettingsApiGetResponse = {
   success: boolean;
   data?: {
     userSettings: {
@@ -638,17 +638,19 @@ export const useUserSettingsStore = defineStore(
 
     /**
      * Pull latest settings from the server and hydrate locally.
-     * Server is the source of truth on load.
+     * Server is the source of truth on load. Pass a response to share one
+     * request with the global settings store.
      */
-    async function pull() {
+    async function pull(response?: Promise<SettingsApiGetResponse>) {
       const { session } = useAuth();
       if (!session.value) return;
 
       const sessionId = session.value.id;
       const before = cloneValue(settings.value);
-      const res = await $fetch<SettingsApiGetResponse>('/api/settings', {
-        method: 'GET',
-      });
+      const res = await (response ??
+        $fetch<SettingsApiGetResponse>('/api/settings', {
+          method: 'GET',
+        }));
 
       const remote = res?.data?.userSettings;
       if (
