@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lancewilhelm/delb/internal/auth"
 	"github.com/lancewilhelm/delb/internal/books"
@@ -689,5 +690,34 @@ func TestLibraryBookshelfSuppliesSortFields(t *testing.T) {
 	}
 	if wool.TitleSort != "Wool" || wool.Series != nil || wool.SeriesIndex != nil {
 		t.Errorf("a book without a series = %+v", wool)
+	}
+}
+
+// Reading shelves must not queue behind a write: Delb opens every ordinary
+// transaction with BEGIN IMMEDIATE, so only read-only ones avoid the write lock.
+func TestBookshelfReadsDoNotWaitForWriters(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.signUp("Shelf Owner", "shelf-owner@example.invalid")
+	res, body := env.reqJSON(&owner, http.MethodPost, "/api/shelves", map[string]any{"name": "Held"})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("create shelf = %d %s", res.StatusCode, body)
+	}
+	var shelfID string
+	if err := env.db.DB.QueryRow(`SELECT id FROM personal_shelves`).Scan(&shelfID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A read that wants the write lock waits for the ten-second busy timeout.
+	writer, err := env.db.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback() }()
+	for _, path := range []string{"/api/library/bookshelf", "/api/shelves", "/api/shelves/" + shelfID} {
+		start := time.Now()
+		res, body := env.reqJSON(&owner, http.MethodGet, path, nil)
+		if res.StatusCode != http.StatusOK || time.Since(start) > 5*time.Second {
+			t.Errorf("GET %s during a write = %d after %s: %s", path, res.StatusCode, time.Since(start), body)
+		}
 	}
 }

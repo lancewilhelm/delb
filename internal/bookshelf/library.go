@@ -267,7 +267,7 @@ func readLibraryArrangement(ctx context.Context, tx *sql.Tx) (libraryArrangement
 func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 
-	tx, err := s.db.BeginTx(r.Context(), nil)
+	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		s.writeErr(w, "GET /api/library/bookshelf begin tx failed", err)
 		return
