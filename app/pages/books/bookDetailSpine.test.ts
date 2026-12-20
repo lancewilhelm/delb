@@ -488,6 +488,41 @@ test('book detail shows the reading date rows that match the status', async (t) 
   }
 });
 
+test('book detail hides the masthead progress bar once the book is finished', async (t) => {
+  mockStatusApi(t, () => Response.json({ data: {} }));
+  const cases = [
+    ['reading', 1],
+    ['dnf', 1],
+    [null, 1],
+    ['finished', 0],
+  ] as const;
+
+  for (const [userStatus, bars] of cases) {
+    const view = mountBookDetail({
+      showDetailSpine: false,
+      spineRevision: null,
+      book: { userStatus, pages: 303 },
+    });
+    try {
+      await settle();
+      const [history] = view.findAll((n) => n.type === 'book-progress-history');
+      assert.ok(history);
+      (history.props.onLatest as (latest: unknown) => void)({
+        progressPercent: 100,
+        pageNumber: 303,
+      });
+      await vue.nextTick();
+      assert.equal(
+        view.findAll((n) => n.type === 'progress').length,
+        bars,
+        `status ${userStatus}`,
+      );
+    } finally {
+      view.app.unmount();
+    }
+  }
+});
+
 const dateCases = [
   [
     'Started',

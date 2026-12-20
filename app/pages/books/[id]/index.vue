@@ -954,7 +954,10 @@ const { copy } = useClipboard();
               </div>
             </template>
           </div>
-          <div v-if="latestProgress" class="mast-progress">
+          <div
+            v-if="latestProgress && book.userStatus !== 'finished'"
+            class="mast-progress"
+          >
             <div class="flex justify-between text-sm">
               <span>{{
                 latestProgress.pageNumber != null
