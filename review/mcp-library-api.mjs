@@ -235,9 +235,22 @@ try {
     changes: { title: 'MCP Storage Renamed' },
   });
   assert.equal(renamed.storageWarning, false);
+  // The rename queues a task that appends the new metadata to the PDF.
+  let sync;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    sync = (
+      await ok(await request(owner, `/api/books/${uploaded.id}/metadata-sync`))
+    ).data;
+    if (['succeeded', 'failed'].includes(sync.latestTask?.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(sync.latestTask?.status, 'succeeded', JSON.stringify(sync));
+  assert.equal(sync.overallStatus, 'in_sync', JSON.stringify(sync));
   const downloaded = await request(owner, downloadUrl);
   assert.equal(downloaded.status, 200);
-  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), pdfBytes);
+  const withMetadata = Buffer.from(await downloaded.arrayBuffer());
+  assert.ok(withMetadata.length > pdfBytes.length);
+  assert.deepEqual(withMetadata.subarray(0, pdfBytes.length), pdfBytes);
   await fails(writer, 'update_book_metadata', {
     bookId: first,
     expectedVersion: before.metadataVersion,
