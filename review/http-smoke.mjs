@@ -61,7 +61,16 @@ assert.ok(
 );
 record('PASS synthetic EPUB upload and authenticated book listing');
 const bookId = uploadData.data.results.find((result) => result.success).book.id;
-const originalBytes = await readFile('review/demo/ordinary.epub');
+// Compare bytes before any edit: an edit queues a task that writes metadata into the file.
+const uploaded = await fetch(`${base}/api/books/${bookId}/download`, {
+  headers: { Cookie: cookies },
+});
+assert.equal(uploaded.status, 200);
+assert.deepEqual(
+  Buffer.from(await uploaded.arrayBuffer()),
+  await readFile('review/demo/ordinary.epub'),
+);
+record('PASS uploaded EPUB downloads with unchanged bytes');
 for (const title of ['日本語の本 📚', '100% done; %2F stays literal']) {
   const edited = await fetch(`${base}/api/books/${bookId}`, {
     method: 'PUT',
@@ -86,11 +95,9 @@ for (const title of ['日本語の本 📚', '100% done; %2F stays literal']) {
     ),
     `${title}.epub`,
   );
-  assert.deepEqual(Buffer.from(await download.arrayBuffer()), originalBytes);
+  await download.arrayBuffer();
 }
-record(
-  'PASS Unicode and percent-sign filenames round-trip with unchanged EPUB bytes',
-);
+record('PASS Unicode and percent-sign filenames round-trip');
 assert.equal((await fetch(`${base}/api/books/${bookId}/download`)).status, 401);
 const otherRegistration = await fetchAuth(base + '/api/auth/sign-up/email', {
   method: 'POST',
