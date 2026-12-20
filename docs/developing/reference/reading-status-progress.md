@@ -118,6 +118,6 @@ The Started, Finished, and DNF fields on the book details page use `UiDateInput`
 
 ## Displayed progress
 
-The book details **My reading** section shows the latest progress and up to 50 recent history entries. The book details bar, dashboard, Kindle view, and MCP use the latest log with sync off. With sync on, they also consider the saved reader percentage. The most recent reading event wins, and a manual entry wins a tie with a reader save. Earlier entries stay in history regardless of their percentage.
+The book details **My reading** section shows the latest progress and up to 50 recent history entries. The book details bar, dashboard, Kindle view, and MCP use the latest log with sync off. With sync on, they also consider the saved reader percentage. The most recent reading event wins, and a manual entry wins a tie with a reader save. Earlier entries stay in history regardless of their percentage. The book details page hides the bar while the status is Finished. The history still shows every entry.
 
 Manual entries use the save time when the request omits the occurrence time or supplies today's date without a time. Backdated entries use the supplied date or timestamp. Older date-only entries for the day they were saved still rank by their creation time. Progress history and reader positions belong to the signed-in reader.
