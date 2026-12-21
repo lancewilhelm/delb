@@ -25,7 +25,7 @@ The [command palette](../../../app/composables/useCommandPalette.ts) uses the sa
 
 ## Navigation layout
 
-`navigation.layout` is `top` or `sidebar` and defaults to `top`. `navigation.sidebarCollapsed` defaults to `false`. Both belong to the active desktop or mobile profile. **Layout** in **Appearance → Navigation** and the command palette's **sidebar navigation** toggle set the layout; the sidebar's **Collapse** button sets `sidebarCollapsed`. Unknown layouts fall back to `top`, and anything other than `true` leaves the sidebar expanded.
+`navigation.layout` is `top` or `sidebar` and defaults to `top`. `navigation.sidebarCollapsed` defaults to `false`. Both belong to the active desktop or mobile profile. **Layout** in **Appearance → Navigation** and the command palette's **sidebar navigation** toggle set the layout; the collapse button at the top of the sidebar sets `sidebarCollapsed`. Unknown layouts fall back to `top`, and anything other than `true` leaves the sidebar expanded.
 
 [AppHeader](../../../app/components/AppHeader.vue) decides which layout renders, so only pages that include it get navigation; the readers, sign-in pages, and temporary links have neither. With `sidebar`, it teleports [AppSidebar](../../../app/components/AppSidebar.vue) into `#app-sidebar` in [app.vue](../../../app/app.vue), beside the routed page. [AppViewBar](../../../app/components/AppViewBar.vue) and [ViewSelectorDropdown](../../../app/components/ViewSelectorDropdown.vue) render nothing in that layout, so pages keep only their own tool rows. Both navigations take their items from [navItems](../../../app/utils/navItems.ts); only the sidebar lists Home.
 
