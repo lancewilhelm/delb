@@ -137,7 +137,7 @@ onKeyStroke('Escape', () => {
           :aria-label="iconsOnly ? item.label : undefined"
           @click="closeDrawer"
         >
-          <Icon :name="item.icon" class="shrink-0" />
+          <Icon :name="item.icon" class="sidebar-item-icon" />
           <span v-if="!iconsOnly" class="truncate">{{ item.label }}</span>
         </RouterLink>
 
@@ -155,7 +155,7 @@ onKeyStroke('Escape', () => {
           :aria-label="iconsOnly ? item.label : undefined"
           @click="closeDrawer"
         >
-          <Icon :name="item.icon" class="shrink-0" />
+          <Icon :name="item.icon" class="sidebar-item-icon" />
           <span v-if="!iconsOnly" class="truncate">{{ item.label }}</span>
         </RouterLink>
       </div>
@@ -169,7 +169,7 @@ onKeyStroke('Escape', () => {
           aria-label="Add book"
           @click="openAddBook"
         >
-          <Icon name="lucide:book-plus" class="shrink-0" />
+          <Icon name="lucide:book-plus" class="sidebar-item-icon" />
           <span v-if="!iconsOnly" class="truncate">Add book</span>
         </button>
         <button
@@ -179,7 +179,7 @@ onKeyStroke('Escape', () => {
           aria-label="Open global search"
           @click="openSearch"
         >
-          <Icon name="lucide:search" class="shrink-0" />
+          <Icon name="lucide:search" class="sidebar-item-icon" />
           <span v-if="!iconsOnly" class="truncate">Search</span>
         </button>
         <button
@@ -189,7 +189,7 @@ onKeyStroke('Escape', () => {
           aria-label="Open command palette"
           @click="openCommandPalette"
         >
-          <Icon name="lucide:command" class="shrink-0" />
+          <Icon name="lucide:command" class="sidebar-item-icon" />
           <span v-if="!iconsOnly" class="truncate">Commands</span>
         </button>
         <RouterLink
@@ -201,7 +201,7 @@ onKeyStroke('Escape', () => {
           :aria-label="iconsOnly ? settingsItem.label : undefined"
           @click="closeDrawer"
         >
-          <Icon :name="settingsItem.icon" class="shrink-0" />
+          <Icon :name="settingsItem.icon" class="sidebar-item-icon" />
           <span v-if="!iconsOnly" class="truncate">{{
             settingsItem.label
           }}</span>
@@ -311,9 +311,10 @@ onKeyStroke('Escape', () => {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 0.625rem;
+  gap: 0.4375rem;
   width: 100%;
-  padding: 0.375rem 0.75rem;
+  height: 2.125rem;
+  padding: 0 0.75rem;
   font-size: 0.9375rem;
   white-space: nowrap;
   color: inherit;
@@ -321,7 +322,14 @@ onKeyStroke('Escape', () => {
   background-color: transparent;
   border-radius: 0;
   opacity: 0.8;
-  transition: var(--transition);
+  /* Only the hover effect: sizes must not animate when the sidebar collapses. */
+  transition:
+    background-color 0.3s,
+    opacity 0.3s;
+}
+.sidebar-item-icon {
+  flex: none;
+  font-size: 1.125rem;
 }
 .sidebar-item:hover {
   background-color: color-mix(in oklab, var(--sub-color) 15%, transparent);
@@ -336,11 +344,11 @@ onKeyStroke('Escape', () => {
 }
 .is-collapsed .sidebar-item {
   justify-content: center;
-  padding: 0.5rem 0;
-  font-size: 1.125rem;
+  padding: 0;
 }
 .is-drawer .sidebar-item {
-  padding: 0.5625rem 1rem;
+  height: 2.625rem;
+  padding: 0 1rem;
   font-size: 1rem;
 }
 .app-sidebar :is(a, button):focus-visible {
