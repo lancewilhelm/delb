@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
 import BookCover from '~/components/BookCover.vue';
 import BooksTbrRationaleEditor from '~/components/Books/TbrRationaleEditor.vue';
-import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import AppViewBar from '~/components/AppViewBar.vue';
 import type { TbrBook } from '~/types/tbr';
 import { primeBookPreviews } from '~/utils/bookPreviewCache';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
@@ -192,9 +192,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex flex-col w-full h-full overflow-hidden">
     <AppHeader class="w-full" />
-    <div class="px-2 shrink-0 border-b border-(--contrast-border-color)">
-      <ViewSelectorDropdown />
-    </div>
+    <AppViewBar />
     <main
       ref="scroller"
       class="w-full flex-1 min-h-0 p-4 overflow-auto"

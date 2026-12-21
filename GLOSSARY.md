@@ -102,6 +102,9 @@ The softened Library art behind books in progress on the wide Reading view. The 
 **Hide from dashboard**:
 A reader's personal choice to omit a book from dashboard artwork and lists while keeping it in dashboard totals and in Books.
 
+**Navigation layout**:
+Where a reader's main navigation sits: the top bar, with the views in a row under the header, or the sidebar, which lists Home and the views down the left side. Each device profile keeps its own choice.
+
 **KOSync**:
 The protocol that KOReader uses to sync reading progress. Delb supports it through [e-reader connections](docs/using/connect-an-ereader.md#sync-progress-with-koreader). See the [KOSync reference](docs/developing/reference/kosync.md) for the API.
 

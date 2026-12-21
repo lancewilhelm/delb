@@ -147,9 +147,7 @@ function mountBookDetail(opts: {
       openDeleteBookModal: () => {},
     },
     '~/components/ui/UiDateInput.vue': stubModule('ui-date-input'),
-    '~/components/ViewSelectorDropdown.vue': stubModule(
-      'view-selector-dropdown',
-    ),
+    '~/components/AppViewBar.vue': stubModule('app-view-bar'),
   };
 
   const module = { exports: {} as { default: vue.Component } };

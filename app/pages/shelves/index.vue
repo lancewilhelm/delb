@@ -11,7 +11,7 @@ import AppHeader from '~/components/AppHeader.vue';
 import BrowseCardArtSelect from '~/components/BrowseCardArtSelect.vue';
 import BrowseCardGrid from '~/components/BrowseCardGrid.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
-import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import AppViewBar from '~/components/AppViewBar.vue';
 useHead({ title: 'Shelves' });
 const cardArt = useUserSettingsStore().settingRef<CardArtStyle>(
   'browseCardArt.shelves',
@@ -66,11 +66,7 @@ onMounted(load);
 <template>
   <div class="flex flex-col w-full h-full overflow-hidden">
     <AppHeader class="w-full" />
-    <div class="px-2 shrink-0 border-b border-(--contrast-border-color)">
-      <div class="flex items-center justify-between gap-4">
-        <ViewSelectorDropdown />
-      </div>
-    </div>
+    <AppViewBar />
     <main class="w-full flex-1 min-h-0 p-4 overflow-auto">
       <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>

@@ -20,6 +20,14 @@ Select **Books** in the navigation to browse the library. Every account shares t
 
 Ask an administrator for the Editor role if you need to add or edit books.
 
+## Move the navigation to a sidebar
+
+By default, the views sit in a row under the header. To list them down the left side instead, open **Settings → Appearance → Navigation** and choose **Sidebar** for **Layout**. You can also search for **sidebar navigation** in the command palette.
+
+The sidebar lists **Home** (the dashboard), **Books**, **Shelves**, and **To be read**, then the **Browse** views: Authors, Series, Publishers, Genres, and Tags. Search, the command palette, and Settings sit at the bottom, and Editors also get **Add book** at the top. Select **Collapse** to show only icons; Delb remembers the choice. On a narrow screen, the sidebar opens from the menu button in the top left and closes when you choose a page or press **Escape**.
+
+The reader and the sign-in pages don't show the sidebar. The choice follows your account. If you turn on **Separate mobile settings** under **Settings → Appearance → Device Settings**, phones keep their own choice.
+
 ## Use the dashboard
 
 Select **Delb** in the header from any page to open the dashboard. It describes the books that you can see.

@@ -7,7 +7,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
 import BookCover from '~/components/BookCover.vue';
-import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import AppViewBar from '~/components/AppViewBar.vue';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
 import { buildBookCoverUrl } from '~/utils/covers';
 
@@ -103,9 +103,7 @@ watch(seriesId, refresh);
   <div class="flex flex-col w-full h-full overflow-hidden">
     <AppHeader class="w-full" />
 
-    <div class="px-2 shrink-0 border-b border-(--contrast-border-color)">
-      <ViewSelectorDropdown />
-    </div>
+    <AppViewBar />
 
     <div class="w-full h-full p-4 overflow-auto">
       <div class="flex items-center gap-2 mb-4 text-(--contrast-main-color)">

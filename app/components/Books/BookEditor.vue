@@ -23,7 +23,7 @@ import BookCover from '~/components/BookCover.vue';
 import BookMetadataSearchModal from '~/components/BookMetadataSearchModal.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import UiChip from '~/components/ui/UiChip.vue';
-import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import AppViewBar from '~/components/AppViewBar.vue';
 import BookDescriptionEditor from '~/components/Books/BookDescriptionEditor.vue';
 import BookEditorNameField from '~/components/Books/BookEditorNameField.vue';
 import {
@@ -1345,12 +1345,7 @@ watch(
     <AppHeader v-if="!inline" class="w-full" />
 
     <!-- View selector -->
-    <div
-      v-if="!inline"
-      class="px-2 shrink-0 border-b border-(--contrast-border-color)"
-    >
-      <ViewSelectorDropdown />
-    </div>
+    <AppViewBar v-if="!inline" />
 
     <!-- Content -->
     <div :class="inline ? 'contents' : 'w-full h-full p-4 overflow-auto'">

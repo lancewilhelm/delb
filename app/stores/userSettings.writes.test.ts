@@ -170,3 +170,32 @@ test('each writer edits only its profile and saves immediately when asked', asyn
   assert.equal(store.synced, false);
   assert.equal(store.settings.appearanceContrast, 90);
 });
+
+test('the navigation layout defaults to the top bar and drops unknown values', () => {
+  const { store, mobile } = createStore();
+  const navigation = () =>
+    JSON.parse(JSON.stringify(store.activeSettings.navigation));
+  assert.deepEqual(navigation(), {
+    layout: 'top',
+    sidebarCollapsed: false,
+  });
+  store.applyRemoteSettings(
+    {
+      navigation: { layout: 'floating', sidebarCollapsed: 'yes' },
+      mobile: {
+        enabled: true,
+        settings: { navigation: { layout: 'sidebar', sidebarCollapsed: true } },
+      },
+    } as unknown as Partial<UserSettings>,
+    new Date('2040-01-01'),
+  );
+  assert.deepEqual(navigation(), {
+    layout: 'top',
+    sidebarCollapsed: false,
+  });
+  mobile.value = true;
+  assert.deepEqual(navigation(), {
+    layout: 'sidebar',
+    sidebarCollapsed: true,
+  });
+});

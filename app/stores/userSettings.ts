@@ -37,6 +37,7 @@ import {
   normalizeThemePreference,
   type ThemePreference,
 } from '~/utils/themePreference';
+import { NAVIGATION_LAYOUTS, type NavigationLayout } from '~/utils/navItems';
 
 export type BookDeleteMode = 'db_only' | 'everything';
 
@@ -138,6 +139,15 @@ export interface BaseUserSettings {
   };
 
   /**
+   * Main navigation: the top bar or a sidebar, and whether the sidebar shows
+   * only icons on wide screens.
+   */
+  navigation: {
+    layout: NavigationLayout;
+    sidebarCollapsed: boolean;
+  };
+
+  /**
    * Dashboard: the library status bar and each tile's card art.
    */
   dashboard: DashboardSettings;
@@ -230,6 +240,10 @@ function getBaseDefaults(): BaseUserSettings {
     // Product decision: default to deleting everything from disk to avoid orphaned library folders.
     bookDelete: {
       defaultMode: 'everything',
+    },
+    navigation: {
+      layout: 'top',
+      sidebarCollapsed: false,
     },
     dashboard: defaultDashboardSettings(),
     browseCardArt: normalizeBrowseCardArt(),
@@ -365,6 +379,10 @@ function normalizeProfileSettings(
     Object.values(themePreference).includes('custom')
       ? { customTheme: normalizeCustomTheme(settings.customTheme) }
       : {}),
+    navigation: {
+      layout: oneOf(NAVIGATION_LAYOUTS, settings.navigation?.layout, 'top'),
+      sidebarCollapsed: settings.navigation?.sidebarCollapsed === true,
+    },
     dashboard: normalizeDashboardSettings(settings.dashboard),
     browseCardArt: normalizeBrowseCardArt(settings.browseCardArt),
     shareCard: {

@@ -56,13 +56,17 @@ watchEffect(() => {
 </script>
 
 <template>
-  <div class="app-viewport w-dvw h-dvh overflow-hidden">
-    <RouterView v-slot="{ Component, route }">
-      <component
-        :is="Component"
-        :key="route.meta.keyByFullPath ? route.fullPath : undefined"
-      />
-    </RouterView>
+  <div class="app-viewport flex w-dvw h-dvh overflow-hidden">
+    <!-- AppHeader places the sidebar here when the sidebar layout is on. -->
+    <div id="app-sidebar" class="contents" />
+    <div class="flex-1 min-w-0 h-full">
+      <RouterView v-slot="{ Component, route }">
+        <component
+          :is="Component"
+          :key="route.meta.keyByFullPath ? route.fullPath : undefined"
+        />
+      </RouterView>
+    </div>
     <CommandPalette />
     <GlobalSearchModal v-if="loggedIn" />
     <ShareCardModal v-if="shareCardOpened" />

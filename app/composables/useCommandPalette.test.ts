@@ -44,6 +44,7 @@ function createPalette() {
     bookGrid: { gap: 12, coverWidthPresetPx: 172 },
     bookList: { rowHeightPx: 84 },
     dashboard: { wallMotion: 'off', wallDriftSpeed: 3 },
+    navigation: { layout: 'top', sidebarCollapsed: false },
   });
   const mobile = reactive({ enabled: false, searchButton: true });
   function settingRef(path: string) {
@@ -84,6 +85,14 @@ function createPalette() {
         get: () => settings.dashboard.wallMotion,
         set: (value: string) => {
           settings.dashboard.wallMotion = value;
+        },
+      });
+    }
+    if (path === 'navigation.layout') {
+      return computed({
+        get: () => settings.navigation.layout,
+        set: (value: string) => {
+          settings.navigation.layout = value;
         },
       });
     }
@@ -335,4 +344,17 @@ test('arrow keys preview themes, Delete removes a favorite, Enter selects', asyn
   palette.highlightedIndex.value = 0;
   palette.handleInputKeydown(key('Enter').event);
   assert.equal(settings.themePreference.fixed, 'paper');
+});
+
+test('command palette switches between the top bar and the sidebar', () => {
+  const { palette, settings } = createPalette();
+  palette.query.value = 'sidebar navigation';
+  const result = palette.filteredOptions.value.find(
+    (item) => item.option.label === 'sidebar navigation',
+  );
+  assert.equal(result?.option.toggle?.model, false);
+  palette.selectOption(result?.option);
+  assert.equal(settings.navigation.layout, 'sidebar');
+  palette.selectOption(result?.option);
+  assert.equal(settings.navigation.layout, 'top');
 });
