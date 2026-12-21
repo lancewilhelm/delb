@@ -109,14 +109,19 @@ onKeyStroke('Escape', () => {
           Delb
         </RouterLink>
         <button
-          v-if="canEditCatalog"
-          v-tooltip="tip('Add book')"
+          v-if="wide"
+          v-tooltip="tip('Expand sidebar')"
           type="button"
           class="sidebar-icon-button"
-          aria-label="Add book"
-          @click="openAddBook"
+          :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :aria-expanded="!collapsed"
+          @click="collapsed = !collapsed"
         >
-          <Icon name="lucide:book-plus" />
+          <Icon
+            :name="
+              collapsed ? 'lucide:panel-left-open' : 'lucide:panel-left-close'
+            "
+          />
         </button>
       </div>
 
@@ -157,6 +162,17 @@ onKeyStroke('Escape', () => {
 
       <div class="sidebar-foot">
         <button
+          v-if="canEditCatalog"
+          v-tooltip="tip('Add book')"
+          type="button"
+          class="sidebar-item"
+          aria-label="Add book"
+          @click="openAddBook"
+        >
+          <Icon name="lucide:book-plus" class="shrink-0" />
+          <span v-if="!iconsOnly" class="truncate">Add book</span>
+        </button>
+        <button
           v-tooltip="tip('Search')"
           type="button"
           class="sidebar-item"
@@ -190,23 +206,6 @@ onKeyStroke('Escape', () => {
             settingsItem.label
           }}</span>
         </RouterLink>
-        <button
-          v-if="wide"
-          v-tooltip="tip('Expand sidebar')"
-          type="button"
-          class="sidebar-item"
-          :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-          :aria-expanded="!collapsed"
-          @click="collapsed = !collapsed"
-        >
-          <Icon
-            :name="
-              collapsed ? 'lucide:panel-left-open' : 'lucide:panel-left-close'
-            "
-            class="shrink-0"
-          />
-          <span v-if="!iconsOnly" class="truncate">Collapse</span>
-        </button>
       </div>
     </nav>
   </Transition>
