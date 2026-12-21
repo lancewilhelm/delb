@@ -47,7 +47,7 @@ import BookSendToKindle from '~/components/Books/BookSendToKindle.vue';
 import BooksTbrRationaleEditor from '~/components/Books/TbrRationaleEditor.vue';
 import { openDeleteBookModal } from '~/composables/useBookQuickActions';
 import UiDateInput from '~/components/ui/UiDateInput.vue';
-import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import AppViewBar from '~/components/AppViewBar.vue';
 import {
   fetchBookDownload,
   getBookDownloadChoices,
@@ -842,9 +842,7 @@ const { copy } = useClipboard();
   <div class="flex flex-col w-full h-full overflow-hidden">
     <AppHeader class="w-full" />
 
-    <div class="px-2 shrink-0 border-b border-(--contrast-border-color)">
-      <ViewSelectorDropdown />
-    </div>
+    <AppViewBar />
 
     <div class="flex flex-col w-full h-full p-4 pt-2 sm:pt-4 overflow-auto">
       <div

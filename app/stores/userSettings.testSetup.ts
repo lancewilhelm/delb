@@ -23,6 +23,7 @@ import {
   normalizeDashboardSettings,
 } from '../utils/dashboardArt';
 import { normalizeBrowseCardArt } from '../utils/browseCards';
+import { NAVIGATION_LAYOUTS } from '../utils/navItems';
 
 export function createUserSettingsTestStore(globals: Record<string, unknown>) {
   const source = readFileSync(
@@ -34,7 +35,8 @@ export function createUserSettingsTestStore(globals: Record<string, unknown>) {
     .replace(/import [\s\S]*?from '~\/utils\/appearanceContrast';/, '')
     .replace(/import [\s\S]*?from '~\/utils\/themePreference';/, '')
     .replace(/import [\s\S]*?from '~\/utils\/dashboardArt';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/browseCards';/, '');
+    .replace(/import [\s\S]*?from '~\/utils\/browseCards';/, '')
+    .replace(/import [\s\S]*?from '~\/utils\/navItems';/, '');
   const code = transformSync(source, { loader: 'ts', format: 'cjs' }).code;
   const module = { exports: {} as typeof import('./userSettings') };
   runInNewContext(code, {
@@ -56,6 +58,7 @@ export function createUserSettingsTestStore(globals: Record<string, unknown>) {
     defaultDashboardSettings,
     normalizeDashboardSettings,
     normalizeBrowseCardArt,
+    NAVIGATION_LAYOUTS,
     useDebounceFn: () => () => {},
     ...globals,
   });

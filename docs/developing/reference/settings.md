@@ -23,6 +23,14 @@ The same page shows the sender address that the reader approves in Amazon, from 
 
 The [command palette](../../../app/composables/useCommandPalette.ts) uses the same user settings store and active device profile as Appearance settings. Search includes nested commands and displays their parent group. Theme selection uses `useThemeAppearance`; custom theme colors and book field order use the same components as Appearance settings.
 
+## Navigation layout
+
+`navigation.layout` is `top` or `sidebar` and defaults to `top`. `navigation.sidebarCollapsed` defaults to `false`. Both belong to the active desktop or mobile profile. **Layout** in **Appearance → Navigation** and the command palette's **sidebar navigation** toggle set the layout; the sidebar's **Collapse** button sets `sidebarCollapsed`. Unknown layouts fall back to `top`, and anything other than `true` leaves the sidebar expanded.
+
+[AppHeader](../../../app/components/AppHeader.vue) decides which layout renders, so only pages that include it get navigation; the readers, sign-in pages, and temporary links have neither. With `sidebar`, it teleports [AppSidebar](../../../app/components/AppSidebar.vue) into `#app-sidebar` in [app.vue](../../../app/app.vue), beside the routed page. [AppViewBar](../../../app/components/AppViewBar.vue) and [ViewSelectorDropdown](../../../app/components/ViewSelectorDropdown.vue) render nothing in that layout, so pages keep only their own tool rows. Both navigations take their items from [navItems](../../../app/utils/navItems.ts); only the sidebar lists Home.
+
+Below 768 CSS pixels the sidebar becomes a drawer, and `sidebarCollapsed` does not apply. AppHeader shows a slim bar with a menu button and the current view's name. The drawer closes when a link is chosen, the route changes, the scrim is selected, or **Escape** is pressed, and focus returns to the menu button.
+
 ## Client boot and sign-in
 
 1. The inline [SPA boot script](../../../app/utils/spaBootScript.ts) reads `delb.userSettings` from `localStorage` and sets the first-paint background, favicon, and font in `<head>`. The favicon is the Delb mark in the resolved theme's main color, built from the same [template](../../../app/utils/favicon.ts) that the app uses after it mounts. The font is the saved font on every route, or Nunito when nothing is saved, which matches what the app applies. It applies custom theme CSS immediately. For a preset it keeps the app content hidden until the theme stylesheet loads or fails, while the page paints the selected background.

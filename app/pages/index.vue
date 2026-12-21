@@ -17,7 +17,7 @@ import {
 } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
-import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import AppViewBar from '~/components/AppViewBar.vue';
 import DashboardCover from '~/components/Dashboard/DashboardCover.vue';
 import DashboardHero from '~/components/Dashboard/DashboardHero.vue';
 import DashboardListTile from '~/components/Dashboard/DashboardListTile.vue';
@@ -503,11 +503,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex flex-col w-full h-full overflow-hidden">
     <AppHeader class="w-full" />
-    <div class="px-4 shrink-0 border-b border-(--contrast-border-color)">
-      <div class="flex items-center justify-center">
-        <ViewSelectorDropdown class="justify-center" />
-      </div>
-    </div>
+    <AppViewBar centered />
     <div
       class="dashboard-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
     >

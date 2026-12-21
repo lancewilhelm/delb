@@ -16,6 +16,7 @@ import SettingsUIToggle from '~/components/Settings/UI/SettingsUIToggle.vue';
 import SegmentedOptions from '~/components/ui/SegmentedOptions.vue';
 import themesList from '~/assets/json/themes.json';
 import { normalizeCustomTheme } from '~/utils/customTheme';
+import type { NavigationLayout } from '~/utils/navItems';
 import {
   DEFAULT_BOOKSHELF_COLOR,
   type BookshelfDesign,
@@ -68,6 +69,16 @@ const bookshelfColor = userSettingsStore.settingRef<string>(
 const bookshelfTexture = userSettingsStore.settingRef<BookshelfTexture>(
   'bookshelfStyle.texture',
 );
+// ------------------------------
+// Navigation
+// ------------------------------
+const navigationLayout =
+  userSettingsStore.settingRef<NavigationLayout>('navigation.layout');
+const navigationLayoutOptions = [
+  { value: 'top', label: 'Top bar' },
+  { value: 'sidebar', label: 'Sidebar' },
+] satisfies { value: NavigationLayout; label: string }[];
+
 const textureOptions = [
   { value: 'wood', label: 'Wood grain' },
   { value: 'smooth', label: 'Smooth' },
@@ -299,6 +310,31 @@ function handleSortChange(byName: boolean) {
         class="text-sm italic text-(--contrast-sub-color)"
       >
         You are currently editing mobile-specific settings.
+      </div>
+    </SettingsUIGroup>
+    <SettingsUIGroup
+      title="Navigation"
+      icon="lucide:panel-left"
+      description="choose where the main navigation sits"
+    >
+      <div class="bookshelf-appearance">
+        <div class="bookshelf-texture-choice">
+          <span
+            ><strong>Layout</strong
+            ><small
+              >Top bar puts the views in a row under the header. Sidebar lists
+              Home and the views down the left side; on narrow screens it opens
+              from a menu button.</small
+            ></span
+          >
+          <SegmentedOptions
+            class="shrink-0 whitespace-nowrap"
+            label="Navigation layout"
+            :selected="navigationLayout"
+            :options="navigationLayoutOptions"
+            @select="navigationLayout = $event"
+          />
+        </div>
       </div>
     </SettingsUIGroup>
     <SettingsUIGroup

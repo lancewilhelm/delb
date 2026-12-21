@@ -119,6 +119,15 @@ export function useCommandPalette() {
     },
   });
 
+  const navigationLayout =
+    userSettingsStore.settingRef<string>('navigation.layout');
+  const sidebarNavigation = computed<boolean>({
+    get: () => navigationLayout.value === 'sidebar',
+    set: (on) => {
+      navigationLayout.value = on ? 'sidebar' : 'top';
+    },
+  });
+
   const options = ref<Option[]>([
     {
       label: 'search',
@@ -346,6 +355,11 @@ export function useCommandPalette() {
           },
         },
       ],
+    },
+    {
+      label: 'sidebar navigation',
+      icon: 'lucide:panel-left',
+      toggle: { model: sidebarNavigation },
     },
     {
       label: 'dashboard',

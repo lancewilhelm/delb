@@ -5,7 +5,7 @@ import BrowseCardArtSelect from '~/components/BrowseCardArtSelect.vue';
 import BrowseCardGrid from '~/components/BrowseCardGrid.vue';
 import BrowseEntityActions from '~/components/BrowseEntityActions.vue';
 import EntityPaginationControl from '~/components/EntityPaginationControl.vue';
-import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import AppViewBar from '~/components/AppViewBar.vue';
 import { useAuth } from '~/composables/useAuth';
 import {
   fetchBrowseEntityPage,
@@ -97,11 +97,7 @@ const { rows, hasMore, loading, error, scrollRoot, reset, loadMore, retry } =
 
     <div class="flex w-full h-full overflow-hidden">
       <div class="flex-1 overflow-hidden flex flex-col min-h-0">
-        <div class="px-2 shrink-0 border-b border-(--contrast-border-color)">
-          <div class="flex items-center justify-between gap-4">
-            <ViewSelectorDropdown />
-          </div>
-        </div>
+        <AppViewBar />
 
         <div class="flex-1 min-h-0 overflow-hidden flex flex-col">
           <div

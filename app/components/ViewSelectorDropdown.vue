@@ -3,25 +3,16 @@ import { useResizeObserver } from '@vueuse/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
+import { useNavigationLayout } from '~/composables/useNavigationLayout';
+import {
+  CATALOG_NAV_ITEMS,
+  PRIMARY_NAV_ITEMS,
+  isNavItemActive,
+  type NavItem,
+} from '~/utils/navItems';
 
-type NavItem = {
-  label: string;
-  to: string;
-  icon: string;
-};
-
-const primaryItems: NavItem[] = [
-  { label: 'Books', to: '/books', icon: 'lucide:book' },
-  { label: 'Shelves', to: '/shelves', icon: 'lucide:library' },
-  { label: 'To be read', to: '/to-be-read', icon: 'lucide:list-ordered' },
-];
-const catalogItems: NavItem[] = [
-  { label: 'Authors', to: '/authors', icon: 'lucide:user' },
-  { label: 'Series', to: '/series', icon: 'lucide:layers' },
-  { label: 'Publishers', to: '/publishers', icon: 'lucide:building-2' },
-  { label: 'Genres', to: '/genres', icon: 'lucide:shapes' },
-  { label: 'Tags', to: '/tags', icon: 'lucide:tag' },
-];
+const primaryItems = PRIMARY_NAV_ITEMS;
+const catalogItems = CATALOG_NAV_ITEMS;
 const items = [...primaryItems, ...catalogItems];
 const moreIcon = 'lucide:ellipsis';
 const route = useRoute();
@@ -45,8 +36,11 @@ const menuItems = computed(() =>
 const catalogIsActive = computed(() => catalogItems.some(isActive));
 
 function isActive(item: NavItem) {
-  return route.path === item.to || route.path.startsWith(`${item.to}/`);
+  return isNavItemActive(route.path, item);
 }
+
+// The sidebar lists these views, so the tabs are left out in that layout.
+const { sidebar } = useNavigationLayout();
 
 function updateLayout() {
   if (
@@ -80,6 +74,7 @@ onMounted(updateLayout);
 
 <template>
   <nav
+    v-if="!sidebar"
     ref="navRef"
     aria-label="Views"
     class="relative flex min-w-0 flex-1 items-center"

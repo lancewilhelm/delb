@@ -90,7 +90,7 @@ async function mountCreateEditor() {
     '~/components/BookCover.vue': stubModule('book-cover'),
     '~/components/BookMetadataSearchModal.vue': stubModule('metadata-modal'),
     '~/components/ModalWindow.vue': stubModule('modal-window'),
-    '~/components/ViewSelectorDropdown.vue': stubModule('view-selector'),
+    '~/components/AppViewBar.vue': stubModule('app-view-bar'),
     '~/components/Books/BookDescriptionEditor.vue': stubModule('description'),
     '~/components/Books/BookEditorNameField.vue': stubModule('name-field'),
     '~/components/Books/SpineArtworkEditor.vue': stubModule('spine-editor'),
