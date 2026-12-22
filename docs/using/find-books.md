@@ -25,13 +25,25 @@ On Shelves, Authors, Series, Publishers, Genres, or Tags, use **Card style**
 above the grid. Choose Collage, Fan, Stack, Shelf, Pile, or Wall to change all
 cards on that page. Delb remembers the choice separately for each page.
 
-## Search across the library
+## Search and run commands
 
-1. Select **Open global search** in the header.
-2. Enter a title, author, series, publisher, genre, tag, or stored ISBN.
-3. Select a result to open it.
+One window finds books, opens pages, and changes settings.
 
-Global search covers every book that you can see. Search is distinct from the command palette, which performs application actions and changes settings.
+1. Press **Command+K** on a Mac or **Ctrl+K** on another computer, or select **Search and commands** in the header.
+2. Enter a title, author, series, Shelf, publisher, genre, tag, or ISBN. You can also enter the name of a page or a setting, such as **backups** or **contrast**.
+3. Press **Enter** to open the highlighted result, or select another one. The bottom of the window names what **Enter** does.
+
+The best match comes first. An author's name comes before their books when you type it exactly, and a first or last name on its own is enough. A setting comes first only when you type its full name or when nothing else fits. You can press **Enter** as soon as you finish typing, or scan an ISBN with a scanner that sends Enter. Delb waits for the results before it opens the book.
+
+Before you type, the window offers the books that you are reading. The library results cover every book that you can see and your own Shelves.
+
+### Preview a book
+
+Highlight a book and press **Command+I** or **Ctrl+I**, or select the eye button in its row. The preview shows the description, your reading status, the series, your Shelves, the publication date, and the page count. It follows you from book to book. Press **Escape** to close it.
+
+### Show commands only
+
+Type **>** in the empty window, or press **Command+Shift+P** or **Ctrl+Shift+P**, to leave out the library. **Backspace** in the empty field returns to all results. See [Change appearance from the search window](get-started.md#change-appearance-from-the-search-window).
 
 ## Filter the Books view
 

@@ -6,6 +6,7 @@ import DelbLogo from '~/components/DelbLogo.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useNavigationLayout } from '~/composables/useNavigationLayout';
 import { useUiStore } from '~/stores/ui';
+import { shortcutLabel } from '~/utils/shortcuts';
 import {
   CATALOG_NAV_ITEMS,
   HOME_NAV_ITEM,
@@ -48,12 +49,7 @@ function closeDrawer() {
 
 function openSearch() {
   closeDrawer();
-  uiStore.setGlobalSearchVisible(true);
-}
-
-function openCommandPalette() {
-  closeDrawer();
-  uiStore.setCommandPaletteVisible(true);
+  uiStore.setSearchWindow('all');
 }
 
 function openAddBook() {
@@ -173,24 +169,14 @@ onKeyStroke('Escape', () => {
           <span v-if="!iconsOnly" class="truncate">Add book</span>
         </button>
         <button
-          v-tooltip="tip('Search')"
+          v-tooltip="tip(`Search and commands (${shortcutLabel('K')})`)"
           type="button"
           class="sidebar-item"
-          aria-label="Open global search"
+          aria-label="Search and commands"
           @click="openSearch"
         >
           <Icon name="lucide:search" class="sidebar-item-icon" />
           <span v-if="!iconsOnly" class="truncate">Search</span>
-        </button>
-        <button
-          v-tooltip="tip('Command palette')"
-          type="button"
-          class="sidebar-item"
-          aria-label="Open command palette"
-          @click="openCommandPalette"
-        >
-          <Icon name="lucide:command" class="sidebar-item-icon" />
-          <span v-if="!iconsOnly" class="truncate">Commands</span>
         </button>
         <RouterLink
           v-tooltip="tip(settingsItem.label)"

@@ -147,6 +147,25 @@
     scrollbar-width: auto;
   }
 
+  /* Browsers without scrollbar-color, such as older Safari versions. */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 6px;
+      background: var(--main-color) content-box;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+  }
+
   h1 {
     font-size: 2.5rem;
   }

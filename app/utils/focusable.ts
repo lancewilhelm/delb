@@ -37,7 +37,7 @@ export function getFocusableElements(
 ): HTMLElement[] {
   if (!container) return [];
   return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
-    isElementVisible,
+    (element) => element.tabIndex !== -1 && isElementVisible(element),
   );
 }
 

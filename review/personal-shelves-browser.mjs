@@ -130,10 +130,7 @@ try {
     "window.dispatchEvent(new KeyboardEvent('keydown', {key:'k', metaKey:true, ctrlKey:true, bubbles:true}))",
   );
   await until(
-    '!!document.querySelector(\'[role="dialog"][aria-label="Search library"] input\')',
-  );
-  const searchDialogClass = await evaluate(
-    'document.querySelector(\'[role="dialog"][aria-label="Search library"]\').className',
+    '!!document.querySelector(\'[role="dialog"][aria-label="Search and commands"] input\')',
   );
   await fill('[role="dialog"] input', 'Shelf first book');
   await until(
@@ -145,10 +142,6 @@ try {
   await until("!document.querySelector('[role=dialog]')");
   await clickText('Add books');
   await until("!!document.querySelector('[role=dialog] input[type=search]')");
-  assert.equal(
-    await evaluate("document.querySelector('[role=dialog]').className"),
-    searchDialogClass,
-  );
   await fill('[role=dialog] input[type=search]', 'Example Writer');
   await until(
     "document.querySelector('[role=dialog] [aria-label=\"Books to add\"]')?.getAttribute('aria-busy')==='false' && document.querySelectorAll('[role=dialog] input[type=checkbox]').length===1 && document.querySelector('[role=dialog]')?.textContent.includes('Shelf first book')",

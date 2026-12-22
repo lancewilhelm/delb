@@ -22,9 +22,9 @@ Ask an administrator for the Editor role if you need to add or edit books.
 
 ## Move the navigation to a sidebar
 
-By default, the views sit in a row under the header. To list them down the left side instead, open **Settings → Appearance → Navigation** and choose **Sidebar** for **Layout**. You can also search for **sidebar navigation** in the command palette.
+By default, the views sit in a row under the header. To list them down the left side instead, open **Settings → Appearance → Navigation** and choose **Sidebar** for **Layout**. You can also turn on **Sidebar navigation** in the [search window](find-books.md#search-and-run-commands).
 
-The sidebar lists **Home** (the dashboard), **Books**, **Shelves**, and **To be read**, then the **Browse** views: Authors, Series, Publishers, Genres, and Tags. Search, the command palette, and Settings sit at the bottom, and Editors also get **Add book** above them. Select the collapse button at the top to show only icons; Delb remembers the choice. On a narrow screen, the sidebar opens from the menu button in the top left and closes when you choose a page or press **Escape**.
+The sidebar lists **Home** (the dashboard), **Books**, **Shelves**, and **To be read**, then the **Browse** views: Authors, Series, Publishers, Genres, and Tags. Search and Settings sit at the bottom, and Editors also get **Add book** above them. Select the collapse button at the top to show only icons; Delb remembers the choice. On a narrow screen, the sidebar opens from the menu button in the top left and closes when you choose a page or press **Escape**.
 
 The reader and the sign-in pages don't show the sidebar. The choice follows your account. If you turn on **Separate mobile settings** under **Settings → Appearance → Device Settings**, phones keep their own choice.
 
@@ -32,7 +32,7 @@ The reader and the sign-in pages don't show the sidebar. The choice follows your
 
 Select **Delb** in the header from any page to open the dashboard. It describes the books that you can see.
 
-Press **Tab** to reach **Search**, the **Command Palette**, and **Settings** in the header. Press **Enter** to open the focused control.
+Press **Tab** to reach **Search and commands** and **Settings** in the header. Press **Enter** to open the focused control.
 
 The **Library | Reading** toggle at the top chooses which view leads. The two views fade into each other in browsers that support the transition, and switch immediately with reduced motion enabled. Delb remembers your choice, so the dashboard opens the way you left it.
 
@@ -69,19 +69,19 @@ You can add Delb to your home screen or dock so that it opens in its own window 
 
 Browsers offer installation only when Delb is served over HTTPS, or from `localhost`. The installed app is the same web app: it needs a connection to your Delb server and does not work offline.
 
-## Change appearance from the command palette
+## Change appearance from the search window
 
-1. Press **Command+Shift+P** on a Mac or **Ctrl+Shift+P** on another computer.
+1. Press **Command+Shift+P** on a Mac or **Ctrl+Shift+P** on another computer. The search window opens with commands and settings only.
 2. Search for a setting, such as **reading status badges**, **contrast**, or **system dark theme**.
-3. Select a result to change it. Search results include settings inside groups and show the group name.
+3. Press **Enter** or select the result. A switch changes at once, a slider opens under its row, and a setting with several choices opens its list. In a theme list, each theme shows on the page as you move to it. Press **Enter** to keep it, or **Escape** to return to yours. In **Favorite themes**, press **Delete** to remove the highlighted one.
 
-The palette also opens the custom theme editor and the grid and list field-order controls. Changes use the active device profile and save like changes in **Settings → Appearance**.
+The window stays open, so you can see the change and try another. It also opens the custom theme editor and the order of the grid and list fields. Changes use the active device profile and save like changes in **Settings → Appearance**.
 
 ## Change the app font
 
-Open **Settings → Appearance → Font** and select a font, such as **Allo**, **Katagami Text**, or **Paper Mono**. You can also search for any of these fonts by name in the command palette. The interface updates immediately and your choice saves automatically.
+Open **Settings → Appearance → Font** and select a font, such as **Allo**, **Katagami Text**, or **Paper Mono**. You can also search for any of these fonts by name in the search window. The interface updates immediately and your choice saves automatically.
 
-Under **Book title font** in the same group, choose **PT Serif** or **Noto Serif** to set book titles on the details page in a serif. **Interface font** keeps titles in your app font. In the command palette, search for **book title font**.
+Under **Book title font** in the same group, choose **PT Serif** or **Noto Serif** to set book titles on the details page in a serif. **Interface font** keeps titles in your app font. In the search window, search for **book title font**.
 
 When editing a book description, select **HTML** to see the source in Paper Mono.
 

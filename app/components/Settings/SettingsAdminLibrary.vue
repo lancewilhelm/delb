@@ -341,6 +341,7 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
 
     <SettingsUIGroup
       title="Import From Calibre"
+      anchor="import-calibre"
       icon="lucide:download"
       description="one-time import of metadata + file pointers (idempotent via calibre book id)"
     >

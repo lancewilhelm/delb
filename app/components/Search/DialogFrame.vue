@@ -2,7 +2,18 @@
 import { ref } from 'vue';
 import { useDialogFocus } from '~/composables/useDialogFocus';
 
-const props = defineProps<{ open: boolean; label: string }>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    label: string;
+    /** The size and surface of the panel. */
+    panelClass?: string;
+  }>(),
+  {
+    panelClass:
+      'backdrop-blur-lg bg-(--bg-color)/80 w-180 h-150 max-h-[calc(100dvh-2rem)] m-4 md:max-w-[80%] lg:max-w-[60%] rounded-lg shadow-lg border border-(--contrast-border-color)',
+  },
+);
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLElement | null>(null);
 
@@ -26,7 +37,8 @@ const { onKeydown } = useDialogFocus({
         role="dialog"
         aria-modal="true"
         :aria-label="label"
-        class="search-dialog-panel flex flex-col backdrop-blur-lg bg-(--bg-color)/80 w-180 h-150 max-h-[calc(100dvh-2rem)] m-4 md:max-w-[80%] lg:max-w-[60%] rounded-lg shadow-lg border border-(--contrast-border-color) overflow-hidden focus:outline-none"
+        class="search-dialog-panel flex flex-col overflow-hidden focus:outline-none"
+        :class="panelClass"
         @keydown="onKeydown"
         @click.stop
       >

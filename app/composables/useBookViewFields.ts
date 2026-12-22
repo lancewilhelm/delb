@@ -27,14 +27,14 @@ export function useBookViewFields(mode: BookViewMode) {
     next.splice(to, 0, field);
     fields.value = next;
   }
-  const paletteOptions = bookFieldCatalog.map((field) => ({
-    label: field.label.toLowerCase(),
-    toggle: {
-      model: computed({
-        get: () => fields.value.some((f) => f.id === field.id && f.visible),
-        set: (value: boolean) => setVisible(field.id, value),
-      }),
-    },
+  /** One on/off switch per field, for the search window. */
+  const switches = bookFieldCatalog.map(({ id, label }) => ({
+    id,
+    label,
+    model: computed({
+      get: () => fields.value.some((f) => f.id === id && f.visible),
+      set: (visible: boolean) => setVisible(id, visible),
+    }),
   }));
-  return { fields, setVisible, move, paletteOptions };
+  return { fields, setVisible, move, switches };
 }

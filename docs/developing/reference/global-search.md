@@ -1,20 +1,54 @@
-# Global search
+# Search window
 
-Delb includes a unified global search modal that searches across visible library records:
+One window searches the library, opens pages, runs actions, and changes settings. It replaced the separate global search and command palette.
 
-- Books
-- Authors
-- Series
-- Publishers
-- Genres
-- Tags
+| Shortcut                                | Result                                                                        |
+| --------------------------------------- | ----------------------------------------------------------------------------- |
+| **Command+K** or **Ctrl+K**             | Opens or closes the window                                                    |
+| **Command+Shift+P** or **Ctrl+Shift+P** | Opens it with commands and settings only                                      |
+| **>** in the empty field                | Narrows to commands and settings                                              |
+| **Command+I** or **Ctrl+I**             | Shows or hides the preview of the highlighted book                            |
+| **Escape**                              | Closes the open editor, the preview, or the current list, and then the window |
 
-## Book identifiers (ISBN)
+The shortcuts do nothing on the sign-in and registration pages. The window's visibility is not persisted, so a reload never reopens it.
 
-Book results include stored ISBN identifiers, and you can search directly by ISBN (including with a barcode scanner).
+## Sources
 
-## Implementation details
+- [`GET /api/search`](../../../internal/books/catalog.go) returns visible books, authors, series, publishers, genres, and tags, plus the reader's own Shelves. Book results include stored ISBN identifiers. `limit` sets the size of each bucket, from 1 to 50, and defaults to 8.
+- [searchCommands.ts](../../../app/utils/searchCommands.ts) lists pages, actions, and settings. Admin pages appear only for Admins, and **Add book** only for accounts that can edit the catalog. A guest on a temporary link gets settings only. These rules only shape the list; the server still authorizes every request.
+- [`GET /api/dashboard/overview`](dashboard.md) supplies **Continue reading**, so it leaves out the books that the reader hides from the dashboard.
 
-- API: `GET /api/search` in [`internal/books/catalog.go`](../../../internal/books/catalog.go)
-- Identifiers storage: `book_identifiers` table in [`.drizzle/migrations`](../../../.drizzle/migrations)
-- UI: [`app/components/GlobalSearch/GlobalSearchModal.vue`](../../../app/components/GlobalSearch/GlobalSearchModal.vue)
+Every setting reads and writes the [user settings store](settings.md), and so uses the active device profile.
+
+## Matching and order
+
+[searchRanking.ts](../../../app/utils/searchRanking.ts) decides what matches. For commands and settings, every typed word must begin a word in the name, group, or keywords, in any order. Case and accents don't matter.
+
+The server decides which library records match, by looking for the typed text as one phrase inside a name. Accents, word order, and a title mixed with an author therefore matter there: **bronte** doesn't find Brontë. The window then orders those records with the same rules as commands. A record that matches only inside a word stays at the end.
+
+The best match comes first, in this order:
+
+1. An author's exact full name.
+2. The exact name of anything else, or an exact ISBN.
+3. One whole word of an author's name, of three letters or more.
+4. The start of a name, then the start of its words, then a keyword.
+5. An exact theme or font name.
+6. A setting that matches by less than its full name.
+
+The other results follow in sections with a fixed order: Books, Authors, Series, Shelves, Publishers, Genres, Tags, Go to, Actions, and Settings. Books show five rows and the others three, with a row that opens the rest. The switches for book fields sit behind **Book grid fields** and **Book list fields**, because their names match the library sections. Theme and font names appear only when the query starts their name.
+
+## Keyboard and timing
+
+Requests wait 150 milliseconds after the last key. Until the answer arrives, the earlier results that still match stay in place. **Enter** pressed in that time sends the request at once and acts when it returns, unless the reader has moved the highlight. If the request fails, the window says so, the held **Enter** is dropped, and commands still work.
+
+A held **Enter** acts once. **Delete** removes the highlighted theme from **Favorite themes**.
+
+A highlight that the reader moved stays on its result when new results arrive.
+
+## Book preview
+
+[SearchBookPreview.vue](../../../app/components/SearchWindow/SearchBookPreview.vue) loads `GET /api/books/{id}` and the book's Shelves when it opens, and the latest progress for a book that is being read. It closes when the highlight moves to anything but a book. The window widens for it on large screens; below 640 CSS pixels, the window fills the screen and the preview replaces the results.
+
+## Scroll bars
+
+The window inherits the app's scroll bars, which use the theme's main color through `scrollbar-color` in [main.css](../../../app/assets/css/main.css). Browsers without that property get the same color from `::-webkit-scrollbar` rules.

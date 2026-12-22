@@ -6,7 +6,7 @@ Use **Book** below the jacket for the description, edition details, files, and c
 
 Editors can select **Edit**, after **Share** in the book's actions, to change catalog fields in place. **Save** applies the draft. **Cancel** lets you discard it or keep editing. Personal reading actions save independently. Under **Files and copies**, **Add a format** attaches a file and **Replace** changes the selected file in the same format. Both ask for confirmation. Replacing an EPUB clears exact saved reading positions for all readers of the book while keeping their reading status and progress history.
 
-Choose **Settings → Appearance → Font → Book title font** to use PT Serif or Noto Serif for titles on the details page. You can also search for **book title font** in the command palette. The default follows your interface font.
+Choose **Settings → Appearance → Font → Book title font** to use PT Serif or Noto Serif for titles on the details page. You can also search for **book title font** in the search window. The default follows your interface font.
 
 ## Read an EPUB
 

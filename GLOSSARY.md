@@ -117,6 +117,9 @@ The simpler, server-rendered version of Delb for the E Ink browser on Kindle e-r
 **Book view**:
 A presentation of books as a grid of cover cards, a list of rows, or a bookshelf.
 
+**Search window**:
+The one window that finds books and other library records, opens pages, runs actions, and changes settings. It opens with Command+K or Ctrl+K.
+
 **Library bookshelf**:
 The shared arrangement of the library's books in Bookshelf view. Editors and Admins without tag visibility rules can rearrange it; everyone else sees it read-only, without the books that are hidden from them.
 
