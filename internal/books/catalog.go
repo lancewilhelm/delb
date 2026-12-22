@@ -380,6 +380,19 @@ func (s *Service) searchEntities(ctx context.Context, userID string, kind entity
 	return rankNamedRefs(merged, raw, take), nil
 }
 
+// searchShelves returns up to take of userID's own shelves whose names contain
+// raw, best match first. Shelves are personal, so nobody else's ever match.
+func (s *Service) searchShelves(ctx context.Context, userID, raw string, take int) ([]namedRef, error) {
+	shelves, err := queryList(ctx, s.db, `
+		SELECT id, name FROM personal_shelves
+		WHERE owner_id = ? AND name LIKE ? ESCAPE '\'
+	`, []any{userID, "%" + EscapeLike(raw) + "%"}, scanNamedRef)
+	if err != nil {
+		return nil, err
+	}
+	return rankNamedRefs(shelves, raw, take), nil
+}
+
 // GET /api/{authors,publishers,tags,genres}/{id}/books
 func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, kind entityKind) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
@@ -728,6 +741,7 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 					"publishers": []any{},
 					"genres":     []any{},
 					"tags":       []any{},
+					"shelves":    []any{},
 				},
 			},
 		})
@@ -999,6 +1013,12 @@ func (s *Service) handleGlobalSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		buckets[string(kind)] = bucket
 	}
+	shelves, err := s.searchShelves(r.Context(), userID, raw, perBucketLimit)
+	if err != nil {
+		s.writeErrWithFallback(w, "GET /api/search shelves failed", "Failed to search", err)
+		return
+	}
+	buckets["shelves"] = shelves
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,

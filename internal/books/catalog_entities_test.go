@@ -120,6 +120,40 @@ func TestCatalogEntitiesFollowTagVisibility(t *testing.T) {
 	}
 }
 
+func TestGlobalSearchFindsOnlyTheReadersOwnShelves(t *testing.T) {
+	owner := newBooksTestEnv(t, "search-shelves.db", "search-shelves-secret-0123456789abcdef")
+	owner.do(http.MethodPost, "/api/auth/sign-up/email", map[string]any{
+		"name": "Shelf Owner", "email": "shelf-owner@example.invalid", "password": "SyntheticPassword123!",
+	}, nil)
+	reader := owner.newReader("Shelf Reader", "shelf-reader@example.invalid")
+	if _, err := owner.db.Exec(`INSERT INTO personal_shelves (id, owner_id, name, created_at)
+		SELECT u.email || ':a', u.id, 'Winter of ' || u.name, 0 FROM users u
+		UNION ALL SELECT u.email || ':b', u.id, 'Winter', 0 FROM users u
+		UNION ALL SELECT u.email || ':c', u.id, '100% finished', 0 FROM users u`); err != nil {
+		t.Fatalf("seed shelves: %v", err)
+	}
+
+	search := func(env *readingEnv, q string) []string {
+		t.Helper()
+		resp, body := env.doJSON(http.MethodGet, "/api/search?q="+q, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("search %q = %d %v", q, resp.StatusCode, body)
+		}
+		return names(body["data"].(map[string]any)["buckets"].(map[string]any)["shelves"])
+	}
+	// The owner is an Admin, and still sees only their own shelves.
+	if got, want := search(owner, "winter"), []string{"Winter", "Winter of Shelf Owner"}; !slices.Equal(got, want) {
+		t.Fatalf("owner shelves = %v, want %v", got, want)
+	}
+	if got, want := search(reader, "winter"), []string{"Winter", "Winter of Shelf Reader"}; !slices.Equal(got, want) {
+		t.Fatalf("reader shelves = %v, want %v", got, want)
+	}
+	// LIKE wildcards in the query are literal.
+	if got, want := search(reader, "%25"), []string{"100% finished"}; !slices.Equal(got, want) {
+		t.Fatalf("wildcard shelves = %v, want %v", got, want)
+	}
+}
+
 func TestRemovingLastBookLinkDeletesOrphanedEntities(t *testing.T) {
 	owner := newBooksTestEnv(t, "catalog-orphans.db", "catalog-orphans-secret-0123456789abcdef")
 	owner.do(http.MethodPost, "/api/auth/sign-up/email", map[string]any{
