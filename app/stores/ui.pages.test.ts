@@ -83,3 +83,18 @@ test('bookshelf choice survives leaving and reopening the library', () => {
   list.$reset();
   assert.equal(list.bookshelfActive, false);
 });
+
+test('a reload never reopens the search window', () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  };
+  const store = createStore(storage);
+  store.setSearchWindow('commands');
+  store.setBooksViewMode('list');
+  store.$persist();
+  const reloaded = createStore(storage);
+  assert.equal(reloaded.booksViewMode, 'list');
+  assert.equal(reloaded.searchWindow, 'closed');
+});

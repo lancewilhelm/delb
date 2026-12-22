@@ -314,6 +314,7 @@ function handleSortChange(byName: boolean) {
     </SettingsUIGroup>
     <SettingsUIGroup
       title="Navigation"
+      anchor="navigation"
       icon="lucide:panel-left"
       description="choose where the main navigation sits"
     >
@@ -339,6 +340,7 @@ function handleSortChange(byName: boolean) {
     </SettingsUIGroup>
     <SettingsUIGroup
       title="Bookshelf"
+      anchor="bookshelf"
       icon="lucide:library"
       description="Personalize your bookshelf"
     >
@@ -390,6 +392,7 @@ function handleSortChange(byName: boolean) {
     </SettingsUIGroup>
     <SettingsUIGroup
       title="Dashboard"
+      anchor="dashboard"
       icon="lucide:layout-dashboard"
       description="choose how the dashboard summarizes your library"
     >
@@ -535,6 +538,7 @@ function handleSortChange(byName: boolean) {
     </SettingsUIGroup>
     <SettingsUIGroup
       title="Cover Style"
+      anchor="cover-style"
       icon="lucide:book-image"
       description="customize the cover style"
     >
@@ -606,6 +610,7 @@ function handleSortChange(byName: boolean) {
 
     <SettingsUIGroup
       title="Book Grid"
+      anchor="book-grid"
       icon="lucide:layout-grid"
       description="customize grid cover sizing"
     >
@@ -637,6 +642,7 @@ function handleSortChange(byName: boolean) {
 
     <SettingsUIGroup
       title="Book List"
+      anchor="book-list"
       icon="lucide:list"
       description="customize list row sizing"
     >
@@ -666,6 +672,7 @@ function handleSortChange(byName: boolean) {
 
     <SettingsUIGroup
       title="Reader"
+      anchor="reader"
       icon="lucide:book-open"
       description="Reader settings"
     >
@@ -682,12 +689,13 @@ function handleSortChange(byName: boolean) {
 
     <SettingsUIGroup
       title="Font"
+      anchor="font"
       icon="ri:font-family"
       description="customize the font style"
     >
       <SettingsAppearanceFonts />
     </SettingsUIGroup>
-    <SettingsUIGroup title="Themes" icon="lucide:palette">
+    <SettingsUIGroup title="Themes" anchor="themes" icon="lucide:palette">
       <div class="flex w-full flex-col items-start gap-2 mb-4">
         <SettingsUISlider
           v-model="contrast"

@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import AppSidebar from '~/components/AppSidebar.vue';
 import BookAddModal from '~/components/Books/BookAddModal.vue';
+import { shortcutLabel } from '~/utils/shortcuts';
 import { useNavigationLayout } from '~/composables/useNavigationLayout';
 import {
   CATALOG_NAV_ITEMS,
@@ -90,24 +91,13 @@ watch(drawerOpen, (open) => {
     <div class="flex gap-3 items-center p-4 justify-self-end app-header-right">
       <button
         v-if="!isMobileDevice || !mobileSearchButton"
-        v-tooltip="'Open global search'"
+        v-tooltip="`Search and commands (${shortcutLabel('K')})`"
         type="button"
-        aria-label="Open global search"
+        aria-label="Search and commands"
         class="header-action header-icon"
-        @click="uiStore.setGlobalSearchVisible(!uiStore.globalSearchVisible)"
+        @click="uiStore.setSearchWindow('all')"
       >
         <Icon name="lucide:search" />
-      </button>
-      <button
-        v-tooltip="'Open command palette'"
-        type="button"
-        aria-label="Open command palette"
-        class="header-action header-icon"
-        @click="
-          uiStore.setCommandPaletteVisible(!uiStore.commandPaletteVisible)
-        "
-      >
-        <Icon name="lucide:command" />
       </button>
       <RouterLink
         v-tooltip="'Open Settings'"
@@ -156,9 +146,9 @@ watch(drawerOpen, (open) => {
       <button
         v-if="!isMobileDevice || !mobileSearchButton"
         type="button"
-        aria-label="Open global search"
+        aria-label="Search and commands"
         class="header-action"
-        @click="uiStore.setGlobalSearchVisible(!uiStore.globalSearchVisible)"
+        @click="uiStore.setSearchWindow('all')"
       >
         <Icon name="lucide:search" />
       </button>
@@ -169,11 +159,11 @@ watch(drawerOpen, (open) => {
   <!-- Mobile: Search button at bottom right of screen -->
   <button
     v-if="isMobileDevice && mobileSearchButton"
-    v-tooltip="'Open global search'"
+    v-tooltip="`Search and commands (${shortcutLabel('K')})`"
     type="button"
-    aria-label="Open global search"
+    aria-label="Search and commands"
     class="absolute bottom-[calc(1.75rem+env(safe-area-inset-bottom))] right-7 p-4 bg-(--sub-alt-color)/80 border border-(--contrast-border-color) z-1000 rounded-full flex cursor-pointer items-center justify-center"
-    @click="uiStore.setGlobalSearchVisible(!uiStore.globalSearchVisible)"
+    @click="uiStore.setSearchWindow('all')"
   >
     <Icon name="lucide:search" class="text-(--contrast-main-color) text-2xl" />
   </button>

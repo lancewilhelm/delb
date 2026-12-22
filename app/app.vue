@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, ref, watch, watchEffect } from 'vue';
 import { RouterView } from 'vue-router';
-import CommandPalette from '~/components/CommandPalette/CommandPalette.vue';
-import GlobalSearchModal from '~/components/GlobalSearch/GlobalSearchModal.vue';
+import SearchWindow from '~/components/SearchWindow/SearchWindow.vue';
 import ShareCardToast from '~/components/ShareCard/ShareCardToast.vue';
 import AppToastStack from '~/components/AppToastStack.vue';
 import BooksAddedToast from '~/components/Books/BooksAddedToast.vue';
@@ -41,7 +40,7 @@ watch(
 );
 
 const favicon = useDynamicFavicon();
-// Library search needs a session. Temporary links open without one.
+// Quick actions need a session. Temporary links open without one.
 const { loggedIn } = useAuth();
 const { activeDialog: confirmState, resolve: resolveConfirm } =
   useConfirmDialogState();
@@ -67,8 +66,7 @@ watchEffect(() => {
         />
       </RouterView>
     </div>
-    <CommandPalette />
-    <GlobalSearchModal v-if="loggedIn" />
+    <SearchWindow />
     <ShareCardModal v-if="shareCardOpened" />
     <MiniCoverModal v-if="miniCoverOpened" />
     <BookQuickActionsHost v-if="loggedIn" />

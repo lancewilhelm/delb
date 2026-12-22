@@ -5,18 +5,14 @@ import {
   type BookshelfDesign,
   type BookshelfStyle,
 } from '~/stores/userSettings';
-import { bookshelfVariables } from '~/utils/bookshelfStyle';
+import {
+  BOOKSHELF_DESIGN_LABELS,
+  bookshelfVariables,
+} from '~/utils/bookshelfStyle';
 
 defineProps<{ current: BookshelfStyle }>();
 const emit = defineEmits<{ select: [design: BookshelfDesign] }>();
 
-const labels: Record<BookshelfDesign, string> = {
-  classic: 'Classic',
-  traditional: 'Traditional',
-  modern: 'Modern',
-  industrial: 'Industrial',
-  floating: 'Floating',
-};
 // Invented books for the previews: width, height, and color.
 const shelves = [
   [
@@ -68,7 +64,7 @@ const shelves = [
           </span>
         </span>
       </span>
-      {{ labels[design] }}
+      {{ BOOKSHELF_DESIGN_LABELS[design] }}
     </button>
   </div>
 </template>

@@ -126,8 +126,7 @@ export function useAuth() {
   async function signOut() {
     // Close any global UI before navigation.
     const uiStore = useUiStore();
-    uiStore.setCommandPaletteVisible(false);
-    uiStore.setGlobalSearchVisible(false);
+    uiStore.setSearchWindow('closed');
 
     const res = await client.signOut();
     session.value = null;

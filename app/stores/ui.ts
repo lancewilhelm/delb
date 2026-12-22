@@ -5,24 +5,18 @@ export type BooksSortKey =
   'dateAdded' | 'alphabetical' | 'publishedDate' | 'pages' | 'dateFinished';
 export type SortDirection = 'asc' | 'desc';
 export type BooksViewMode = 'grid' | 'list';
+export type SearchWindowMode = 'closed' | 'all' | 'commands';
 
 export const useUiStore = defineStore(
   'ui',
   () => {
     /**
-     * Command Pallete visibility
+     * The search window: closed, open on everything, or open on commands only.
+     * It is not persisted, so a reload never reopens it.
      */
-    const commandPaletteVisible = ref(false);
-    function setCommandPaletteVisible(visible: boolean) {
-      commandPaletteVisible.value = visible;
-    }
-
-    /**
-     * Global search modal visibility
-     */
-    const globalSearchVisible = ref(false);
-    function setGlobalSearchVisible(visible: boolean) {
-      globalSearchVisible.value = visible;
+    const searchWindow = ref<SearchWindowMode>('closed');
+    function setSearchWindow(mode: SearchWindowMode) {
+      searchWindow.value = mode;
     }
 
     /**
@@ -75,21 +69,17 @@ export const useUiStore = defineStore(
 
     function $reset() {
       // Insert reset logic here if needed
-      commandPaletteVisible.value = false;
+      searchWindow.value = 'closed';
       booksSortKey.value = 'dateAdded';
       booksSortDirection.value = 'desc';
       booksViewMode.value = 'grid';
       bookshelfActive.value = false;
       addBookModalVisible.value = false;
-      globalSearchVisible.value = false;
     }
 
     return {
-      commandPaletteVisible,
-      setCommandPaletteVisible,
-
-      globalSearchVisible,
-      setGlobalSearchVisible,
+      searchWindow,
+      setSearchWindow,
 
       booksSortKey,
       setBooksSortKey,
@@ -109,6 +99,6 @@ export const useUiStore = defineStore(
     };
   },
   {
-    persist: true,
+    persist: { omit: ['searchWindow'] },
   },
 );

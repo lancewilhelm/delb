@@ -1,4 +1,12 @@
-import type { BookshelfStyle } from '~/stores/userSettings';
+import type { BookshelfDesign, BookshelfStyle } from '~/stores/userSettings';
+
+export const BOOKSHELF_DESIGN_LABELS: Record<BookshelfDesign, string> = {
+  classic: 'Classic',
+  traditional: 'Traditional',
+  modern: 'Modern',
+  industrial: 'Industrial',
+  floating: 'Floating',
+};
 
 /** The variables that bookcase.css reads. */
 export function bookshelfVariables({ color, texture }: BookshelfStyle) {
