@@ -39,7 +39,13 @@ Before you type, the window offers the books that you are reading. The library r
 
 ### Preview a book
 
-Highlight a book and press **Command+I** or **Ctrl+I**, or select the eye button in its row. The preview shows the description, your reading status, the series, your Shelves, the publication date, and the page count. It follows you from book to book. Press **Escape** to close it.
+Highlight a book and press **Command+I** or **Ctrl+I**, or select the eye button in its row. The preview shows the description, your reading status, the series, your Shelves, the publication date, and the page count. Select an author, the series, a Shelf, or the status to open its page.
+
+While the preview is open, the arrow keys work inside it:
+
+- **Up** and **Down** move through the links and then scroll the description. **Enter** opens the highlighted link. With no link highlighted, it opens the book.
+- **Left** and **Right** show the previous and the next book in the results.
+- Typing changes the search and closes the preview. **Escape** closes it and returns to the results.
 
 ### Show commands only
 

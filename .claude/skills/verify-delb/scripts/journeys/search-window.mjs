@@ -48,6 +48,7 @@ await journey('search-window', {}, async (ui) => {
     ArrowUp: 38,
     ArrowDown: 40,
     ArrowRight: 39,
+    ArrowLeft: 37,
     Backspace: 8,
     Tab: 9,
     Delete: 46,
@@ -196,11 +197,54 @@ await journey('search-window', {}, async (ui) => {
   );
   await delay(250);
   await ui.proof('03-preview');
-  await press('ArrowDown');
+  const focusedLink = () =>
+    ui.evaluate(
+      `document.activeElement.matches('.search-preview-link') ? document.activeElement.textContent.trim() : ''`,
+    );
+  assert.equal(await focusedLink(), '');
+  for (const name of ['Ines Halloran', 'Reading', 'Halloran Charts']) {
+    await press('ArrowDown');
+    assert.ok(
+      (await focusedLink()).startsWith(name),
+      `${name}: ${await focusedLink()}`,
+    );
+  }
+  await ui.proof('03-preview-link');
+  await press('ArrowRight');
   await ui.until(
-    `${q('.search-preview h2')}?.textContent === 'Star Atlas for Beginners'`,
-    'preview follows',
+    `${q('.search-preview h2')}?.textContent === 'Star Atlas for Beginners' && document.activeElement === ${q('.search-preview')}`,
+    'the next book',
   );
+  await press('ArrowLeft');
+  await ui.until(
+    `${q('.search-preview h2')}?.textContent === 'The Dark Grid' && document.querySelectorAll('.search-preview-link').length >= 3`,
+    'the previous book',
+  );
+  for (let i = 0; i < 3; i++) await press('ArrowDown');
+  await press('Enter');
+  await ui.until(
+    `location.pathname.startsWith('/series/') && !${dialog}`,
+    'the series opens',
+  );
+  await reopen('ines');
+  await press('ArrowDown');
+  await shortcut('i');
+  await ui.until(`document.activeElement === ${q('.search-preview')}`);
+  await ui.call('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'x',
+    code: 'KeyX',
+    text: 'x',
+    windowsVirtualKeyCode: 88,
+  });
+  await ui.until(
+    `${input}?.value === 'inesx' && !${q('.search-preview')} && document.activeElement === ${input}`,
+    'typing returns to the search',
+  );
+  await reopen('ines');
+  await press('ArrowDown');
+  await shortcut('i');
+  await ui.until(`document.activeElement === ${q('.search-preview')}`);
   await press('Escape');
   await ui.until(`!${q('.search-preview')} && ${opened}`, 'preview closed');
   await clickEye('The Dark Grid');
@@ -213,7 +257,7 @@ await journey('search-window', {}, async (ui) => {
     `location.pathname === '/books/${ids['The Dark Grid']}'`,
     'Open book',
   );
-  ui.pass('the preview opens on request, follows books, and closes first');
+  ui.pass('arrow keys work in the preview, and its details are links');
 
   // --- Settings in place
   await ui.navigate('/books');
@@ -323,7 +367,8 @@ await journey('search-window', {}, async (ui) => {
   await reopen('ines');
   await clickEye('The Dark Grid');
   await ui.until(`${dialog}.innerText.includes('A line engineer')`);
-  assert.ok(await focused());
+  await press('Escape');
+  await ui.until(`document.activeElement === ${input}`, 'back in the field');
   await press('ArrowDown');
   assert.equal(await currentName(), 'Star Atlas for Beginners');
   ui.pass('clicks keep the keyboard working, and Delete removes a favorite');

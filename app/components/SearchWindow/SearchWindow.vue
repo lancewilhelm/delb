@@ -127,6 +127,7 @@ const {
 const isOpen = computed(() => uiStore.searchWindow !== 'closed');
 const inputRef = ref<HTMLInputElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
+const previewRef = ref<InstanceType<typeof SearchBookPreview> | null>(null);
 
 function navigate(to: string) {
   if (to !== route.fullPath) return void navigateTo(to);
@@ -166,9 +167,20 @@ watch([scope, editingId], async () => {
   else inputRef.value?.focus();
 });
 
+// The open preview takes the arrow keys, and gives them back when it closes.
+watch(previewBook, (book, previous) => {
+  if (previous && !book) focusInput();
+});
+
 function onInputKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+  if (
+    previewRef.value &&
+    (event.key === 'ArrowDown' || event.key === 'ArrowUp')
+  ) {
+    event.preventDefault();
+    previewRef.value.focus();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     search.move(event.key === 'ArrowDown' ? 1 : -1);
   } else if (event.key === 'Enter') {
@@ -264,6 +276,8 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 const enterLabel = computed(() => {
   const entry = current.value;
   if (!entry) return '';
+  // Enter opens the book, or the link that the reader moved to.
+  if (previewOpen.value) return 'Open';
   const { control } = entry;
   switch (control.type) {
     case 'link':
@@ -437,9 +451,13 @@ function optionId(entry: SearchEntry | undefined) {
         </div>
         <SearchBookPreview
           v-if="previewBook"
+          ref="previewRef"
           :book="previewBook"
           @open="current && search.activate(current)"
           @back="stepBack"
+          @move="search.moveBook"
+          @type="inputRef?.focus()"
+          @leave="close"
         />
       </div>
 
@@ -451,8 +469,12 @@ function optionId(entry: SearchEntry | undefined) {
           ><kbd>{{ shortcutLabel('I') }}</kbd>
           {{ previewOpen ? 'Hide preview' : 'Preview' }}</span
         >
-        <span v-if="!scope?.panel"><kbd>↑</kbd> <kbd>↓</kbd> Move</span>
-        <span v-if="!scope"><kbd>&gt;</kbd> Commands only</span>
+        <template v-if="previewBook">
+          <span><kbd>↑</kbd> <kbd>↓</kbd> Links</span>
+          <span><kbd>←</kbd> <kbd>→</kbd> Other books</span>
+        </template>
+        <span v-else-if="!scope?.panel"><kbd>↑</kbd> <kbd>↓</kbd> Move</span>
+        <span v-if="!scope && !previewBook"><kbd>&gt;</kbd> Commands only</span>
         <span v-if="scope?.id === 'themes:favorites'"
           ><kbd>del</kbd> Remove</span
         >
