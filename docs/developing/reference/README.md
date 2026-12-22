@@ -8,7 +8,7 @@ These pages describe feature contracts and implementation behavior. Start with t
 | Server roles, tag visibility rules, and endpoints   | [Library access](library-access.md)                       |
 | Library navigation and book presentation            | [Library layout](library-layout.md)                       |
 | Dashboard layout, card art, and API                 | [Dashboard](dashboard.md)                                 |
-| Accessible book and entity search                   | [Global search](global-search.md)                         |
+| Search window, commands, and result order           | [Search window](global-search.md)                         |
 | Account settings, themes, and synchronization       | [Settings](settings.md)                                   |
 | Reader persistence and endpoints                    | [EPUB reader](epub-reader.md)                             |
 | PDF rendering, file selection, and page persistence | [PDF reader](pdf-reader.md)                               |

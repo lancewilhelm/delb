@@ -67,7 +67,7 @@ Run it first whenever anything looks wrong. It is read-only. It checks the workt
 
 Wrap the body in `journey(name, options, async (ui) => { ... })`. It always closes Chrome, and it records a failure with a screenshot. Pass `{ width: 390, height: 844, mobile: true }` for phone width. Copy `scripts/journeys/register-and-upload.mjs` as a template.
 
-Prefer stable handles, in this order: `aria-label` (`Add book`, `Read book`, `Your status`, `Next page`, `Table of contents`, `Search library`, `List View`), roles (`[role=menuitemradio]`, `[role=alert]`, `[role=status]`), visible button text through `byText`, and form `placeholder`s (the login and register forms have only placeholders). Avoid coordinates, `nth-child`, and Tailwind classes.
+Prefer stable handles, in this order: `aria-label` (`Add book`, `Read book`, `Your status`, `Next page`, `Table of contents`, `Search and commands`, `List View`), roles (`[role=menuitemradio]`, `[role=alert]`, `[role=status]`), visible button text through `byText`, and form `placeholder`s (the login and register forms have only placeholders). Avoid coordinates, `nth-child`, and Tailwind classes.
 
 To get a signed-in user without driving the form again, register through the API in the journey. Use `POST /api/auth/sign-up/email` with an `Origin` header, then copy the `Set-Cookie` values into Chrome with `Network.setCookies` (see `review/book-status-browser.mjs`). Do this only for setup. When the feature under test is sign-in or registration, drive the form.
 
@@ -105,15 +105,16 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 
 ## Helpers
 
-| Script                                     | Use                                                                  |
-| ------------------------------------------ | -------------------------------------------------------------------- |
-| `scripts/launch.sh <name> [port]`          | Build and start a disposable run.                                    |
-| `scripts/doctor.sh <name>`                 | Check that the run is healthy and current (read-only).               |
-| `scripts/drive.sh <name> <journey> [args]` | Run a journey against the run.                                       |
-| `scripts/cleanup.sh <name>`                | Stop the run's processes and remove its worktree. Keep the evidence. |
-| `scripts/cdp.mjs`                          | The driver library that journeys import.                             |
-| `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects. |
-| `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.  |
+| Script                                     | Use                                                                     |
+| ------------------------------------------ | ----------------------------------------------------------------------- |
+| `scripts/launch.sh <name> [port]`          | Build and start a disposable run.                                       |
+| `scripts/doctor.sh <name>`                 | Check that the run is healthy and current (read-only).                  |
+| `scripts/drive.sh <name> <journey> [args]` | Run a journey against the run.                                          |
+| `scripts/cleanup.sh <name>`                | Stop the run's processes and remove its worktree. Keep the evidence.    |
+| `scripts/cdp.mjs`                          | The driver library that journeys import.                                |
+| `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects.    |
+| `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run. |
+| `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.     |
 
 Overrides: `DELB_VERIFY_ROOT` (worktree parent), `DELB_VERIFY_EVIDENCE` (evidence parent), `DELB_VERIFY_PORT`, and `CHROME_BIN` (default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
 

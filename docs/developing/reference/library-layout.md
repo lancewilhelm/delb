@@ -48,7 +48,7 @@ A Shelf is a private selection of book entries from the library. Its owner can a
 
 The Books page exposes a filter dropdown for title search, personal reading status, date added, finish date, file presence, and physical or audiobook copy marks. Dashboard status counts navigate to the corresponding Books filters.
 
-Global search searches visible books and entities, including stored ISBNs. It is separate from the command palette and does not inherit every page filter. [Global search](global-search.md) names the relevant source files.
+The search window finds visible books and entities, including stored ISBNs, and does not inherit page filters. [Search window](global-search.md) names the relevant source files.
 
 ## Selection
 

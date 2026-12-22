@@ -57,7 +57,7 @@ The [dashboard overview query](../../internal/books/dashboard.go) counts the boo
 
 [Book listing](../../internal/books/books_crud.go) joins the `visible_books` view for the authenticated reader. Status filters join the reader's personal status records. Stable sort keys and cursors keep pagination consistent for a chosen ordering. The response enriches the page with the metadata selected by book views.
 
-[Entity list queries](../../internal/books/catalog.go) serve book lists under authors, series, publishers, genres, and tags. [Global search](../../internal/books/catalog.go) searches across visible records, including stored identifiers. Its visibility scope is not an automatic copy of every Books-page filter.
+[Entity list queries](../../internal/books/catalog.go) serve book lists under authors, series, publishers, genres, and tags. The [search window](reference/global-search.md) searches across visible records, including stored identifiers, and the reader's own Shelves. Its visibility scope is not an automatic copy of every Books-page filter.
 
 Tag deletion and merging require system admin/owner authorization. They mutate shared catalog links in a transaction and preserve book records. Deletion is refused while a tag visibility rule uses the tag, and merging moves the rules to the destination tag.
 

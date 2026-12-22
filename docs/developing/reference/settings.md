@@ -19,13 +19,15 @@ The [user settings store](../../../app/stores/userSettings.ts) includes a deskto
 
 The same page shows the sender address that the reader approves in Amazon, from `GET /api/kindle`. Readers don't configure a sender. An admin configures the shared SMTP relay or Gmail OAuth connection under **Settings → Admin → Kindle**. See [SMTP delivery](kindle.md#smtp-delivery) and [Gmail delivery](kindle.md#gmail-delivery).
 
-## Command palette
+## Settings in the search window
 
-The [command palette](../../../app/composables/useCommandPalette.ts) uses the same user settings store and active device profile as Appearance settings. Search includes nested commands and displays their parent group. Theme selection uses `useThemeAppearance`; custom theme colors and book field order use the same components as Appearance settings.
+The [search window](global-search.md) offers the Appearance settings through the same user settings store and active device profile. [searchCommands.ts](../../../app/utils/searchCommands.ts) lists them. Theme selection uses `useThemeAppearance`; custom theme colors and book field order use the same components as Appearance settings. A new Appearance setting needs an entry there.
+
+Each group on the Appearance page has an anchor, such as `/settings/appearance#dashboard`, which the window links to.
 
 ## Navigation layout
 
-`navigation.layout` is `top` or `sidebar` and defaults to `top`. `navigation.sidebarCollapsed` defaults to `false`. Both belong to the active desktop or mobile profile. **Layout** in **Appearance → Navigation** and the command palette's **sidebar navigation** toggle set the layout; the collapse button at the top of the sidebar sets `sidebarCollapsed`. Unknown layouts fall back to `top`, and anything other than `true` leaves the sidebar expanded.
+`navigation.layout` is `top` or `sidebar` and defaults to `top`. `navigation.sidebarCollapsed` defaults to `false`. Both belong to the active desktop or mobile profile. **Layout** in **Appearance → Navigation** and the search window's **Sidebar navigation** switch set the layout; the collapse button at the top of the sidebar sets `sidebarCollapsed`. Unknown layouts fall back to `top`, and anything other than `true` leaves the sidebar expanded.
 
 [AppHeader](../../../app/components/AppHeader.vue) decides which layout renders, so only pages that include it get navigation; the readers, sign-in pages, and temporary links have neither. With `sidebar`, it teleports [AppSidebar](../../../app/components/AppSidebar.vue) into `#app-sidebar` in [app.vue](../../../app/app.vue), beside the routed page. [AppViewBar](../../../app/components/AppViewBar.vue) and [ViewSelectorDropdown](../../../app/components/ViewSelectorDropdown.vue) render nothing in that layout, so pages keep only their own tool rows. Both navigations take their items from [navItems](../../../app/utils/navItems.ts); only the sidebar lists Home.
 
@@ -41,7 +43,7 @@ This keeps initial paint fast without server-side rendering while still reconcil
 
 ## App fonts
 
-The `fontFamily` setting belongs to the active desktop or mobile profile and defaults to Nunito. The [font list](../../../app/utils/fontFamilies.ts) supplies the Appearance picker, command palette, and boot script.
+The `fontFamily` setting belongs to the active desktop or mobile profile and defaults to Nunito. The [font list](../../../app/utils/fontFamilies.ts) supplies the Appearance picker, search window, and boot script.
 
 `bookTitleFont` belongs to the active desktop or mobile profile. It applies to the details heading and its inline title field. It accepts PT Serif and Noto Serif, and defaults to the interface font.
 
@@ -110,9 +112,9 @@ See [book view design record](../../archive/book-view-settings.md), [system arch
 
 `dashboard.pourSpeed` is a whole number from 1 to 10 and defaults to 5. **Pour speed** in **Appearance → Dashboard** sets it while **Staggered** is selected. Delb saves the speed when another mode is selected. The default pours a pile in at most 2.5 seconds; each level scales that time by 5 ÷ level, so 10 takes half as long and 1 five times as long. Other values are rounded and clamped; non-numbers fall back to 5.
 
-`dashboard.wallMotion` is `off` or `up` and defaults to `off`. **Wall motion** in **Appearance → Dashboard** and the command palette's **dashboard › wall drift up** toggle set it; the Library view's **⋯** menu does not. With `up`, the Library view's wall drifts slowly upward unless the system asks for reduced motion. Unknown values fall back to `off`, which leaves room for more directions later.
+`dashboard.wallMotion` is `off` or `up` and defaults to `off`. **Wall motion** in **Appearance → Dashboard** and the search window's **Wall drift** switch set it; the Library view's **⋯** menu does not. With `up`, the Library view's wall drifts slowly upward unless the system asks for reduced motion. Unknown values fall back to `off`, which leaves room for more directions later.
 
-`dashboard.wallDriftSpeed` is a whole number from 1 to 10 and defaults to 3. Each level adds 3 CSS pixels per second, so the default drifts at 9. **Drift speed** in **Appearance → Dashboard** (shown while Wall motion is Drift up) and the command palette's **dashboard › wall drift speed** slider set it. Other values are rounded and clamped; non-numbers fall back to 3.
+`dashboard.wallDriftSpeed` is a whole number from 1 to 10 and defaults to 3. Each level adds 3 CSS pixels per second, so the default drifts at 9. **Drift speed** in **Appearance → Dashboard** (shown while Wall motion is Drift up) and the search window's **Wall drift speed** slider set it. Other values are rounded and clamped; non-numbers fall back to 3.
 
 `dashboard.cardArt.default` is `auto` or one of `collage`, `fan`, `stack`, `shelf`, `pile`, or `wall`, and defaults to `auto`. **Card art** in **Appearance → Dashboard** sets it. `dashboard.cardArt.overrides` maps a tile key (`reading`, `to_be_read`, `finished`, `dnf`, `none`, or `shelf:<id>`) to that tile's style; each tile's **⋯** menu writes it. Choosing **Use default** writes `null`, which normalization removes, and **Reset … to the default** clears every override. Unknown styles are dropped. Both settings use the active desktop or mobile profile. See the [dashboard reference](dashboard.md) for what each style draws.
 

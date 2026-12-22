@@ -158,26 +158,27 @@ try {
       `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, ctrlKey: true, shiftKey: true, bubbles: true }))`,
     );
     await until(
-      '!!document.querySelector(\'[aria-label="Command palette"][role=combobox]\')',
+      '!!document.querySelector(\'[aria-label="Search and commands"][role=combobox]\')',
     );
     await evaluate(`(() => {
-      const el = document.querySelector('[aria-label="Command palette"][role=combobox]');
+      const el = document.querySelector('[aria-label="Search and commands"][role=combobox]');
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       set.call(el, ${JSON.stringify(query)});
       el.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
     await until(
-      `[...document.querySelectorAll('.command-palette-option')].some(el => el.textContent.includes(${JSON.stringify(label)}))`,
+      `[...document.querySelectorAll('.search-row')].some(el => el.textContent.includes(${JSON.stringify(label)}))`,
     );
     await evaluate(
-      `[...document.querySelectorAll('.command-palette-option')].find(el => el.textContent.includes(${JSON.stringify(label)})).click()`,
+      `[...document.querySelectorAll('.search-row')].find(el => el.textContent.includes(${JSON.stringify(label)})).click()`,
     );
+    // The shortcut also closes the window. Escape would first leave the commands scope.
     await evaluate(
-      "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+      `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, ctrlKey: true, shiftKey: true, bubbles: true }))`,
     );
-    await until("!document.querySelector('.command-palette')");
+    await until("!document.querySelector('.search-window')");
   }
-  await togglePaletteSetting('grayscale', 'grayscale filter');
+  await togglePaletteSetting('grayscale', 'Grayscale covers');
   await until(
     "getComputedStyle(document.querySelector('.detail-spine')).filter.includes('grayscale')",
   );
@@ -204,7 +205,7 @@ try {
       )
     ).includes('grayscale'),
   );
-  await togglePaletteSetting('spine gloss', 'spine gloss');
+  await togglePaletteSetting('spine gloss', 'Spine gloss');
   await until("!document.querySelector('.shelf-spine.spine-gloss')");
   assert.ok(
     (
@@ -228,7 +229,7 @@ try {
     false,
     'the edit-page spine respects the disabled gloss setting',
   );
-  await togglePaletteSetting('spine gloss', 'spine gloss');
+  await togglePaletteSetting('spine gloss', 'Spine gloss');
   await until("!!document.querySelector('.edit-spine-preview.spine-gloss')");
   assert.equal(
     await evaluate(

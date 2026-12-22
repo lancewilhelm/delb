@@ -47,7 +47,7 @@ Browse the [feature reference index](developing/reference/README.md) or [UI comp
 | Settings, appearance, and synchronization      | [Settings](developing/reference/settings.md)                                                                                         |
 | Grid and list field behavior                   | [Book view preferences](using/find-books.md#change-the-grid-or-list)                                                                 |
 | Navigation and layout behavior                 | [UI layout](developing/reference/library-layout.md)                                                                                  |
-| Search                                         | [Global search](developing/reference/global-search.md)                                                                               |
+| Search                                         | [Search window](developing/reference/global-search.md)                                                                               |
 | External metadata and covers                   | [Metadata providers and imports](developing/reference/metadata.md)                                                                   |
 | Goodreads import                               | [Import from Goodreads](using/import-goodreads.md), [import rules](developing/reference/reading-status-progress.md#goodreads-import) |
 | Calibre migration                              | [Calibre import](hosting/calibre-import.md), [Calibre's schema](developing/reference/calibre-schema.md)                              |
