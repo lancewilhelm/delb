@@ -1,17 +1,30 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
 import SearchCover from '~/components/SearchWindow/SearchCover.vue';
 import { $fetch } from '~/utils/apiFetch';
-import type { CachedBookDetail } from '~/utils/bookPreviewCache';
+import type {
+  CachedBookAuthor,
+  CachedBookDetail,
+} from '~/utils/bookPreviewCache';
 import { readingStatusDetails } from '~/utils/bookReadingStatus';
 import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
 import type { SearchBook } from '~/utils/searchEntries';
 
 const props = defineProps<{ book: SearchBook }>();
-defineEmits<{ open: []; back: [] }>();
+const emit = defineEmits<{
+  open: [];
+  back: [];
+  /** Show the next or the previous book. */
+  move: [step: 1 | -1];
+  /** The reader started typing. */
+  type: [];
+  /** A link in the preview was followed. */
+  leave: [];
+}>();
 
 const details = ref<CachedBookDetail | null>(null);
-const shelves = ref<string[]>([]);
+type Shelf = { id: string; name: string; containsBook: boolean };
+const shelves = ref<Shelf[]>([]);
 const progress = ref<number | null>(null);
 const failed = ref(false);
 let controller: AbortController | undefined;
@@ -24,17 +37,17 @@ async function load(id: string) {
   const route = `/api/books/${encodeURIComponent(id)}`;
   try {
     const [book, onShelves] = await Promise.all([
-      $fetch<{ data: { book: CachedBookDetail } }>(route, options),
-      $fetch<{ data: { shelves: { name: string; containsBook: boolean }[] } }>(
-        `${route}/shelves`,
+      $fetch<{ data: { book: CachedBookDetail; authors: CachedBookAuthor[] } }>(
+        route,
         options,
       ),
+      $fetch<{ data: { shelves: Shelf[] } }>(`${route}/shelves`, options),
     ]);
     if (controller !== current) return;
-    details.value = book.data.book;
-    shelves.value = onShelves.data.shelves
-      .filter(({ containsBook }) => containsBook)
-      .map(({ name }) => name);
+    details.value = { ...book.data.book, authors: book.data.authors };
+    shelves.value = onShelves.data.shelves.filter(
+      ({ containsBook }) => containsBook,
+    );
     if (details.value.userStatus !== 'reading') return;
     const reading = await $fetch<{
       data: { latest: { progressPercent: number } | null };
@@ -70,37 +83,137 @@ onScopeDispose(cancel);
 const description = computed(() =>
   sanitizeDescriptionHtml(details.value?.description ?? ''),
 );
+const authors = computed(() =>
+  (details.value?.authors ?? []).map(({ id, name }) => ({
+    name,
+    to: `/authors/${encodeURIComponent(id)}`,
+  })),
+);
+
+type Fact = { label: string; values: { name: string | number; to?: string }[] };
 const facts = computed(() => {
   const book = details.value;
   if (!book) return [];
+  const list: Fact[] = [];
   const status = readingStatusDetails(book.userStatus)?.label;
-  const series = book.series;
-  return [
-    {
+  if (status)
+    list.push({
       label: 'Status',
-      value:
-        status && progress.value !== null
-          ? `${status}, ${Math.round(progress.value)}%`
-          : status,
-    },
-    {
+      values: [
+        {
+          name:
+            progress.value !== null
+              ? `${status}, ${Math.round(progress.value)}%`
+              : status,
+          to:
+            book.userStatus === 'to_be_read'
+              ? '/to-be-read'
+              : `/books?status=${book.userStatus}`,
+        },
+      ],
+    });
+  const { series } = book;
+  if (series)
+    list.push({
       label: 'Series',
-      value:
-        series &&
-        (series.index != null
-          ? `${series.name} #${series.index}`
-          : series.name),
-    },
-    { label: 'Shelves', value: shelves.value.join(', ') },
-    { label: 'Published', value: book.published },
-    { label: 'Pages', value: book.pages },
-  ].filter(({ value }) => value);
+      values: [
+        {
+          name:
+            series.index != null
+              ? `${series.name} #${series.index}`
+              : series.name,
+          to: `/series/${encodeURIComponent(series.id)}`,
+        },
+      ],
+    });
+  if (shelves.value.length)
+    list.push({
+      label: 'Shelves',
+      values: shelves.value.map(({ id, name }) => ({
+        name,
+        to: `/shelves/${encodeURIComponent(id)}`,
+      })),
+    });
+  if (book.published)
+    list.push({ label: 'Published', values: [{ name: book.published }] });
+  if (book.pages) list.push({ label: 'Pages', values: [{ name: book.pages }] });
+  return list;
 });
+
+// --- Keyboard
+const root = ref<HTMLElement | null>(null);
+const body = ref<HTMLElement | null>(null);
+const LINE = 48;
+
+function focus() {
+  root.value?.focus({ preventScroll: true });
+}
+defineExpose({ focus });
+onMounted(focus);
+// The links of the previous book are gone, and the focus with them.
+watch(
+  () => props.book.id,
+  () => {
+    if (root.value?.contains(document.activeElement)) focus();
+    if (body.value) body.value.scrollTop = 0;
+  },
+);
+
+/** Steps through the links, and scrolls where there is no link to step to. */
+function step(direction: 1 | -1) {
+  const scroller = body.value;
+  if (!scroller) return;
+  const links = [
+    ...scroller.querySelectorAll<HTMLElement>('.search-preview-link'),
+  ];
+  const at = links.indexOf(document.activeElement as HTMLElement);
+  const view = scroller.getBoundingClientRect();
+  const hidden =
+    at >= 0 && links[at]!.getBoundingClientRect().bottom <= view.top;
+  const next = links[at + direction];
+  if (direction === 1 && next) next.focus();
+  else if (direction === 1 || hidden) scroller.scrollTop += direction * LINE;
+  else if (next) next.focus();
+  else {
+    scroller.scrollTop = 0;
+    focus();
+  }
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey)
+    return;
+  const { key } = event;
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    event.preventDefault();
+    step(key === 'ArrowDown' ? 1 : -1);
+  } else if (key === 'ArrowRight' || key === 'ArrowLeft') {
+    event.preventDefault();
+    emit('move', key === 'ArrowRight' ? 1 : -1);
+  } else if (key === 'Enter' && event.target === root.value) {
+    event.preventDefault();
+    if (!event.repeat) emit('open');
+  } else if ((key.length === 1 && key !== ' ') || key === 'Backspace') {
+    // The field takes the focus before the key acts, so the key edits the query.
+    emit('type');
+  }
+}
+
+/** A click that opens a new tab leaves the window open. */
+function onLinkClick(event: MouseEvent) {
+  if (!event.metaKey && !event.ctrlKey && !event.shiftKey) emit('leave');
+}
 </script>
 
 <template>
-  <section class="search-preview" aria-label="Book preview">
-    <div class="search-preview-body">
+  <section
+    ref="root"
+    class="search-preview"
+    aria-label="Book preview"
+    tabindex="0"
+    @keydown="onKeydown"
+  >
+    <div ref="body" class="search-preview-body">
       <button type="button" class="search-preview-back" @click="$emit('back')">
         <Icon name="lucide:arrow-left" />
         Back to results
@@ -109,10 +222,38 @@ const facts = computed(() => {
         <SearchCover :book="book" class="search-preview-cover" />
         <div class="min-w-0">
           <h2>{{ book.title }}</h2>
-          <p v-if="book.authors">{{ book.authors }}</p>
+          <p v-if="authors.length">
+            <template v-for="(author, index) in authors" :key="author.to"
+              ><template v-if="index">, </template
+              ><RouterLink
+                :to="author.to"
+                class="search-preview-link"
+                @click="onLinkClick"
+                >{{ author.name }}</RouterLink
+              ></template
+            >
+          </p>
+          <p v-else-if="book.authors">{{ book.authors }}</p>
         </div>
       </div>
       <p v-if="failed" role="alert">Could not load the details.</p>
+      <dl v-if="facts.length">
+        <template v-for="fact in facts" :key="fact.label">
+          <dt>{{ fact.label }}</dt>
+          <dd>
+            <template v-for="(value, index) in fact.values" :key="index"
+              ><template v-if="index">, </template
+              ><RouterLink
+                v-if="value.to"
+                :to="value.to"
+                class="search-preview-link"
+                @click="onLinkClick"
+                >{{ value.name }}</RouterLink
+              ><template v-else>{{ value.name }}</template></template
+            >
+          </dd>
+        </template>
+      </dl>
       <!-- eslint-disable vue/no-v-html -- sanitized above -->
       <div
         v-if="description"
@@ -120,12 +261,6 @@ const facts = computed(() => {
         v-html="description"
       />
       <!-- eslint-enable vue/no-v-html -->
-      <dl v-if="facts.length">
-        <template v-for="fact in facts" :key="fact.label">
-          <dt>{{ fact.label }}</dt>
-          <dd>{{ fact.value }}</dd>
-        </template>
-      </dl>
     </div>
     <button type="button" class="search-preview-open" @click="$emit('open')">
       Open book
@@ -172,19 +307,25 @@ h2 {
   opacity: 0.75;
 }
 .search-preview-description {
-  display: -webkit-box;
-  margin-bottom: 0.875rem;
-  overflow: hidden;
   font-size: 0.875rem;
   line-height: 1.5;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 8;
-  line-clamp: 8;
+}
+.search-preview:focus-visible {
+  outline-offset: -2px;
+}
+.search-preview-link {
+  text-decoration: underline;
+  text-decoration-color: var(--contrast-border-color);
+  text-underline-offset: 0.2em;
+}
+.search-preview-link:hover {
+  text-decoration-color: currentcolor;
 }
 dl {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0.25rem 0.875rem;
+  margin-bottom: 0.875rem;
   font-size: 0.8125rem;
 }
 dt {

@@ -232,3 +232,21 @@ test('Escape closes the editor, and a guest never searches the library', () => {
   assert.equal(view.editingId.value, null);
   assert.equal(requests.length, 0);
 });
+
+test('the preview steps between books only, and typing closes it', async () => {
+  const { view, library, requests } = setup();
+  view.query.value = 'dusk';
+  library.flush();
+  requests[0]!.resolve(response(['Dusk', 'Dusk Road'], ['Dusk Vale']));
+  await settle();
+  view.togglePreview();
+  view.moveBook(-1);
+  assert.equal(view.previewBook.value?.title, 'Dusk');
+  view.moveBook(1);
+  assert.equal(view.previewBook.value?.title, 'Dusk Road');
+  view.moveBook(1);
+  assert.equal(view.previewBook.value?.title, 'Dusk Road');
+  view.query.value = 'dusk r';
+  library.flush();
+  assert.equal(view.previewOpen.value, false);
+});

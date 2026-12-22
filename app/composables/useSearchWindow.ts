@@ -164,6 +164,14 @@ export function useSearchWindow(sources: SearchWindowSources) {
     if (next) pick(next);
   }
 
+  /** Moves the preview to the next or the previous book, past everything else. */
+  function moveBook(step: 1 | -1) {
+    let index = currentIndex.value + step;
+    while (rows.value[index] && !rows.value[index]?.book) index += step;
+    const next = rows.value[index];
+    if (next) pick(next);
+  }
+
   function pick(entry: SearchEntry) {
     pickedId.value = entry.id;
     enterHeld.value = false;
@@ -235,6 +243,7 @@ export function useSearchWindow(sources: SearchWindowSources) {
       }
       pickedId.value = null;
       editingId.value = null;
+      previewOpen.value = false;
       enterHeld.value = false;
     },
     { flush: 'sync' },
@@ -275,6 +284,7 @@ export function useSearchWindow(sources: SearchWindowSources) {
     enterHeld,
     reset,
     move,
+    moveBook,
     pick,
     activate,
     enter,

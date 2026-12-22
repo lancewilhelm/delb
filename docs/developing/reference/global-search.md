@@ -47,7 +47,7 @@ A highlight that the reader moved stays on its result when new results arrive.
 
 ## Book preview
 
-[SearchBookPreview.vue](../../../app/components/SearchWindow/SearchBookPreview.vue) loads `GET /api/books/{id}` and the book's Shelves when it opens, and the latest progress for a book that is being read. It closes when the highlight moves to anything but a book. The window widens for it on large screens; below 640 CSS pixels, the window fills the screen and the preview replaces the results.
+[SearchBookPreview.vue](../../../app/components/SearchWindow/SearchBookPreview.vue) loads `GET /api/books/{id}` and the book's Shelves when it opens, and the latest progress for a book that is being read. The authors, status, series, and Shelves are links to their pages. The preview takes the focus when it opens, so the arrow keys step through its links and its description, and between the books in the results. It closes when the query changes or the highlight moves to anything but a book, and the focus returns to the field. The window widens for it on large screens; below 640 CSS pixels, the window fills the screen and the preview replaces the results.
 
 ## Scroll bars
 
