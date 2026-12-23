@@ -33,10 +33,10 @@ type IngestResult struct {
 
 func ensureSupportedBookFormat(filename string) (string, error) {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
-	if books.IsSupportedBookFormat(ext) {
+	if books.IsSupportedBookFormat(ext) || ext == "cbr" {
 		return ext, nil
 	}
-	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3, .cbz")
+	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3, .cbz, .cbr")
 }
 
 func ingestDropboxFile(
@@ -62,6 +62,12 @@ func ingestDropboxFile(
 	if errors.Is(err, storage.ErrFileReadLimit) {
 		return nil, errDropboxFileLimit
 	}
+	if err != nil {
+		return nil, err
+	}
+
+	converted := format == "cbr"
+	format, buf, err = books.PrepareUpload(format, buf)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +107,12 @@ func ingestDropboxFile(
 		}
 	}()
 
-	if err := storage.CopyVerifiedExclusive(fileAbs, absoluteDest); err != nil {
+	if converted {
+		err = storage.WriteFileSyncExclusive(absoluteDest, buf)
+	} else {
+		err = storage.CopyVerifiedExclusive(fileAbs, absoluteDest)
+	}
+	if err != nil {
 		return nil, err
 	}
 

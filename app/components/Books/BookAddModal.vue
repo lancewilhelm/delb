@@ -29,7 +29,7 @@ const MODES = {
     icon: 'lucide:upload',
     title: 'Add books',
     subtitle:
-      'Drop ebook files here or browse (EPUB, PDF, MOBI, AZW3, CBZ). Metadata will be extracted from the file.',
+      'Drop ebook files here or browse (EPUB, PDF, MOBI, AZW3, CBZ, CBR). Metadata will be extracted from the file.',
   },
   metadata: {
     label: 'By metadata',
@@ -148,7 +148,7 @@ watch(
 // Some browsers omit or misreport `type` for these formats; accept by extension.
 function toAllowedUploadFiles(list: FileList | File[]): File[] {
   return Array.from(list).filter((f) =>
-    /\.(epub|pdf|mobi|azw3|cbz)$/i.test(f.name),
+    /\.(epub|pdf|mobi|azw3|cbz|cbr)$/i.test(f.name),
   );
 }
 
@@ -931,7 +931,7 @@ function startManualEntry() {
             type="file"
             class="hidden"
             multiple
-            accept=".epub,.pdf,.mobi,.azw3,.cbz,application/epub+zip,application/pdf"
+            accept=".epub,.pdf,.mobi,.azw3,.cbz,.cbr,application/epub+zip,application/pdf"
             @change="
               addFiles(
                 toAllowedUploadFiles(

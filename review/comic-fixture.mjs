@@ -76,7 +76,7 @@ function canvas(width, height) {
 }
 
 /** Panels as [x, y, width, height] in a page of 600 by 900. */
-export const COMIC_PANELS = [
+const COMIC_PANELS = [
   [30, 30, 260, 260],
   [310, 30, 260, 260],
   [30, 310, 540, 270],
@@ -103,7 +103,7 @@ function drawWidePage(number) {
   return page.png();
 }
 
-export function zipFixture(files) {
+function zipFixture(files) {
   const parts = [];
   const central = [];
   let offset = 0;
@@ -144,13 +144,52 @@ export function zipFixture(files) {
   return Buffer.concat([...parts, directory, end]);
 }
 
+/** A RAR 4 archive whose files are stored, not compressed. */
+function rarFixture(files) {
+  const block = (kind, flags, body, data = Buffer.alloc(0)) => {
+    const head = Buffer.alloc(7);
+    head[2] = kind;
+    head.writeUInt16LE(flags, 3);
+    head.writeUInt16LE(body.length + 7, 5);
+    const all = Buffer.concat([head, body]);
+    all.writeUInt16LE(crc32(all.subarray(2)) & 0xffff, 0);
+    return Buffer.concat([all, data]);
+  };
+  return Buffer.concat([
+    Buffer.from('Rar!\x1a\x07\x00', 'latin1'),
+    block(0x73, 0, Buffer.alloc(6)),
+    ...files.map(([name, content]) => {
+      const data = Buffer.from(content);
+      const body = Buffer.alloc(25);
+      body.writeUInt32LE(data.length, 0);
+      body.writeUInt32LE(data.length, 4);
+      body.writeUInt32LE(crc32(data), 9);
+      body.writeUInt32LE(0x5a210000, 13);
+      body[17] = 29;
+      body[18] = 0x30;
+      body.writeUInt16LE(Buffer.byteLength(name), 19);
+      body.writeUInt32LE(0x20, 21);
+      return block(
+        0x74,
+        0x8000,
+        Buffer.concat([body, Buffer.from(name)]),
+        data,
+      );
+    }),
+    block(0x7b, 0, Buffer.alloc(0)),
+  ]);
+}
+
 /** Eight pages. Page 5 is one drawing across two pages. */
-export function comicFixture({ title, rightToLeft = false }) {
+export function comicFixture({ title, rightToLeft = false, rar = false }) {
   const pages = Array.from({ length: 8 }, (_, i) => [
     `page ${i + 1}.png`,
     i === 4 ? drawWidePage(i + 1) : drawPage(i + 1),
   ]);
   const info = `<?xml version="1.0"?><ComicInfo><Title>${title}</Title><Series>Harbor Lights</Series><Number>2</Number><Writer>Mira Example</Writer><Genre>Adventure</Genre><Year>2021</Year><Manga>${rightToLeft ? 'YesAndRightToLeft' : 'No'}</Manga><Pages><Page Image="0" Type="FrontCover"/><Page Image="1" Bookmark="The harbor"/><Page Image="5" Bookmark="The storm"/></Pages></ComicInfo>`;
   // The archive lists its pages out of order, as some tools do.
-  return zipFixture([...pages.reverse(), ['ComicInfo.xml', info]]);
+  return (rar ? rarFixture : zipFixture)([
+    ...pages.reverse(),
+    ['ComicInfo.xml', info],
+  ]);
 }

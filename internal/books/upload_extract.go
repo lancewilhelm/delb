@@ -1,15 +1,36 @@
 package books
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/lancewilhelm/delb/internal/comic"
 	"github.com/lancewilhelm/delb/internal/epub"
+	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/mobi"
 	"github.com/lancewilhelm/delb/internal/pdf"
 )
 
 const invalidCBZ = "Invalid CBZ file. It must be a ZIP archive with one image for each page."
+
+const invalidCBR = "Invalid CBR file. It must be a RAR archive with one image for each page and no password."
+
+// PrepareUpload returns the format and the bytes that Delb stores for an
+// uploaded file. A CBR becomes a CBZ. Every other file stays as it is.
+func PrepareUpload(format string, data []byte) (string, []byte, error) {
+	if format != "cbr" {
+		return format, data, nil
+	}
+	converted, err := comic.FromCBR(data)
+	if err == nil {
+		// Report a CBR without pages as a CBR, not as the CBZ it became.
+		_, err = comic.ReadUpload(converted, "Untitled", false)
+	}
+	if err != nil {
+		return "", nil, httpapi.NewError(http.StatusBadRequest, invalidCBR)
+	}
+	return "cbz", converted, nil
+}
 
 func ReadUploadContents(format string, data []byte, fallbackTitle string, includeCover bool) (epub.UploadContents, error) {
 	fallbackTitle = strings.TrimSpace(fallbackTitle)

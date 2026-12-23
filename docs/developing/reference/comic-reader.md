@@ -8,6 +8,8 @@ A page is an entry with a `.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, or `.avif` n
 
 `ComicInfo.xml` supplies `Title`, `Series`, `Number` (or `Volume`), the first `Writer` (or `Penciller`), `Genre`, `Summary`, `Year`, `Month`, `Day`, `LanguageISO`, and a `GTIN` that is an ISBN. Without a title, the book is named after its series and number, or after its file. Broken metadata does not stop an import. Comics are the only uploads that set the series.
 
+A CBR becomes a CBZ before Delb stores it, on every import path ([`cbr.go`](../../../internal/comic/cbr.go)). RAR has no quick way to reach one page, and no free library writes it. The conversion keeps the page images and `ComicInfo.xml` byte for byte and drops everything else. It refuses archives that are damaged, need a password, or hold more than 512 MiB of pages. A `.cbr` file that is really a ZIP archive is stored as it is. [rardecode](https://github.com/nwaples/rardecode), under the BSD 2-Clause license, reads the RAR format.
+
 CBZ is not in `MetadataSyncFormatsSQL`, so catalog edits do not change the file.
 
 ## Endpoints

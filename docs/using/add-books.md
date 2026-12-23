@@ -7,16 +7,16 @@ Open **Add book** in the header. The dialog has **Upload files**, **By metadata*
 ## Upload ebook files
 
 1. Select **Upload files**.
-2. Drop files into the upload area, or browse for EPUB, PDF, MOBI, AZW3, or CBZ files.
+2. Drop files into the upload area, or browse for EPUB, PDF, MOBI, AZW3, CBZ, or CBR files.
 3. Select **Upload**.
 
-Delb extracts embedded metadata and covers from EPUB, MOBI, AZW3, and CBZ uploads, and it stores all uploaded files in its managed library. Review the imported details after upload.
+Delb extracts embedded metadata and covers from EPUB, MOBI, AZW3, and comic uploads, and it stores all uploaded files in its managed library. Review the imported details after upload.
 
 ### Add comics
 
-A comic is a CBZ file: a ZIP archive with one image for each page. Delb reads JPEG, PNG, WebP, GIF, and AVIF pages. If the archive has a `ComicInfo.xml` file, Delb takes the title, series, number, first writer, genres, summary, date, and language from it. Otherwise the book gets the name of the file. The cover is the page that `ComicInfo.xml` marks as the front cover, or the first page.
+A comic is a CBZ or CBR file: a ZIP or RAR archive with one image for each page. Delb converts a CBR to CBZ when you add it, with the same images, and does not keep the CBR. An archive with a password cannot be added. Delb reads JPEG, PNG, WebP, GIF, and AVIF pages. If the archive has a `ComicInfo.xml` file, Delb takes the title, series, number, first writer, genres, summary, date, and language from it. Otherwise the book gets the name of the file. The cover is the page that `ComicInfo.xml` marks as the front cover, or the first page.
 
-A file can be up to 100 MiB. If you saved a list of file extensions for the Dropbox folder before Delb supported comics, add `.cbz` to it under **Settings → Admin → Dropbox**.
+A file can be up to 100 MiB. If you saved a list of file extensions for the Dropbox folder before Delb supported comics, add `.cbz` and `.cbr` to it under **Settings → Admin → Dropbox**.
 
 Uploads run sequentially in the dialog. The dialog closes after the last file. If a file fails, the dialog stays open with the error and keeps that file and the files after it.
 

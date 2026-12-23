@@ -88,7 +88,7 @@ watch(
   () => globalSettingsStore.settings.dropbox?.extensions,
   (v) => {
     extensionsInput.value =
-      extensionsToString(v) || '.epub, .pdf, .mobi, .azw3, .cbz';
+      extensionsToString(v) || '.epub, .pdf, .mobi, .azw3, .cbz, .cbr';
   },
   { immediate: true },
 );
