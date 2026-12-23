@@ -55,6 +55,8 @@ Contents entries, search results, links, and the progress bar are jumps. [`useRe
 
 A link to a note opens [a card](../../../app/components/Readers/ReaderCard.vue) over the page. [`notes.ts`](../../../app/utils/epub/notes.ts) treats a link as a note reference when the book marks it with `noteref`, or when its text is a short number or symbol. The target must be marked as a note, or be a short block that starts at the target and holds no heading. The card shows a copy of the note that is rebuilt from a fixed list of elements without attributes, because it is drawn in the app's page and not in the sandboxed frame. The reader follows the link when the target is not a note, or when it holds pictures, tables, or math.
 
+Selecting a word opens a definition card. [`textSelection.ts`](../../../app/utils/textSelection.ts) waits until the selection settles, and both readers use it. A selection of one to four words is looked up with `GET /api/dictionary?word=`. The [`dictionary`](../../../internal/dictionary/README.md) package reads an English word list that is embedded in the binary, so a lookup makes no outside request. It finds irregular forms in the list and regular endings by rule. The endpoint needs a session, so a reader on a temporary link has no dictionary.
+
 Other links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
 
 The bottom bar shows the reading time left in the section: its remaining words divided by the reader's pace. [`readingPace.ts`](../../../app/utils/readingPace.ts) learns the pace in Pages layout. Each turn to the next page moves it a tenth of the way toward the measured speed. Pages with fewer than 40 words, pages open for less than 4 seconds or more than 5 minutes, speeds outside 60 to 700 words per minute, and time behind a panel or in a hidden tab do not count. The reader saves the pace when the tab is hidden or the reader closes.
@@ -104,13 +106,14 @@ Replacing a book's EPUB (either by uploading a replacement through `PUT /api/boo
 
 ## Endpoints
 
-| Request                               | Contract                                                    |
-| ------------------------------------- | ----------------------------------------------------------- |
-| `GET /api/books/:id/reading-position` | Current user's saved location/progress                      |
-| `PUT /api/books/:id/reading-position` | Save location/progress; null or empty location clears it    |
-| `PUT /api/books/:id/progress-sync`    | Enable/disable reader-to-history logging for this user/book |
-| `GET /api/books/:id/progress-logs`    | Current user's history                                      |
-| `POST /api/books/:id/progress-logs`   | Add a manual percentage/page entry                          |
+| Request                               | Contract                                                                            |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `GET /api/books/:id/reading-position` | Current user's saved location/progress                                              |
+| `PUT /api/books/:id/reading-position` | Save location/progress; null or empty location clears it                            |
+| `PUT /api/books/:id/progress-sync`    | Enable/disable reader-to-history logging for this user/book                         |
+| `GET /api/books/:id/progress-logs`    | Current user's history                                                              |
+| `POST /api/books/:id/progress-logs`   | Add a manual percentage/page entry                                                  |
+| `GET /api/dictionary?word=`           | Definitions of an English word or short phrase; an unknown word gives an empty list |
 
 Position writes accept `location`, optional `progress`, and optional `clientSessionId`/`clientSequence`. When either ordering field is supplied, both are required: the session ID has UUID format and the sequence is a positive safe integer. Clear requests omit the ordering fields. The persistence helper rejects older sequence writes within the same session. Different sessions are not globally ordered by that counter.
 

@@ -12,6 +12,7 @@ import {
 } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import PdfPage from '~/components/Readers/PdfPage.vue';
+import ReaderDefinition from '~/components/Readers/ReaderDefinition.vue';
 import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderFinish from '~/components/Readers/ReaderFinish.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
@@ -42,6 +43,8 @@ import {
   type ReaderSource,
 } from '~/utils/readerFile';
 import { progressSegments } from '~/utils/readerProgress';
+import type { ViewBox } from '~/utils/epub/view';
+import { lookupTerm, watchSelection } from '~/utils/textSelection';
 import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
 import './reader-chrome.css';
 
@@ -275,6 +278,7 @@ function scrollToPage(page: number) {
 }
 
 function onScroll() {
+  closeLookup();
   if (layout.value !== 'scroll') return;
   cancelAnimationFrame(scrollFrame);
   scrollFrame = requestAnimationFrame(() => {
@@ -532,6 +536,7 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault();
     if (ending.value) ending.value = false;
+    else if (lookup.value) closeLookup();
     else if (settingsOpen.value) settingsOpen.value = false;
     else if (panel.value) panel.value = null;
     else if (!chromeVisible.value && !coarsePointer) chromeVisible.value = true;
@@ -617,6 +622,10 @@ function onTouchEnd(event: TouchEvent) {
 
 function onAreaClick(event: MouseEvent) {
   if (!coarsePointer || swiped) return;
+  if (lookup.value) {
+    closeLookup();
+    return;
+  }
   if (!window.getSelection()?.isCollapsed) return;
   if (settingsOpen.value || panel.value) {
     closeOverlays();
@@ -629,6 +638,45 @@ function onAreaClick(event: MouseEvent) {
   else if (layout.value === 'pages' && x > 0.75) goNext();
   else chromeVisible.value = !chromeVisible.value;
 }
+
+// The selected word, with its definition in a card. A temporary link has no
+// account, so it has no dictionary.
+const lookup = shallowRef<{ term: string; box: ViewBox } | null>(null);
+
+function closeLookup() {
+  if (!lookup.value) return;
+  lookup.value = null;
+  window.getSelection()?.removeAllRanges();
+}
+
+let stopSelection: (() => void) | null = null;
+onMounted(() => {
+  if (props.source.kind !== 'book') return;
+  stopSelection = watchSelection(document, (range) => {
+    const area = viewport.value;
+    const term =
+      range && area?.contains(range.commonAncestorContainer)
+        ? lookupTerm(range.toString())
+        : null;
+    if (!range || !area || !term) {
+      lookup.value = null;
+      return;
+    }
+    const origin = area.getBoundingClientRect();
+    const box = range.getBoundingClientRect();
+    lookup.value = {
+      term,
+      box: {
+        left: box.left - origin.left,
+        right: box.right - origin.left,
+        top: box.top - origin.top,
+        bottom: box.bottom - origin.top,
+      },
+    };
+  });
+});
+onBeforeUnmount(() => stopSelection?.());
+watch([pageNumber, zoom, layout], closeLookup);
 
 async function goToEntry(entry: PdfOutlineEntry) {
   if (entry.page == null) return;
@@ -1101,6 +1149,13 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+
+        <ReaderDefinition
+          v-if="lookup"
+          :term="lookup.term"
+          :box="lookup.box"
+          @close="closeLookup"
+        />
 
         <div
           v-if="settingsOpen"

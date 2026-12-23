@@ -3,8 +3,13 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { ViewBox } from '~/utils/epub/view';
 
 // A card over the page, beside the words that it is about. The parent places
-// it in the reading area, whose corner is the origin of `box`.
-const props = defineProps<{ box: ViewBox; label: string }>();
+// it in the reading area, whose corner is the origin of `box`. A passive card
+// leaves the page and its selection usable.
+const props = defineProps<{
+  box: ViewBox;
+  label: string;
+  passive?: boolean;
+}>();
 const emit = defineEmits<{ close: [] }>();
 
 const MARGIN = 12;
@@ -43,7 +48,7 @@ watch(
 );
 onMounted(() => {
   place();
-  card.value?.focus({ preventScroll: true });
+  if (!props.passive) card.value?.focus({ preventScroll: true });
   observer = new ResizeObserver(place);
   if (card.value) observer.observe(card.value);
   if (card.value?.offsetParent) observer.observe(card.value.offsetParent);
@@ -53,7 +58,11 @@ onUnmounted(() => observer?.disconnect());
 
 <template>
   <!-- The book's iframe would otherwise receive clicks outside the card. -->
-  <div class="absolute inset-0 z-20" @pointerdown="emit('close')" />
+  <div
+    v-if="!passive"
+    class="absolute inset-0 z-20"
+    @pointerdown="emit('close')"
+  />
   <div
     ref="card"
     role="dialog"
