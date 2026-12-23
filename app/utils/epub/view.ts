@@ -83,6 +83,11 @@ export type EpubViewOptions = ViewSettings & {
   onBookLink(target: ViewTarget): void;
   onExternalLink(url: string): void;
   onLoading(loading: boolean): void;
+  /**
+   * The reader turns past the end of a section, or of the book when `next` is
+   * null. Return true to stay on the page.
+   */
+  onSectionEnd(section: number, next: number | null): boolean;
 };
 
 type Anchor = { node: Node; offset: number };
@@ -289,6 +294,7 @@ export class EpubView {
       }
     }
     const nextSection = this.progress.nextReadable(this.sectionIndex, 1);
+    if (this.opts.onSectionEnd(this.sectionIndex, nextSection)) return;
     if (nextSection != null) await this.display(nextSection, { at: 'start' });
   }
 

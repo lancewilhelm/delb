@@ -21,7 +21,7 @@ The same page reads a temporary link at `/s/:token/read`. A source descriptor in
 
 [`internal/epub/publication.go`](../../../internal/epub/publication.go) parses the package document once per file and caches the result by path, size, and modification time. The manifest lists:
 
-- The spine, in reading order. Each section has its path, its `linear` flag, its size in bytes, and any fixed-layout or spread properties.
+- The spine, in reading order. Each section has its path, its `linear` flag, its size in bytes, any fixed-layout or spread properties, and `reference` when the book marks it with an `epub:type` such as `endnotes`, `index`, or `copyright-page`. The server reads only the first 8 KiB of each section for this.
 - The table of contents, from the EPUB 3 navigation document or, if that is missing, from the NCX. Each entry names its spine section, or `-1` if the target is not in the spine.
 - The title, language, page progression direction, and layout.
 - `spineStep`, the CFI step of the `<spine>` element in the package document, so that saved positions use the same steps as before.
@@ -45,7 +45,9 @@ Resource responses:
 
 The view finds the first visible word with a binary search over the text nodes and images in the section. It keeps that word as the anchor, so changes to the window size, font, or layout return to the same word.
 
-Progress through the book uses section sizes: the bytes of the linear sections before the current one, plus the fraction of the current section. The reader therefore knows the progress at once, without generating locations first.
+Progress through the book uses section sizes: the bytes of the linear sections before the current one, plus the fraction of the current section. The reader therefore knows the progress at once, without generating locations first. Notes and an index count toward it. KOReader counts them too, so a percentage means the same place in both.
+
+The text ends at the last linear section before the trailing reference sections. `lastTextSection` in [`publication.ts`](../../../app/utils/epub/publication.ts) uses the `reference` mark, and otherwise a list of English contents labels such as `Notes`, `Index`, and `About the Author`. Turning past that section, or past the last page of a PDF, opens [`ReaderFinish`](../../../app/components/Readers/ReaderFinish.vue), which posts to the status and rating endpoints. The offer needs a signed-in reader whose status is not Finished.
 
 Search ([`search.ts`](../../../app/utils/epub/search.ts)) fetches and parses each section in the browser and matches text with accents and case folded. It highlights a match with the CSS Custom Highlight API. The view clears the highlight when the match leaves the visible page, and the reader clears it when the search panel closes.
 

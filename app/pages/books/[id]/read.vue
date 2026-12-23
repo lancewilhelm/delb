@@ -44,6 +44,8 @@ const loading = ref(true);
 const errorMessage = ref<string | null>(null);
 const bookTitle = ref('');
 const progressSyncEnabled = ref(false);
+/** The reader's own status and rating, or null without a signed-in reader. */
+const reading = ref<{ finished: boolean; rating: number | null } | null>(null);
 const file = ref<{ id: string; format: 'epub' | 'pdf' } | null>(null);
 /** The MOBI or AZW3 file that an editor can convert, when nothing else can be read. */
 const convertibleFileId = ref('');
@@ -91,6 +93,8 @@ async function loadBook() {
           title?: string;
           canEdit?: boolean;
           userProgressSyncEnabled?: boolean | null;
+          userStatus?: string | null;
+          userRating?: number | null;
           files?: ReaderFileRow[];
         };
         files?: ReaderFileRow[];
@@ -101,6 +105,12 @@ async function loadBook() {
     bookTitle.value = title;
     if (title) useHead({ title: `Reading · ${title}` });
     progressSyncEnabled.value = Boolean(book?.userProgressSyncEnabled);
+    reading.value = bookApi.value
+      ? {
+          finished: book?.userStatus === 'finished',
+          rating: book?.userRating ?? null,
+        }
+      : null;
     const files = (json?.data?.files ?? book?.files ?? []).filter(
       (f): f is { id: string; format: string } =>
         typeof f.id === 'string' && typeof f.format === 'string',
@@ -227,6 +237,7 @@ onBeforeUnmount(() => {
     :file-id="file.id"
     :title="bookTitle"
     :progress-sync-enabled="progressSyncEnabled"
+    :reading="reading"
     @back="backToBook"
   />
   <EpubReader
@@ -235,6 +246,7 @@ onBeforeUnmount(() => {
     :file-id="file.id"
     :title="bookTitle"
     :progress-sync-enabled="progressSyncEnabled"
+    :reading="reading"
     @back="backToBook"
   />
   <section

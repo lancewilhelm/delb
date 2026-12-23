@@ -232,3 +232,21 @@ func TestOpenPublicationReportsDRM(t *testing.T) {
 		t.Fatal("Encrypted = false, want true")
 	}
 }
+
+func TestIsReferenceSection(t *testing.T) {
+	for name, tc := range map[string]struct {
+		head string
+		want bool
+	}{
+		"type on the body":          {`<body epub:type="backmatter endnotes"><p>1</p>`, true},
+		"type on an inner section":  {`<body epub:type="backmatter"><section id="i" epub:type="index">`, true},
+		"chapter":                   {`<body epub:type="bodymatter"><section epub:type="chapter">`, false},
+		"afterword is read through": {`<body epub:type="backmatter"><section epub:type="afterword">`, false},
+		"notes at a chapter's end":  {`<body epub:type="bodymatter"><section epub:type="chapter"><p>x</p></section><section epub:type="footnotes">`, false},
+		"no types":                  {`<body><h1>Index</h1>`, false},
+	} {
+		if got := isReferenceSection([]byte(tc.head)); got != tc.want {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}

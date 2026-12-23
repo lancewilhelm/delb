@@ -114,6 +114,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/cdp.mjs`                          | The driver library that journeys import.                                |
 | `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects.    |
 | `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run. |
+| `scripts/journeys/finish-book.mjs`         | The offer to finish and rate a book at its end. Needs a fresh run.      |
 | `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.     |
 
 Overrides: `DELB_VERIFY_ROOT` (worktree parent), `DELB_VERIFY_EVIDENCE` (evidence parent), `DELB_VERIFY_PORT`, and `CHROME_BIN` (default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
