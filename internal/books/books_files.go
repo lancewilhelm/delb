@@ -567,7 +567,7 @@ func (s *Service) handleGetBookCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	variant, ok := coverVariant(r)
-	if !ok {
+	if !ok && variant != "spine" {
 		httpapi.WriteError(w, http.StatusBadRequest, "Invalid variant")
 		return
 	}
@@ -608,6 +608,7 @@ func visibleCoverImagePath(ctx context.Context, db *sql.DB, userID, bookID strin
 }
 
 // coverVariant reads the ?variant= query parameter, which defaults to thumb.
+// The signed-in cover route also accepts spine, for GenerateCoverSpine.
 func coverVariant(r *http.Request) (string, bool) {
 	variant := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("variant")))
 	if variant == "" {
@@ -623,7 +624,7 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 	coverDirPosix := path.Dir(relFromLibrary)
 
 	var chosenAbs string
-	if variant == "thumb" {
+	if variant == "thumb" || variant == "spine" {
 		thumbRel := "thumb.webp"
 		if coverDirPosix != "." && coverDirPosix != "" {
 			thumbRel = coverDirPosix + "/thumb.webp"
@@ -664,25 +665,36 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 		httpapi.WriteError(w, http.StatusNotFound, "Not found")
 		return
 	}
-	rawEtag := fmt.Sprintf("%s:%s:%d:%d", bookID, variant, st.Size(), st.ModTime().UnixMilli())
+	contentType, etagVariant := CoverContentType(filepath.Ext(chosenAbs)), variant
+	if variant == "spine" {
+		contentType, etagVariant = "image/jpeg", coverSpineVersion
+	}
+	rawEtag := fmt.Sprintf("%s:%s:%d:%d", bookID, etagVariant, st.Size(), st.ModTime().UnixMilli())
 	sum := sha1.Sum([]byte(rawEtag))
 	etag := `"` + hex.EncodeToString(sum[:]) + `"`
 
-	w.Header().Set("Content-Type", CoverContentType(filepath.Ext(chosenAbs)))
-	w.Header().Set("Cache-Control", cacheControl)
-	w.Header().Set("ETag", etag)
-	w.Header().Set("Vary", "Cookie")
+	setHeaders := func() {
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", cacheControl)
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Vary", "Cookie")
+	}
 
 	if httpapi.MatchesIfNoneMatch(r.Header.Get("If-None-Match"), etag) {
+		setHeaders()
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
 	data, err := os.ReadFile(chosenAbs)
+	if err == nil && variant == "spine" {
+		data, err = GenerateCoverSpine(data)
+	}
 	if err != nil {
 		httpapi.WriteError(w, http.StatusNotFound, "Not found")
 		return
 	}
+	setHeaders()
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 }

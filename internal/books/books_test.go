@@ -320,6 +320,31 @@ func TestBooksEndToEndHTTP(t *testing.T) {
 		t.Fatalf("expected 304 Not Modified on matching ETag, got %d", inmResp.StatusCode)
 	}
 
+	// The spine is a small JPEG with its own ETag.
+	spineURL := srv.URL + "/api/books/" + bookID + "/cover?variant=spine&v=123456789"
+	spineResp, err := client.Get(spineURL)
+	if err != nil {
+		t.Fatalf("cover spine: %v", err)
+	}
+	spineConfig, spineFormat, decodeErr := image.DecodeConfig(spineResp.Body)
+	spineResp.Body.Close()
+	if spineResp.StatusCode != http.StatusOK || decodeErr != nil || spineFormat != "jpeg" ||
+		spineConfig.Height != 240 ||
+		spineResp.Header.Get("Content-Type") != "image/jpeg" ||
+		spineResp.Header.Get("ETag") == verResp.Header.Get("ETag") {
+		t.Fatalf("cover spine = %d %q %dx%d (%v)", spineResp.StatusCode, spineFormat, spineConfig.Width, spineConfig.Height, decodeErr)
+	}
+	spineReq, _ := http.NewRequest(http.MethodGet, spineURL, nil)
+	spineReq.Header.Set("If-None-Match", spineResp.Header.Get("ETag"))
+	spineAgain, err := client.Do(spineReq)
+	if err != nil {
+		t.Fatalf("cover spine 304: %v", err)
+	}
+	spineAgain.Body.Close()
+	if spineAgain.StatusCode != http.StatusNotModified {
+		t.Fatalf("cover spine again = %d, want 304", spineAgain.StatusCode)
+	}
+
 	// Rating, Status (reading + TBR), Rationale, Reading position & progress sync, Dashboard.
 	if r, _ := doJSON(http.MethodPost, "/api/books/"+bookID+"/rating", map[string]any{"rating": 5}); r.StatusCode != http.StatusOK {
 		t.Fatalf("rating = %d", r.StatusCode)

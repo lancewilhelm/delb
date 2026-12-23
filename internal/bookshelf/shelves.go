@@ -348,6 +348,8 @@ type ShelfPreviewDTO struct {
 	Title string `json:"title"`
 	// SpineRevision is set when the book has spine artwork.
 	SpineRevision *string `json:"spineRevision"`
+	// CoverVersion is the cache key of the book's cover, or null without one.
+	CoverVersion *int64 `json:"coverVersion"`
 	// Pages and the stored bookshelf size let the dashboard's Shelf art size
 	// each spine as the bookshelf does. ShelfWidth is set only for a width set
 	// by hand; otherwise the width follows the current page count.
@@ -357,7 +359,7 @@ type ShelfPreviewDTO struct {
 }
 
 func shelfPreview(row personalShelfVisibleRow) ShelfPreviewDTO {
-	preview := ShelfPreviewDTO{ID: row.ID, Title: row.Title, SpineRevision: row.SpineRevision, Pages: row.Pages}
+	preview := ShelfPreviewDTO{ID: row.ID, Title: row.Title, SpineRevision: row.SpineRevision, CoverVersion: row.CoverVersion, Pages: row.Pages}
 	if row.Dimensions != nil {
 		height := row.Dimensions.Height
 		preview.ShelfHeight = &height
