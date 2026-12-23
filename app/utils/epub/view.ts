@@ -14,6 +14,7 @@ import {
   type ReaderPageWidth,
   type ReaderTypography,
 } from './layout';
+import { copyNote, findNote, mayReferToNote } from './notes';
 import {
   createProgressModel,
   entryUrl,
@@ -21,6 +22,7 @@ import {
   type ProgressModel,
   type Publication,
 } from './publication';
+import { loadSection } from './search';
 
 export type Relocation = {
   section: number;
@@ -41,6 +43,22 @@ export type ViewTarget =
   | { fraction: number }
   | { section: number; fragment?: string; at?: 'start' | 'end' };
 
+/** Where something in the book sits, in pixels from the host's corner. */
+export type ViewBox = {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+};
+
+export type NotePreview = {
+  /** The link's text, such as 12. */
+  label: string;
+  content: DocumentFragment;
+  target: ViewTarget;
+  box: ViewBox;
+};
+
 export type TapZone = 'prev' | 'next' | 'center';
 
 export type ViewSettings = {
@@ -59,6 +77,8 @@ export type EpubViewOptions = ViewSettings & {
   onTap(zone: TapZone): void;
   /** Return true when the reader page handled the key. */
   onKeydown(event: KeyboardEvent): boolean;
+  /** A link to a note, with the note's text. */
+  onNote(note: NotePreview): void;
   /** A link to another part of the book. */
   onBookLink(target: ViewTarget): void;
   onExternalLink(url: string): void;
@@ -1069,6 +1089,50 @@ html { background: ${this.settings.typography.colors.bg}; }`;
     this.opts.onTap(zone);
   }
 
+  /** Show a note over the page, or follow a link that is not to a note. */
+  private async openBookLink(link: Element, section: number, fragment: string) {
+    const target = { section, ...(fragment ? { fragment } : {}) };
+    const token = this.loadToken;
+    if (fragment && mayReferToNote(link)) {
+      const doc =
+        section === this.sectionIndex
+          ? this.doc
+          : await loadSection(
+              this.opts.publication,
+              this.opts.baseUrl,
+              section,
+            ).catch(() => null);
+      // The reader moved to another section in the meantime.
+      if (this.destroyed || token !== this.loadToken) return;
+      const note = doc && findNote(doc, fragment);
+      if (note) {
+        this.opts.onNote({
+          label: link.textContent?.trim() ?? '',
+          content: copyNote(note, link, document),
+          target,
+          box: this.boxOf(link.getBoundingClientRect()),
+        });
+        return;
+      }
+    }
+    this.opts.onBookLink(target);
+  }
+
+  /** Convert a box in the book to one in the host. */
+  private boxOf(rect: DOMRect): ViewBox {
+    const host = this.host.getBoundingClientRect();
+    const frame = this.frame!.getBoundingClientRect();
+    const scale = frame.width / (this.frame!.offsetWidth || 1);
+    const x = frame.left - host.left;
+    const y = frame.top - host.top;
+    return {
+      left: x + rect.left * scale,
+      right: x + rect.right * scale,
+      top: y + rect.top * scale,
+      bottom: y + rect.bottom * scale,
+    };
+  }
+
   private handleClick(e: MouseEvent) {
     const target = e.target as Element | null;
     const link = target?.closest?.('a');
@@ -1091,10 +1155,7 @@ html { background: ${this.settings.typography.colors.bg}; }`;
         (s) => s.path === inBook.path,
       );
       if (section >= 0) {
-        this.opts.onBookLink({
-          section,
-          ...(inBook.fragment ? { fragment: inBook.fragment } : {}),
-        });
+        void this.openBookLink(link, section, inBook.fragment);
       }
       return;
     }

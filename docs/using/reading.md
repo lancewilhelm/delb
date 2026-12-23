@@ -26,7 +26,7 @@ In a window at least 1024 pixels wide, the contents and search panel opens besid
 
 Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted. The highlight goes away when you turn the page or close search.
 
-Links inside the book work as they do in other readers. A footnote link opens the note, and the note's back link returns you to the text. Links to websites open in a new browser tab.
+Links inside the book work as they do in other readers. A footnote link opens the note in a card over the page. Select **Go to note** to open the page that it is on, or press Escape to close the card. If a note has pictures or tables, or Delb does not recognize it as a note, the link opens its page instead. Links to websites open in a new browser tab.
 
 Select **Reader settings** (the **Aa** button) to change how the book looks. Your choices are saved to your account:
 

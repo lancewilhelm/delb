@@ -51,7 +51,9 @@ Search ([`search.ts`](../../../app/utils/epub/search.ts)) fetches and parses eac
 
 Contents entries, search results, links, and the progress bar are jumps. [`useReaderJumps`](../../../app/composables/useReaderJumps.ts) keeps the place that each jump left, up to 50, for the **Back to** button and the Backspace key. The PDF reader uses it too. The list lives in the open reader and is not saved.
 
-Links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
+A link to a note opens [a card](../../../app/components/Readers/ReaderCard.vue) over the page. [`notes.ts`](../../../app/utils/epub/notes.ts) treats a link as a note reference when the book marks it with `noteref`, or when its text is a short number or symbol. The target must be marked as a note, or be a short block that starts at the target and holds no heading. The card shows a copy of the note that is rebuilt from a fixed list of elements without attributes, because it is drawn in the app's page and not in the sandboxed frame. The reader follows the link when the target is not a note, or when it holds pictures, tables, or math.
+
+Other links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
 
 ### Typefaces
 

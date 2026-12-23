@@ -16,8 +16,8 @@
 // in the page. Build them with q(), byText(), or byLabel().
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync, rmSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -282,7 +282,9 @@ export async function open(
       browser.kill();
       await closed;
     }
-    await rm(profile, { recursive: true, force: true });
+    // Chrome's helper processes can still write to the profile here. The
+    // promise version of rm sometimes never settles when they do.
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
     console.log(`evidence: ${evidence}`);
   }
 

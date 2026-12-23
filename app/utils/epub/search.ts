@@ -25,6 +25,21 @@ export function foldForSearch(text: string): string {
   return out;
 }
 
+/** Fetch and parse a section without drawing it, or null if it is missing. */
+export async function loadSection(
+  publication: Publication,
+  baseUrl: string,
+  index: number,
+  signal?: AbortSignal,
+): Promise<Document | null> {
+  const res = await fetch(
+    entryUrl(baseUrl, publication.sections[index]!.path),
+    { signal, credentials: 'same-origin' },
+  );
+  if (!res.ok) return null;
+  return parseSection(await res.text(), res.headers.get('content-type') ?? '');
+}
+
 function parseSection(text: string, mediaType: string): Document {
   const parser = new DOMParser();
   if (mediaType.includes('xhtml') || mediaType.includes('xml')) {
@@ -137,15 +152,8 @@ export async function* searchPublication(
   for (let index = 0; index < publication.sections.length; index++) {
     if (signal.aborted || count >= limit) return;
     const section = publication.sections[index]!;
-    const res = await fetch(entryUrl(baseUrl, section.path), {
-      signal,
-      credentials: 'same-origin',
-    });
-    if (!res.ok) continue;
-    const doc = parseSection(
-      await res.text(),
-      res.headers.get('content-type') ?? '',
-    );
+    const doc = await loadSection(publication, baseUrl, index, signal);
+    if (!doc) continue;
     const nodes = collectText(doc);
     const starts: number[] = [];
     let joined = '';

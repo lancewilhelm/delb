@@ -143,6 +143,38 @@
   background: var(--reader-hover);
 }
 
+/* A card over the page, such as a footnote */
+.reader-card {
+  width: min(24rem, calc(100% - 24px));
+  border-radius: 0.875rem;
+  background: color-mix(in srgb, var(--reader-text) 9%, var(--reader-bg));
+  color: var(--reader-text);
+  outline: none;
+  box-shadow:
+    0 0 0 1px var(--reader-line),
+    0 12px 36px rgb(0 0 0 / 0.24);
+}
+.reader-card-action {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--reader-muted);
+  cursor: pointer;
+}
+.reader-note {
+  font-family: 'Charis SIL', Georgia, serif;
+  font-size: calc(0.9375rem * var(--reader-note-scale, 1));
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.reader-note :is(p, ul, ol, dl, blockquote) + * {
+  margin-top: 0.6em;
+}
+.reader-note :is(ul, ol) {
+  padding-left: 1.25rem;
+  list-style: revert;
+}
+
 /* Progress: one segment per chapter */
 .reader-segment {
   position: relative;
