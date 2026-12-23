@@ -1,6 +1,7 @@
 /**
  * A synthetic EPUB for reader checks. It has long chapters, nested contents
- * entries with fragments, a non-linear notes section, an SVG figure, an
+ * entries with fragments, a non-linear notes section, endnotes that are not
+ * marked as notes, an SVG figure, an
  * external link, a chapter whose file ends in .html, and publisher styles
  * that set text colors. All text is invented.
  */
@@ -68,6 +69,11 @@ function chapterBody(number) {
       text +=
         ' A note follows.<a epub:type="noteref" id="ref1" href="notes.xhtml#n1"><sup>1</sup></a>';
     }
+    if (number === 1 && i === 6) {
+      // A note that the book does not mark, as in many older EPUBs.
+      text +=
+        ' An unmarked note follows.<a id="ref2" href="endnotes.xhtml#en2"><sup>2</sup></a>';
+    }
     if (number === 1 && i === 8) {
       text +=
         ' Read more at <a href="https://example.invalid/synthetic">an external page</a>.';
@@ -84,7 +90,7 @@ function chapterBody(number) {
   const heading =
     number === 1
       ? `<h1>Chapter ${number}</h1><h2 id="part-a">Part A</h2>`
-      : `<h1>Chapter ${number}</h1>`;
+      : `<h1 id="top">Chapter ${number}</h1>`;
   return heading + paras.join('');
 }
 
@@ -96,6 +102,7 @@ export function longEpubEntries(container) {
     '<item id="css" href="styles/book.css" media-type="text/css"/>',
     '<item id="figure" href="images/figure.svg" media-type="image/svg+xml"/>',
     '<item id="notes" href="text/notes.xhtml" media-type="application/xhtml+xml"/>',
+    '<item id="endnotes" href="text/endnotes.xhtml" media-type="application/xhtml+xml"/>',
     ...chapters.map(
       (n) =>
         `<item id="c${n}" href="text/${file(n)}" media-type="application/xhtml+xml"/>`,
@@ -103,6 +110,7 @@ export function longEpubEntries(container) {
   ].join('');
   const spine = [
     ...chapters.map((n) => `<itemref idref="c${n}"/>`),
+    '<itemref idref="endnotes"/>',
     '<itemref idref="notes" linear="no"/>',
   ].join('');
   const toc = chapters
@@ -137,6 +145,13 @@ export function longEpubEntries(container) {
       xhtml(
         'Notes',
         '<h1>Notes</h1><aside epub:type="footnote" id="n1"><p>1. A synthetic footnote. <a href="chapter1.xhtml#ref1">Back</a></p></aside>',
+      ),
+    ],
+    [
+      'OEBPS/text/endnotes.xhtml',
+      xhtml(
+        'Endnotes',
+        '<h1>Endnotes</h1><p><a id="en2" href="chapter1.xhtml#ref2">2</a>. An <em>unmarked</em> endnote.</p><p>Continue with <a id="to-chapter" href="chapter2.html#top">2</a>.</p>',
       ),
     ],
     ...chapters.map((n) => [

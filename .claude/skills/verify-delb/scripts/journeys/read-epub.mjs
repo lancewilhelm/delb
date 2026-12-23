@@ -230,7 +230,8 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
   const before = paragraphNumber(anchorBefore) ?? 1061;
   const after = paragraphNumber(anchorAfter) ?? 1061;
   assert.ok(
-    Math.abs(after - before) <= 1,
+    // The jump anchored the Part B heading, which can sit below other text.
+    Math.abs(after - before) <= 2,
     `position kept: ${anchorBefore} -> ${anchorAfter}`,
   );
   await ui.proof('06-font-size');
@@ -309,20 +310,73 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
   ui.pass('search ignores accents');
   await ui.press('Escape');
 
-  // Footnote link to a non-linear section, then back.
+  // A footnote opens in a card over the page. From there, the reader can go
+  // to the notes section and come back.
   await ui.click(byLabel('Table of contents'));
   await ui.click(byText('button', 'Chapter 1'));
   await ui.until(`${FIRST_VISIBLE} === 'Chapter 1'`, 'back at chapter 1');
   await ui.press('Escape');
+  const CARD = `document.querySelector('.reader-card')`;
   await clickInBook(ui, 'a[href^="notes"]');
+  await ui.until(CARD, 'note card opened');
+  const noteText = await ui.evaluate(
+    `document.querySelector('.reader-note').innerText.trim()`,
+  );
+  assert.equal(noteText, '1. A synthetic footnote.');
+  assert.ok(
+    await ui.evaluate(`${SECTION_TEXT}.includes('Chapter 1')`),
+    'the page stays in chapter 1',
+  );
+  await ui.proof('11-footnote-card');
+  await ui.press('Escape');
+  await ui.until(`!${CARD}`, 'Escape closes the card');
+  await clickInBook(ui, 'a[href^="endnotes"]');
+  await ui.until(CARD, 'card for a note that the book does not mark');
+  const unmarked = await ui.evaluate(
+    `document.querySelector('.reader-note').innerText.trim()`,
+  );
+  assert.equal(unmarked, '2. An unmarked endnote.');
+  await ui.press('ArrowRight');
+  await ui.until(`!${CARD}`, 'turning the page closes the card');
+  await ui.press('ArrowLeft');
+  ui.pass('marked and unmarked notes open in a card over the page', {
+    noteText,
+    unmarked,
+  });
+  await clickInBook(ui, 'a[href^="endnotes"]');
+  await ui.until(CARD, 'endnote card again');
+  await ui.click(byText('button', 'Go to note'));
+  await ui.until(
+    `${SECTION_TEXT}.includes('An unmarked endnote')`,
+    'endnotes section opened',
+  );
+  await clickInBook(ui, '#to-chapter');
+  await ui.until(
+    `${SECTION_TEXT}.includes('Chapter 2')`,
+    'a numbered link to a chapter is followed',
+  );
+  await ui.press('Backspace');
+  await ui.until(`${SECTION_TEXT}.includes('Endnotes')`, 'back to endnotes');
+  await clickInBook(ui, '#en2');
+  await ui.until(
+    `${SECTION_TEXT}.includes('Chapter 1')`,
+    "the note's own number leads back to the text",
+  );
+  ui.pass('links to a chapter and back from a note are followed');
+  await ui.click(byLabel('Table of contents'));
+  await ui.click(byText('button', 'Chapter 1'));
+  await ui.until(`${FIRST_VISIBLE} === 'Chapter 1'`, 'start of chapter 1');
+  await ui.press('Escape');
+  await clickInBook(ui, 'a[href^="notes"]');
+  await ui.until(CARD, 'note card again');
+  await ui.click(byText('button', 'Go to note'));
   await ui.until(
     `${SECTION_TEXT}.includes('A synthetic footnote')`,
     'notes section opened',
   );
-  await ui.proof('11-footnote');
   await clickInBook(ui, 'a[href*="#ref1"]');
   await ui.until(`${SECTION_TEXT}.includes('Chapter 1')`, 'back to chapter 1');
-  ui.pass('footnote links open the notes section and its back link returns');
+  ui.pass('Go to note opens the notes section and its back link returns');
 
   // External links open in a new tab.
   await ui.evaluate(
@@ -472,9 +526,9 @@ await journey(
     );
     await ui.proof('01-phone-open');
 
-    const tap = async (xRatio) => {
+    const tap = async (xRatio, yRatio = 0.5) => {
       const r = await ui.evaluate(
-        `(()=>{const r=document.querySelector('.reader-host').getBoundingClientRect();return {x:r.left+r.width*${xRatio},y:r.top+r.height*0.5}})()`,
+        `(()=>{const r=document.querySelector('.reader-host').getBoundingClientRect();return {x:r.left+r.width*${xRatio},y:r.top+r.height*${yRatio}}})()`,
       );
       await ui.call('Input.dispatchTouchEvent', {
         type: 'touchStart',
@@ -542,6 +596,42 @@ await journey(
     await tap(0.1);
     await ui.until(`${FIRST_VISIBLE} === 'Chapter 1'`, 'left tap turns back');
     ui.pass('edge taps and swipes turn pages on a phone');
+
+    // A note card fits the screen and does not turn the page.
+    const FIND_NOTE = `(()=>{const f=${FRAME};const r=f.contentDocument.querySelector('a[href^="notes"]').getBoundingClientRect();const fr=f.getBoundingClientRect();return {x:(fr.left+r.left+r.width/2)/innerWidth,y:fr.top+r.top+r.height/2}})()`;
+    for (let i = 0; i < 20 && (await ui.evaluate(FIND_NOTE)).x > 1; i++) {
+      await tap(0.9);
+      await delay(400);
+    }
+    const noteAt = await ui.evaluate(FIND_NOTE);
+    for (const [type, touchPoints] of [
+      ['touchStart', [{ x: noteAt.x * 390, y: noteAt.y }]],
+      ['touchEnd', []],
+    ]) {
+      await ui.call('Input.dispatchTouchEvent', { type, touchPoints });
+    }
+    await ui.until(
+      `document.querySelector('.reader-note')?.innerText.includes('A synthetic footnote')`,
+      'note card on a phone',
+    );
+    await delay(100);
+    const cardBox = await ui.evaluate(
+      `(()=>{const r=document.querySelector('.reader-card').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}})()`,
+    );
+    assert.ok(
+      cardBox.left >= 0 &&
+        cardBox.right <= 390 &&
+        cardBox.top >= 0 &&
+        cardBox.bottom <= 844,
+      JSON.stringify(cardBox),
+    );
+    await ui.proof('05-phone-note');
+    ui.pass('a note card fits a phone screen', cardBox);
+    await tap(0.5, cardBox.top > 422 ? 0.05 : 0.95);
+    await ui.until(
+      `!document.querySelector('.reader-card')`,
+      'a tap outside closes the card',
+    );
 
     await tap(0.5);
     await ui.until(

@@ -14,6 +14,7 @@ import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
 import { useReaderJumps } from '~/composables/useReaderJumps';
 import { $fetch } from '~/utils/apiFetch';
+import ReaderCard from '~/components/Readers/ReaderCard.vue';
 import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import { installReaderFonts, READER_FONT_FACES } from '~/utils/epub/fonts';
@@ -41,6 +42,7 @@ import {
 } from '~/utils/epub/themes';
 import {
   EpubView,
+  type NotePreview,
   type Relocation,
   type TapZone,
   type ViewTarget,
@@ -282,6 +284,7 @@ const positionQueue = createReadingPositionQueue({
 
 function onRelocate(next: Relocation) {
   relocation.value = next;
+  note.value = null;
   positionQueue.schedule(next.cfi, Math.round(next.fraction * 1000) / 10);
 }
 
@@ -369,6 +372,9 @@ async function open() {
       onRelocate,
       onTap,
       onKeydown,
+      onNote: (next) => {
+        note.value = next;
+      },
       onBookLink: (target) => void jumpTo(target),
       onExternalLink: (href) =>
         window.open(href, '_blank', 'noopener,noreferrer'),
@@ -406,6 +412,30 @@ const {
   same: (a, b) => a.cfi === b.cfi,
   open: (place) => navigate(() => view?.goTo({ cfi: place.cfi })),
 });
+
+// The note that a link in the text points at, shown over the page.
+const note = shallowRef<NotePreview | null>(null);
+const noteBody = ref<HTMLElement | null>(null);
+watch(noteBody, (el) => {
+  if (el && note.value) el.replaceChildren(note.value.content);
+});
+
+// The card follows the size of the book's text, within what it can hold.
+const noteScale = computed(() =>
+  Math.min(1.5, Math.max(0.9, (fontSize.value ?? 100) / 100)),
+);
+
+function closeNote() {
+  note.value = null;
+  // Keys go back to the page.
+  host.value?.querySelector('iframe')?.focus({ preventScroll: true });
+}
+
+function openNote() {
+  const target = note.value?.target;
+  note.value = null;
+  if (target) void jumpTo(target);
+}
 
 /** Go to a target and keep the place that it left, for Back. */
 function jumpTo(target: ViewTarget) {
@@ -484,7 +514,8 @@ function onKeydown(e: KeyboardEvent): boolean {
   }
   if (e.key === 'Escape') {
     e.preventDefault();
-    if (settingsOpen.value) settingsOpen.value = false;
+    if (note.value) closeNote();
+    else if (settingsOpen.value) settingsOpen.value = false;
     else if (panel.value) panel.value = null;
     else if (!chromeVisible.value && !coarsePointer) chromeVisible.value = true;
     else emit('back');
@@ -926,6 +957,28 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+
+        <ReaderCard
+          v-if="note"
+          :key="note.label"
+          :box="note.box"
+          :label="`Note ${note.label}`"
+          @close="closeNote"
+        >
+          <div
+            ref="noteBody"
+            class="reader-note min-h-0 overflow-y-auto px-4 pt-3.5"
+            :style="{ '--reader-note-scale': noteScale }"
+          />
+          <div class="flex shrink-0 justify-end gap-1 px-2 py-1.5">
+            <button type="button" class="reader-card-action" @click="openNote">
+              Go to note
+            </button>
+            <button type="button" class="reader-card-action" @click="closeNote">
+              Close
+            </button>
+          </div>
+        </ReaderCard>
 
         <!-- Clicks outside the settings close them. The book's iframe would
              otherwise receive them. -->
