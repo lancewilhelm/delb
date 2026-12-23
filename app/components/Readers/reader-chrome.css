@@ -126,6 +126,18 @@
   cursor: pointer;
 }
 
+.reader-status {
+  margin: -0.5rem;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+.reader-root .reader-status:disabled {
+  background: none;
+  cursor: default;
+}
+
 /* Back to the place that a jump left */
 .reader-back {
   display: inline-flex;

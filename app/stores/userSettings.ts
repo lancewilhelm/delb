@@ -38,6 +38,10 @@ import {
   type ThemePreference,
 } from '~/utils/themePreference';
 import { NAVIGATION_LAYOUTS, type NavigationLayout } from '~/utils/navItems';
+import {
+  DEFAULT_WORDS_PER_MINUTE,
+  normalizeWordsPerMinute,
+} from '~/utils/readingPace';
 
 export type BookDeleteMode = 'db_only' | 'everything';
 
@@ -55,6 +59,7 @@ const readerSpacings = ['compact', 'normal', 'relaxed'] as const;
 const readerColumnChoices = ['single', 'double'] as const;
 const readerDisplayModes = ['pages', 'scroll'] as const;
 const readerTextAligns = ['publisher', 'start', 'justify'] as const;
+const readerChapterStatuses = ['time', 'pages'] as const;
 const readerPageWidths = ['narrow', 'medium', 'wide', 'full'] as const;
 export const DEFAULT_BOOKSHELF_COLOR = '#895b3b';
 export type BookshelfTexture = 'wood' | 'smooth';
@@ -179,6 +184,10 @@ export interface BaseUserSettings {
     textOpacity: number;
     /** Also dim the toolbars, panels, and settings by the text opacity. */
     dimInterface: boolean;
+    /** What the bottom bar shows about the rest of the chapter. */
+    chapterStatus: (typeof readerChapterStatuses)[number];
+    /** The reader's own pace, learned from page turns. */
+    wordsPerMinute: number;
   };
 }
 
@@ -263,6 +272,8 @@ function getBaseDefaults(): BaseUserSettings {
       pageWidth: 'medium',
       textOpacity: 100,
       dimInterface: false,
+      chapterStatus: 'time',
+      wordsPerMinute: DEFAULT_WORDS_PER_MINUTE,
     },
   };
 }
@@ -407,6 +418,12 @@ function normalizeProfileSettings(
       pageWidth: oneOf(readerPageWidths, settings.reader?.pageWidth, 'medium'),
       textOpacity: normalizeTextOpacity(settings.reader?.textOpacity),
       dimInterface: settings.reader?.dimInterface === true,
+      chapterStatus: oneOf(
+        readerChapterStatuses,
+        settings.reader?.chapterStatus,
+        'time',
+      ),
+      wordsPerMinute: normalizeWordsPerMinute(settings.reader?.wordsPerMinute),
     },
   };
 }

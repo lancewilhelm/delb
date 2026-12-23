@@ -12,6 +12,7 @@ The `scripts/journeys/read-epub.mjs` journey covers all of this on a desktop win
 - `read-search`: **Search in book** (or `/`) finds text in any chapter, ignores accents, and highlights the match.
 - `read-links`: footnote links open the note in a card (`.reader-card`), and **Go to note** opens its page. Links to websites open in a new tab.
 - `read-back`: after a jump, **Back to N%** in the bottom bar and Backspace return.
+- `read-time`: the bottom bar shows the minutes left in the chapter. Selecting them shows the pages left. The pace is saved as `reader.wordsPerMinute`.
 - `read-finish`: turning past the end of the text offers **Mark as finished**, then a rating. `scripts/journeys/finish-book.mjs` covers it.
 - `read-settings`: **Reader settings** (the **Aa** button) changes typeface, theme, size, line spacing, layout (Pages or Scroll), columns (Single or Double, shown only in a wide window), and, under **More options**, alignment and line length. The choices persist in account settings under `reader`.
 - `read-focus`: F hides the toolbars, and F or Escape brings them back.

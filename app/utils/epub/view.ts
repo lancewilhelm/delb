@@ -23,6 +23,7 @@ import {
   type Publication,
 } from './publication';
 import { loadSection } from './search';
+import { countWords } from '../readingPace';
 
 export type Relocation = {
   section: number;
@@ -33,6 +34,8 @@ export type Relocation = {
   /** Page within the section, in paginated flow. */
   page: number | null;
   pages: number | null;
+  /** Words in the section, or 0 when its pages are fixed. */
+  words: number;
   atBookStart: boolean;
   atBookEnd: boolean;
   atSectionEnd: boolean;
@@ -171,6 +174,7 @@ export class EpubView {
   private frame: HTMLIFrameElement | null = null;
   private doc: Document | null = null;
   private styleEl: Element | null = null;
+  private words = 0;
   private rtlBody = false;
   private fixed = false;
   private sectionIndex = -1;
@@ -453,6 +457,7 @@ export class EpubView {
       this.doc = doc;
       this.sectionIndex = index;
       this.fixed = this.isFixed(index);
+      this.words = this.fixed ? 0 : countWords(doc.body?.textContent ?? '');
       this.prepareDocument(doc);
       this.applyLayout();
       this.positionAt(target, false);
@@ -983,6 +988,7 @@ html { background: ${this.settings.typography.colors.bg}; }`;
       sectionFraction,
       page,
       pages,
+      words: this.words,
       atBookStart,
       atBookEnd,
       atSectionEnd,

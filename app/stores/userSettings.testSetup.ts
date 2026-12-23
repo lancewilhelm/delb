@@ -24,6 +24,10 @@ import {
 } from '../utils/dashboardArt';
 import { normalizeBrowseCardArt } from '../utils/browseCards';
 import { NAVIGATION_LAYOUTS } from '../utils/navItems';
+import {
+  DEFAULT_WORDS_PER_MINUTE,
+  normalizeWordsPerMinute,
+} from '../utils/readingPace';
 
 export function createUserSettingsTestStore(globals: Record<string, unknown>) {
   const source = readFileSync(
@@ -36,7 +40,8 @@ export function createUserSettingsTestStore(globals: Record<string, unknown>) {
     .replace(/import [\s\S]*?from '~\/utils\/themePreference';/, '')
     .replace(/import [\s\S]*?from '~\/utils\/dashboardArt';/, '')
     .replace(/import [\s\S]*?from '~\/utils\/browseCards';/, '')
-    .replace(/import [\s\S]*?from '~\/utils\/navItems';/, '');
+    .replace(/import [\s\S]*?from '~\/utils\/navItems';/, '')
+    .replace(/import [\s\S]*?from '~\/utils\/readingPace';/, '');
   const code = transformSync(source, { loader: 'ts', format: 'cjs' }).code;
   const module = { exports: {} as typeof import('./userSettings') };
   runInNewContext(code, {
@@ -59,6 +64,8 @@ export function createUserSettingsTestStore(globals: Record<string, unknown>) {
     normalizeDashboardSettings,
     normalizeBrowseCardArt,
     NAVIGATION_LAYOUTS,
+    DEFAULT_WORDS_PER_MINUTE,
+    normalizeWordsPerMinute,
     useDebounceFn: () => () => {},
     ...globals,
   });
