@@ -133,12 +133,14 @@ Delb reads CBZ comics and manga in the browser. Open the book and select **Read*
 
 Open **Reader settings** to change how comics look:
 
-| Setting                     | What it does                                                                   |
-| --------------------------- | ------------------------------------------------------------------------------ |
-| **Layout**                  | **Pages** turns pages. **Scroll** joins them into one strip, as webtoons need. |
-| **Show**                    | One page or two pages at a time.                                               |
-| **Fit**                     | Fit the whole page on the screen, or fill the width and scroll down.           |
-| **Direction of this comic** | Left to right, or right to left for manga.                                     |
+| Setting                     | What it does                                                                                                         |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Layout**                  | **Pages** turns pages. **Panels** shows one panel at a time. **Scroll** joins them into one strip, as webtoons need. |
+| **Show**                    | One page or two pages at a time.                                                                                     |
+| **Fit**                     | Fit the whole page on the screen, or fill the width and scroll down.                                                 |
+| **Direction of this comic** | Left to right, or right to left for manga.                                                                           |
+
+**Panels** suits a small screen. Each turn moves to the next panel, and then to the next page. Delb finds the panels by the empty space between them. A page without clear gaps, such as a full-page drawing, shows whole. Delb can miss a panel or join two of them, so switch to **Pages** when something looks wrong.
 
 Manga opens from right to left when its `ComicInfo.xml` says so. For other files, choose the direction yourself. This browser remembers it for that comic. The other settings apply to every comic and follow your account.
 

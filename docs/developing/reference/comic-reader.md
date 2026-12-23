@@ -27,13 +27,19 @@ The first two require a session and check that the book is visible. `version` ch
 
 [`comicReader.ts`](../../../app/utils/comicReader.ts) groups pages into spreads. The first page and every page that is wider than tall stand alone, and the rest pair up in order. Two pages show when `reader.comicColumns` is `double` and the reading area is at least 700 pixels wide and wider than tall. The pages of a pair share one height.
 
-| Setting                   | Values              | Default  |
-| ------------------------- | ------------------- | -------- |
-| `reader.comicDisplayMode` | `pages` or `scroll` | `pages`  |
-| `reader.comicColumns`     | `single`, `double`  | `double` |
-| `reader.comicFit`         | `page` or `width`   | `page`   |
+| Setting                   | Values                         | Default  |
+| ------------------------- | ------------------------------ | -------- |
+| `reader.comicDisplayMode` | `pages`, `panels`, or `scroll` | `pages`  |
+| `reader.comicColumns`     | `single`, `double`             | `double` |
+| `reader.comicFit`         | `page` or `width`              | `page`   |
 
-In the `scroll` layout, pages touch and are up to 900 pixels wide at 100% zoom, and images load as they come near. The direction applies only to the `pages` layout. A reader's own choice is in `localStorage` under `delb:comic-direction:<fileId>`.
+In the `scroll` layout, pages touch and are up to 900 pixels wide at 100% zoom, and images load as they come near. The direction applies to the `pages` and `panels` layouts. A reader's own choice is in `localStorage` under `delb:comic-direction:<fileId>`.
+
+### Panels
+
+[`comicPanels.ts`](../../../app/utils/comicPanels.ts) finds panels in the browser, from a copy of the page that is at most 480 pixels wide. It takes the paper color from the edge of the page, then cuts the page along empty rows and columns, again and again, until no part has a gutter. Rows come first, and columns follow the reading direction. Parts under 1% of the page are dropped as page numbers and specks.
+
+The page shows whole when its edge has no plain light or dark color, when there are fewer than 2 or more than 24 panels, or when the panels cover less than 60% of the drawing. Panels whose art crosses the gutter join into one. The saved position is the page, not the panel.
 
 ## Position
 
