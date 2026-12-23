@@ -240,6 +240,17 @@ await journey('read-pdf', { width: 1440, height: 900 }, async (ui) => {
     'a nested outline entry opens its page, and the docked panel stays open',
   );
 
+  // Back returns to the page that the jump left.
+  await ui.click(
+    `[...document.querySelectorAll('footer button')].find(b=>b.textContent.trim()==='Back to page 1')`,
+  );
+  await ui.until(pageReady(1), 'Back returns to page 1');
+  await ui.click(byText('button span', 'A Quiet Harbor'));
+  await ui.until(pageReady(5), 'page 5 again');
+  await ui.press('Backspace');
+  await ui.until(pageReady(1), 'Backspace returns to page 1');
+  ui.pass('the Back button and Backspace return to the page before a jump');
+
   // Search with the text layer and a highlight.
   await ui.click(byLabel('Search in book'));
   await ui.fill(byLabel('Search in PDF'), 'lighthouse');

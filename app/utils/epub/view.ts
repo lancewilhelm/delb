@@ -59,6 +59,8 @@ export type EpubViewOptions = ViewSettings & {
   onTap(zone: TapZone): void;
   /** Return true when the reader page handled the key. */
   onKeydown(event: KeyboardEvent): boolean;
+  /** A link to another part of the book. */
+  onBookLink(target: ViewTarget): void;
   onExternalLink(url: string): void;
   onLoading(loading: boolean): void;
 };
@@ -1089,10 +1091,10 @@ html { background: ${this.settings.typography.colors.bg}; }`;
         (s) => s.path === inBook.path,
       );
       if (section >= 0) {
-        void this.display(
+        this.opts.onBookLink({
           section,
-          inBook.fragment ? { fragment: inBook.fragment } : { at: 'start' },
-        );
+          ...(inBook.fragment ? { fragment: inBook.fragment } : {}),
+        });
       }
       return;
     }

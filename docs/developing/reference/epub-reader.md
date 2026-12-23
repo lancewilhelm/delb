@@ -49,6 +49,8 @@ Progress through the book uses section sizes: the bytes of the linear sections b
 
 Search ([`search.ts`](../../../app/utils/epub/search.ts)) fetches and parses each section in the browser and matches text with accents and case folded. It highlights a match with the CSS Custom Highlight API. The view clears the highlight when the match leaves the visible page, and the reader clears it when the search panel closes.
 
+Contents entries, search results, links, and the progress bar are jumps. [`useReaderJumps`](../../../app/composables/useReaderJumps.ts) keeps the place that each jump left, up to 50, for the **Back to** button and the Backspace key. The PDF reader uses it too. The list lives in the open reader and is not saved.
+
 Links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
 
 ### Typefaces
