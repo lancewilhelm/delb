@@ -11,6 +11,7 @@ type Connection = {
   name: string;
   canWrite: boolean;
   canEditMetadata: boolean;
+  canReadText: boolean;
   createdAt: string;
   expiresAt: string;
 };
@@ -19,6 +20,7 @@ const connections = ref<Connection[]>([]);
 const name = ref('Hermes');
 const canWrite = ref(false);
 const canEditMetadata = ref(false);
+const canReadText = ref(false);
 const token = ref('');
 const error = ref('');
 const busy = ref(false);
@@ -41,6 +43,7 @@ async function create() {
           name: name.value,
           canWrite: canWrite.value,
           canEditMetadata: canEditMetadata.value,
+          canReadText: canReadText.value,
         },
       },
     );
@@ -56,19 +59,23 @@ async function create() {
     busy.value = false;
   }
 }
-async function changeMetadataPermission(connection: Connection, next: boolean) {
-  const previous = connection.canEditMetadata;
-  connection.canEditMetadata = next;
+async function changePermission(
+  connection: Connection,
+  permission: 'canEditMetadata' | 'canReadText',
+  next: boolean,
+) {
+  const previous = connection[permission];
+  connection[permission] = next;
   busy.value = true;
   error.value = '';
   try {
     await $fetch('/api/mcp-connections', {
       method: 'PATCH',
-      body: { id: connection.id, canEditMetadata: next },
+      body: { id: connection.id, [permission]: next },
     });
   } catch {
-    connection.canEditMetadata = previous;
-    error.value = 'Could not change metadata permission.';
+    connection[permission] = previous;
+    error.value = 'Could not change the permission.';
   } finally {
     busy.value = false;
   }
@@ -166,6 +173,12 @@ onMounted(() => {
           v-model="canEditMetadata"
           label="Allow editing shared book metadata when my role permits it"
         />
+        <UiCheckbox v-model="canReadText">
+          Allow reading the text of my EPUB books
+          <span class="block text-xs text-(--ui-muted)">
+            The passages that the agent reads go to the AI service it uses.
+          </span>
+        </UiCheckbox>
         <button
           type="button"
           :disabled="busy || !name.trim()"
@@ -228,14 +241,26 @@ onMounted(() => {
               {{ new Date(connection.expiresAt).toLocaleDateString() }}
             </p>
           </div>
-          <UiCheckbox
-            :model-value="connection.canEditMetadata"
-            :disabled="busy"
-            label="Allow shared metadata edits"
-            @update:model-value="
-              (checked) => changeMetadataPermission(connection, checked)
-            "
-          />
+          <div class="flex flex-col gap-1">
+            <UiCheckbox
+              :model-value="connection.canEditMetadata"
+              :disabled="busy"
+              label="Allow shared metadata edits"
+              @update:model-value="
+                (checked) =>
+                  changePermission(connection, 'canEditMetadata', checked)
+              "
+            />
+            <UiCheckbox
+              :model-value="connection.canReadText"
+              :disabled="busy"
+              label="Allow reading book text"
+              @update:model-value="
+                (checked) =>
+                  changePermission(connection, 'canReadText', checked)
+              "
+            />
+          </div>
           <button
             type="button"
             :disabled="busy"

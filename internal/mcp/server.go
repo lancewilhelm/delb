@@ -598,6 +598,9 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 		return s.setShelf(ctx, actor, shelfID, bookID, present)
 	})
 
+	if actor.CanReadText {
+		s.addTextTools(srv, actor)
+	}
 	return srv
 }
 

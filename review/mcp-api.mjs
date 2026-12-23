@@ -124,6 +124,7 @@ try {
     restrictedByTagRules: false,
     connectionCanWrite: false,
     connectionCanEditMetadata: false,
+    connectionCanReadText: false,
   });
   assert.deepEqual(await call(stranger, 'get_library_access'), {
     role: 'reader',
@@ -131,6 +132,7 @@ try {
     restrictedByTagRules: true,
     connectionCanWrite: true,
     connectionCanEditMetadata: false,
+    connectionCanReadText: false,
   });
   assert.deepEqual(
     (await call(stranger, 'search_books', { query: 'MCP Earthsea' })).items,

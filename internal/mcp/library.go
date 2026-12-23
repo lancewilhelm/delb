@@ -22,6 +22,7 @@ type mcpLibraryAccess struct {
 	RestrictedByTagRules bool   `json:"restrictedByTagRules"`
 	ConnectionCanWrite   bool   `json:"connectionCanWrite"`
 	ConnectionCanEdit    bool   `json:"connectionCanEditMetadata"`
+	ConnectionCanRead    bool   `json:"connectionCanReadText"`
 }
 
 const bookAuthorNamesQuery = `
@@ -66,6 +67,7 @@ func (s *Service) libraryAccess(ctx context.Context, actor *Actor) (mcpLibraryAc
 		RestrictedByTagRules: restricted,
 		ConnectionCanWrite:   actor.CanWrite,
 		ConnectionCanEdit:    actor.CanEditMetadata,
+		ConnectionCanRead:    actor.CanReadText,
 	}, nil
 }
 

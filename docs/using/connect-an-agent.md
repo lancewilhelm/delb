@@ -1,18 +1,18 @@
 # Connect an agent to Delb
 
-Delb provides an MCP endpoint for agents such as Hermes. A connection acts as your Delb account and can see the books that your account can see. You can allow it to change your personal reading data and, separately, shared book metadata. It cannot delete catalog books.
+Delb provides an MCP endpoint for agents such as Hermes. A connection acts as your Delb account and can see the books that your account can see. You can allow it to change your personal reading data, to edit shared book metadata, and to read the text of your books. Each of these is a separate permission and starts turned off. It cannot delete catalog books.
 
 ## Create a connection
 
 1. Sign in to Delb and open **Settings > Connections**.
-2. Enter a name such as `Hermes`. Select personal changes if the agent should update your reading data. Select shared metadata edits if it should edit book metadata. Metadata edits also require the Editor or Admin server role.
+2. Enter a name such as `Hermes`. Select personal changes if the agent should update your reading data. Select shared metadata edits if it should edit book metadata. Metadata edits also require the Editor or Admin server role. Select reading the text of your EPUB books if the agent should answer questions about what a book says.
 3. Select **Create connection** and copy the token. Delb shows the token once.
 4. Store the token as a secret on the machine running the agent. Treat it like a password.
 5. Copy the **MCP server URL** from the same section and add it to your agent as a Streamable HTTP server. The agent must send the token in an `Authorization: Bearer` header. [Connect Hermes](#connect-hermes) shows a complete example.
 
 Delb builds the MCP server URL from the address in your browser. If you opened Delb at an address that the agent's machine cannot reach, such as `localhost`, replace that part of the URL with an address that it can reach.
 
-To let an existing connection edit shared metadata, enable **Allow shared metadata edits** for that connection in **Settings > Connections**. Your existing token stays the same. You can turn this permission off at any time.
+To change what an existing connection can do, use **Allow shared metadata edits** and **Allow reading book text** next to it in **Settings > Connections**. Your existing token stays the same. You can turn these permissions off at any time. Reload the agent's MCP connection after you allow reading book text, because the agent gets new tools.
 
 Connections expire after one year. Create a replacement before a connection expires, then revoke the old one in **Settings > Connections**. Revocation affects future requests. A request already in progress may finish. Signing out or changing your Delb password does not revoke a connection. Revoke any connection you no longer trust.
 
@@ -53,5 +53,16 @@ The tool records the time of the save when you omit the date or supply today's d
 With personal changes enabled, the agent can set or clear your reading status, edit your start, finish, and DNF dates, move a book to a TBR position, edit your private book note, and add or remove books on your shelves. The TBR note is the same private note shown in Delb and persists if the book leaves the queue. Dates follow Delb's status rules; changing or clearing a date can also change the status. Marking a book finished can update reading progress. Delb does not store a date when a book entered To be read.
 
 With shared metadata edits enabled, the agent can update title, authors, description, publication date, language, pages, publisher, series, identifiers, genres, and tags on books you can edit. The agent reads the book first and sends its metadata version with the update. If the metadata changed in the meantime, Delb rejects the edit and the agent must read it again. Omitted fields remain unchanged. An explicit empty list or null clears fields where supported; authors, tags, genres, and identifiers replace their existing lists. Delb marks truncated metadata in book details and rejects changes to a description, tag list, genre list, or identifier list that MCP cannot show in full. Edit those fields in Delb instead. Changing a title or authors can move managed book storage. The update result reports a storage warning if the metadata saved but that move failed.
+
+## Let an agent read your books
+
+With **Allow reading book text** enabled, the agent can list the sections of a book, search one book for a word or phrase, and read a section. You can ask who a character is, what happened in the last chapter you read, or where a passage appears.
+
+- The text goes to the agent, and from there to the AI service that the agent uses. Leave the permission off if you do not want that.
+- Only EPUB files work. Delb cannot give an agent the text of a PDF or of a copy-protected EPUB.
+- Delb tells the agent about how far you have read, based on your percentage. The agent can ask Delb to leave out everything after that point. This helps the agent avoid spoilers, but the agent decides whether to use it, and the point can be off by a few pages. Say "no spoilers" if it matters to you.
+- A connection without this permission does not see these tools.
+
+## Limits on every connection
 
 Your server role, tag visibility rules, and shelf ownership still apply. A book that is hidden from your account is unavailable to the connection. Book file paths and raw file records are not included in the MCP results. The connection does not grant file downloads, catalog deletion, or administration.

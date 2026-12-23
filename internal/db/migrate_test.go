@@ -81,8 +81,8 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate fresh: %v", err)
 	}
-	if res.Applied != 12 {
-		t.Fatalf("Applied = %d, want 12", res.Applied)
+	if res.Applied != 13 {
+		t.Fatalf("Applied = %d, want 13", res.Applied)
 	}
 	if res.BackupPath != "" {
 		t.Fatalf("expected no backup on fresh DB, got %q", res.BackupPath)
@@ -92,8 +92,8 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err := opened.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM "__drizzle_migrations"`).Scan(&count); err != nil {
 		t.Fatalf("count __drizzle_migrations: %v", err)
 	}
-	if count != 12 {
-		t.Fatalf("__drizzle_migrations count = %d, want 12", count)
+	if count != 13 {
+		t.Fatalf("__drizzle_migrations count = %d, want 13", count)
 	}
 
 	// Verify hash of the baseline matches sha256(0000_initial.sql).
@@ -268,6 +268,7 @@ func TestMigrateSkipsBaselineForDatabasesAtFinalPreBaselineMigration(t *testing.
 		`CREATE TABLE books (id text PRIMARY KEY NOT NULL, publisher_id text, series_id text, created_at integer NOT NULL)`,
 		`CREATE TABLE book_authors (book_id text NOT NULL, author_id text NOT NULL)`,
 		`CREATE TABLE book_spines (book_id text PRIMARY KEY NOT NULL, original_base64 text NOT NULL, original_type text NOT NULL, image_base64 text NOT NULL, edits text NOT NULL, revision text NOT NULL)`,
+		`CREATE TABLE mcp_connections (id text PRIMARY KEY NOT NULL)`,
 	} {
 		if _, err := opened.DB.ExecContext(context.Background(), stmt); err != nil {
 			t.Fatalf("seed baseline tables: %v", err)
@@ -277,8 +278,8 @@ func TestMigrateSkipsBaselineForDatabasesAtFinalPreBaselineMigration(t *testing.
 	if err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if res.Applied != 11 || res.BackupPath == "" {
-		t.Fatalf("got %+v, want 11 post-baseline migrations applied with backup", res)
+	if res.Applied != 12 || res.BackupPath == "" {
+		t.Fatalf("got %+v, want 12 post-baseline migrations applied with backup", res)
 	}
 }
 
