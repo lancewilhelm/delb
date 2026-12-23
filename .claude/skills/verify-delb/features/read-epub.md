@@ -11,6 +11,7 @@ The `scripts/journeys/read-epub.mjs` journey covers all of this on a desktop win
 - `read-toc`: **Table of contents** lists nested entries. Choosing one jumps to it, and the header shows the current chapter.
 - `read-search`: **Search in book** (or `/`) finds text in any chapter, ignores accents, and highlights the match.
 - `read-define`: double-clicking a word opens its definition in a card (`.reader-definition`). A click on the page or Escape closes it. PDFs do the same.
+- `read-highlight`: selecting text opens a card with four colors, **Note**, and **Copy** (`.reader-selection`). A click on a highlight opens its card. **Highlights and bookmarks** lists everything, and B bookmarks the page. PDFs do the same. `scripts/journeys/highlights.mjs` covers it.
 - `read-links`: footnote links open the note in a card (`.reader-card`), and **Go to note** opens its page. Links to websites open in a new tab.
 - `read-back`: after a jump, **Back to N%** in the bottom bar and Backspace return.
 - `read-time`: the bottom bar shows the minutes left in the chapter. Selecting them shows the pages left. The pace is saved as `reader.wordsPerMinute`.

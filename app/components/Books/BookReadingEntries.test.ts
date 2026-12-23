@@ -8,6 +8,7 @@ import {
   createVueTestHost,
   type VueTestNode,
 } from '../../../review/vue-test-harness';
+import * as readerMarks from '../../utils/readerMarks';
 import * as responseError from '../../utils/responseError';
 
 type Call = { url: string; opts: Record<string, unknown> };
@@ -54,6 +55,7 @@ async function mountEntries(
         return responder(call);
       },
     },
+    '~/utils/readerMarks': readerMarks,
     '~/utils/responseError': responseError,
     '~/composables/useConfirmDialog': {
       confirmDialog: async (options: unknown) => {
@@ -232,12 +234,22 @@ test('notes show delete failures', async () => {
 test('quotes add and edit with a location', async () => {
   const view = await mountEntries(
     'BookQuotes.vue',
-    [{ id: 'q1', text: 'Line', location: 'Ch. 2', createdAt: stamp }],
+    [
+      {
+        id: 'q1',
+        text: 'Line',
+        location: 'Ch. 2',
+        anchor: '',
+        color: '',
+        note: 'Why?',
+        createdAt: stamp,
+      },
+    ],
     7,
   );
   assert.equal(view.calls[0]!.url, '/api/books/b%201/quotes');
   assert.match(view.text(), /Quotes 1/);
-  assert.match(view.text(), /Line Ch\. 2/);
+  assert.match(view.text(), /Line\s+Why\?\s+Ch\. 2/);
 
   await view.fire(view.button('Add quote'), 'onClick');
   await view.type(view.field('textarea'), 'Another');
@@ -263,7 +275,10 @@ test('quotes add and edit with a location', async () => {
   await view.fire(view.form(), 'onSubmit');
   assert.deepEqual(view.calls[3], {
     url: '/api/books/b%201/quotes/q1',
-    opts: { method: 'PUT', body: { text: 'Line', location: 'Ch. 3' } },
+    opts: {
+      method: 'PUT',
+      body: { text: 'Line', location: 'Ch. 3', note: 'Why?' },
+    },
   });
   assert.match(view.text(), /Quotes 2/);
   view.app.unmount();

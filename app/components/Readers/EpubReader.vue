@@ -13,11 +13,13 @@ import { onBeforeRouteLeave } from 'vue-router';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
 import { useReaderJumps } from '~/composables/useReaderJumps';
+import { useReaderMarks } from '~/composables/useReaderMarks';
 import { $fetch } from '~/utils/apiFetch';
 import ReaderCard from '~/components/Readers/ReaderCard.vue';
-import ReaderDefinition from '~/components/Readers/ReaderDefinition.vue';
 import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderFinish from '~/components/Readers/ReaderFinish.vue';
+import ReaderMarkCards from '~/components/Readers/ReaderMarkCards.vue';
+import ReaderMarks from '~/components/Readers/ReaderMarks.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import { installReaderFonts, READER_FONT_FACES } from '~/utils/epub/fonts';
 import {
@@ -48,13 +50,17 @@ import {
   type NotePreview,
   type Relocation,
   type TapZone,
-  type ViewBox,
   type ViewTarget,
 } from '~/utils/epub/view';
 import { readerEndpoints, type ReaderSource } from '~/utils/readerFile';
 import { progressSegments } from '~/utils/readerProgress';
 import { createPaceTracker, formatReadingTime } from '~/utils/readingPace';
-import { lookupTerm } from '~/utils/textSelection';
+import {
+  highlightsAsMarkdown,
+  parseEpubAnchor,
+  type Bookmark,
+  type Highlight,
+} from '~/utils/readerMarks';
 import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import './reader-chrome.css';
@@ -65,6 +71,8 @@ const props = defineProps<{
   title: string;
   progressSyncEnabled: boolean;
   reading: { finished: boolean; rating: number | null } | null;
+  /** The highlight to open, from a link on the book page. */
+  openQuote?: string;
 }>();
 const emit = defineEmits<{ back: [] }>();
 
@@ -78,7 +86,12 @@ const sectionLoading = ref(false);
 const errorMessage = ref<string | null>(null);
 const saveErrorMessage = ref<string | null>(null);
 const relocation = shallowRef<Relocation | null>(null);
-const panel = ref<'contents' | 'search' | null>(null);
+const panel = ref<'contents' | 'search' | 'marks' | null>(null);
+const PANELS = {
+  contents: { label: 'Contents', close: 'Close table of contents' },
+  search: { label: 'Search', close: 'Close search' },
+  marks: { label: 'Highlights', close: 'Close highlights' },
+};
 const settingsOpen = ref(false);
 const chromeVisible = ref(true);
 const focusHint = ref(false);
@@ -297,7 +310,8 @@ function timePage() {
     settingsOpen.value ||
     ending.value ||
     note.value != null ||
-    lookup.value != null;
+    marks.selection.value != null ||
+    marks.opened.value != null;
   if (
     !at ||
     at.page == null ||
@@ -373,7 +387,7 @@ const positionQueue = createReadingPositionQueue({
 function onRelocate(next: Relocation) {
   relocation.value = next;
   note.value = null;
-  if (lookup.value) closeLookup();
+  marks.closeCards();
   timePage();
   positionQueue.schedule(next.cfi, Math.round(next.fraction * 1000) / 10);
 }
@@ -466,12 +480,9 @@ async function open() {
       onNote: (next) => {
         note.value = next;
       },
-      onSelect: (selection) => {
-        const term =
-          props.source.kind === 'book' && selection
-            ? lookupTerm(selection.text)
-            : null;
-        lookup.value = term && selection ? { term, box: selection.box } : null;
+      onSelect: marks.select,
+      onHighlight: (id, box) => {
+        marks.opened.value = { id, box, writing: false };
       },
       onBookLink: (target) => void jumpTo(target),
       onExternalLink: (href) =>
@@ -481,6 +492,7 @@ async function open() {
       },
     });
     await view.goTo(chooseStart(saved, log));
+    void marks.load().then(openRequested);
     if (coarsePointer) chromeVisible.value = false;
   } catch (err) {
     errorMessage.value =
@@ -529,13 +541,69 @@ function closeNote() {
   host.value?.querySelector('iframe')?.focus({ preventScroll: true });
 }
 
-// The selected word, with its definition in a card. A temporary link has no
-// account, so it has no dictionary.
-const lookup = shallowRef<{ term: string; box: ViewBox } | null>(null);
+// Highlights and bookmarks. A click on a highlight, or a selection, opens a card.
+const marks = useReaderMarks(
+  props.source.kind === 'book' ? props.source.bookId : null,
+  {
+    describe: ({ progress }) => placeLabel(progress / 100),
+    clearSelection: () => view?.clearSelection(),
+  },
+);
+const { highlights, bookmarks } = marks;
+watch(highlights, (list) => view?.setHighlights(list));
 
-function closeLookup() {
-  lookup.value = null;
-  view?.clearSelection();
+/** Describe a place on the page that is open. */
+function placeLabel(fraction: number): string {
+  const label = activeTocEntry.value?.label;
+  const place = `${Math.floor(fraction * 100)}%`;
+  return label ? `${label.slice(0, 80)} · ${place}` : place;
+}
+
+async function openHighlight(highlight: Highlight) {
+  if (!dockedPanel.value) panel.value = null;
+  await nextTick();
+  const start = parseEpubAnchor(highlight.anchor)?.[0];
+  await jumpTo(
+    start
+      ? { cfi: start }
+      : { fraction: Math.min(1, (highlight.progress ?? 0) / 100) },
+  );
+}
+
+async function openBookmark(bookmark: Bookmark) {
+  if (!dockedPanel.value) panel.value = null;
+  await nextTick();
+  await jumpTo(
+    bookmark.location.startsWith('epubcfi(')
+      ? { cfi: bookmark.location }
+      : { fraction: Math.min(1, bookmark.progress / 100) },
+  );
+}
+
+/** Open the highlight that a link from the book page asks for. */
+function openRequested() {
+  const id = props.openQuote;
+  const highlight = id && highlights.value.find((item) => item.id === id);
+  if (highlight) void openHighlight(highlight);
+}
+
+const bookmarkHere = computed(() =>
+  relocation.value
+    ? bookmarks.value.find((bookmark) => view?.shows(bookmark.location))
+    : undefined,
+);
+
+function toggleBookmark() {
+  const at = relocation.value;
+  if (!at || props.source.kind !== 'book') return;
+  if (bookmarkHere.value) void marks.removeBookmark(bookmarkHere.value);
+  else {
+    void marks.addBookmark({
+      location: at.cfi,
+      label: placeLabel(at.fraction),
+      progress: at.fraction * 100,
+    });
+  }
 }
 
 function openNote() {
@@ -558,8 +626,8 @@ function goPrev() {
 }
 
 function onTap(zone: TapZone) {
-  if (lookup.value) {
-    closeLookup();
+  if (marks.selection.value) {
+    marks.closeSelection();
     return;
   }
   if (settingsOpen.value || panel.value) {
@@ -576,7 +644,7 @@ function closeOverlays() {
   panel.value = null;
 }
 
-function togglePanel(next: 'contents' | 'search') {
+function togglePanel(next: 'contents' | 'search' | 'marks') {
   settingsOpen.value = false;
   panel.value = panel.value === next ? null : next;
   if (panel.value === 'search') {
@@ -627,7 +695,7 @@ function onKeydown(e: KeyboardEvent): boolean {
     e.preventDefault();
     if (ending.value) closeEnding();
     else if (note.value) closeNote();
-    else if (lookup.value) closeLookup();
+    else if (marks.selection.value) marks.closeSelection();
     else if (settingsOpen.value) settingsOpen.value = false;
     else if (panel.value) panel.value = null;
     else if (!chromeVisible.value && !coarsePointer) chromeVisible.value = true;
@@ -641,6 +709,10 @@ function onKeydown(e: KeyboardEvent): boolean {
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
   if (e.key === 'f' || e.key === 'F') {
     toggleFocus();
+    return true;
+  }
+  if (e.key === 'b' || e.key === 'B') {
+    toggleBookmark();
     return true;
   }
   if (e.key === 'Backspace') {
@@ -770,7 +842,10 @@ onMounted(() => {
   void open();
 });
 
-watch([panel, settingsOpen, ending, note, lookup], timePage);
+watch(
+  [panel, settingsOpen, ending, note, marks.selection, marks.opened],
+  timePage,
+);
 
 onBeforeRouteLeave(async () => {
   savePace();
@@ -801,7 +876,7 @@ onBeforeUnmount(() => {
       v-if="panel"
       class="reader-panel absolute inset-y-0 left-0 z-40 flex w-full flex-col sm:w-80"
       :class="{ 'reader-panel--floating': !dockedPanel }"
-      :aria-label="panel === 'contents' ? 'Contents' : 'Search'"
+      :aria-label="PANELS[panel].label"
       @keydown.esc.stop="panel = null"
     >
       <div class="flex h-14 shrink-0 items-center gap-1 px-3">
@@ -824,12 +899,20 @@ onBeforeUnmount(() => {
           >
             Search
           </button>
+          <button
+            v-if="props.source.kind === 'book'"
+            type="button"
+            role="tab"
+            class="reader-tab"
+            :aria-selected="panel === 'marks'"
+            @click="panel = 'marks'"
+          >
+            Highlights
+          </button>
         </div>
         <button
           type="button"
-          :aria-label="
-            panel === 'contents' ? 'Close table of contents' : 'Close search'
-          "
+          :aria-label="PANELS[panel].close"
           class="reader-icon-btn"
           @click="panel = null"
         >
@@ -865,6 +948,18 @@ onBeforeUnmount(() => {
           {{ entry.label }}
         </button>
       </nav>
+
+      <ReaderMarks
+        v-else-if="panel === 'marks'"
+        :highlights="highlights"
+        :bookmarks="bookmarks"
+        :failed="marks.loadFailed.value"
+        @highlight="openHighlight"
+        @bookmark="openBookmark"
+        @remove-bookmark="marks.removeBookmark"
+        @copy="marks.copy(highlightsAsMarkdown(bookTitle, highlights))"
+        @retry="marks.load"
+      />
 
       <div v-else class="flex min-h-0 flex-1 flex-col">
         <form class="px-3 pb-2" role="search" @submit.prevent="runSearch">
@@ -970,6 +1065,31 @@ onBeforeUnmount(() => {
         >
           <Icon name="lucide:search" class="text-lg" />
         </button>
+        <template v-if="props.source.kind === 'book'">
+          <button
+            v-tooltip="'Highlights'"
+            type="button"
+            aria-label="Highlights and bookmarks"
+            class="reader-icon-btn"
+            :aria-pressed="panel === 'marks'"
+            :disabled="!publication"
+            @click.stop="togglePanel('marks')"
+          >
+            <Icon name="lucide:highlighter" class="text-lg" />
+          </button>
+          <button
+            v-tooltip="'Bookmark (B)'"
+            type="button"
+            aria-label="Bookmark this page"
+            class="reader-icon-btn"
+            :class="{ 'reader-icon-btn--on': bookmarkHere }"
+            :aria-pressed="bookmarkHere != null"
+            :disabled="!publication"
+            @click.stop="toggleBookmark"
+          >
+            <Icon name="lucide:bookmark" class="text-lg" />
+          </button>
+        </template>
         <button
           v-tooltip="'Reader settings'"
           type="button"
@@ -1100,12 +1220,7 @@ onBeforeUnmount(() => {
           </div>
         </ReaderCard>
 
-        <ReaderDefinition
-          v-if="lookup"
-          :term="lookup.term"
-          :box="lookup.box"
-          @close="closeLookup"
-        />
+        <ReaderMarkCards :marks="marks" />
 
         <!-- Clicks outside the settings close them. The book's iframe would
              otherwise receive them. -->

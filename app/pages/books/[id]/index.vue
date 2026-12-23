@@ -1486,6 +1486,7 @@ const { copy } = useClipboard();
               <BooksBookQuotes
                 :key="`quotes-${book.id}`"
                 :book-id="book.id"
+                :title="book.title"
                 :current-page="latestProgress?.pageNumber"
               />
             </section>

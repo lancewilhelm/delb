@@ -1855,6 +1855,7 @@ func (s *Service) deleteBookByID(ctx context.Context, userID, bookID string, del
 				`DELETE FROM book_ratings WHERE book_id = ?`,
 				`DELETE FROM book_notes WHERE book_id = ?`,
 				`DELETE FROM book_quotes WHERE book_id = ?`,
+				`DELETE FROM book_bookmarks WHERE book_id = ?`,
 				`DELETE FROM user_book_reviews WHERE book_id = ?`,
 				`DELETE FROM user_book_rationale WHERE book_id = ?`,
 				`DELETE FROM books WHERE id = ?`,

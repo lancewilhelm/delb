@@ -24,7 +24,7 @@ In a window at least 1024 pixels wide, the contents and search panel opens besid
 
 ![EPUB reader showing one column of text, the chapter name, and a progress bar with one segment for each chapter](../images/reader.png)
 
-Double-click a word, or press and hold it on a touch screen, to see its definition in a card. You can also select a phrase of up to four words. The dictionary is English, is based on [Open English WordNet](https://en-word.net/), and comes with Delb, so it works without an internet connection. It has nouns, verbs, adjectives, and adverbs, but not words such as `the` or `whom`. Select elsewhere on the page or press Escape to close the card.
+Double-click a word, or press and hold it on a touch screen, to see its definition in a card. You can also select a phrase of up to four words. The same card has buttons to [highlight](#highlight-text-and-bookmark-pages) and copy the text. The dictionary is English, is based on [Open English WordNet](https://en-word.net/), and comes with Delb, so it works without an internet connection. It has nouns, verbs, adjectives, and adverbs, but not words such as `the` or `whom`. Select elsewhere on the page or press Escape to close the card.
 
 Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted. The highlight goes away when you turn the page or close search.
 
@@ -50,6 +50,20 @@ The reader keeps the screen awake while it is open, where the browser supports t
 The reader cannot open an EPUB that is protected with DRM. Upload a DRM-free copy instead.
 
 For MOBI or AZW3, you can download the file for an external reader, or an editor can convert it to EPUB. A reference-only entry has no file to read or download.
+
+### Highlight text and bookmark pages
+
+1. Select text on the page. A card opens beside it.
+2. Select a color to highlight the text, or **Note** to highlight it and write a note.
+3. Select a highlight to change its color, edit its note, copy it, or delete it. After you delete one, **Undo** brings it back for a few seconds.
+
+Select the bookmark button, or press **B**, to mark the page. Do it again to remove the bookmark.
+
+**Highlights and bookmarks** lists both in reading order. Select one to open its page. **Copy highlights as Markdown** copies every highlight with its note. Highlights also appear on the book page, under **My reading** and **Quotes**, where **Open in reader** returns to the passage.
+
+This works in EPUB and PDF files. A highlight in a PDF must stay within one page, and a scanned PDF without text has nothing to select. Only you can see your highlights, notes, and bookmarks. A temporary link has none of these.
+
+If an editor replaces the book file, your highlights and notes stay in the list. Delb draws a highlight on the page only where the new file has the same words in the same place.
 
 ### Convert MOBI or AZW3 to EPUB
 
@@ -297,7 +311,7 @@ Save passages that you want to remember under **Quotes**, below your notes. Only
 3. Optionally enter where the passage appears under **Location**, such as `p. 41` or `Chapter 3`. If you have logged a page, **Location** starts at that page.
 4. Select **Save quote**, or press Ctrl+Enter (Cmd+Enter on a Mac). Press Esc to cancel.
 
-Each quote shows its location and the date that you saved it, with **Edit** and **Delete** links. **Edit** changes both the passage and its location. A quote can be up to 10,000 characters, and a location up to 100 characters. If saving fails, the form keeps your draft for retry.
+Each quote shows its location and the date that you saved it, with **Edit** and **Delete** links. **Edit** changes the passage, its location, and its note. The words of a [highlight](#highlight-text-and-bookmark-pages) stay as they are in the book. **Copy all** copies the quotes and their notes as Markdown. A quote can be up to 10,000 characters, and a location up to 100 characters. If saving fails, the form keeps your draft for retry.
 
 To bring reviews and notes from Goodreads, see [import from Goodreads](import-goodreads.md).
 
