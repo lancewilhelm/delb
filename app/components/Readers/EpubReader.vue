@@ -51,6 +51,7 @@ import {
 } from '~/utils/epub/view';
 import { readerEndpoints, type ReaderSource } from '~/utils/readerFile';
 import { progressSegments } from '~/utils/readerProgress';
+import { createPaceTracker, formatReadingTime } from '~/utils/readingPace';
 import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import './reader-chrome.css';
@@ -112,6 +113,11 @@ const textAlign = userSettings.settingRef<ReaderTextAlign>('reader.textAlign');
 const pageWidth = userSettings.settingRef<ReaderPageWidth>('reader.pageWidth');
 const textOpacity = userSettings.settingRef<number>('reader.textOpacity');
 const dimInterface = userSettings.settingRef<boolean>('reader.dimInterface');
+
+const chapterStatusChoice = userSettings.settingRef<'time' | 'pages'>(
+  'reader.chapterStatus',
+);
+const savedPace = userSettings.settingRef<number>('reader.wordsPerMinute');
 
 const themeChoice = computed({
   get: () => readerThemeId(theme.value),
@@ -272,12 +278,54 @@ function sectionLabel(section: number): string {
 const percent = computed(() =>
   relocation.value ? Math.floor(relocation.value.fraction * 100) : null,
 );
+// The reader's pace, learned while the book is open. It is saved when the
+// reader closes or the tab is hidden, not on every page.
+const pace = createPaceTracker(savedPace.value);
+const wordsPerMinute = ref(pace.wordsPerMinute);
+function savePace() {
+  if (savedPace.value !== wordsPerMinute.value) {
+    savedPace.value = wordsPerMinute.value;
+  }
+}
+function timePage() {
+  const at = relocation.value;
+  const covered =
+    (panel.value != null && !dockedPanel.value) ||
+    settingsOpen.value ||
+    ending.value ||
+    note.value != null;
+  if (
+    !at ||
+    at.page == null ||
+    at.pages == null ||
+    covered ||
+    document.visibilityState === 'hidden'
+  ) {
+    pace.pause();
+    return;
+  }
+  pace.show({
+    section: at.section,
+    page: at.page,
+    pages: at.pages,
+    words: at.words,
+  });
+  wordsPerMinute.value = pace.wordsPerMinute;
+}
+
+const canShowTime = computed(() => (relocation.value?.words ?? 0) > 0);
 const chapterStatus = computed(() => {
   const at = relocation.value;
   if (!at) return '';
+  if (at.pages != null && at.page === at.pages - 1) {
+    return 'Last page in chapter';
+  }
+  if (chapterStatusChoice.value !== 'pages' && canShowTime.value) {
+    const words = at.words * (1 - at.sectionFraction);
+    return `${formatReadingTime(words, wordsPerMinute.value)} left in chapter`;
+  }
   if (at.pages != null && at.page != null) {
     const left = at.pages - at.page - 1;
-    if (left <= 0) return 'Last page in chapter';
     return left === 1
       ? '1 page left in chapter'
       : `${left} pages left in chapter`;
@@ -321,6 +369,7 @@ const positionQueue = createReadingPositionQueue({
 function onRelocate(next: Relocation) {
   relocation.value = next;
   note.value = null;
+  timePage();
   positionQueue.schedule(next.cfi, Math.round(next.fraction * 1000) / 10);
 }
 
@@ -666,7 +715,9 @@ const searchStatus = computed(() => {
 const wakeLock = useWakeLock();
 
 function flushOnHide() {
+  timePage();
   if (document.visibilityState === 'hidden') {
+    savePace();
     void positionQueue.sendOnPageHide('pending')?.catch(() => {});
   }
 }
@@ -693,7 +744,10 @@ onMounted(() => {
   void open();
 });
 
+watch([panel, settingsOpen, ending, note], timePage);
+
 onBeforeRouteLeave(async () => {
+  savePace();
   await positionQueue.flush();
 });
 
@@ -1075,7 +1129,22 @@ onBeforeUnmount(() => {
           @commit="onScrubCommit"
         />
         <div class="flex items-center justify-between gap-3 tabular-nums">
-          <span class="min-w-0 truncate reader-muted">{{ chapterStatus }}</span>
+          <button
+            type="button"
+            class="reader-status min-w-0 truncate reader-muted"
+            :title="
+              chapterStatusChoice === 'pages'
+                ? 'Show the time left'
+                : 'Show the pages left'
+            "
+            :disabled="!canShowTime || relocation?.pages == null"
+            @click="
+              chapterStatusChoice =
+                chapterStatusChoice === 'pages' ? 'time' : 'pages'
+            "
+          >
+            {{ chapterStatus }}
+          </button>
           <span
             v-if="saveErrorMessage"
             role="alert"

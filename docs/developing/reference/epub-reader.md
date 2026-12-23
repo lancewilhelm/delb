@@ -57,6 +57,8 @@ A link to a note opens [a card](../../../app/components/Readers/ReaderCard.vue) 
 
 Other links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
 
+The bottom bar shows the reading time left in the section: its remaining words divided by the reader's pace. [`readingPace.ts`](../../../app/utils/readingPace.ts) learns the pace in Pages layout. Each turn to the next page moves it a tenth of the way toward the measured speed. Pages with fewer than 40 words, pages open for less than 4 seconds or more than 5 minutes, speeds outside 60 to 700 words per minute, and time behind a panel or in a hidden tab do not count. The reader saves the pace when the tab is hidden or the reader closes.
+
 ### Typefaces
 
 The reader bundles three typefaces under the SIL Open Font License: Charis SIL (`@fontsource/charis-sil`), Literata (`@fontsource-variable/literata`), and Geist, which the app already uses. [`fonts.ts`](../../../app/utils/epub/fonts.ts) collects their `@font-face` rules. The reader adds the rules to each section's style element, and once to the page for the previews in the settings panel. The font files are served from the app's own origin, which the section policy's `default-src 'self'` allows. The rules include every subset with its `unicode-range`, so a browser downloads only the files that a book's text needs. **Original** leaves the book's own fonts in place and adds no rules.
@@ -81,6 +83,8 @@ Reader settings persist through account settings under `reader`:
 | `pageWidth`      | `narrow`, `medium`, `wide`, or `full`                          | `medium`    |
 | `textOpacity`    | Opacity of the book content, a whole percent from 30 to 100    | `100`       |
 | `dimInterface`   | `true` dims the reader chrome by `textOpacity` too             | `false`     |
+| `chapterStatus`  | `time` or `pages`; what the bottom bar shows about the chapter | `time`      |
+| `wordsPerMinute` | The learned reading pace, from 80 to 900                       | `250`       |
 
 Unknown values load as the default, and `textOpacity` is rounded and clamped to its range. The `gray` and `shadow` themes override the book's text and background colors.
 

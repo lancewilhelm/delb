@@ -161,6 +161,37 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
   assert.ok(position.json.data.progress > 0, position.text);
   ui.pass('reading position saves a CFI and progress', position.json.data);
 
+  // The bottom bar: time left, pages left, and a pace learned from page turns.
+  const footerText = `document.querySelector('footer').innerText`;
+  await ui.until(`/\\d+ min left in chapter/.test(${footerText})`, 'time left');
+  await ui.proof('03b-time-left');
+  const status = `document.querySelector('footer .reader-status')`;
+  await ui.click(status);
+  await ui.until(`/\\d+ pages? left in chapter/.test(${footerText})`, 'pages');
+  await ui.click(status);
+  await ui.until(`/\\d+ min left/.test(${footerText})`, 'time again');
+  // Move the clock on instead of waiting: 25 seconds for one page.
+  await ui.evaluate(
+    `(()=>{const now=performance.now.bind(performance);window.__skip=0;performance.now=()=>now()+window.__skip})()`,
+  );
+  await ui.press('ArrowLeft');
+  await delay(400);
+  await ui.evaluate(`void (window.__skip += 25000)`);
+  await ui.press('ArrowRight');
+  await delay(400);
+  await ui.click(byLabel('Back to book'));
+  await ui.until(`location.pathname === '/books/${bookId}'`, 'details page');
+  let pace;
+  for (let i = 0; i < 30 && (pace ?? 250) === 250; i++) {
+    await delay(200);
+    const saved = await ui.api('/api/settings');
+    pace = saved.json?.data?.userSettings?.settings?.reader?.wordsPerMinute;
+  }
+  assert.ok(pace > 250 && pace < 320, `pace saved: ${pace}`);
+  ui.pass('the bar shows time or pages left, and the pace is saved', { pace });
+  await ui.click(byLabel('Read book'));
+  await ui.until(`${SECTION_TEXT}.length > 10`, 'reader open again', 20000);
+
   // Table of contents: nested entries with fragments.
   await ui.click(byLabel('Table of contents'));
   await ui.until(byText('button', 'Part B'), 'Part B entry');

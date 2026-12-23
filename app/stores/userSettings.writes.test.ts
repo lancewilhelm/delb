@@ -109,6 +109,22 @@ test('reader text opacity defaults to full and stays in range', () => {
   assert.equal(store.activeSettings.reader.dimInterface, true);
 });
 
+test('the reading pace and the chapter status are kept within known values', () => {
+  const { store } = createStore();
+  assert.equal(store.activeSettings.reader.chapterStatus, 'time');
+  assert.equal(store.activeSettings.reader.wordsPerMinute, 250);
+  store.applyRemoteSettings({
+    reader: { chapterStatus: 'pages', wordsPerMinute: 312 },
+  } as unknown as Partial<UserSettings>);
+  assert.equal(store.activeSettings.reader.chapterStatus, 'pages');
+  assert.equal(store.activeSettings.reader.wordsPerMinute, 312);
+  store.applyRemoteSettings({
+    reader: { chapterStatus: 'words', wordsPerMinute: 'fast' },
+  } as unknown as Partial<UserSettings>);
+  assert.equal(store.activeSettings.reader.chapterStatus, 'time');
+  assert.equal(store.activeSettings.reader.wordsPerMinute, 250);
+});
+
 test('enabling mobile settings copies the desktop profile once and saves immediately', async () => {
   const { store, puts } = createStore();
   await store.updateSettings({ appearanceContrast: 75 });
