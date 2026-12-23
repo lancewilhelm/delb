@@ -28,6 +28,7 @@ type mcpEnv struct {
 	t   *testing.T
 	db  *sql.DB
 	srv *httptest.Server
+	lib string
 }
 
 func newMCPEnv(t *testing.T) *mcpEnv {
@@ -55,7 +56,7 @@ func newMCPEnv(t *testing.T) *mcpEnv {
 	})
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	return &mcpEnv{t: t, db: opened.DB, srv: srv}
+	return &mcpEnv{t: t, db: opened.DB, srv: srv, lib: libDir}
 }
 
 type actorUser struct {

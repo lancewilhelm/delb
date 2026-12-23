@@ -176,6 +176,14 @@ try {
     ).canEditMetadata,
     true,
   );
+  // Reading book text is off unless the connection asks for it.
+  assert.equal(
+    (await ok(await request(owner, '/api/mcp-connections'))).find(
+      (c) => c.id === ownerToken.id,
+    ).canReadText,
+    false,
+  );
+  assert.ok(!toolNames.includes('read_book_section'));
   assert.match(
     await fails(viewer, 'update_book_metadata', {
       bookId: first,
