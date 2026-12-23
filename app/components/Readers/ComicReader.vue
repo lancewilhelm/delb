@@ -20,6 +20,12 @@ import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import {
+  imagePanels,
+  panelStyle,
+  WHOLE_PAGE,
+  type Panel,
+} from '~/utils/comicPanels';
+import {
   comicSpreads,
   pageRatio,
   spreadSizes,
@@ -81,9 +87,10 @@ const pinnedChrome = computed(() => !coarsePointer && chromeVisible.value);
 
 const userSettings = useUserSettingsStore();
 const theme = userSettings.settingRef<ReaderTheme>('reader.theme');
-const layout = userSettings.settingRef<'pages' | 'scroll'>(
+const layout = userSettings.settingRef<'pages' | 'panels' | 'scroll'>(
   'reader.comicDisplayMode',
 );
+const paged = computed(() => layout.value !== 'scroll');
 const columns = userSettings.settingRef<ReaderColumns>('reader.comicColumns');
 const fit = userSettings.settingRef<'page' | 'width'>('reader.comicFit');
 const textOpacity = userSettings.settingRef<number>('reader.textOpacity');
@@ -97,6 +104,7 @@ const rootStyle = computed(() =>
 
 const LAYOUT_CHOICES = [
   { value: 'pages', label: 'Pages' },
+  { value: 'panels', label: 'Panels' },
   { value: 'scroll', label: 'Scroll' },
 ];
 const COLUMN_CHOICES = [
@@ -128,9 +136,7 @@ const direction = computed({
     }
   },
 });
-const rightToLeft = computed(
-  () => layout.value === 'pages' && direction.value === 'rtl',
-);
+const rightToLeft = computed(() => paged.value && direction.value === 'rtl');
 
 const pages = computed(() => comic.value?.pages ?? []);
 const pageCount = computed(() => pages.value.length);
@@ -139,7 +145,10 @@ const spreadFits = computed(
   () => areaWidth.value >= 700 && areaWidth.value > areaHeight.value,
 );
 const spreads = computed(() =>
-  comicSpreads(pages.value, columns.value === 'double' && spreadFits.value),
+  comicSpreads(
+    pages.value,
+    layout.value === 'pages' && columns.value === 'double' && spreadFits.value,
+  ),
 );
 const spreadIndex = computed(() =>
   Math.max(
@@ -166,22 +175,32 @@ const shown = computed(() => {
   const sizes = spreadSizes(
     spread.map((page) => pages.value[page - 1]),
     { width: areaWidth.value, height: areaHeight.value },
-    fit.value,
-    zoom.value,
+    layout.value === 'panels' ? 'page' : fit.value,
+    layout.value === 'panels' ? 1 : zoom.value,
   );
   return spread.map((page, i) => ({ page, ...sizes[i]! }));
 });
 
 /** The last page on screen, which is how far the reader has read. */
 const lastShown = computed(() =>
-  layout.value === 'pages'
+  paged.value
     ? (spreads.value[spreadIndex.value]?.at(-1) ?? 1)
     : pageNumber.value,
 );
-const atStart = computed(() =>
-  layout.value === 'pages' ? spreadIndex.value === 0 : pageNumber.value <= 1,
+
+// In the Panels layout, a turn goes to the next panel of the page first.
+const panels = shallowRef<Panel[]>([WHOLE_PAGE]);
+const panelIndex = ref(0);
+const atStart = computed(
+  () =>
+    panelIndex.value === 0 &&
+    (paged.value ? spreadIndex.value === 0 : pageNumber.value <= 1),
 );
-const atEnd = computed(() => lastShown.value >= pageCount.value);
+const atEnd = computed(
+  () =>
+    lastShown.value >= pageCount.value &&
+    panelIndex.value >= panels.value.length - 1,
+);
 const fraction = computed(() =>
   pageCount.value ? lastShown.value / pageCount.value : null,
 );
@@ -217,8 +236,8 @@ const pageUrl = (page: number) => `${baseUrl.value}${page}`;
 // Fetch the next pages early, so that a page turn does not wait.
 const preloaded = new Map<number, HTMLImageElement>();
 function preload() {
-  if (layout.value !== 'pages') return;
-  const near = [1, 2, -1].flatMap(
+  if (!paged.value) return;
+  const near = [0, 1, 2, -1].flatMap(
     (step) => spreads.value[spreadIndex.value + step] ?? [],
   );
   for (const page of preloaded.keys()) {
@@ -230,6 +249,26 @@ function preload() {
     image.src = pageUrl(page);
     preloaded.set(page, image);
   }
+}
+
+let panelRequest = 0;
+/** Find the panels of the page on screen, and show the first or the last. */
+async function showPanels(at: 'first' | 'last' = 'first') {
+  const request = ++panelRequest;
+  panels.value = [WHOLE_PAGE];
+  panelIndex.value = 0;
+  if (layout.value !== 'panels') return;
+  const page = pageNumber.value;
+  const image = preloaded.get(page);
+  if (!image) return;
+  try {
+    await image.decode();
+  } catch {
+    return; // The page itself reports that it could not be shown.
+  }
+  if (disposed || request !== panelRequest) return;
+  panels.value = imagePanels(image, rightToLeft.value);
+  panelIndex.value = at === 'last' ? panels.value.length - 1 : 0;
 }
 
 const positionQueue = createReadingPositionQueue({
@@ -306,6 +345,7 @@ async function openComic() {
     if (layout.value === 'scroll') scrollToPage(page);
     ready = true;
     preload();
+    void showPanels();
     scheduleSave();
     if (coarsePointer) chromeVisible.value = false;
   } catch (cause) {
@@ -357,13 +397,12 @@ function onScroll() {
   });
 }
 
-function goToPage(value: number) {
+function goToPage(value: number, at: 'first' | 'last' = 'first') {
   if (!Number.isInteger(value) || !pageCount.value) return;
   const page = Math.max(1, Math.min(pageCount.value, value));
-  pageNumber.value =
-    layout.value === 'pages'
-      ? (spreads.value.find((spread) => spread.includes(page))?.[0] ?? page)
-      : page;
+  pageNumber.value = paged.value
+    ? (spreads.value.find((spread) => spread.includes(page))?.[0] ?? page)
+    : page;
   if (layout.value === 'scroll') scrollToPage(page);
   else {
     void nextTick(() => {
@@ -374,6 +413,7 @@ function goToPage(value: number) {
       );
     });
     preload();
+    void showPanels(at);
   }
   scheduleSave();
 }
@@ -386,7 +426,7 @@ const {
 } = useReaderJumps<number>({
   current: () => pageNumber.value,
   same: (a, b) => a === b,
-  open: goToPage,
+  open: (page) => goToPage(page),
 });
 const jumpToPage = (page: number) => jump(() => goToPage(page));
 
@@ -400,7 +440,9 @@ const canOfferEnding = computed(
 );
 
 function goNext() {
-  if (!atEnd.value) {
+  if (panelIndex.value < panels.value.length - 1) {
+    panelIndex.value++;
+  } else if (!atEnd.value) {
     goToPage(lastShown.value + 1);
   } else if (canOfferEnding.value) {
     closeOverlays();
@@ -409,11 +451,14 @@ function goNext() {
   }
 }
 function goPrev() {
-  if (!atStart.value) {
+  if (panelIndex.value > 0) {
+    panelIndex.value--;
+  } else if (!atStart.value) {
     goToPage(
-      layout.value === 'pages'
+      paged.value
         ? spreads.value[spreadIndex.value - 1]![0]!
         : pageNumber.value - 1,
+      'last',
     );
   }
 }
@@ -557,7 +602,7 @@ function onTouchStart(event: TouchEvent) {
 function onTouchEnd(event: TouchEvent) {
   const touch = event.changedTouches[0];
   const area = viewport.value;
-  if (!touchStart || !touch || !area || layout.value !== 'pages') return;
+  if (!touchStart || !touch || !area || !paged.value) return;
   // A page that is wider than the screen moves sideways instead.
   if (area.scrollWidth > area.clientWidth + 1) return;
   const dx = touch.clientX - touchStart.x;
@@ -578,8 +623,8 @@ function onAreaClick(event: MouseEvent) {
   const box = viewport.value?.getBoundingClientRect();
   if (!box) return;
   const x = (event.clientX - box.left) / box.width;
-  if (layout.value === 'pages' && x < 0.25) goLeft();
-  else if (layout.value === 'pages' && x > 0.75) goRight();
+  if (paged.value && x < 0.25) goLeft();
+  else if (paged.value && x > 0.75) goRight();
   else chromeVisible.value = !chromeVisible.value;
 }
 
@@ -591,6 +636,9 @@ watch([layout, areaWidth, zoom], async () => {
   if (layout.value === 'scroll') scrollToPage(page);
 });
 watch([layout, spreads], preload);
+watch([layout, rightToLeft], () => {
+  if (ready) void showPanels();
+});
 
 const wakeLock = useWakeLock();
 onBeforeRouteLeave(positionQueue.flush);
@@ -695,7 +743,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <div
-        v-if="!narrowScreen"
+        v-if="!narrowScreen && layout !== 'panels'"
         class="reader-zoom mr-1"
         role="group"
         aria-label="Zoom"
@@ -777,7 +825,41 @@ onBeforeUnmount(() => {
         @touchend.passive="onTouchEnd"
       >
         <div
-          v-if="comic"
+          v-if="comic && layout === 'panels'"
+          class="reader-content absolute inset-0 overflow-hidden"
+        >
+          <template v-for="{ page, width, height } in shown" :key="page">
+            <p
+              v-if="failedPages.has(page)"
+              role="alert"
+              class="p-8 text-center text-sm reader-muted"
+            >
+              Page {{ page }} could not be shown.
+            </p>
+            <img
+              v-else
+              :src="pageUrl(page)"
+              :alt="
+                panels.length > 1
+                  ? `Page ${page}, panel ${panelIndex + 1} of ${panels.length}`
+                  : `Page ${page}`
+              "
+              class="comic-panel absolute left-0 top-0 max-w-none origin-top-left"
+              :data-comic-panel="`${page}.${panelIndex + 1}/${panels.length}`"
+              :style="
+                panelStyle(
+                  panels[panelIndex] ?? WHOLE_PAGE,
+                  { width, height },
+                  { width: areaWidth, height: areaHeight },
+                )
+              "
+              draggable="false"
+              @error="failedPages.add(page)"
+            />
+          </template>
+        </div>
+        <div
+          v-else-if="comic"
           class="reader-content relative flex w-max min-w-full"
           :class="
             layout === 'scroll'
@@ -816,7 +898,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <template v-if="comic && layout === 'pages' && !coarsePointer">
+      <template v-if="comic && paged && !coarsePointer">
         <button
           type="button"
           tabindex="-1"
@@ -1003,7 +1085,7 @@ onBeforeUnmount(() => {
         <ReaderThemes />
         <ReaderDimming />
 
-        <div v-if="narrowScreen">
+        <div v-if="narrowScreen && layout !== 'panels'">
           <div class="reader-label">Zoom</div>
           <div class="reader-segmented grid-cols-3">
             <button
@@ -1030,7 +1112,7 @@ onBeforeUnmount(() => {
 
         <fieldset>
           <legend class="reader-label">Layout</legend>
-          <div class="reader-segmented grid-cols-2">
+          <div class="reader-segmented grid-cols-3">
             <label v-for="choice in LAYOUT_CHOICES" :key="choice.value">
               <input
                 v-model="layout"
@@ -1074,22 +1156,22 @@ onBeforeUnmount(() => {
               </label>
             </div>
           </fieldset>
-          <fieldset>
-            <legend class="reader-label">Direction of this comic</legend>
-            <div class="reader-segmented grid-cols-2">
-              <label v-for="choice in DIRECTION_CHOICES" :key="choice.value">
-                <input
-                  v-model="direction"
-                  type="radio"
-                  name="reader-direction"
-                  :value="choice.value"
-                  class="peer sr-only"
-                />
-                <span>{{ choice.label }}</span>
-              </label>
-            </div>
-          </fieldset>
         </template>
+        <fieldset v-if="paged">
+          <legend class="reader-label">Direction of this comic</legend>
+          <div class="reader-segmented grid-cols-2">
+            <label v-for="choice in DIRECTION_CHOICES" :key="choice.value">
+              <input
+                v-model="direction"
+                type="radio"
+                name="reader-direction"
+                :value="choice.value"
+                class="peer sr-only"
+              />
+              <span>{{ choice.label }}</span>
+            </label>
+          </div>
+        </fieldset>
 
         <a :href="downloadUrl" class="reader-more-link">
           Download CBZ
@@ -1099,3 +1181,16 @@ onBeforeUnmount(() => {
     </div>
   </section>
 </template>
+
+<style>
+.comic-panel {
+  transition:
+    transform 0.28s ease,
+    clip-path 0.28s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .comic-panel {
+    transition: none;
+  }
+}
+</style>

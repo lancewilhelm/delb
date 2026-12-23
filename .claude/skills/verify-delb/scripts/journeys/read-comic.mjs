@@ -201,8 +201,53 @@ await journey('read-comic', { width: 1280, height: 860 }, async (ui) => {
   await shows('3,2');
   ui.pass('manga reads from right to left, and the choice is remembered');
 
+  // Panels: a turn goes through the page before it goes to the next one.
+  const panel = (value) =>
+    ui.until(
+      `document.querySelector('[data-comic-panel]')?.dataset.comicPanel===${JSON.stringify(value)}`,
+      `panel ${value}`,
+    );
+  /** The panel on screen fills the reading area in one direction. */
+  const fills = `(()=>{const a=document.querySelector('.comic-area').getBoundingClientRect();const i=document.querySelector('[data-comic-panel]');const m=new DOMMatrix(getComputedStyle(i).transform);const [t,r=t,b=t,l=r]=getComputedStyle(i).clipPath.match(/[\\d.]+%/g).map(v=>parseFloat(v)/100);const w=i.offsetWidth*m.a*(1-l-r),h=i.offsetHeight*m.d*(1-t-b);const x=m.e+i.offsetWidth*m.a*l,y=m.f+i.offsetHeight*m.d*t;return {wide:w/a.width,tall:h/a.height,inside:x>-1&&y>-1&&x+w<a.width+1&&y+h<a.height+1}})()`;
+  await choose('Panels');
+  await panel('2.1/6');
+  await delay(500);
+  let box = await ui.evaluate(fills);
+  assert.ok(
+    box.inside && Math.max(box.wide, box.tall) > 0.93,
+    JSON.stringify(box),
+  );
+  await proof('08-panel');
+  await ui.press('ArrowLeft');
+  await panel('2.2/6');
+  await ui.press('ArrowLeft');
+  await panel('2.3/6');
+  await delay(500);
+  box = await ui.evaluate(fills);
+  assert.ok(
+    box.inside && Math.max(box.wide, box.tall) > 0.93,
+    JSON.stringify(box),
+  );
+  await proof('09-wide-panel');
+  for (let i = 0; i < 4; i++) await ui.press('ArrowLeft');
+  await panel('3.1/6');
+  await ui.press('ArrowRight');
+  await panel('2.6/6');
+  await ui.click(byLabel('Table of contents'));
+  await ui.click(
+    `[...document.querySelectorAll('aside button')].find(b=>b.textContent.includes('The storm'))`,
+  );
+  await panel('6.1/6');
+  await ui.press('ArrowRight');
+  await panel('5.1/1');
+  ui.pass(
+    'panels show one at a time, and a drawing across two pages stays whole',
+  );
+  await choose('Pages');
+  await shows('5');
+
   await ui.click(byLabel('Reader settings'));
-  await proof('08-settings');
+  await proof('10-settings');
   await ui.press('Escape');
 });
 
