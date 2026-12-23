@@ -16,6 +16,7 @@ import { useReaderJumps } from '~/composables/useReaderJumps';
 import { $fetch } from '~/utils/apiFetch';
 import ReaderCard from '~/components/Readers/ReaderCard.vue';
 import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
+import ReaderFinish from '~/components/Readers/ReaderFinish.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import { installReaderFonts, READER_FONT_FACES } from '~/utils/epub/fonts';
 import {
@@ -30,6 +31,7 @@ import {
 import {
   createProgressModel,
   flattenToc,
+  lastTextSection,
   type FlatTocEntry,
   type Publication,
 } from '~/utils/epub/publication';
@@ -58,6 +60,7 @@ const props = defineProps<{
   fileId: string;
   title: string;
   progressSyncEnabled: boolean;
+  reading: { finished: boolean; rating: number | null } | null;
 }>();
 const emit = defineEmits<{ back: [] }>();
 
@@ -224,6 +227,39 @@ const activeTocEntry = computed<FlatTocEntry | null>(() => {
   return best;
 });
 
+/** The section where the text ends, before any notes or index. */
+const textEnd = computed(() =>
+  publication.value
+    ? lastTextSection(publication.value.sections, flatToc.value)
+    : -1,
+);
+// Turning past the end of the text offers to finish the book, once each time
+// that the reader opens it.
+const finished = ref(props.reading?.finished ?? false);
+const ending = ref(false);
+const endingOffered = ref(false);
+const canOfferEnding = computed(
+  () => props.reading != null && !finished.value && !endingOffered.value,
+);
+
+function onSectionEnd(section: number): boolean {
+  if (section !== textEnd.value || !canOfferEnding.value) return false;
+  closeOverlays();
+  endingOffered.value = true;
+  ending.value = true;
+  return true;
+}
+
+function closeEnding() {
+  ending.value = false;
+  host.value?.querySelector('iframe')?.focus({ preventScroll: true });
+}
+
+function continueAfterText() {
+  closeEnding();
+  goNext();
+}
+
 /** The chapter label of a section, for search results and the scrubber. */
 function sectionLabel(section: number): string {
   let label = '';
@@ -370,6 +406,7 @@ async function open() {
       minSpreadWidth: minSpreadWidth.value ?? 1100,
       typography: typography.value,
       onRelocate,
+      onSectionEnd,
       onTap,
       onKeydown,
       onNote: (next) => {
@@ -514,13 +551,16 @@ function onKeydown(e: KeyboardEvent): boolean {
   }
   if (e.key === 'Escape') {
     e.preventDefault();
-    if (note.value) closeNote();
+    if (ending.value) closeEnding();
+    else if (note.value) closeNote();
     else if (settingsOpen.value) settingsOpen.value = false;
     else if (panel.value) panel.value = null;
     else if (!chromeVisible.value && !coarsePointer) chromeVisible.value = true;
     else emit('back');
     return true;
   }
+  // The end panel covers the page, so its keys do not turn pages.
+  if (ending.value) return true;
   const target = e.target as HTMLElement | null;
   if (target?.closest?.('input, textarea, select')) return false;
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
@@ -906,7 +946,7 @@ onBeforeUnmount(() => {
             type="button"
             aria-label="Next page"
             class="reader-edge-btn right-0"
-            :disabled="relocation?.atBookEnd"
+            :disabled="relocation?.atBookEnd && !canOfferEnding"
             @click.stop="goNext"
           >
             <Icon name="lucide:chevron-right" class="text-2xl" />
@@ -917,14 +957,14 @@ onBeforeUnmount(() => {
           v-if="
             flow === 'scrolled' &&
             relocation?.atSectionEnd &&
-            !relocation.atBookEnd &&
+            (!relocation.atBookEnd || canOfferEnding) &&
             !sectionLoading
           "
           type="button"
           class="reader-pill absolute bottom-6 left-1/2 z-10 -translate-x-1/2"
           @click="goNext"
         >
-          Next chapter
+          {{ relocation.atBookEnd ? 'Finish book' : 'Next chapter' }}
           <Icon name="lucide:arrow-down" class="text-base" />
         </button>
 
@@ -1065,6 +1105,18 @@ onBeforeUnmount(() => {
           </span>
         </div>
       </footer>
+
+      <ReaderFinish
+        v-if="ending && source.kind === 'book'"
+        :book-id="source.bookId"
+        :title="bookTitle"
+        :rating="reading?.rating ?? null"
+        :more-after="!relocation?.atBookEnd"
+        @finished="finished = true"
+        @continue="continueAfterText"
+        @close="closeEnding"
+        @leave="emit('back')"
+      />
 
       <!-- Settings -->
       <div

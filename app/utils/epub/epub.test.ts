@@ -12,6 +12,7 @@ import {
   createProgressModel,
   entryUrl,
   flattenToc,
+  lastTextSection,
   resolveBookLink,
   type PublicationSection,
 } from './publication';
@@ -147,6 +148,40 @@ test('progress weighs linear sections by size', () => {
   assert.equal(model.nextReadable(0, 1), 2);
   assert.equal(model.nextReadable(2, -1), 0);
   assert.equal(model.nextReadable(2, 1), null);
+});
+
+test('the text ends before notes, an index, and similar sections', () => {
+  const book = (...parts: Array<[label: string | null, reference?: boolean]>) =>
+    lastTextSection(
+      parts.map(([, reference], i) => ({
+        path: `${i}`,
+        idref: `${i}`,
+        linear: true,
+        size: 10,
+        ...(reference ? { reference } : {}),
+      })),
+      flattenToc(
+        parts.flatMap(([label], section) =>
+          label ? [{ label, path: `${section}`, section }] : [],
+        ),
+      ),
+    );
+  // Marked by the book, whatever the contents call it.
+  assert.equal(book(['One'], ['Two'], ['Anmerkungen', true]), 1);
+  // Named in the contents, with an index that spans two files.
+  assert.equal(
+    book(['One'], ['Epilogue'], ['Acknowledgments'], ['Index'], [null]),
+    1,
+  );
+  assert.equal(book(['One'], ['Also by Synthetic Author']), 0);
+  // An epilogue or an afterword is part of the reading, and a chapter's name
+  // can start with a word from the list.
+  assert.equal(book(['One'], ['Afterword']), 1);
+  assert.equal(book(['One'], ['Index Cards and Other Loves']), 1);
+  // The same names before the text do not matter.
+  assert.equal(book(['Copyright'], ['One'], ['Two']), 2);
+  // A book of nothing but notes ends at its last section.
+  assert.equal(book(['Notes'], ['Index']), 1);
 });
 
 test('table of contents flattens with depth', () => {

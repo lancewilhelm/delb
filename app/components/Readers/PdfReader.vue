@@ -13,6 +13,7 @@ import {
 import { onBeforeRouteLeave } from 'vue-router';
 import PdfPage from '~/components/Readers/PdfPage.vue';
 import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
+import ReaderFinish from '~/components/Readers/ReaderFinish.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import { useReaderJumps } from '~/composables/useReaderJumps';
 import { useUserSettingsStore } from '~/stores/userSettings';
@@ -49,6 +50,7 @@ const props = defineProps<{
   fileId: string;
   title: string;
   progressSyncEnabled: boolean;
+  reading: { finished: boolean; rating: number | null } | null;
 }>();
 const emit = defineEmits<{ back: [] }>();
 
@@ -436,7 +438,24 @@ function jumpToPage(page: number) {
   return jump(() => goToPage(page));
 }
 
+// Turning past the last page offers to finish the book, once each time that
+// the reader opens it.
+const finished = ref(props.reading?.finished ?? false);
+const ending = ref(false);
+const endingOffered = ref(false);
+const canOfferEnding = computed(
+  () => props.reading != null && !finished.value && !endingOffered.value,
+);
+
 function goNext() {
+  if (atEnd.value) {
+    if (canOfferEnding.value) {
+      closeOverlays();
+      endingOffered.value = true;
+      ending.value = true;
+    }
+    return;
+  }
   if (layout.value === 'pages') {
     const pages = shownPages.value;
     goToPage((pages[pages.length - 1] ?? pageNumber.value) + 1);
@@ -512,12 +531,15 @@ function onKeydown(event: KeyboardEvent) {
   }
   if (event.key === 'Escape') {
     event.preventDefault();
-    if (settingsOpen.value) settingsOpen.value = false;
+    if (ending.value) ending.value = false;
+    else if (settingsOpen.value) settingsOpen.value = false;
     else if (panel.value) panel.value = null;
     else if (!chromeVisible.value && !coarsePointer) chromeVisible.value = true;
     else emit('back');
     return;
   }
+  // The end panel covers the page, so its keys do not turn pages.
+  if (ending.value) return;
   const target = event.target as HTMLElement | null;
   if (target?.closest?.('input, textarea, select')) return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -1044,7 +1066,7 @@ onBeforeUnmount(() => {
             tabindex="-1"
             aria-hidden="true"
             class="reader-edge-btn right-0"
-            :disabled="atEnd"
+            :disabled="atEnd && !canOfferEnding"
             @click.stop="goNext"
           >
             <Icon name="lucide:chevron-right" class="text-2xl" />
@@ -1161,7 +1183,7 @@ onBeforeUnmount(() => {
               type="button"
               aria-label="Next page"
               class="reader-step"
-              :disabled="loading || atEnd"
+              :disabled="loading || (atEnd && !canOfferEnding)"
               @click="goNext"
             >
               <Icon name="lucide:chevron-right" class="text-sm" />
@@ -1196,6 +1218,17 @@ onBeforeUnmount(() => {
           </span>
         </div>
       </footer>
+
+      <ReaderFinish
+        v-if="ending && source.kind === 'book'"
+        :book-id="source.bookId"
+        :title="bookTitle"
+        :rating="reading?.rating ?? null"
+        :more-after="false"
+        @finished="finished = true"
+        @close="ending = false"
+        @leave="emit('back')"
+      />
 
       <!-- Settings -->
       <div

@@ -119,6 +119,7 @@ export function longEpubEntries(container) {
         ? `<li><a href="text/${file(n)}">Chapter 1</a><ol><li><a href="text/${file(n)}#part-a">Part A</a></li><li><a href="text/${file(n)}#part-b">Part B</a></li></ol></li>`
         : `<li><a href="text/${file(n)}">Chapter ${n}</a></li>`,
     )
+    .concat('<li><a href="text/endnotes.xhtml">Endnotes</a></li>')
     .join('');
 
   return [

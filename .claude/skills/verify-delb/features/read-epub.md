@@ -10,7 +10,9 @@ The `scripts/journeys/read-epub.mjs` journey covers all of this on a desktop win
 - `read-turn`: **Next page** and **Previous page**, the arrow keys, Page Up and Page Down, and the space bar turn pages. On a touch screen, edge taps and swipes turn pages, and a center tap shows or hides the toolbars.
 - `read-toc`: **Table of contents** lists nested entries. Choosing one jumps to it, and the header shows the current chapter.
 - `read-search`: **Search in book** (or `/`) finds text in any chapter, ignores accents, and highlights the match.
-- `read-links`: footnote links open the note and its back link returns. Links to websites open in a new tab.
+- `read-links`: footnote links open the note in a card (`.reader-card`), and **Go to note** opens its page. Links to websites open in a new tab.
+- `read-back`: after a jump, **Back to N%** in the bottom bar and Backspace return.
+- `read-finish`: turning past the end of the text offers **Mark as finished**, then a rating. `scripts/journeys/finish-book.mjs` covers it.
 - `read-settings`: **Reader settings** (the **Aa** button) changes typeface, theme, size, line spacing, layout (Pages or Scroll), columns (Single or Double, shown only in a wide window), and, under **More options**, alignment and line length. The choices persist in account settings under `reader`.
 - `read-focus`: F hides the toolbars, and F or Escape brings them back.
 - `read-position`: leaving and reopening the reader restores the saved position.
@@ -25,7 +27,7 @@ The `scripts/journeys/read-epub.mjs` journey covers all of this on a desktop win
 
 Preconditions:
 
-- A signed-in owner or Editor and an uploaded EPUB. `review/demo/long.epub` (title `Synthetic long book`) has six chapters of numbered paragraphs (`Paragraph 3.41.`), nested contents entries, a footnote, an external link to `example.invalid`, an SVG figure, the word `lighthousekeeper` in paragraph 4.77, and `Ångström` in paragraph 5.33. `review/demo/ordinary.epub` has two short chapters.
+- A signed-in owner or Editor and an uploaded EPUB. `review/demo/long.epub` (title `Synthetic long book`) has six chapters of numbered paragraphs (`Paragraph 3.41.`), nested contents entries, a footnote, an endnote that the book does not mark, an external link to `example.invalid`, an SVG figure, the word `lighthousekeeper` in paragraph 4.77, and `Ångström` in paragraph 5.33. `review/demo/ordinary.epub` has two short chapters.
 
 Handles:
 

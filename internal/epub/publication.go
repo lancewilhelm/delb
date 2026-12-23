@@ -11,6 +11,7 @@ import (
 	"mime"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,9 @@ type Section struct {
 	Size   int64  `json:"size"`
 	Layout string `json:"layout,omitempty"`
 	Spread string `json:"spread,omitempty"`
+	// Reference marks notes, an index, a copyright page, and other sections
+	// that the book itself marks as something to look up, not to read through.
+	Reference bool `json:"reference,omitempty"`
 }
 
 // TOCEntry is one item of the navigation document or NCX.
@@ -319,6 +323,9 @@ func parsePublication(zr *zip.Reader) (*Publication, error) {
 				sec.Spread = "center"
 			}
 		}
+		if zf := files[it.path]; zf != nil {
+			sec.Reference = isReferenceSection(readHead(zf))
+		}
 		if _, seen := sectionByPath[it.path]; !seen {
 			sectionByPath[it.path] = len(pub.Sections)
 		}
@@ -344,6 +351,43 @@ func parsePublication(zr *zip.Reader) (*Publication, error) {
 		pub.fontKeys, pub.Encrypted = parseEncryption(data, uid)
 	}
 	return pub, nil
+}
+
+// sectionHeadBytes is enough to reach the first structural element of a
+// section document without unpacking the whole chapter.
+const sectionHeadBytes = 8 * 1024
+
+func readHead(zf *zip.File) []byte {
+	rc, err := zf.Open()
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rc.Close() }()
+	// A damaged chapter must not stop the book from opening.
+	head, _ := io.ReadAll(io.LimitReader(rc, sectionHeadBytes))
+	return head
+}
+
+var structuralType = regexp.MustCompile(`<(?:body|section|div|nav)\b[^>]*?\sepub:type\s*=\s*["']([^"']*)["']`)
+
+var referenceTypes = map[string]bool{
+	"bibliography": true, "colophon": true, "copyright-page": true, "endnotes": true,
+	"footnotes": true, "glossary": true, "imprint": true, "index": true,
+	"landmarks": true, "loi": true, "lot": true, "other-credits": true,
+	"rearnotes": true, "toc": true,
+}
+
+// isReferenceSection looks at the first two structural elements, because the
+// type is on the body in some books and on a section inside it in others.
+func isReferenceSection(head []byte) bool {
+	for _, match := range structuralType.FindAllSubmatch(head, 2) {
+		for _, kind := range strings.Fields(string(match[1])) {
+			if referenceTypes[kind] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func uniqueIdentifier(pkg, metaElem *etree.Element) string {

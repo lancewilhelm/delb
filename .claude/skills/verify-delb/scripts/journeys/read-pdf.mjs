@@ -251,6 +251,23 @@ await journey('read-pdf', { width: 1440, height: 900 }, async (ui) => {
   await ui.until(pageReady(1), 'Backspace returns to page 1');
   ui.pass('the Back button and Backspace return to the page before a jump');
 
+  // Turning past the last page offers to finish the book.
+  await ui.click(byText('button span', 'A Quiet Harbor'));
+  await ui.until(pageReady(5), 'page 5 again');
+  for (let page = 6; page <= 8; page++) {
+    await ui.press('ArrowRight');
+    await ui.until(pageReady(page), `page ${page}`);
+  }
+  await ui.press('ArrowRight');
+  await ui.until(byText('button', 'Mark as finished'), 'the end panel');
+  await ui.proof('03b-end-offered');
+  await ui.press('Escape');
+  await ui.until(
+    `!${byText('button', 'Mark as finished')}`,
+    'Escape closes the end panel',
+  );
+  ui.pass('turning past the last page offers to finish the book');
+
   // Search with the text layer and a highlight.
   await ui.click(byLabel('Search in book'));
   await ui.fill(byLabel('Search in PDF'), 'lighthouse');
