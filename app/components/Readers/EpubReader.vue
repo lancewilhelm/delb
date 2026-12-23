@@ -387,7 +387,10 @@ const positionQueue = createReadingPositionQueue({
 function onRelocate(next: Relocation) {
   relocation.value = next;
   note.value = null;
-  marks.closeCards();
+  marks.closeSelection();
+  const card = marks.opened.value;
+  const box = card && view?.highlightBox(card.id);
+  if (box) marks.opened.value = { ...card, box };
   timePage();
   positionQueue.schedule(next.cfi, Math.round(next.fraction * 1000) / 10);
 }
@@ -702,8 +705,8 @@ function onKeydown(e: KeyboardEvent): boolean {
     else emit('back');
     return true;
   }
-  // The end panel covers the page, so its keys do not turn pages.
-  if (ending.value) return true;
+  // These cover the page, so their keys do not turn pages.
+  if (ending.value || marks.opened.value) return true;
   const target = e.target as HTMLElement | null;
   if (target?.closest?.('input, textarea, select')) return false;
   if (e.metaKey || e.ctrlKey || e.altKey) return false;

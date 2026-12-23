@@ -282,7 +282,7 @@ await journey(
   'highlights-phone',
   { width: 390, height: 844, mobile: true },
   async (ui) => {
-    const { byLabel } = ui;
+    const { byLabel, byText } = ui;
     await ui.call('Network.setCookies', { cookies: owner.cookies });
     await ui.navigate(`/books/${epubId}/read`);
     await ui.until(`${marks('pink', true)}.length === 1`, 'drawn', 20000);
@@ -302,15 +302,37 @@ await journey(
     await tap(at.x, at.y);
     await ui.until(CARD, 'a tap opens the highlight');
     await delay(150);
-    await ui.proof('07-phone-card');
-    await tap(195, 800);
-    await ui.until(`!${CARD}`, 'a tap outside closes it');
-    await tap(195, 700);
-    await ui.until(
-      `document.querySelector('header').getAttribute('aria-hidden') === 'false'`,
-      'toolbars shown',
+    // The keyboard of a phone takes half of the height while a note is typed.
+    await ui.fill(byLabel('Note'), 'Typed on a phone.');
+    const size = (height) =>
+      ui.call('Emulation.setDeviceMetricsOverride', {
+        width: 390,
+        height,
+        deviceScaleFactor: 1,
+        mobile: true,
+      });
+    await size(430);
+    await delay(800);
+    assert.equal(
+      await ui.evaluate(`${byLabel('Note')}?.value`),
+      'Typed on a phone.',
+      'the card stays open when the page gets smaller',
     );
-    await delay(250);
+    const inside = await ui.evaluate(
+      `(()=>{const r=${CARD}.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()`,
+    );
+    await ui.proof('07-phone-card');
+    assert.ok(inside, 'the card fits above the keyboard');
+    await size(844);
+    await delay(800);
+    await ui.click(byText('button', 'Done'));
+    await ui.until(`!${CARD}`, 'Done closes it');
+    await delay(400);
+    const all = await ui.api(`/api/books/${epubId}/quotes`);
+    assert.ok(
+      all.json.data.some((q) => q.note === 'Typed on a phone.'),
+      'the note is saved',
+    );
     const fits = await ui.evaluate(
       `(()=>{const h=document.querySelector('header');return h.scrollWidth<=h.clientWidth&&h.querySelector('h1').clientWidth>60})()`,
     );
@@ -326,6 +348,6 @@ await journey(
     );
     await delay(250);
     await ui.proof('09-phone-panel');
-    ui.pass('highlights open with a tap, and the toolbar fits a phone');
+    ui.pass('a note survives the phone keyboard, and the toolbar fits a phone');
   },
 );

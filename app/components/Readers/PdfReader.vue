@@ -297,7 +297,7 @@ function scrollToPage(page: number) {
 }
 
 function onScroll() {
-  marks.closeCards();
+  marks.closeSelection();
   if (layout.value !== 'scroll') return;
   cancelAnimationFrame(scrollFrame);
   scrollFrame = requestAnimationFrame(() => {
@@ -563,8 +563,8 @@ function onKeydown(event: KeyboardEvent) {
     else emit('back');
     return;
   }
-  // The end panel covers the page, so its keys do not turn pages.
-  if (ending.value) return;
+  // These cover the page, so their keys do not turn pages.
+  if (ending.value || marks.opened.value) return;
   const target = event.target as HTMLElement | null;
   if (target?.closest?.('input, textarea, select')) return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -723,7 +723,7 @@ onMounted(() => {
     stopSelection = watchSelection(document, onSelection);
 });
 onBeforeUnmount(() => stopSelection?.());
-watch([pageNumber, zoom, layout], marks.closeCards);
+watch([pageNumber, zoom, layout], marks.closeSelection);
 
 async function openMark(page: number) {
   if (!dockedPanel.value) panel.value = null;

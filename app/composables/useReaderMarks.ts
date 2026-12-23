@@ -143,7 +143,9 @@ export function useReaderMarks(
 
   // The card for the selected words.
   const selection = shallowRef<(Selected & { box: ViewBox }) | null>(null);
-  // The card of a highlight that is in the book.
+  // The card of a highlight that is in the book. It stays open when the page is
+  // laid out again, because the keyboard of a phone resizes the page while the
+  // reader writes a note.
   const opened = shallowRef<{
     id: string;
     box: ViewBox;
@@ -161,11 +163,6 @@ export function useReaderMarks(
     if (!selection.value) return;
     selection.value = null;
     reader.clearSelection();
-  }
-
-  function closeCards() {
-    closeSelection();
-    opened.value = null;
   }
 
   async function highlightSelection(color: HighlightColor, writing = false) {
@@ -200,7 +197,6 @@ export function useReaderMarks(
     openedHighlight,
     select,
     closeSelection,
-    closeCards,
     highlightSelection,
     copy,
     highlights,
