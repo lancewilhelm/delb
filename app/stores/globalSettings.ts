@@ -38,7 +38,7 @@ function getDefaultSettings(): GlobalSettings {
     dropbox: {
       enabled: true,
       dir: 'dropbox',
-      extensions: ['.epub', '.pdf', '.mobi', '.azw3', '.cbz'],
+      extensions: ['.epub', '.pdf', '.mobi', '.azw3', '.cbz', '.cbr'],
       pollIntervalMs: 2500,
       stablePassesRequired: 2,
       stableMaxAgeMs: 5 * 60 * 1000,

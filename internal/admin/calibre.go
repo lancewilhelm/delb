@@ -112,7 +112,7 @@ func scanCalibreBookDirForFormats(book calibreBookRow, calibreRootAbs string) []
 		}
 		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
 		switch ext {
-		case "epub", "pdf", "mobi", "azw3", "cbz":
+		case "epub", "pdf", "mobi", "azw3", "cbz", "cbr":
 			out = append(out, calibreFormatFile{
 				CalibreBookID: book.CalibreBookID,
 				Format:        ext,
@@ -122,6 +122,9 @@ func scanCalibreBookDirForFormats(book calibreBookRow, calibreRootAbs string) []
 	}
 	return out
 }
+
+// maxCBRBytes bounds a comic that is converted in memory.
+const maxCBRBytes = 512 << 20
 
 func copyFileIfMissing(srcAbs, destAbs string) error {
 	if existsFile(destAbs) {
@@ -146,6 +149,25 @@ func copyFileIfMissing(srcAbs, destAbs string) error {
 		return copyErr
 	}
 	return closeErr
+}
+
+// convertCBRIfMissing stores the CBR at srcAbs as a CBZ at destAbs.
+func convertCBRIfMissing(srcAbs, destAbs string) error {
+	if existsFile(destAbs) {
+		return nil
+	}
+	raw, err := storage.ReadRegularFile(srcAbs, maxCBRBytes)
+	if err != nil {
+		return err
+	}
+	_, converted, err := books.PrepareUpload("cbr", raw)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(destAbs), 0o755); err != nil {
+		return err
+	}
+	return storage.WriteFileSyncExclusive(destAbs, converted)
 }
 
 // POST /api/settings/admin/calibre
@@ -615,6 +637,10 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 
+				fromCBR := format == "cbr"
+				if fromCBR {
+					format = "cbz"
+				}
 				destFileName := bookTitle + "." + format
 				relativePath := storage.BuildBookStorageRelativePath(effectiveAuthorNames, bookTitle, delbBookID, destFileName)
 				destAbs, derr := storage.ResolveUnderLibrary(s.libraryDir, relativePath)
@@ -629,7 +655,11 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 				}
 
 				if !body.DryRun {
-					if cerr := copyFileIfMissing(sourceAbs, destAbs); cerr != nil {
+					copyFile := copyFileIfMissing
+					if fromCBR {
+						copyFile = convertCBRIfMissing
+					}
+					if cerr := copyFile(sourceAbs, destAbs); cerr != nil {
 						s.logger.Warn("calibre import: failed to copy format file", "error", cerr)
 						summary.Results.Warnings = append(summary.Results.Warnings, fmt.Sprintf("Failed to copy file for calibreBookId=%d: %s", calibreBook.CalibreBookID, sourceRel))
 						continue

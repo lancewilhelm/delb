@@ -46,7 +46,13 @@ async function upload() {
       ref="input"
       type="file"
       hidden
-      :accept="file ? '.' + file.format : '.epub,.pdf,.mobi,.azw3,.cbz'"
+      :accept="
+        !file
+          ? '.epub,.pdf,.mobi,.azw3,.cbz,.cbr'
+          : file.format.toLowerCase() === 'cbz'
+            ? '.cbz,.cbr'
+            : '.' + file.format
+      "
       @change="select"
     />
     <button

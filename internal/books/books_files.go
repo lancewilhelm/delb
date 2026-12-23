@@ -246,8 +246,13 @@ func (s *Service) processOneBookUpload(
 	var out map[string]any
 	err := storage.WithBookStorageLock(ctx, s.libraryDir, bookID, func() error {
 		ext := strings.TrimPrefix(strings.ToLower(path.Ext(part.Filename)), ".")
+		ext, data, err := PrepareUpload(ext, part.Data)
+		if err != nil {
+			return err
+		}
+		part.Data = data
 		if ext == "" || !IsSupportedBookFormat(ext) {
-			return httpapi.NewError(http.StatusBadRequest, "Unsupported upload format. Supported: .epub, .pdf, .mobi, .azw3, .cbz")
+			return httpapi.NewError(http.StatusBadRequest, "Unsupported upload format. Supported: .epub, .pdf, .mobi, .azw3, .cbz, .cbr")
 		}
 
 		fallbackTitle := strings.TrimSuffix(path.Base(part.Filename), path.Ext(part.Filename))

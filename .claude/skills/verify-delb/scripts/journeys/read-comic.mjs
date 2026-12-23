@@ -61,8 +61,8 @@ const comicId = await upload(
 );
 const mangaId = await upload(
   owner.header,
-  comicFixture({ title: 'The Paper Moon', rightToLeft: true }),
-  'moon.cbz',
+  comicFixture({ title: 'The Paper Moon', rightToLeft: true, rar: true }),
+  'moon.cbr',
   type,
 );
 
@@ -181,6 +181,14 @@ await journey('read-comic', { width: 1280, height: 860 }, async (ui) => {
   );
   await proof('06-end');
   ui.pass('turning past the last page offers to finish');
+
+  // The manga came as a CBR, and Delb stored a CBZ.
+  const { data } = (await ui.api(`/api/books/${mangaId}`)).json;
+  const files = data.files ?? data.book.files;
+  assert.deepEqual(
+    files.map((file) => file.format),
+    ['cbz'],
+  );
 
   // Manga: the first page of a pair is on the right, and left goes forward.
   await ui.navigate(`/books/${mangaId}/read`);

@@ -291,7 +291,7 @@ const MODES = [
     icon: 'lucide:upload',
     title: 'Add books',
     subtitle:
-      'Drop ebook files here or browse (EPUB, PDF, MOBI, AZW3, CBZ). Metadata will be extracted from the file.',
+      'Drop ebook files here or browse (EPUB, PDF, MOBI, AZW3, CBZ, CBR). Metadata will be extracted from the file.',
   },
   {
     label: 'By metadata',

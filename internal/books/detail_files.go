@@ -39,6 +39,11 @@ func (s *Service) handleBookFileUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	file := parts[0]
 	format := strings.TrimPrefix(strings.ToLower(path.Ext(file.Filename)), ".")
+	format, file.Data, err = PrepareUpload(format, file.Data)
+	if err != nil {
+		httpapi.WriteHTTPError(w, err)
+		return
+	}
 	if !IsSupportedBookFormat(format) {
 		httpapi.WriteError(w, 400, "Unsupported book format.")
 		return

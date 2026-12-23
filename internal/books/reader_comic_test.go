@@ -74,6 +74,18 @@ func TestComicImportAndPages(t *testing.T) {
 	if title != "The Paper Fleet" || author != "Mira Example" || series != "Harbor Lights" || index != 2 || cover == "" {
 		t.Fatalf("imported %q by %q in %q #%v, cover %q", title, author, series, index, cover)
 	}
+	// A CBR is stored as a CBZ, whether it is new or added to a book.
+	renamed := comicBytes(t, map[string][]byte{"1.png": page})
+	second, _ := env.uploadFile("moon.cbr", renamed)
+	attached := env.book("Paper Kite")
+	env.attachFile(attached, "kite.cbr", renamed)
+	var stored int
+	if err := env.db.QueryRow(`SELECT count(*) FROM book_files WHERE book_id IN (?, ?) AND format = 'cbz' AND relative_path LIKE '%.cbz'`, second, attached).Scan(&stored); err != nil || stored != 2 {
+		t.Fatalf("stored CBZ files = %d, %v; want 2", stored, err)
+	}
+	if _, message := env.uploadFile("bad.cbr", []byte("Rar!")); !strings.HasPrefix(message, "Invalid CBR file.") {
+		t.Fatalf("invalid CBR message = %q", message)
+	}
 	if _, message := env.uploadFile("empty.cbz", comicBytes(t, map[string][]byte{"a.txt": nil})); !strings.HasPrefix(message, "Invalid CBZ file.") {
 		t.Fatalf("invalid comic message = %q", message)
 	}
