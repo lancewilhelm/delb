@@ -24,18 +24,22 @@ const publicationCSP = "default-src 'self' data: blob:; " +
 func (s *Service) registerReaderRoutes(mux *http.ServeMux, reqSess func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /api/books/{id}/files/{fileId}/publication", reqSess(s.handleBookPublication))
 	mux.HandleFunc("GET /api/books/{id}/files/{fileId}/publication/{version}/{path...}", reqSess(s.handleBookPublicationResource))
+	mux.HandleFunc("GET /api/books/{id}/files/{fileId}/comic", reqSess(s.handleBookComic))
+	mux.HandleFunc("GET /api/books/{id}/files/{fileId}/comic/{version}/{page}", reqSess(s.handleBookComicPage))
+	mux.HandleFunc("GET /api/shared/{token}/files/{fileId}/comic", sharedResponse(s.handleSharedComic))
+	mux.HandleFunc("GET /api/shared/{token}/files/{fileId}/comic/{version}/{page}", sharedResponse(s.handleSharedComicPage))
 	mux.HandleFunc("GET /api/shared/{token}/files/{fileId}/publication", sharedResponse(s.handleSharedPublication))
 	mux.HandleFunc("GET /api/shared/{token}/files/{fileId}/publication/{version}/{path...}", sharedResponse(s.handleSharedPublicationResource))
 }
 
-// readerEpubFile returns the absolute path of one EPUB file of bookID.
-func (s *Service) readerEpubFile(r *http.Request, bookID, fileID string) (string, error) {
+// readerFile returns the absolute path of one file of bookID in a format.
+func (s *Service) readerFile(r *http.Request, bookID, fileID, format string) (string, error) {
 	var rel string
 	err := s.db.QueryRowContext(r.Context(), `
 		SELECT relative_path FROM book_files
-		WHERE id = ? AND book_id = ? AND lower(trim(format)) = 'epub'
+		WHERE id = ? AND book_id = ? AND lower(trim(format)) = ?
 		LIMIT 1
-	`, fileID, bookID).Scan(&rel)
+	`, fileID, bookID, format).Scan(&rel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", httpapi.NewError(http.StatusNotFound, "Book file not found")
 	}
@@ -108,7 +112,7 @@ func (s *Service) handleSharedPublicationResource(w http.ResponseWriter, r *http
 }
 
 func (s *Service) writePublication(w http.ResponseWriter, r *http.Request, bookID, base string) {
-	file, err := s.readerEpubFile(r, bookID, r.PathValue("fileId"))
+	file, err := s.readerFile(r, bookID, r.PathValue("fileId"), "epub")
 	if err != nil {
 		s.writeErr(w, "GET publication file failed", err)
 		return
@@ -141,7 +145,7 @@ func (s *Service) writePublication(w http.ResponseWriter, r *http.Request, bookI
 }
 
 func (s *Service) writePublicationResource(w http.ResponseWriter, r *http.Request, bookID string, cacheable bool) {
-	file, err := s.readerEpubFile(r, bookID, r.PathValue("fileId"))
+	file, err := s.readerFile(r, bookID, r.PathValue("fileId"), "epub")
 	if err != nil {
 		s.writeErr(w, "GET publication resource file failed", err)
 		return

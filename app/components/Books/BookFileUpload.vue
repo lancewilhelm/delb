@@ -46,7 +46,7 @@ async function upload() {
       ref="input"
       type="file"
       hidden
-      :accept="file ? '.' + file.format : '.epub,.pdf,.mobi,.azw3'"
+      :accept="file ? '.' + file.format : '.epub,.pdf,.mobi,.azw3,.cbz'"
       @change="select"
     />
     <button

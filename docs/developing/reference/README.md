@@ -12,6 +12,7 @@ These pages describe feature contracts and implementation behavior. Start with t
 | Account settings, themes, and synchronization       | [Settings](settings.md)                                   |
 | Reader persistence and endpoints                    | [EPUB reader](epub-reader.md)                             |
 | PDF rendering, file selection, and page persistence | [PDF reader](pdf-reader.md)                               |
+| Comic import, pages, spreads, and direction         | [Comic reader](comic-reader.md)                           |
 | Reading status, dates, and progress rules           | [Reading status and progress](reading-status-progress.md) |
 | Finished-book share cards and the finish summary    | [Share cards](share-cards.md)                             |
 | E-reader catalog and device credentials             | [OPDS](opds.md)                                           |

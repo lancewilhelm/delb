@@ -19,7 +19,7 @@ import (
 const (
 	pageSize       = 50
 	titleOrder     = "b.title COLLATE NOCASE, b.id"
-	ebookFormats   = "('epub', 'pdf', 'mobi', 'azw3')"
+	ebookFormats   = "('epub', 'pdf', 'mobi', 'azw3', 'cbz')"
 	hasAcquisition = `EXISTS (SELECT 1 FROM book_files f WHERE f.book_id = b.id AND lower(trim(f.format)) IN ` + ebookFormats + `)`
 	opdsRel        = "http://opds-spec.org/"
 )

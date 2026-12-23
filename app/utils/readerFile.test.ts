@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  pdfLocation,
-  pdfPage,
+  pageLocation,
   readerEndpoints,
+  savedPage,
   selectReaderFile,
 } from './readerFile';
 
@@ -16,14 +16,23 @@ test('reader selection keeps EPUB preferred and supports PDF-only and explicit P
   assert.equal(selectReaderFile([epub, pdf], 'pdf'), pdf);
   assert.equal(selectReaderFile([epub], 'pdf'), null);
   assert.equal(selectReaderFile([mobi]), null);
+  const comic = { id: 'comic', format: 'CBZ' };
+  assert.equal(selectReaderFile([comic, pdf]), pdf);
+  assert.equal(selectReaderFile([mobi, comic]), comic);
+  assert.equal(selectReaderFile([pdf, comic], 'cbz'), comic);
   assert.equal(selectReaderFile([]), null);
 });
 
 test('PDF positions restore only the same file, reject malformed input, and clamp stale pages', () => {
   const file = 'file:with/slashes';
-  assert.equal(pdfPage(pdfLocation(file, 3), file, 10), 3);
-  assert.equal(pdfPage(pdfLocation(file, 30), file, 10), 10);
-  assert.equal(pdfPage(pdfLocation(file, 3), 'replacement', 10), 1);
+  assert.equal(savedPage('pdf', pageLocation('pdf', file, 3), file, 10), 3);
+  assert.equal(savedPage('pdf', pageLocation('pdf', file, 30), file, 10), 10);
+  assert.equal(
+    savedPage('pdf', pageLocation('pdf', file, 3), 'replacement', 10),
+    1,
+  );
+  assert.equal(savedPage('cbz', pageLocation('cbz', file, 3), file, 10), 3);
+  assert.equal(savedPage('cbz', pageLocation('pdf', file, 3), file, 10), 1);
   for (const location of [
     null,
     '',
@@ -34,7 +43,7 @@ test('PDF positions restore only the same file, reject malformed input, and clam
     'pdf:file:Infinity',
     'pdf:file:9007199254740992',
   ]) {
-    assert.equal(pdfPage(location, 'file', 10), 1);
+    assert.equal(savedPage('pdf', location, 'file', 10), 1);
   }
 });
 

@@ -14,7 +14,9 @@ import { readerPalette, readerRootStyle } from '~/utils/epub/themes';
 import { navigateBackOrReplace } from '~/utils/navigation';
 import {
   readerEndpoints,
+  READER_FORMATS,
   selectReaderFile,
+  type ReaderFormat,
   type ReaderSource,
 } from '~/utils/readerFile';
 import { readResponseError } from '~/utils/responseError';
@@ -22,6 +24,9 @@ import '~/components/Readers/reader-chrome.css';
 
 const EpubReader = defineAsyncComponent(
   () => import('~/components/Readers/EpubReader.vue'),
+);
+const ComicReader = defineAsyncComponent(
+  () => import('~/components/Readers/ComicReader.vue'),
 );
 const PdfReader = defineAsyncComponent(
   () => import('~/components/Readers/PdfReader.vue'),
@@ -48,7 +53,7 @@ const bookTitle = ref('');
 const progressSyncEnabled = ref(false);
 /** The reader's own status and rating, or null without a signed-in reader. */
 const reading = ref<{ finished: boolean; rating: number | null } | null>(null);
-const file = ref<{ id: string; format: 'epub' | 'pdf' } | null>(null);
+const file = ref<{ id: string; format: ReaderFormat } | null>(null);
 /** The MOBI or AZW3 file that an editor can convert, when nothing else can be read. */
 const convertibleFileId = ref('');
 const converting = ref(false);
@@ -130,19 +135,22 @@ async function loadBook() {
         convertibleFileId.value = convertible[0].id;
         void pollConversion();
         throw new Error(
-          'This book has no EPUB or PDF file to read. Convert its ' +
+          'This book has no EPUB, PDF, or CBZ file to read. Convert its ' +
             `${convertible[0].format.trim().toUpperCase()} file to EPUB to read it here.`,
         );
       }
       throw new Error(
         convertible.length
-          ? 'This book has no EPUB or PDF file to read. Ask an editor to convert it to EPUB, or download the file.'
-          : 'This book has no EPUB or PDF file to read.',
+          ? 'This book has no EPUB, PDF, or CBZ file to read. Ask an editor to convert it to EPUB, or download the file.'
+          : 'This book has no EPUB, PDF, or CBZ file to read.',
       );
     }
     file.value = {
       id: selected.id,
-      format: selected.format.trim().toLowerCase() === 'pdf' ? 'pdf' : 'epub',
+      format:
+        READER_FORMATS.find(
+          (format) => format === selected.format.trim().toLowerCase(),
+        ) ?? 'epub',
     };
   } catch (err) {
     errorMessage.value =
@@ -241,6 +249,15 @@ onBeforeUnmount(() => {
     :progress-sync-enabled="progressSyncEnabled"
     :reading="reading"
     :open-quote="openQuote"
+    @back="backToBook"
+  />
+  <ComicReader
+    v-else-if="file?.format === 'cbz'"
+    :source="source"
+    :file-id="file.id"
+    :title="bookTitle"
+    :progress-sync-enabled="progressSyncEnabled"
+    :reading="reading"
     @back="backToBook"
   />
   <EpubReader

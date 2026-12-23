@@ -57,6 +57,7 @@ export type ReaderTheme = (typeof readerThemes)[number];
 const readerTypefaces = ['charis', 'literata', 'geist', 'publisher'] as const;
 const readerSpacings = ['compact', 'normal', 'relaxed'] as const;
 const readerColumnChoices = ['single', 'double'] as const;
+const comicFits = ['page', 'width'] as const;
 const readerDisplayModes = ['pages', 'scroll'] as const;
 const readerTextAligns = ['publisher', 'start', 'justify'] as const;
 const readerChapterStatuses = ['time', 'pages'] as const;
@@ -175,6 +176,10 @@ export interface BaseUserSettings {
     columns: (typeof readerColumnChoices)[number];
     /** Layout of the PDF reader, separate from the EPUB layout. */
     pdfDisplayMode: (typeof readerDisplayModes)[number];
+    /** The comic reader has its own layout too. */
+    comicDisplayMode: (typeof readerDisplayModes)[number];
+    comicColumns: (typeof readerColumnChoices)[number];
+    comicFit: (typeof comicFits)[number];
     theme: ReaderTheme;
     minSpreadWidth: number;
     typeface: (typeof readerTypefaces)[number];
@@ -265,6 +270,9 @@ function getBaseDefaults(): BaseUserSettings {
       displayMode: 'pages',
       columns: 'single',
       pdfDisplayMode: 'scroll',
+      comicDisplayMode: 'pages',
+      comicColumns: 'double',
+      comicFit: 'page',
       theme: 'app',
       minSpreadWidth: 1100,
       typeface: 'charis',
@@ -410,6 +418,17 @@ function normalizeProfileSettings(
         settings.reader?.pdfDisplayMode,
         'scroll',
       ),
+      comicDisplayMode: oneOf(
+        readerDisplayModes,
+        settings.reader?.comicDisplayMode,
+        'pages',
+      ),
+      comicColumns: oneOf(
+        readerColumnChoices,
+        settings.reader?.comicColumns,
+        'double',
+      ),
+      comicFit: oneOf(comicFits, settings.reader?.comicFit, 'page'),
       textAlign: oneOf(
         readerTextAligns,
         settings.reader?.textAlign,

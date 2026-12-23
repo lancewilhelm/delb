@@ -24,7 +24,7 @@ All routes support `GET` and `HEAD`. An unauthorized request returns `401` with 
 | `/opds/books/{id}/cover`                 | Stored cover image. Add `?variant=thumb` for the thumbnail.                          |
 | `/opds/books/{id}/download/{fileId}`     | Stored ebook with its format-specific media type and attachment filename.            |
 
-Acquisition feeds have up to 50 entries per page and support the `page` parameter, starting at 1. Paging links preserve the search term. Each entry links to every attached EPUB, PDF, MOBI, or AZW3 file. Feeds and counts include visible books with at least one supported ebook file. Direct requests for hidden books and other accounts' Shelves return `404`.
+Acquisition feeds have up to 50 entries per page and support the `page` parameter, starting at 1. Paging links preserve the search term. Each entry links to every attached EPUB, PDF, MOBI, AZW3, or CBZ file. Feeds and counts include visible books with at least one supported ebook file. Direct requests for hidden books and other accounts' Shelves return `404`.
 
 ## Connection management
 

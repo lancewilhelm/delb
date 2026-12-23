@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lancewilhelm/delb/internal/comic"
 	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
@@ -45,6 +46,12 @@ func (s *Service) handleBookFileUpload(w http.ResponseWriter, r *http.Request) {
 	if format == "epub" {
 		if _, err := epub.ReadUpload(file.Data, "Untitled", false); err != nil {
 			httpapi.WriteError(w, 400, "Invalid EPUB file.")
+			return
+		}
+	}
+	if format == "cbz" {
+		if _, err := comic.ReadUpload(file.Data, "Untitled", false); err != nil {
+			httpapi.WriteError(w, 400, invalidCBZ)
 			return
 		}
 	}

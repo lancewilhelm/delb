@@ -10,7 +10,7 @@ const emit = defineEmits<{ close: [] }>();
 const titleId = useId();
 const scope = ref<'selected' | 'all'>('selected');
 const format = ref<'zip' | 'csv' | 'json'>('zip');
-const fileFormat = ref<'all' | 'epub' | 'pdf' | 'mobi' | 'azw3'>('all');
+const fileFormat = ref<'all' | 'epub' | 'pdf' | 'mobi' | 'azw3' | 'cbz'>('all');
 const submitting = ref(false);
 const error = ref('');
 
@@ -110,6 +110,7 @@ async function download() {
               <option value="pdf">PDF only</option>
               <option value="mobi">MOBI only</option>
               <option value="azw3">AZW3 only</option>
+              <option value="cbz">CBZ only</option>
             </select>
           </label>
         </fieldset>

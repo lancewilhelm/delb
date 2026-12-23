@@ -36,13 +36,14 @@ const (
 )
 
 var (
-	supportedBookFormats = []string{"epub", "pdf", "mobi", "azw3"}
-	preferredDownloadOrd = []string{"epub", "pdf", "azw3", "mobi"}
+	supportedBookFormats = []string{"epub", "pdf", "mobi", "azw3", "cbz"}
+	preferredDownloadOrd = []string{"epub", "pdf", "azw3", "mobi", "cbz"}
 	downloadMimeByFormat = map[string]string{
 		"epub": "application/epub+zip",
 		"pdf":  "application/pdf",
 		"mobi": "application/x-mobipocket-ebook",
 		"azw3": "application/vnd.amazon.ebook",
+		"cbz":  "application/vnd.comicbook+zip",
 	}
 	// coverExtByFormat maps a sniffed cover format to its stored extension.
 	coverExtByFormat = map[string]string{
@@ -246,7 +247,7 @@ func (s *Service) processOneBookUpload(
 	err := storage.WithBookStorageLock(ctx, s.libraryDir, bookID, func() error {
 		ext := strings.TrimPrefix(strings.ToLower(path.Ext(part.Filename)), ".")
 		if ext == "" || !IsSupportedBookFormat(ext) {
-			return httpapi.NewError(http.StatusBadRequest, "Unsupported upload format. Supported: .epub, .pdf, .mobi, .azw3")
+			return httpapi.NewError(http.StatusBadRequest, "Unsupported upload format. Supported: .epub, .pdf, .mobi, .azw3, .cbz")
 		}
 
 		fallbackTitle := strings.TrimSuffix(path.Base(part.Filename), path.Ext(part.Filename))
@@ -258,6 +259,9 @@ func (s *Service) processOneBookUpload(
 		if err != nil {
 			if ext == "mobi" || ext == "azw3" {
 				return httpapi.NewError(http.StatusBadRequest, "Invalid MOBI/AZW3 file.")
+			}
+			if ext == "cbz" {
+				return httpapi.NewError(http.StatusBadRequest, invalidCBZ)
 			}
 			return err
 		}
@@ -474,6 +478,9 @@ func (s *Service) processOneBookUpload(
 						return err
 					}
 				}
+			}
+			if err := SetImportedSeries(ctx, tx, bookID, metadata); err != nil {
+				return err
 			}
 			if len(metadata.Subjects) > 0 {
 				if replaceBookID != "" {

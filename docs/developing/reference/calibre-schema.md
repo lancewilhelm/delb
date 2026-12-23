@@ -28,7 +28,7 @@ To prevent duplicate imports, Delb stores Calibre's `books.id` value in `books.c
 
 Calibre stores formats inside each book folder (for example `*.epub`, `*.pdf`, `*.mobi`, `*.azw3`), along with sidecar files such as `metadata.opf` and `cover.jpg` or `cover.png`.
 
-Delb records each discovered supported format (`epub`, `pdf`, `mobi`, `azw3`) in `book_files` with a `library/...` relative path pointing to the copied file. Delb checks Calibre's database tables first and falls back to scanning the on-disk Calibre book directory when the database schema omits or varies format filenames.
+Delb records each discovered supported format (`epub`, `pdf`, `mobi`, `azw3`, `cbz`) in `book_files` with a `library/...` relative path pointing to the copied file. Delb checks Calibre's database tables first and falls back to scanning the on-disk Calibre book directory when the database schema omits or varies format filenames.
 
 ### Covers
 

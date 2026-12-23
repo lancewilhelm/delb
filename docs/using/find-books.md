@@ -91,7 +91,7 @@ Editors, Admins, and the Owner can change the catalog:
 
 Anyone signed in can export books that they can see. In **Books**, choose the grid or list view, select **Select**, and pick at least one book. Open **Actions > Export…**. Choose **Selected books** to export your selection or **All visible books** to export your entire visible catalog, regardless of the current filters.
 
-- **Ebook files (ZIP)** downloads managed ebook files and a `catalog.json` manifest that lists the exported filenames and any skipped files. Choose **All formats** or filter to EPUB, PDF, MOBI, or AZW3. Each ZIP can contain up to 200 books and 512 MiB of ebook files.
+- **Ebook files (ZIP)** downloads managed ebook files and a `catalog.json` manifest that lists the exported filenames and any skipped files. Choose **All formats** or filter to EPUB, PDF, MOBI, AZW3, or CBZ. Each ZIP can contain up to 200 books and 512 MiB of ebook files.
 - **Catalog spreadsheet (CSV)** downloads catalog fields for a spreadsheet.
 - **Catalog data (JSON)** downloads the same catalog fields as structured data.
 

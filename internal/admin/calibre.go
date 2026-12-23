@@ -112,7 +112,7 @@ func scanCalibreBookDirForFormats(book calibreBookRow, calibreRootAbs string) []
 		}
 		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
 		switch ext {
-		case "epub", "pdf", "mobi", "azw3":
+		case "epub", "pdf", "mobi", "azw3", "cbz":
 			out = append(out, calibreFormatFile{
 				CalibreBookID: book.CalibreBookID,
 				Format:        ext,
