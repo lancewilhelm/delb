@@ -5,6 +5,7 @@ import type { ViewBox } from '~/utils/epub/view';
 // A card over the page, beside the words that it is about. The parent places
 // it in the reading area, whose corner is the origin of `box`. A passive card
 // leaves the page and its selection usable.
+defineOptions({ inheritAttrs: false });
 const props = defineProps<{
   box: ViewBox;
   label: string;
@@ -33,12 +34,16 @@ function place() {
     MARGIN,
     Math.min(center, area.clientWidth - el.offsetWidth - MARGIN),
   );
+  // A long selection can fill the area, so the card stays inside it.
+  const most = area.clientHeight - Math.min(el.scrollHeight, height) - MARGIN;
   style.value = {
     left: `${left}px`,
     maxHeight: `${height}px`,
     ...(under
-      ? { top: `${box.bottom + GAP}px` }
-      : { bottom: `${area.clientHeight - box.top + GAP}px` }),
+      ? { top: `${Math.min(box.bottom + GAP, most)}px` }
+      : {
+          bottom: `${Math.min(area.clientHeight - box.top + GAP, most)}px`,
+        }),
   };
 }
 
@@ -64,6 +69,7 @@ onUnmounted(() => observer?.disconnect());
     @pointerdown="emit('close')"
   />
   <div
+    v-bind="$attrs"
     ref="card"
     role="dialog"
     :aria-label="label"

@@ -39,6 +39,8 @@ const props = defineProps<{ source: ReaderSource }>();
 const route = useRoute();
 const router = useRouter();
 const endpoints = readerEndpoints(props.source);
+const openQuote =
+  typeof route.query.quote === 'string' ? route.query.quote : undefined;
 
 const loading = ref(true);
 const errorMessage = ref<string | null>(null);
@@ -238,6 +240,7 @@ onBeforeUnmount(() => {
     :title="bookTitle"
     :progress-sync-enabled="progressSyncEnabled"
     :reading="reading"
+    :open-quote="openQuote"
     @back="backToBook"
   />
   <EpubReader
@@ -247,6 +250,7 @@ onBeforeUnmount(() => {
     :title="bookTitle"
     :progress-sync-enabled="progressSyncEnabled"
     :reading="reading"
+    :open-quote="openQuote"
     @back="backToBook"
   />
   <section

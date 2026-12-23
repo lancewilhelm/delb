@@ -253,6 +253,8 @@ func TestMergeTwoBooksKeepsEveryReadersHistory(t *testing.T) {
 			fixture.label, fixture.reader, fixture.book, fixture.label)
 		mergeExec(t, env, `INSERT INTO book_quotes (id, user_id, book_id, text, location, created_at, updated_at) VALUES (?, ?, ?, ?, 'quote-location', 2, 2)`,
 			fixture.label, fixture.reader, fixture.book, fixture.label)
+		mergeExec(t, env, `INSERT INTO book_bookmarks (id, user_id, book_id, location, progress, created_at) VALUES (?, ?, ?, 'pdf:2', 20, 2)`,
+			fixture.label, fixture.reader, fixture.book)
 		mergeExec(t, env, `INSERT INTO user_book_progress_log (id, user_id, book_id, progress_percent, source, occurred_at, created_at) VALUES (?, ?, ?, 25, 'manual', 3, 3)`,
 			fixture.label, fixture.reader, fixture.book)
 	}
@@ -274,7 +276,7 @@ func TestMergeTwoBooksKeepsEveryReadersHistory(t *testing.T) {
 
 	var response mergeResponse
 	env.do(http.MethodPost, "/api/books/merge", mergeBody(primary, secondary), &response)
-	if response.Data.ReadingRecordsMoved != 15 || response.Data.FilesAdded != 0 {
+	if response.Data.ReadingRecordsMoved != 17 || response.Data.FilesAdded != 0 {
 		t.Fatalf("merge result = %+v", response.Data)
 	}
 	for _, row := range records {
@@ -288,7 +290,7 @@ func TestMergeTwoBooksKeepsEveryReadersHistory(t *testing.T) {
 			mergeValue(t, env, row.duplicateValue.(string), query, readerB, primary)
 		}
 	}
-	for _, table := range []string{"book_notes", "book_quotes", "user_book_progress_log"} {
+	for _, table := range []string{"book_notes", "book_quotes", "book_bookmarks", "user_book_progress_log"} {
 		query := `SELECT group_concat(id ORDER BY id) FROM ` + table + ` WHERE user_id = ? AND book_id = ?`
 		mergeValue(t, env, "a-primary,a-secondary", query, readerA, primary)
 		mergeValue(t, env, "b-secondary", query, readerB, primary)

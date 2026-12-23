@@ -65,6 +65,12 @@
     color 120ms ease,
     background-color 120ms ease;
 }
+.reader-icon-btn--on {
+  color: var(--reader-accent);
+}
+.reader-icon-btn--on svg :is(path, polygon) {
+  fill: currentColor;
+}
 .reader-icon-btn:hover {
   color: var(--reader-text);
 }
@@ -194,6 +200,51 @@
   list-style: revert;
 }
 
+.reader-color {
+  display: flex;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+.reader-color span {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+}
+.reader-color[aria-pressed='true'] span {
+  outline: 2px solid var(--reader-text);
+  outline-offset: 2px;
+}
+.reader-note-input {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--reader-line);
+  border-radius: 0.5rem;
+  background: var(--reader-bg);
+  color: var(--reader-text);
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.reader-marked,
+.reader-marked-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow-wrap: anywhere;
+}
+.reader-marked {
+  padding-left: 0.625rem;
+  border-left: 3px solid;
+}
+.reader-marked-note {
+  margin-top: 0.375rem;
+  padding-left: calc(0.625rem + 3px);
+  color: var(--reader-muted);
+}
 .reader-definition {
   font-size: 0.9375rem;
   line-height: 1.5;

@@ -4,7 +4,7 @@
  */
 export function watchSelection(
   doc: Document,
-  onSelect: (range: Range | null) => void,
+  onSelect: (selected: { range: Range; text: string } | null) => void,
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let dragging = false;
@@ -12,13 +12,10 @@ export function watchSelection(
 
   function check() {
     const selection = doc.getSelection();
-    const range =
-      selection && !selection.isCollapsed && selection.toString().trim()
-        ? selection.getRangeAt(0)
-        : null;
-    if (!range && !reported) return;
-    reported = range != null;
-    onSelect(range);
+    const text = selection?.isCollapsed ? '' : selection?.toString().trim();
+    if (!text && !reported) return;
+    reported = Boolean(text);
+    onSelect(text ? { range: selection!.getRangeAt(0), text } : null);
   }
   function settle() {
     clearTimeout(timer);
@@ -44,6 +41,42 @@ export function watchSelection(
     doc.removeEventListener('pointerup', onPointerEnd, true);
     doc.removeEventListener('pointercancel', onPointerEnd, true);
   };
+}
+
+/**
+ * The first and last selected characters. A range can start or end at an
+ * element, such as the start of the paragraph after a triple click.
+ */
+export function selectedText(
+  range: Range,
+): { start: [Text, number]; end: [Text, number] } | null {
+  const doc = range.startContainer.ownerDocument!;
+  const root = range.commonAncestorContainer;
+  const walker = doc.createTreeWalker(root, 4 /* SHOW_TEXT */);
+  let start: [Text, number] | null = null;
+  let end: [Text, number] | null = null;
+  let node: Node | null =
+    root.nodeType === 3 /* TEXT_NODE */ ? root : walker.nextNode();
+  for (; node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node)) {
+      if (end) break;
+      continue;
+    }
+    const text = node as Text;
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const to = node === range.endContainer ? range.endOffset : text.length;
+    if (!text.data.slice(from, to).trim()) continue;
+    start ??= [text, from];
+    end = [text, to];
+  }
+  return start && end ? { start, end } : null;
+}
+
+/** Whether a point is on the text of a range, in the range's own window. */
+export function rangeContains(range: Range, x: number, y: number): boolean {
+  return [...range.getClientRects()].some(
+    (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom,
+  );
 }
 
 /** The word or short phrase to look up in a selection, or null if it is longer. */

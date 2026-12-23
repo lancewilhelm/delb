@@ -1,12 +1,21 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { ViewBox } from '~/utils/epub/view';
 import { $fetch } from '~/utils/apiFetch';
+import type { HighlightColor, Selected } from '~/utils/readerMarks';
+import { lookupTerm } from '~/utils/textSelection';
+import HighlightColors from './HighlightColors.vue';
 import ReaderCard from './ReaderCard.vue';
 
-// The dictionary card for the word that is selected in a reader.
-const props = defineProps<{ term: string; box: ViewBox }>();
-defineEmits<{ close: [] }>();
+// What to do with the words that are selected in a reader. A word or a short
+// phrase also shows its definition.
+const props = defineProps<{ selected: Selected; box: ViewBox }>();
+defineEmits<{
+  highlight: [color: HighlightColor];
+  note: [];
+  copy: [];
+  close: [];
+}>();
 
 type Entry = {
   word: string;
@@ -15,18 +24,20 @@ type Entry = {
 };
 
 const SHORT = 3;
+const term = computed(() => lookupTerm(props.selected.text));
 const entries = ref<Entry[] | null>(null);
 const failed = ref(false);
 const expanded = ref(false);
 
 watch(
-  () => props.term,
+  term,
   async (term, _, onCleanup) => {
     const controller = new AbortController();
     onCleanup(() => controller.abort());
     entries.value = null;
     failed.value = false;
     expanded.value = false;
+    if (!term) return;
     try {
       const res = await $fetch<{ data: { entries: Entry[] } }>(
         '/api/dictionary',
@@ -44,12 +55,32 @@ watch(
 <template>
   <ReaderCard
     :box="box"
-    :label="`Definition of ${term}`"
+    label="Selected text"
     passive
+    class="reader-selection"
     @close="$emit('close')"
   >
+    <div class="flex shrink-0 items-center gap-0.5 px-2 py-1.5">
+      <template v-if="selected.place">
+        <HighlightColors @pick="$emit('highlight', $event)" />
+        <button type="button" class="reader-card-action" @click="$emit('note')">
+          Note
+        </button>
+      </template>
+      <button type="button" class="reader-card-action" @click="$emit('copy')">
+        Copy
+      </button>
+      <button
+        type="button"
+        class="reader-card-action ml-auto"
+        @click="$emit('close')"
+      >
+        Close
+      </button>
+    </div>
     <div
-      class="reader-definition min-h-0 overflow-y-auto px-4 pt-3.5"
+      v-if="term"
+      class="reader-definition min-h-0 overflow-y-auto px-4 pb-3.5"
       aria-live="polite"
     >
       <p v-if="failed" class="reader-muted">
@@ -81,18 +112,13 @@ watch(
           </li>
         </ol>
       </section>
-    </div>
-    <div class="flex shrink-0 justify-end gap-1 px-2 py-1.5">
       <button
         v-if="!expanded && entries?.some((e) => e.senses.length > SHORT)"
         type="button"
-        class="reader-card-action"
+        class="reader-card-action -ml-3"
         @click="expanded = true"
       >
         More meanings
-      </button>
-      <button type="button" class="reader-card-action" @click="$emit('close')">
-        Close
       </button>
     </div>
   </ReaderCard>

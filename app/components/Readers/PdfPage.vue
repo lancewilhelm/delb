@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
-import { PDF_SEARCH_HIGHLIGHT, textLayerRange } from '~/utils/pdfReader';
+import {
+  layerRange,
+  PDF_SEARCH_HIGHLIGHT,
+  textLayerRange,
+} from '~/utils/pdfReader';
+import {
+  highlightName,
+  parsePdfAnchor,
+  sameWords,
+  type Highlight as Mark,
+} from '~/utils/readerMarks';
+import { rangeContains } from '~/utils/textSelection';
 
 const props = defineProps<{
   pdf: PDFDocumentProxy;
@@ -14,8 +25,14 @@ const props = defineProps<{
   defaultRatio: number;
   /** A search match to mark on this page. */
   highlight?: { query: string; occurrence: number } | null;
+  /** The reader's highlights in the whole book. */
+  marks: Mark[];
 }>();
-const emit = defineEmits<{ rendered: [page: number]; failed: [] }>();
+const emit = defineEmits<{
+  rendered: [page: number];
+  failed: [];
+  mark: [id: string, box: DOMRect];
+}>();
 const host = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const layer = ref<HTMLElement | null>(null);
@@ -41,7 +58,46 @@ const pageWidth = computed(() => {
   );
 });
 
+// All pages share the window's highlights, so each page adds and removes its own.
+let drawn: { id: string; name: string; range: Range }[] = [];
+
+function clearMarks() {
+  for (const { name, range } of drawn) CSS.highlights.get(name)?.delete(range);
+  drawn = [];
+}
+
+function drawMarks() {
+  if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
+  clearMarks();
+  if (!textReady || !layer.value) return;
+  for (const mark of props.marks) {
+    const place = parsePdfAnchor(mark.anchor);
+    if (place?.page !== props.page) continue;
+    const range = layerRange(layer.value, place.from, place.to);
+    // The file may have been replaced since.
+    if (!range || !sameWords(range.toString(), mark.text)) continue;
+    const name = highlightName(mark.color);
+    if (!CSS.highlights.has(name)) {
+      CSS.highlights.set(name, new globalThis.Highlight());
+    }
+    CSS.highlights.get(name)!.add(range);
+    drawn.push({ id: mark.id, name, range });
+  }
+}
+
+function onClick(event: MouseEvent) {
+  if (!window.getSelection()?.isCollapsed) return;
+  const mark = drawn.find(({ range }) =>
+    rangeContains(range, event.clientX, event.clientY),
+  );
+  if (!mark) return;
+  // The click opens the highlight and does not turn the page.
+  event.stopPropagation();
+  emit('mark', mark.id, mark.range.getBoundingClientRect());
+}
+
 function clearTextLayer() {
+  clearMarks();
   textLayer?.cancel();
   textLayer = null;
   textReady = false;
@@ -103,6 +159,7 @@ async function render() {
       if (current !== version) return;
       textReady = true;
       applyHighlight();
+      drawMarks();
     }
     page.cleanup();
   } catch (error) {
@@ -123,7 +180,10 @@ function applyHighlight() {
     props.highlight.occurrence,
   );
   if (!range) return;
-  CSS.highlights.set(PDF_SEARCH_HIGHLIGHT, new globalThis.Highlight(range));
+  const found = new globalThis.Highlight(range);
+  // A match shows over the reader's own highlights.
+  found.priority = 1;
+  CSS.highlights.set(PDF_SEARCH_HIGHLIGHT, found);
   const rect = range.getBoundingClientRect();
   const scroller = props.viewport;
   const box = scroller.getBoundingClientRect();
@@ -137,6 +197,7 @@ watch(
   render,
 );
 watch(() => props.highlight, applyHighlight);
+watch(() => props.marks, drawMarks);
 onMounted(() => {
   observer = new IntersectionObserver(
     ([entry]) => {
@@ -165,6 +226,7 @@ onBeforeUnmount(() => {
     :data-pdf-page="page"
     class="pdf-page relative shrink-0 bg-white"
     :style="{ width: `${pageWidth}px`, aspectRatio: `1 / ${ratio}` }"
+    @click="onClick"
   >
     <canvas
       ref="canvas"
@@ -202,6 +264,8 @@ onBeforeUnmount(() => {
   forced-color-adjust: none;
   transform-origin: 0 0;
   caret-color: CanvasText;
+  /* A highlight tints the page and leaves the letters under it dark. */
+  mix-blend-mode: multiply;
 }
 .pdf-text-layer :is(span, br) {
   position: absolute;
@@ -224,6 +288,18 @@ onBeforeUnmount(() => {
 }
 .pdf-text-layer ::selection {
   background: rgb(0 110 255 / 0.28);
+}
+::highlight(delb-mark-yellow) {
+  background-color: rgb(250 204 21 / 0.38);
+}
+::highlight(delb-mark-green) {
+  background-color: rgb(74 222 128 / 0.38);
+}
+::highlight(delb-mark-blue) {
+  background-color: rgb(96 165 250 / 0.38);
+}
+::highlight(delb-mark-pink) {
+  background-color: rgb(244 114 182 / 0.38);
 }
 ::highlight(delb-pdf-search) {
   background-color: rgb(250 204 21 / 0.5);

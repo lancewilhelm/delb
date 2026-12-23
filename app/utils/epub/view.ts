@@ -24,7 +24,15 @@ import {
 } from './publication';
 import { loadSection } from './search';
 import { countWords } from '../readingPace';
-import { watchSelection } from '../textSelection';
+import {
+  epubAnchor,
+  highlightName,
+  parseEpubAnchor,
+  sameWords,
+  type Highlight,
+  type Selected,
+} from '../readerMarks';
+import { rangeContains, selectedText, watchSelection } from '../textSelection';
 
 export type Relocation = {
   section: number;
@@ -84,7 +92,9 @@ export type EpubViewOptions = ViewSettings & {
   /** A link to a note, with the note's text. */
   onNote(note: NotePreview): void;
   /** The reader selected text, or null when the selection is gone. */
-  onSelect(selection: { text: string; box: ViewBox } | null): void;
+  onSelect(selection: (Selected & { box: ViewBox }) | null): void;
+  /** The reader clicked one of the highlights. */
+  onHighlight(id: string, box: ViewBox): void;
   /** A link to another part of the book. */
   onBookLink(target: ViewTarget): void;
   onExternalLink(url: string): void;
@@ -179,6 +189,8 @@ export class EpubView {
   private styleEl: Element | null = null;
   private words = 0;
   private highlightSelected = false;
+  private marks: Highlight[] = [];
+  private drawnMarks: { id: string; range: Range }[] = [];
   private rtlBody = false;
   private fixed = false;
   private sectionIndex = -1;
@@ -353,28 +365,20 @@ export class EpubView {
     const doc = this.doc;
     const win = this.frame?.contentWindow as
       | (Window & {
-          Highlight?: new (...ranges: Range[]) => unknown;
+          Highlight?: new (...ranges: Range[]) => { priority: number };
           CSS?: { highlights?: Map<string, unknown> };
         })
       | null
       | undefined;
-    const start = parseCfi(startCfi);
-    const end = parseCfi(endCfi);
-    if (!doc || !win || !start || !end) return;
-    const a = resolveCfi(doc, start);
-    const b = resolveCfi(doc, end);
-    if (!a || !b) return;
-    const range = doc.createRange();
-    try {
-      range.setStart(a.node as Node, a.offset);
-      range.setEnd(b.node as Node, b.offset);
-    } catch {
-      return;
-    }
+    const range = this.rangeOf(startCfi, endCfi);
+    if (!doc || !win || !range) return;
     this.highlightRange = range;
     this.highlightSelected = !(win.Highlight && win.CSS?.highlights);
     if (win.Highlight && win.CSS?.highlights) {
-      win.CSS.highlights.set('delb-search', new win.Highlight(range));
+      const found = new win.Highlight(range);
+      // A match shows over the reader's own highlights.
+      found.priority = 1;
+      win.CSS.highlights.set('delb-search', found);
     } else {
       const selection = doc.getSelection();
       selection?.removeAllRanges();
@@ -392,6 +396,112 @@ export class EpubView {
       this.doc?.getSelection()?.removeAllRanges();
       this.highlightRange = null;
     }
+  }
+
+  /** The text between two CFIs in the section that is open. */
+  private rangeOf(startCfi: string, endCfi: string): Range | null {
+    const doc = this.doc;
+    const start = parseCfi(startCfi);
+    const end = parseCfi(endCfi);
+    if (!doc || !start || !end) return null;
+    const a = resolveCfi(doc, start);
+    const b = resolveCfi(doc, end);
+    if (!a || !b) return null;
+    const range = doc.createRange();
+    try {
+      range.setStart(a.node as Node, a.offset);
+      range.setEnd(b.node as Node, b.offset);
+    } catch {
+      return null;
+    }
+    return range;
+  }
+
+  private placeOf(range: Range): Selected['place'] {
+    const ends = selectedText(range);
+    const body = this.doc?.body;
+    if (!ends || !body) return null;
+    const before = this.doc!.createRange();
+    before.setStart(body, 0);
+    before.setEnd(...ends.start);
+    const fraction =
+      before.toString().length / Math.max(1, body.textContent!.length);
+    return {
+      anchor: epubAnchor(
+        cfiFromPoint(this.base(), ...ends.start),
+        cfiFromPoint(this.base(), ...ends.end),
+      ),
+      progress: this.progress.fractionOf(this.sectionIndex, fraction) * 100,
+    };
+  }
+
+  /** Draw the reader's highlights, in this section and in those opened later. */
+  setHighlights(highlights: Highlight[]) {
+    this.marks = highlights;
+    this.drawMarks();
+  }
+
+  private drawMarks() {
+    const win = this.frame?.contentWindow as
+      | (Window & {
+          Highlight?: new (...ranges: Range[]) => unknown;
+          CSS?: { highlights?: Map<string, unknown> };
+        })
+      | null
+      | undefined;
+    const registry = win?.CSS?.highlights;
+    this.drawnMarks = [];
+    if (!win?.Highlight || !registry) return;
+    const byColor = new Map<string, Range[]>();
+    for (const mark of this.marks) {
+      const ends = parseEpubAnchor(mark.anchor);
+      const start = ends && parseCfi(ends[0]);
+      if (!start || this.sectionForPoint(start) !== this.sectionIndex) continue;
+      const range = this.rangeOf(...ends);
+      // The book file may have been replaced since.
+      if (!range || !sameWords(range.toString(), mark.text)) continue;
+      this.drawnMarks.push({ id: mark.id, range });
+      const name = highlightName(mark.color);
+      byColor.set(name, [...(byColor.get(name) ?? []), range]);
+    }
+    for (const name of [...registry.keys()]) {
+      if (name.startsWith('delb-mark-')) registry.delete(name);
+    }
+    for (const [name, ranges] of byColor) {
+      registry.set(name, new win.Highlight(...ranges));
+    }
+  }
+
+  private markAt(x: number, y: number) {
+    return this.drawnMarks.find(({ range }) => rangeContains(range, x, y));
+  }
+
+  /** The box of a drawn highlight, or null when it is not on this page. */
+  highlightBox(id: string): ViewBox | null {
+    const mark = this.drawnMarks.find((m) => m.id === id);
+    return mark && this.onScreen(mark.range)
+      ? this.boxOf(mark.range.getBoundingClientRect())
+      : null;
+  }
+
+  /** Whether a saved position is on the page that is open. */
+  shows(cfi: string): boolean {
+    const point = parseCfi(cfi);
+    if (!this.doc || !point) return false;
+    if (this.sectionForPoint(point) !== this.sectionIndex) return false;
+    const at = resolveCfi(this.doc, point);
+    if (!at) return false;
+    const node = at.node as Node;
+    const range = this.doc.createRange();
+    if (node.nodeType === Node.TEXT_NODE) {
+      const length = (node as Text).length;
+      const from = Math.min(at.offset, Math.max(0, length - 1));
+      range.setStart(node, from);
+      range.setEnd(node, Math.min(length, from + 1));
+    } else {
+      range.selectNode(node);
+    }
+    return this.onScreen(range);
   }
 
   clearSelection() {
@@ -468,6 +578,7 @@ export class EpubView {
       this.fixed = this.isFixed(index);
       this.words = this.fixed ? 0 : countWords(doc.body?.textContent ?? '');
       this.prepareDocument(doc);
+      this.drawMarks();
       this.applyLayout();
       this.positionAt(target, false);
       frame.style.visibility = 'visible';
@@ -557,13 +668,14 @@ export class EpubView {
     doc.addEventListener('load', onLoad, true);
     doc.addEventListener('wheel', this.onWheel, { passive: false });
     win?.addEventListener('scroll', onScroll, { passive: true });
-    const stopSelection = watchSelection(doc, (range) => {
+    const stopSelection = watchSelection(doc, (selected) => {
       // Without CSS highlights, a search result is shown as a selection.
-      if (range && this.highlightRange && this.highlightSelected) return;
+      if (selected && this.highlightRange && this.highlightSelected) return;
       this.opts.onSelect(
-        range && {
-          text: range.toString(),
-          box: this.boxOf(range.getBoundingClientRect()),
+        selected && {
+          text: selected.text,
+          place: this.placeOf(selected.range),
+          box: this.boxOf(selected.range.getBoundingClientRect()),
         },
       );
     });
@@ -943,10 +1055,9 @@ html { background: ${this.settings.typography.colors.bg}; }`;
   }
 
   /** Whether the search highlight is on the visible page. */
-  private highlightOnScreen(): boolean {
-    const range = this.highlightRange;
+  private onScreen(range: Range): boolean {
     const layout = this.layout;
-    if (!range || !layout) return false;
+    if (!layout) return false;
     if (this.fixed) return true;
     const rect =
       [...range.getClientRects()].find((r) => r.width > 0) ??
@@ -962,7 +1073,9 @@ html { background: ${this.settings.typography.colors.bg}; }`;
     const layout = this.layout;
     if (!doc || !layout || this.sectionIndex < 0) return;
     // The highlight goes away once its page leaves the screen.
-    if (this.highlightRange && !this.highlightOnScreen()) this.clearHighlight();
+    if (this.highlightRange && !this.onScreen(this.highlightRange)) {
+      this.clearHighlight();
+    }
     const anchor = this.anchor ?? this.computeAnchor();
     this.anchor = anchor;
     const cfi = anchor
@@ -1108,6 +1221,8 @@ html { background: ${this.settings.typography.colors.bg}; }`;
       return;
     }
     if (Math.abs(dx) > 10 || Math.abs(dy) > 10 || dt > 600) return;
+    // The click that follows opens the highlight.
+    if (this.markAt(e.clientX, e.clientY)) return;
     const hostRect = this.host.getBoundingClientRect();
     const frameRect = this.frame!.getBoundingClientRect();
     // Convert the point in the book to a point in the host, which also
@@ -1168,7 +1283,16 @@ html { background: ${this.settings.typography.colors.bg}; }`;
   private handleClick(e: MouseEvent) {
     const target = e.target as Element | null;
     const link = target?.closest?.('a');
-    if (!link) return;
+    if (!link) {
+      const mark = this.markAt(e.clientX, e.clientY);
+      if (mark && !this.doc?.getSelection()?.toString()) {
+        this.opts.onHighlight(
+          mark.id,
+          this.boxOf(mark.range.getBoundingClientRect()),
+        );
+      }
+      return;
+    }
     const raw =
       link.getAttribute('href') ??
       link.getAttributeNS('http://www.w3.org/1999/xlink', 'href');

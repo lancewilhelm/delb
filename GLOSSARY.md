@@ -146,3 +146,9 @@ A verified copy of Delb's SQLite database that Delb takes on a schedule or on de
 
 **Quote**:
 A passage that a reader saves from a book, with an optional location such as a page or chapter. A book can have several Quotes per reader, and only that reader can see them.
+
+**Highlight**:
+A Quote that a reader marked in Delb's book reader. It keeps its place in the book file and its color.
+
+**Bookmark**:
+A page that a reader marked in Delb's book reader. Only that reader can see it.

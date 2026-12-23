@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { foldForSearch, snippetSide } from './epub/search';
+import { selectedText } from './textSelection';
 
 export type PdfOutlineEntry = {
   key: string;
@@ -188,8 +189,14 @@ export function textLayerRange(
 ): Range | null {
   const needle = foldForSearch(query.trim());
   if (!needle) return null;
-  const doc = layer.ownerDocument;
-  const walker = doc.createTreeWalker(
+  const at = matchOffsets(foldForSearch(layerText(layer).text), needle)[
+    occurrence
+  ];
+  return at == null ? null : layerRange(layer, at, at + needle.length);
+}
+
+function layerText(layer: HTMLElement) {
+  const walker = layer.ownerDocument.createTreeWalker(
     layer,
     NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
   );
@@ -203,8 +210,34 @@ export function textLayerRange(
       text += ' ';
     }
   }
-  const at = matchOffsets(foldForSearch(text), needle)[occurrence];
-  if (at == null || !parts.length) return null;
+  return { text, parts };
+}
+
+/** The offsets of a selection in a text layer, or null if it leaves the page. */
+export function layerOffsets(
+  layer: HTMLElement,
+  range: Range,
+): { from: number; to: number; length: number } | null {
+  const ends = selectedText(range);
+  if (!ends) return null;
+  const { text, parts } = layerText(layer);
+  const offsetOf = ([node, offset]: [Text, number]) => {
+    const part = parts.find((item) => item.node === node);
+    return part && part.start + offset;
+  };
+  const from = offsetOf(ends.start);
+  const to = offsetOf(ends.end);
+  return from == null || to == null ? null : { from, to, length: text.length };
+}
+
+/** The range between two offsets in a text layer. */
+export function layerRange(
+  layer: HTMLElement,
+  from: number,
+  to: number,
+): Range | null {
+  const { parts } = layerText(layer);
+  if (!parts.length) return null;
   const locate = (pos: number, end: boolean) => {
     let found = parts[0]!;
     for (const part of parts) {
@@ -216,9 +249,9 @@ export function textLayerRange(
       offset: Math.min(found.node.data.length, Math.max(0, pos - found.start)),
     };
   };
-  const start = locate(at, false);
-  const end = locate(at + needle.length, true);
-  const range = doc.createRange();
+  const start = locate(from, false);
+  const end = locate(to, true);
+  const range = layer.ownerDocument.createRange();
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
   return range;

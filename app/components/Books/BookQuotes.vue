@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import {
   formatEntryDate as formatDate,
   useReadingEntries,
 } from '~/components/Books/useReadingEntries';
+import {
+  HIGHLIGHT_COLORS,
+  highlightsAsMarkdown,
+  type Highlight,
+} from '~/utils/readerMarks';
 
-type Quote = {
-  id: string;
-  text: string;
-  location: string;
-  createdAt: string;
-  updatedAt: string;
-};
+type Quote = Highlight & { updatedAt: string };
 
-const props = defineProps<{ bookId: string; currentPage?: number | null }>();
+const props = defineProps<{
+  bookId: string;
+  title: string;
+  currentPage?: number | null;
+}>();
 
 const {
   entries: quotes,
@@ -33,6 +36,8 @@ const newText = ref('');
 const newLocation = ref('');
 const editText = ref('');
 const editLocation = ref('');
+const editNote = ref('');
+const copied = ref(false);
 const newInput = ref<HTMLTextAreaElement | null>(null);
 
 function startAdd() {
@@ -54,11 +59,38 @@ function startEdit(quote: Quote) {
   editEntry(quote);
   editText.value = quote.text;
   editLocation.value = quote.location;
+  editNote.value = quote.note;
 }
 
 async function saveEdit(quote: Quote) {
   if (busy.value || !editText.value.trim()) return;
-  await update(quote, { text: editText.value, location: editLocation.value });
+  await update(quote, {
+    text: editText.value,
+    location: editLocation.value,
+    note: editNote.value,
+  });
+}
+
+/** Where the reader opens a passage that was highlighted in it. */
+function readerLink(quote: Quote) {
+  const format = quote.anchor.startsWith('pdf:') ? 'pdf' : 'epub';
+  return {
+    path: `/books/${props.bookId}/read`,
+    query: { format, quote: quote.id },
+  };
+}
+
+const canCopy = computed(() => quotes.value.length > 0 && !loading.value);
+async function copyAll() {
+  try {
+    await navigator.clipboard.writeText(
+      highlightsAsMarkdown(props.title, quotes.value),
+    );
+    copied.value = true;
+    setTimeout(() => (copied.value = false), 2500);
+  } catch {
+    error.value = 'Your browser did not allow copying.';
+  }
 }
 </script>
 
@@ -70,6 +102,16 @@ async function saveEdit(quote: Quote) {
           {{ quotes.length }}</span
         >
       </h2>
+      <button
+        v-if="canCopy"
+        type="button"
+        class="bd-btn quiet small copy-all"
+        @click="copyAll"
+      >
+        <Icon name="lucide:copy" aria-hidden="true" />{{
+          copied ? 'Copied' : 'Copy all'
+        }}
+      </button>
       <button
         v-if="!loading && (!error || quotes.length)"
         type="button"
@@ -140,7 +182,8 @@ async function saveEdit(quote: Quote) {
             @keydown.ctrl.enter.prevent="saveEdit(quote)"
             @keydown.meta.enter.prevent="saveEdit(quote)"
           >
-            <label
+            <blockquote v-if="quote.anchor">{{ quote.text }}</blockquote>
+            <label v-else
               >Quote
               <textarea
                 v-model="editText"
@@ -158,6 +201,16 @@ async function saveEdit(quote: Quote) {
                 type="text"
                 maxlength="100"
                 placeholder="p. 41 or Chapter 3"
+                :disabled="busy"
+              />
+            </label>
+            <label
+              >Note
+              <textarea
+                v-model="editNote"
+                class="bd-input"
+                maxlength="10000"
+                rows="2"
                 :disabled="busy"
               />
             </label>
@@ -180,7 +233,18 @@ async function saveEdit(quote: Quote) {
             </div>
           </form>
           <template v-else>
-            <blockquote>{{ quote.text }}</blockquote>
+            <blockquote
+              :style="
+                quote.color
+                  ? {
+                      borderColor: `rgb(${HIGHLIGHT_COLORS[quote.color].rgb})`,
+                    }
+                  : undefined
+              "
+            >
+              {{ quote.text }}
+            </blockquote>
+            <p v-if="quote.note" class="quote-note">{{ quote.note }}</p>
             <div class="quote-meta">
               <span v-if="quote.location" class="location-label">{{
                 quote.location
@@ -188,6 +252,12 @@ async function saveEdit(quote: Quote) {
               <time :datetime="quote.createdAt">{{
                 formatDate(quote.createdAt)
               }}</time>
+              <RouterLink
+                v-if="quote.anchor"
+                class="bd-link"
+                :to="readerLink(quote)"
+                >Open in reader</RouterLink
+              >
               <button
                 type="button"
                 class="bd-link"
@@ -225,6 +295,9 @@ async function saveEdit(quote: Quote) {
 </template>
 
 <style scoped>
+.copy-all {
+  margin-left: auto;
+}
 .compose {
   display: grid;
   gap: 10px;
@@ -255,6 +328,13 @@ blockquote {
   border-left: 3px solid
     color-mix(in srgb, var(--main-color) 40%, var(--contrast-border-color));
   line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.quote-note {
+  margin: 6px 0 0;
+  max-width: 62ch;
+  padding-left: calc(0.9rem + 3px);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

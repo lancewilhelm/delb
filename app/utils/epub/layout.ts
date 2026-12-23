@@ -1,3 +1,4 @@
+import { HIGHLIGHT_COLORS } from '../readerMarks';
 export type ReaderFlow = 'paginated' | 'scrolled';
 export type ReaderFontFamily = 'charis' | 'literata' | 'geist' | 'publisher';
 export type ReaderSpacing = 'compact' | 'normal' | 'relaxed';
@@ -177,6 +178,12 @@ img, svg, video, canvas {
 a:link, a:visited { color: ${colors.link}; }
 pre { white-space: pre-wrap !important; word-wrap: break-word; }
 table { max-width: 100%; }
+${Object.entries(HIGHLIGHT_COLORS)
+  .map(
+    ([id, { rgb }]) =>
+      `::highlight(delb-mark-${id}) { background-color: rgb(${rgb} / 0.38); color: inherit; }`,
+  )
+  .join('\n')}
 ::highlight(delb-search) { background-color: ${type.highlight}; color: inherit; }`);
 
   rules.push(`body, p, li, blockquote, dd, dt, div, span, td, th {
