@@ -15,6 +15,7 @@ import type { ReaderTheme } from '~/stores/userSettings';
 import { useReaderJumps } from '~/composables/useReaderJumps';
 import { $fetch } from '~/utils/apiFetch';
 import ReaderCard from '~/components/Readers/ReaderCard.vue';
+import ReaderDefinition from '~/components/Readers/ReaderDefinition.vue';
 import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderFinish from '~/components/Readers/ReaderFinish.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
@@ -47,11 +48,13 @@ import {
   type NotePreview,
   type Relocation,
   type TapZone,
+  type ViewBox,
   type ViewTarget,
 } from '~/utils/epub/view';
 import { readerEndpoints, type ReaderSource } from '~/utils/readerFile';
 import { progressSegments } from '~/utils/readerProgress';
 import { createPaceTracker, formatReadingTime } from '~/utils/readingPace';
+import { lookupTerm } from '~/utils/textSelection';
 import { createReadingPositionQueue } from '~/utils/readingPositionQueue';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import './reader-chrome.css';
@@ -293,7 +296,8 @@ function timePage() {
     (panel.value != null && !dockedPanel.value) ||
     settingsOpen.value ||
     ending.value ||
-    note.value != null;
+    note.value != null ||
+    lookup.value != null;
   if (
     !at ||
     at.page == null ||
@@ -369,6 +373,7 @@ const positionQueue = createReadingPositionQueue({
 function onRelocate(next: Relocation) {
   relocation.value = next;
   note.value = null;
+  if (lookup.value) closeLookup();
   timePage();
   positionQueue.schedule(next.cfi, Math.round(next.fraction * 1000) / 10);
 }
@@ -461,6 +466,13 @@ async function open() {
       onNote: (next) => {
         note.value = next;
       },
+      onSelect: (selection) => {
+        const term =
+          props.source.kind === 'book' && selection
+            ? lookupTerm(selection.text)
+            : null;
+        lookup.value = term && selection ? { term, box: selection.box } : null;
+      },
       onBookLink: (target) => void jumpTo(target),
       onExternalLink: (href) =>
         window.open(href, '_blank', 'noopener,noreferrer'),
@@ -517,6 +529,15 @@ function closeNote() {
   host.value?.querySelector('iframe')?.focus({ preventScroll: true });
 }
 
+// The selected word, with its definition in a card. A temporary link has no
+// account, so it has no dictionary.
+const lookup = shallowRef<{ term: string; box: ViewBox } | null>(null);
+
+function closeLookup() {
+  lookup.value = null;
+  view?.clearSelection();
+}
+
 function openNote() {
   const target = note.value?.target;
   note.value = null;
@@ -537,6 +558,10 @@ function goPrev() {
 }
 
 function onTap(zone: TapZone) {
+  if (lookup.value) {
+    closeLookup();
+    return;
+  }
   if (settingsOpen.value || panel.value) {
     closeOverlays();
     return;
@@ -602,6 +627,7 @@ function onKeydown(e: KeyboardEvent): boolean {
     e.preventDefault();
     if (ending.value) closeEnding();
     else if (note.value) closeNote();
+    else if (lookup.value) closeLookup();
     else if (settingsOpen.value) settingsOpen.value = false;
     else if (panel.value) panel.value = null;
     else if (!chromeVisible.value && !coarsePointer) chromeVisible.value = true;
@@ -744,7 +770,7 @@ onMounted(() => {
   void open();
 });
 
-watch([panel, settingsOpen, ending, note], timePage);
+watch([panel, settingsOpen, ending, note, lookup], timePage);
 
 onBeforeRouteLeave(async () => {
   savePace();
@@ -1073,6 +1099,13 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </ReaderCard>
+
+        <ReaderDefinition
+          v-if="lookup"
+          :term="lookup.term"
+          :box="lookup.box"
+          @close="closeLookup"
+        />
 
         <!-- Clicks outside the settings close them. The book's iframe would
              otherwise receive them. -->

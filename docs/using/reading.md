@@ -24,6 +24,8 @@ In a window at least 1024 pixels wide, the contents and search panel opens besid
 
 ![EPUB reader showing one column of text, the chapter name, and a progress bar with one segment for each chapter](../images/reader.png)
 
+Double-click a word, or press and hold it on a touch screen, to see its definition in a card. You can also select a phrase of up to four words. The dictionary is English, is based on [Open English WordNet](https://en-word.net/), and comes with Delb, so it works without an internet connection. It has nouns, verbs, adjectives, and adverbs, but not words such as `the` or `whom`. Select elsewhere on the page or press Escape to close the card.
+
 Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted. The highlight goes away when you turn the page or close search.
 
 When you turn past the end of the book, Delb offers to mark it as finished and then to rate it. If notes, an index, or similar pages follow the text, the offer comes before them, and **Continue to the notes** opens them. Delb never changes the status on its own, and it asks once each time that you open the book. Books that are already finished, and [temporary links](#share-a-temporary-link), have no offer.
@@ -86,7 +88,7 @@ To check older books across the library, an Admin or Owner can select **Run deep
 
 The PDF reader shares the look and controls of the EPUB reader, including the **Back to** button after a jump. The contents and search panel opens beside the page in a wide window, focus mode hides the toolbars, and the reader keeps the screen awake while it is open.
 
-Select **Search in book**, or press `/`, to find a word or phrase. Results show the page and chapter of each match. Select a result to open its page with the match highlighted. The highlight goes away when you move to another page or close search. You can also select and copy the text on a page. Search and selection work only when the PDF contains text; a scanned PDF without a text layer has nothing to find.
+Select **Search in book**, or press `/`, to find a word or phrase. Results show the page and chapter of each match. Select a result to open its page with the match highlighted. The highlight goes away when you move to another page or close search. You can also select and copy the text on a page. Selecting a word shows its definition, as it does in an EPUB. Search and selection work only when the PDF contains text; a scanned PDF without a text layer has nothing to find.
 
 Use the plus and minus buttons in the header to zoom, and select the zoom percentage to fit the page again. On a phone, the zoom buttons are in **Reader settings**. The settings also offer:
 

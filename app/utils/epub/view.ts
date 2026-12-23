@@ -24,6 +24,7 @@ import {
 } from './publication';
 import { loadSection } from './search';
 import { countWords } from '../readingPace';
+import { watchSelection } from '../textSelection';
 
 export type Relocation = {
   section: number;
@@ -82,6 +83,8 @@ export type EpubViewOptions = ViewSettings & {
   onKeydown(event: KeyboardEvent): boolean;
   /** A link to a note, with the note's text. */
   onNote(note: NotePreview): void;
+  /** The reader selected text, or null when the selection is gone. */
+  onSelect(selection: { text: string; box: ViewBox } | null): void;
   /** A link to another part of the book. */
   onBookLink(target: ViewTarget): void;
   onExternalLink(url: string): void;
@@ -175,6 +178,7 @@ export class EpubView {
   private doc: Document | null = null;
   private styleEl: Element | null = null;
   private words = 0;
+  private highlightSelected = false;
   private rtlBody = false;
   private fixed = false;
   private sectionIndex = -1;
@@ -368,6 +372,7 @@ export class EpubView {
       return;
     }
     this.highlightRange = range;
+    this.highlightSelected = !(win.Highlight && win.CSS?.highlights);
     if (win.Highlight && win.CSS?.highlights) {
       win.CSS.highlights.set('delb-search', new win.Highlight(range));
     } else {
@@ -387,6 +392,10 @@ export class EpubView {
       this.doc?.getSelection()?.removeAllRanges();
       this.highlightRange = null;
     }
+  }
+
+  clearSelection() {
+    this.doc?.getSelection()?.removeAllRanges();
   }
 
   private sectionForPoint(point: CfiPoint): number {
@@ -548,10 +557,21 @@ export class EpubView {
     doc.addEventListener('load', onLoad, true);
     doc.addEventListener('wheel', this.onWheel, { passive: false });
     win?.addEventListener('scroll', onScroll, { passive: true });
+    const stopSelection = watchSelection(doc, (range) => {
+      // Without CSS highlights, a search result is shown as a selection.
+      if (range && this.highlightRange && this.highlightSelected) return;
+      this.opts.onSelect(
+        range && {
+          text: range.toString(),
+          box: this.boxOf(range.getBoundingClientRect()),
+        },
+      );
+    });
     const fonts = doc.fonts;
     const onFonts = () => this.scheduleReflow();
     fonts?.addEventListener?.('loadingdone', onFonts);
     this.detachDoc = () => {
+      stopSelection();
       doc.removeEventListener('keydown', onKeydown);
       doc.removeEventListener('pointerdown', onPointerDown);
       doc.removeEventListener('pointerup', onPointerUp);

@@ -192,6 +192,42 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
   await ui.click(byLabel('Read book'));
   await ui.until(`${SECTION_TEXT}.length > 10`, 'reader open again', 20000);
 
+  // Double-click a word to look it up.
+  const word = await ui.evaluate(
+    `(()=>{const f=${FRAME};const d=f.contentDocument;const host=f.parentElement.getBoundingClientRect();const fr=f.getBoundingClientRect();const walk=d.createTreeWalker(d.body,NodeFilter.SHOW_TEXT);let n;while((n=walk.nextNode())){for(const m of n.data.matchAll(/\\b(lantern|harbor|kettle)\\b/gi)){const r=d.createRange();r.setStart(n,m.index);r.setEnd(n,m.index+m[0].length);const b=r.getBoundingClientRect();const x=fr.left+b.left+b.width/2,y=fr.top+b.top+b.height/2;if(x>host.left+20&&x<host.right-20&&y>host.top+60&&y<host.bottom-60)return {text:m[0].toLowerCase(),x,y}}}})()`,
+  );
+  const pageBefore = await ui.evaluate(FIRST_VISIBLE);
+  const clickAt = async ({ x, y }, clicks = 1) => {
+    for (let clickCount = 1; clickCount <= clicks; clickCount++) {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await ui.call('Input.dispatchMouseEvent', {
+          type,
+          button: 'left',
+          buttons: type === 'mousePressed' ? 1 : 0,
+          clickCount,
+          x,
+          y,
+        });
+      }
+    }
+  };
+  const DEFINITION = `document.querySelector('.reader-definition')`;
+  await clickAt(word, 2);
+  await ui.until(
+    `${DEFINITION}?.querySelector('h2')?.innerText.toLowerCase().startsWith('${word.text}') && ${DEFINITION}.querySelector('li')`,
+    'the definition of the word',
+  );
+  await delay(100);
+  await ui.proof('03c-definition');
+  await clickAt({ x: 640, y: 745 });
+  await ui.until(`!${DEFINITION}`, 'a click on the page closes the card');
+  await clickAt(word, 2);
+  await ui.until(DEFINITION, 'the card opens again');
+  await ui.press('Escape');
+  await ui.until(`!${DEFINITION}`, 'Escape closes the card');
+  assert.equal(await ui.evaluate(FIRST_VISIBLE), pageBefore, 'same page');
+  ui.pass('double-clicking a word shows its definition', word);
+
   // Table of contents: nested entries with fragments.
   await ui.click(byLabel('Table of contents'));
   await ui.until(byText('button', 'Part B'), 'Part B entry');

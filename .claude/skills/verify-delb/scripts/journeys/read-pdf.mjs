@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { base, journey, worktree } from '../cdp.mjs';
 
 const OUTLINE = [
@@ -267,6 +268,34 @@ await journey('read-pdf', { width: 1440, height: 900 }, async (ui) => {
     'Escape closes the end panel',
   );
   ui.pass('turning past the last page offers to finish the book');
+
+  // Double-click a word in the text layer to look it up.
+  const findWord = `(()=>{const w=document.createTreeWalker(document.querySelector('.pdf-area'),NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const i=n.data.indexOf('synthetic');if(i<0)continue;const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+9);const b=r.getBoundingClientRect();if(b.top>80&&b.bottom<innerHeight-90)return {x:b.left+b.width/2,y:b.top+b.height/2}}})()`;
+  await ui.until(findWord, 'the text layer of page 8');
+  const synthetic = await ui.evaluate(findWord);
+  for (const clickCount of [1, 2]) {
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await ui.call('Input.dispatchMouseEvent', {
+        type,
+        button: 'left',
+        buttons: type === 'mousePressed' ? 1 : 0,
+        clickCount,
+        ...synthetic,
+      });
+    }
+  }
+  await ui.until(
+    `document.querySelector('.reader-definition h2')?.innerText.startsWith('synthetic')`,
+    'the definition of the word',
+  );
+  await delay(100);
+  await ui.proof('02b-definition');
+  await ui.press('Escape');
+  await ui.until(
+    `!document.querySelector('.reader-definition')`,
+    'Escape closes the card',
+  );
+  ui.pass('double-clicking a word in a PDF shows its definition');
 
   // Search with the text layer and a highlight.
   await ui.click(byLabel('Search in book'));

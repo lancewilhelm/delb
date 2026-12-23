@@ -23,6 +23,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/bookshelf"
 	"github.com/lancewilhelm/delb/internal/config"
 	"github.com/lancewilhelm/delb/internal/db"
+	"github.com/lancewilhelm/delb/internal/dictionary"
 	"github.com/lancewilhelm/delb/internal/dropbox"
 	"github.com/lancewilhelm/delb/internal/ereader"
 	"github.com/lancewilhelm/delb/internal/goodreads"
@@ -304,6 +305,7 @@ func main() {
 			adminSvc,
 			mcpSvc,
 			ereader.NewHTTPHandlers(readerConnections, authSvc),
+			dictionary.NewHTTPHandlers(authSvc, rootLogger.With("component", "dictionary")),
 			opdsServer,
 			kosyncServer,
 			goodreadsSvc,
