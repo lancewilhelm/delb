@@ -69,7 +69,7 @@ The shared Bookshelf view layout is stored in `bookshelf_layouts` with `scope_ki
 
 `POST /api/books/export` requires a session and a trusted request origin. Every signed-in role can export its visible books. The request takes either `bookIds` or `allVisible: true`, and a `format` of `zip`, `csv`, or `json`. Delb omits hidden books even when the caller supplies their IDs. Status, rating, and progress come from the caller's own reading data.
 
-A ZIP contains managed ebook bytes and a `catalog.json` manifest that lists the exported filenames and any skipped files. Use `fileFormat` to limit the archive to `epub`, `pdf`, `mobi`, or `azw3`. The default is `all`. A ZIP request that exceeds 200 visible books or 512 MiB of ebook files returns 413. A request that has no visible books or no downloadable files for a ZIP returns 404.
+A ZIP contains managed ebook bytes and a `catalog.json` manifest that lists the exported filenames and any skipped files. Use `fileFormat` to limit the archive to `epub`, `pdf`, `mobi`, `azw3`, or `cbz`. The default is `all`. A ZIP request that exceeds 200 visible books or 512 MiB of ebook files returns 413. A request that has no visible books or no downloadable files for a ZIP returns 404.
 
 ## Book merges
 

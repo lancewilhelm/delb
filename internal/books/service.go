@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/auth"
+	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/kindle"
 	"github.com/lancewilhelm/delb/internal/library"
@@ -321,6 +322,20 @@ func FindOrCreateAuthor(ctx context.Context, q library.Queryable, name string) (
 // creating the genre when none exists.
 func FindOrCreateGenre(ctx context.Context, q library.Queryable, name string) (string, error) {
 	return findOrCreateEntityByName(ctx, q, entityGenres, name)
+}
+
+// SetImportedSeries links a new book to the series that its file names.
+func SetImportedSeries(ctx context.Context, q library.Queryable, bookID string, metadata epub.Metadata) error {
+	if metadata.Series == "" {
+		return nil
+	}
+	id, err := findOrCreateEntityByName(ctx, q, entitySeries, metadata.Series)
+	if err != nil {
+		return err
+	}
+	_, err = q.ExecContext(ctx, `UPDATE books SET series_id = ?, series_index = ? WHERE id = ?`,
+		id, metadata.SeriesIndex, bookID)
+	return err
 }
 
 // linkBookNames finds or creates each named entity and links it to the book.

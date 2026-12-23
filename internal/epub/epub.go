@@ -41,6 +41,9 @@ type Metadata struct {
 	Subjects    []string
 	ISBN        string
 	UUID        string
+	// Series is set for comics only.
+	Series      string
+	SeriesIndex *float64
 }
 
 // CoverInspection mirrors packages/epub/src/types.ts CoverInspection.

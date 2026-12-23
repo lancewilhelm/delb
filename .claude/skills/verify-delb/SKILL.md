@@ -105,19 +105,20 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 
 ## Helpers
 
-| Script                                     | Use                                                                     |
-| ------------------------------------------ | ----------------------------------------------------------------------- |
-| `scripts/launch.sh <name> [port]`          | Build and start a disposable run.                                       |
-| `scripts/doctor.sh <name>`                 | Check that the run is healthy and current (read-only).                  |
-| `scripts/drive.sh <name> <journey> [args]` | Run a journey against the run.                                          |
-| `scripts/cleanup.sh <name>`                | Stop the run's processes and remove its worktree. Keep the evidence.    |
-| `scripts/cdp.mjs`                          | The driver library that journeys import.                                |
-| `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects.    |
-| `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run. |
-| `scripts/journeys/highlights.mjs`          | Highlights, notes, and bookmarks in both readers. Needs a fresh run.    |
-| `scripts/journeys/agent-text.mjs`          | An MCP client reads book text once Settings allows it. Fresh run.       |
-| `scripts/journeys/finish-book.mjs`         | The offer to finish and rate a book at its end. Needs a fresh run.      |
-| `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.     |
+| Script                                     | Use                                                                           |
+| ------------------------------------------ | ----------------------------------------------------------------------------- |
+| `scripts/launch.sh <name> [port]`          | Build and start a disposable run.                                             |
+| `scripts/doctor.sh <name>`                 | Check that the run is healthy and current (read-only).                        |
+| `scripts/drive.sh <name> <journey> [args]` | Run a journey against the run.                                                |
+| `scripts/cleanup.sh <name>`                | Stop the run's processes and remove its worktree. Keep the evidence.          |
+| `scripts/cdp.mjs`                          | The driver library that journeys import.                                      |
+| `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects.          |
+| `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run.       |
+| `scripts/journeys/highlights.mjs`          | Highlights, notes, and bookmarks in both readers. Needs a fresh run.          |
+| `scripts/journeys/agent-text.mjs`          | An MCP client reads book text once Settings allows it. Fresh run.             |
+| `scripts/journeys/read-comic.mjs`          | Comic import, spreads, scrolling, manga direction, and phone taps. Fresh run. |
+| `scripts/journeys/finish-book.mjs`         | The offer to finish and rate a book at its end. Needs a fresh run.            |
+| `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.           |
 
 Overrides: `DELB_VERIFY_ROOT` (worktree parent), `DELB_VERIFY_EVIDENCE` (evidence parent), `DELB_VERIFY_PORT`, and `CHROME_BIN` (default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
 

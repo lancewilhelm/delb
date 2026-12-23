@@ -17,18 +17,14 @@ import ReaderFinish from '~/components/Readers/ReaderFinish.vue';
 import ReaderMarkCards from '~/components/Readers/ReaderMarkCards.vue';
 import ReaderMarks from '~/components/Readers/ReaderMarks.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
+import ReaderThemes from '~/components/Readers/ReaderThemes.vue';
 import { useReaderJumps } from '~/composables/useReaderJumps';
 import { useReaderMarks } from '~/composables/useReaderMarks';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import type { ReaderColumns } from '~/utils/epub/layout';
-import {
-  READER_THEMES,
-  readerPalette,
-  readerRootStyle,
-  readerThemeId,
-} from '~/utils/epub/themes';
+import { readerPalette, readerRootStyle } from '~/utils/epub/themes';
 import {
   layerOffsets,
   loadPdfOutline,
@@ -40,8 +36,8 @@ import {
   type PdfSearchResult,
 } from '~/utils/pdfReader';
 import {
-  pdfLocation,
-  pdfPage,
+  pageLocation,
+  savedPage,
   readerEndpoints,
   type ReaderSource,
 } from '~/utils/readerFile';
@@ -128,12 +124,6 @@ const columns = userSettings.settingRef<ReaderColumns>('reader.columns');
 const minSpreadWidth = userSettings.settingRef<number>('reader.minSpreadWidth');
 const textOpacity = userSettings.settingRef<number>('reader.textOpacity');
 const dimInterface = userSettings.settingRef<boolean>('reader.dimInterface');
-const themeChoice = computed({
-  get: () => readerThemeId(theme.value),
-  set: (value) => {
-    theme.value = value;
-  },
-});
 const palette = computed(() => readerPalette(theme.value));
 const rootStyle = computed(() =>
   readerRootStyle(palette.value, {
@@ -266,7 +256,7 @@ const positionQueue = createReadingPositionQueue({
 
 function scheduleSave(page: number) {
   positionQueue.schedule(
-    pdfLocation(props.fileId, page),
+    pageLocation('pdf', props.fileId, page),
     (page / pageCount.value) * 100,
   );
 }
@@ -385,7 +375,8 @@ async function openPdf() {
     const firstViewport = firstPage.getViewport({ scale: 1 });
     defaultRatio.value = firstViewport.height / firstViewport.width;
     firstPage.cleanup();
-    let initialPage = pdfPage(
+    let initialPage = savedPage(
+      'pdf',
       saved.data.location,
       props.fileId,
       loadedPdf.numPages,
@@ -1439,43 +1430,7 @@ onBeforeUnmount(() => {
       >
         <div class="reader-grab sm:hidden" aria-hidden="true" />
         <div class="space-y-5">
-          <fieldset>
-            <legend class="reader-label">Theme</legend>
-            <div class="grid grid-cols-5 gap-2">
-              <label
-                v-for="(choice, value) in READER_THEMES"
-                :key="value"
-                class="cursor-pointer"
-              >
-                <input
-                  v-model="themeChoice"
-                  type="radio"
-                  name="reader-theme"
-                  :value="value"
-                  class="peer sr-only"
-                />
-                <span class="reader-theme">
-                  <span
-                    class="reader-swatch"
-                    aria-hidden="true"
-                    :style="
-                      choice.palette
-                        ? {
-                            background: choice.palette.bg,
-                            color: choice.palette.text,
-                          }
-                        : {
-                            background: 'var(--bg-color)',
-                            color: 'var(--text-color)',
-                          }
-                    "
-                    >Aa</span
-                  >
-                  <span class="reader-theme-name">{{ choice.label }}</span>
-                </span>
-              </label>
-            </div>
-          </fieldset>
+          <ReaderThemes />
 
           <ReaderDimming />
 

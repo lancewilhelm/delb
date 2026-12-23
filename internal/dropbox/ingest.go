@@ -36,7 +36,7 @@ func ensureSupportedBookFormat(filename string) (string, error) {
 	if books.IsSupportedBookFormat(ext) {
 		return ext, nil
 	}
-	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3")
+	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3, .cbz")
 }
 
 func ingestDropboxFile(
@@ -178,6 +178,9 @@ func ingestDropboxFile(
 		INSERT INTO book_files (id, book_id, format, relative_path, created_at)
 		VALUES (?, ?, ?, ?, ?)
 	`, uuid.NewString(), bookID, format, relativePath, nowSec); err != nil {
+		return nil, err
+	}
+	if err := books.SetImportedSeries(ctx, tx, bookID, metadata); err != nil {
 		return nil, err
 	}
 	for _, subj := range metadata.Subjects {

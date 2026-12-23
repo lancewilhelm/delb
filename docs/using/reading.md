@@ -122,6 +122,28 @@ Annotations, interactive forms, and password-protected files are not supported. 
 
 ![PDF reader with the contents panel beside a page, and a progress bar with one segment for each chapter](../images/pdf-reader.png)
 
+## Read a comic
+
+Delb reads CBZ comics and manga in the browser. Open the book and select **Read**.
+
+- **Turn pages** with the arrow keys, the buttons at the sides, or a swipe. **Space** moves down a page that is taller than the screen, then turns it. On a touch screen, tap near the left or right edge to turn the page, and tap the middle to show or hide the toolbars.
+- **Two pages** appear side by side when the window is wide enough. The cover and drawings that span two pages stay alone.
+- **Zoom** with the buttons at the top, or with **+**, **−**, and **0**.
+- **Contents** appears in the toolbar when the file names its chapters.
+
+Open **Reader settings** to change how comics look:
+
+| Setting                     | What it does                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------ |
+| **Layout**                  | **Pages** turns pages. **Scroll** joins them into one strip, as webtoons need. |
+| **Show**                    | One page or two pages at a time.                                               |
+| **Fit**                     | Fit the whole page on the screen, or fill the width and scroll down.           |
+| **Direction of this comic** | Left to right, or right to left for manga.                                     |
+
+Manga opens from right to left when its `ComicInfo.xml` says so. For other files, choose the direction yourself. This browser remembers it for that comic. The other settings apply to every comic and follow your account.
+
+Delb saves your page, as it does for other books. Highlights, bookmarks, and search are not available in comics. Delb does not write metadata changes into CBZ files, and it cannot send them to a Kindle. See the [comic reader reference](../developing/reference/comic-reader.md) for details.
+
 ## Send a book to Kindle
 
 Delb sends books to your Kindle by email. An admin chooses a server-wide sender in **Settings → Admin → Kindle**. Delb can send through an SMTP relay or a Gmail OAuth connection. Every reader's books come from that sender's address.

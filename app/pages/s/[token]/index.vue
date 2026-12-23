@@ -64,7 +64,9 @@ onMounted(async () => {
 function hasFormat(format: string) {
   return files.value.some((f) => f.format.toLowerCase() === format);
 }
-const canRead = computed(() => hasFormat('epub') || hasFormat('pdf'));
+const canRead = computed(
+  () => hasFormat('epub') || hasFormat('pdf') || hasFormat('cbz'),
+);
 const readPath = computed(() => `${api.value.back}/read`);
 
 const descriptionHtml = computed(() =>

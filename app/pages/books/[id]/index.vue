@@ -564,6 +564,12 @@ const hasPdf = computed(() =>
   ),
 );
 
+const hasComic = computed(() =>
+  (book.value?.files ?? []).some(
+    (file) => file.format?.trim().toLowerCase() === 'cbz',
+  ),
+);
+
 /** An editor can open the reader on a MOBI or AZW3 book to convert it there. */
 const canConvertInReader = computed(
   () =>
@@ -978,7 +984,7 @@ const { copy } = useClipboard();
           </div>
           <div class="mast-actions">
             <RouterLink
-              v-if="hasEpub || hasPdf || canConvertInReader"
+              v-if="hasEpub || hasPdf || hasComic || canConvertInReader"
               v-tooltip="'Read book'"
               aria-label="Read book"
               class="bd-btn primary"

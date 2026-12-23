@@ -1,13 +1,17 @@
 export type ReaderFile = { id: string; format: string | null };
 
+/** The formats that Delb can show, in the order that it prefers them. */
+export const READER_FORMATS = ['epub', 'pdf', 'cbz'] as const;
+export type ReaderFormat = (typeof READER_FORMATS)[number];
+
 export function selectReaderFile<T extends ReaderFile>(
   files: T[],
   requestedFormat?: unknown,
 ): T | null {
   const formats =
-    requestedFormat === 'pdf' || requestedFormat === 'epub'
+    READER_FORMATS.find((format) => format === requestedFormat) != null
       ? [requestedFormat]
-      : ['epub', 'pdf'];
+      : READER_FORMATS;
   for (const format of formats) {
     const file = files.find(
       (file) => file.format?.trim().toLowerCase() === format,
@@ -17,16 +21,25 @@ export function selectReaderFile<T extends ReaderFile>(
   return null;
 }
 
-export function pdfLocation(fileId: string, page: number): string {
-  return `pdf:${encodeURIComponent(fileId)}:${page}`;
+/** Formats whose saved position is a page number. */
+type PagedFormat = 'pdf' | 'cbz';
+
+export function pageLocation(
+  format: PagedFormat,
+  fileId: string,
+  page: number,
+): string {
+  return `${format}:${encodeURIComponent(fileId)}:${page}`;
 }
 
-export function pdfPage(
+/** The page of a location saved for this file, or page 1. */
+export function savedPage(
+  format: PagedFormat,
   location: string | null | undefined,
   fileId: string,
   pageCount: number,
 ): number {
-  const prefix = `pdf:${encodeURIComponent(fileId)}:`;
+  const prefix = `${format}:${encodeURIComponent(fileId)}:`;
   if (!location?.startsWith(prefix)) return 1;
   const raw = location.slice(prefix.length);
   if (!/^[1-9]\d*$/.test(raw)) return 1;
