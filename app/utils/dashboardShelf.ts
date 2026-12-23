@@ -15,6 +15,9 @@ export type SpineBook = {
   id: string;
   title: string;
   spineRevision?: string | null;
+  coverVersion?: number | null;
+  coverImagePath?: string | null;
+  updatedAt?: string;
   pages?: number | null;
   /** A spine width set by hand on the bookshelf; null when the width follows the page count. */
   shelfWidth?: number | null;

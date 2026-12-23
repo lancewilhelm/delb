@@ -2,6 +2,11 @@
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { computed, onMounted, ref, watch } from 'vue';
 import type { BookViewBook } from '~/utils/bookFields';
+import {
+  coverSpineInk,
+  coverSpineSrc,
+  type SpineInk,
+} from '~/utils/coverSpine';
 import type { ShelfBook } from '~~/shared/bookshelf';
 
 const loadedSpineSrcs = new Set<string>();
@@ -15,6 +20,9 @@ function rememberLoadedSpine(src: string) {
     if (oldest !== undefined) loadedSpineSrcs.delete(oldest);
   }
 }
+
+// The text color of each cover spine that this session has loaded.
+const loadedCoverSpines = new Map<string, SpineInk>();
 
 const userSettingsStore = useUserSettingsStore();
 const props = defineProps<{
@@ -75,6 +83,30 @@ watch(spineSrc, (next) => {
 
 onMounted(syncCompleteState);
 
+// Without spine artwork, the book's cover wraps around the spine.
+const jacketSrc = computed(() =>
+  spineSrc.value && !failed.value ? null : coverSpineSrc(props.book),
+);
+const jacketInk = ref<SpineInk | null>(null);
+watch(
+  jacketSrc,
+  (src) => {
+    jacketInk.value = (src && loadedCoverSpines.get(src)) || null;
+  },
+  { immediate: true },
+);
+
+function onJacketLoad(event: Event) {
+  if (!jacketSrc.value) return;
+  const ink = coverSpineInk(event.target as HTMLImageElement);
+  loadedCoverSpines.set(jacketSrc.value, ink);
+  if (loadedCoverSpines.size > MAX_LOADED_SPINE_SRCS) {
+    const oldest = loadedCoverSpines.keys().next().value;
+    if (oldest !== undefined) loadedCoverSpines.delete(oldest);
+  }
+  jacketInk.value = ink;
+}
+
 const author = computed(
   () =>
     props.book.authorNames?.join(', ') ||
@@ -90,6 +122,8 @@ const author = computed(
     :class="{
       horizontal,
       dimmed,
+      jacketed: jacketInk,
+      'dark-ink': jacketInk === 'dark',
       grayscale: userSettingsStore.activeSettings.coverStyle.grayscale,
       'spine-gloss':
         userSettingsStore.activeSettings.coverStyle.detailSpineGloss,
@@ -97,6 +131,21 @@ const author = computed(
     }"
     :style="{ background: color }"
   >
+    <img
+      v-if="jacketSrc"
+      :key="jacketSrc"
+      class="spine-jacket"
+      :class="{ sideways: horizontal, pending: !jacketInk }"
+      decoding="async"
+      :style="
+        horizontal
+          ? { width: `${placement.width}px`, height: `${placement.height}px` }
+          : undefined
+      "
+      :src="jacketSrc"
+      alt=""
+      @load="onJacketLoad"
+    />
     <img
       v-if="spineSrc && !failed"
       ref="imgEl"
@@ -142,6 +191,37 @@ const author = computed(
   padding: 2px 7px;
   white-space: nowrap;
 }
+.shelf-spine.jacketed {
+  padding-block: 3px;
+  padding-inline: 16px;
+}
+.shelf-spine.dark-ink {
+  color: #1f1c18;
+}
+/* Double rules at the head and tail, in the text color. */
+.jacketed::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline: 9px;
+  border: double currentColor;
+  border-width: 0;
+  border-inline-width: 3px;
+  opacity: 0.55;
+}
+.spine-title,
+.spine-author {
+  position: relative;
+}
+.spine-jacket {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
 .spine-art {
   position: absolute;
   inset: 0;
@@ -149,9 +229,11 @@ const author = computed(
   height: 100%;
   object-fit: fill;
 }
+.spine-jacket.pending,
 .spine-art.pending {
   visibility: hidden;
 }
+.spine-jacket.sideways,
 .spine-art.sideways {
   inset: auto;
   left: 0;

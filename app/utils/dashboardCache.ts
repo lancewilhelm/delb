@@ -16,6 +16,7 @@ export type DashboardShelfPreview = {
   id: string;
   title: string;
   spineRevision?: string | null;
+  coverVersion?: number | null;
   pages?: number | null;
   shelfWidth?: number | null;
   shelfHeight?: number | null;

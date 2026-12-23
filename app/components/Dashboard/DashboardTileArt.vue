@@ -16,6 +16,7 @@ type ArtBook = {
   updatedAt?: string;
   /** Set when the book has spine artwork. */
   spineRevision?: string | null;
+  coverVersion?: number | null;
   pages?: number | null;
   shelfWidth?: number | null;
   shelfHeight?: number | null;

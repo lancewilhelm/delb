@@ -21,11 +21,13 @@ import (
 // shelfBookRow holds the book columns that both bookshelf catalogs read. Its
 // JSON form is the book entry that both bookshelf responses send.
 type shelfBookRow struct {
-	ID            string   `json:"id"`
-	Title         string   `json:"title"`
-	Pages         *int     `json:"pages"`
-	SpineRevision *string  `json:"spineRevision"`
-	AuthorNames   []string `json:"authorNames"`
+	ID            string  `json:"id"`
+	Title         string  `json:"title"`
+	Pages         *int    `json:"pages"`
+	SpineRevision *string `json:"spineRevision"`
+	// CoverVersion is the cache key of the book's cover, or null without one.
+	CoverVersion *int64   `json:"coverVersion"`
+	AuthorNames  []string `json:"authorNames"`
 	// TitleSort, AuthorSort, Series, SeriesIndex, Published, and Genre let the editor gather and
 	// order books. They are not part of the catalog token, because a change to
 	// them does not affect a saved arrangement.
@@ -50,6 +52,7 @@ const shelfBookColumns = `
 	b.title,
 	b.pages,
 	(SELECT revision FROM book_spines INDEXED BY book_spines_book_revision_idx WHERE book_id = b.id),
+	CASE WHEN TRIM(COALESCE(b.cover_image_path, '')) != '' THEN b.updated_at END,
 	COALESCE(
 		(SELECT json_group_array(name) FROM (
 			SELECT a.name AS name
@@ -93,6 +96,7 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 		r           shelfBookRow
 		pages       sql.NullInt64
 		spineRev    sql.NullString
+		coverVer    sql.NullInt64
 		authorJSON  string
 		authorSort  sql.NullString
 		seriesID    sql.NullString
@@ -107,7 +111,7 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 		dimSrcPages sql.NullInt64
 	)
 	targets := append([]any{
-		&r.ID, &r.Title, &pages, &spineRev, &authorJSON,
+		&r.ID, &r.Title, &pages, &spineRev, &coverVer, &authorJSON,
 		&r.TitleSort, &authorSort, &seriesID, &seriesName, &seriesIndex, &published, &genre,
 		&dimW, &dimH, &dimManualW, &dimManualH, &dimSrcPages,
 	}, extra...)
@@ -119,6 +123,9 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 		r.Pages = &v
 	}
 	r.SpineRevision = sqlutil.NullStringPtr(spineRev)
+	if coverVer.Valid {
+		r.CoverVersion = &coverVer.Int64
+	}
 	r.AuthorSort = sqlutil.NullStringPtr(authorSort)
 	r.Published = sqlutil.NullStringPtr(published)
 	r.Genre = sqlutil.NullStringPtr(genre)

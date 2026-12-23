@@ -45,6 +45,8 @@ export type BookViewBook = {
   hasAudiobookCopy?: boolean;
   coverImagePath?: string | null;
   spineRevision?: string | null;
+  /** Cache key of the cover in the bookshelf catalogs; null without a cover. */
+  coverVersion?: number | null;
   createdAt?: string | number | Date;
   updatedAt?: string | number | Date;
 };

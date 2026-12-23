@@ -182,7 +182,7 @@ In edit mode, point at a shelf to show its buttons. The plus button adds a shelf
 
 Bookcases sit on one continuous floor. Hold the right mouse button or hold Space and drag to move freely around the view. On a touch screen, swipe to move around. Focus the bookshelf and use the arrow keys to pan; while a book is focused, use Alt and an arrow key. Select **Center bookshelf** to return to the starting position, or **Fit to window** to see as much of the bookshelf as possible. Use the zoom controls, scroll wheel, or a two-finger pinch to change the display size without changing book dimensions. Scroll-wheel zoom centers on the pointer. Hold Shift while using the scroll wheel to move vertically. The question-mark button in the shelf toolbar shows these tips.
 
-Delb saves the arrangement for everyone. Readers do not see the books that are hidden from them. If a save fails, use **Retry save**. If another editor has a newer arrangement, choose **Load newer arrangement** to discard your unsaved changes and load it. Books without spine artwork use a colored title and author placeholder. Artwork loads as you pan toward it.
+Delb saves the arrangement for everyone. Readers do not see the books that are hidden from them. If a save fails, use **Retry save**. If another editor has a newer arrangement, choose **Load newer arrangement** to discard your unsaved changes and load it. A book without spine artwork wears its own cover: the cover's left edge wraps around the spine, tinted so that the title and author stay readable. A book without a cover gets a plain colored spine. Artwork loads as you pan toward it.
 
 ### Add spine artwork
 

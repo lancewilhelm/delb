@@ -1,4 +1,4 @@
-export type CoverVariant = 'thumb' | 'source';
+export type CoverVariant = 'thumb' | 'source' | 'spine';
 
 export const COVER_GLOSS_OPTIONS = [
   { value: 'off', label: 'Off' },
