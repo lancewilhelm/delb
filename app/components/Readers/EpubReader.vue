@@ -12,6 +12,7 @@ import {
 import { onBeforeRouteLeave } from 'vue-router';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
+import { useReaderJumps } from '~/composables/useReaderJumps';
 import { $fetch } from '~/utils/apiFetch';
 import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
@@ -338,6 +339,7 @@ async function open() {
   errorMessage.value = null;
   view?.destroy();
   view = null;
+  clearJumps();
   try {
     const url = `${endpoints.value.book}/files/${encodeURIComponent(props.fileId)}/publication`;
     const [res, saved, log] = await Promise.all([
@@ -367,6 +369,7 @@ async function open() {
       onRelocate,
       onTap,
       onKeydown,
+      onBookLink: (target) => void jumpTo(target),
       onExternalLink: (href) =>
         window.open(href, '_blank', 'noopener,noreferrer'),
       onLoading: (loading) => {
@@ -391,6 +394,22 @@ async function navigate(action: () => Promise<void> | undefined) {
       extractFetchErrorMessage(err) ??
       'This part of the book could not be opened.';
   }
+}
+
+const {
+  jump,
+  goBack,
+  clear: clearJumps,
+  backTo,
+} = useReaderJumps<Relocation>({
+  current: () => relocation.value,
+  same: (a, b) => a.cfi === b.cfi,
+  open: (place) => navigate(() => view?.goTo({ cfi: place.cfi })),
+});
+
+/** Go to a target and keep the place that it left, for Back. */
+function jumpTo(target: ViewTarget) {
+  return jump(() => navigate(() => view?.goTo(target)));
 }
 
 function goNext() {
@@ -478,6 +497,11 @@ function onKeydown(e: KeyboardEvent): boolean {
     toggleFocus();
     return true;
   }
+  if (e.key === 'Backspace') {
+    e.preventDefault();
+    void goBack();
+    return true;
+  }
   if (e.key === '/') {
     e.preventDefault();
     togglePanel('search');
@@ -489,16 +513,14 @@ function onKeydown(e: KeyboardEvent): boolean {
 async function goToTocEntry(entry: FlatTocEntry) {
   if (entry.section < 0) return;
   if (!dockedPanel.value) panel.value = null;
-  await navigate(() =>
-    view?.goTo({
-      section: entry.section,
-      ...(entry.fragment ? { fragment: entry.fragment } : {}),
-    }),
-  );
+  await jumpTo({
+    section: entry.section,
+    ...(entry.fragment ? { fragment: entry.fragment } : {}),
+  });
 }
 
 async function onScrubCommit(fraction: number) {
-  await navigate(() => view?.goTo({ fraction }));
+  await jumpTo({ fraction });
 }
 
 // Search
@@ -556,10 +578,8 @@ watch(panel, (now, before) => {
 
 async function openSearchResult(result: SearchResult) {
   if (!dockedPanel.value) panel.value = null;
-  await navigate(async () => {
-    await view?.goTo({ cfi: result.startCfi });
-    view?.highlight(result.startCfi, result.endCfi);
-  });
+  await jumpTo({ cfi: result.startCfi });
+  view?.highlight(result.startCfi, result.endCfi);
 }
 
 const searchStatus = computed(() => {
@@ -977,6 +997,16 @@ onBeforeUnmount(() => {
               Retry save
             </button>
           </span>
+          <button
+            v-else-if="backTo"
+            v-tooltip="'Back (Backspace)'"
+            type="button"
+            class="reader-back"
+            @click="goBack"
+          >
+            <Icon name="lucide:undo-2" class="text-sm" />
+            Back to {{ Math.floor(backTo.fraction * 100) }}%
+          </button>
           <span class="shrink-0 reader-muted" aria-label="Progress">
             {{ percent == null ? '—' : `${percent}%` }}
           </span>

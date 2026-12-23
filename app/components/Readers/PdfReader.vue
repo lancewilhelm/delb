@@ -14,6 +14,7 @@ import { onBeforeRouteLeave } from 'vue-router';
 import PdfPage from '~/components/Readers/PdfPage.vue';
 import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
+import { useReaderJumps } from '~/composables/useReaderJumps';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import type { ReaderTheme } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
@@ -326,6 +327,7 @@ async function openPdf() {
   initialReady = false;
   pdf.value = null;
   outline.value = [];
+  clearJumps();
   await nextTick();
   await loadingTask?.destroy();
   loadingTask = null;
@@ -418,6 +420,22 @@ function goToPage(value: number) {
   scheduleSave(page);
 }
 
+const {
+  jump,
+  goBack,
+  clear: clearJumps,
+  backTo,
+} = useReaderJumps<number>({
+  current: () => pageNumber.value,
+  same: (a, b) => a === b,
+  open: goToPage,
+});
+
+/** Go to a page and keep the one that it left, for Back. */
+function jumpToPage(page: number) {
+  return jump(() => goToPage(page));
+}
+
 function goNext() {
   if (layout.value === 'pages') {
     const pages = shownPages.value;
@@ -437,7 +455,7 @@ function goPrev() {
 
 function commitPage(event: Event) {
   const input = event.target as HTMLInputElement;
-  goToPage(Number(input.value));
+  void jumpToPage(Number(input.value));
   input.value = String(pageNumber.value);
 }
 
@@ -526,6 +544,10 @@ function onKeydown(event: KeyboardEvent) {
     case 'F':
       toggleFocus();
       return;
+    case 'Backspace':
+      event.preventDefault();
+      void goBack();
+      return;
     case '/':
       event.preventDefault();
       togglePanel('search');
@@ -590,7 +612,7 @@ async function goToEntry(entry: PdfOutlineEntry) {
   if (entry.page == null) return;
   if (!dockedPanel.value) panel.value = null;
   await nextTick();
-  goToPage(entry.page);
+  await jumpToPage(entry.page);
 }
 
 // Search
@@ -643,7 +665,7 @@ async function openSearchResult(result: PdfSearchResult) {
   if (!dockedPanel.value) panel.value = null;
   clearHighlight();
   await nextTick();
-  goToPage(result.page);
+  await jumpToPage(result.page);
   highlight.value = {
     page: result.page,
     query: searchedFor.value,
@@ -1108,7 +1130,7 @@ onBeforeUnmount(() => {
           :steps="Math.max(1, pageCount)"
           :value-text="`Page ${pageNumber} of ${pageCount}`"
           :label="scrubLabel"
-          @commit="goToPage(pageForFraction($event))"
+          @commit="jumpToPage(pageForFraction($event))"
         />
         <div class="flex items-center justify-between gap-3 tabular-nums">
           <div class="flex items-center gap-1 reader-muted" aria-label="Pages">
@@ -1159,6 +1181,16 @@ onBeforeUnmount(() => {
               Retry save
             </button>
           </span>
+          <button
+            v-else-if="backTo"
+            v-tooltip="'Back (Backspace)'"
+            type="button"
+            class="reader-back"
+            @click="goBack"
+          >
+            <Icon name="lucide:undo-2" class="text-sm" />
+            Back to page {{ backTo }}
+          </button>
           <span class="shrink-0 reader-muted" aria-label="Progress">
             {{ percent == null ? '—' : `${percent}%` }}
           </span>

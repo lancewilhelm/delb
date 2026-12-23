@@ -165,6 +165,7 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
   await ui.click(byLabel('Table of contents'));
   await ui.until(byText('button', 'Part B'), 'Part B entry');
   await ui.proof('04-contents-open');
+  const beforeJump = await ui.evaluate(FIRST_VISIBLE);
   await ui.click(byText('button', 'Part B'));
   await ui.until(
     `(()=>{const f=${FRAME};const r=f.contentDocument.getElementById('part-b').getBoundingClientRect();const fr=f.getBoundingClientRect();const h=f.parentElement.getBoundingClientRect();const x=fr.left+r.left;return x>=h.left&&x<h.right})()`,
@@ -179,6 +180,37 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
   ui.pass(
     'a nested contents entry jumps to its heading and the header follows',
   );
+
+  // Back returns to the page that the jump left, by button and by key.
+  const BACK = `[...document.querySelectorAll('footer button')].find(b=>b.textContent.trim().startsWith('Back to '))`;
+  await ui.proof('05b-back-offered');
+  await ui.click(BACK);
+  await ui.until(
+    `!document.querySelector('footer').innerText.includes('Back to ')`,
+    'nothing left to go back to',
+  );
+  const returned = await ui.evaluate(FIRST_VISIBLE);
+  assert.equal(
+    returned,
+    beforeJump,
+    'Back returns to the page before the jump',
+  );
+  await ui.click(byLabel('Table of contents'));
+  await ui.click(byText('button', 'Part B'));
+  await ui.click(byLabel('Close table of contents'));
+  await ui.until(BACK, 'Back offered again');
+  await ui.press('Backspace');
+  await ui.until(
+    `${FIRST_VISIBLE} === ${JSON.stringify(beforeJump)}`,
+    'Backspace goes back',
+  );
+  await ui.click(byLabel('Table of contents'));
+  await ui.click(byText('button', 'Part B'));
+  await ui.click(byLabel('Close table of contents'));
+  await ui.until(BACK, 'at Part B again');
+  ui.pass('the Back button and Backspace return to the page before a jump', {
+    returned,
+  });
 
   // Reader settings: font size reflows the text and keeps the position.
   const anchorBefore = await ui.evaluate(FIRST_VISIBLE);

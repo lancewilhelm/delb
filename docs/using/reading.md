@@ -18,6 +18,8 @@ Choose **Settings → Appearance → Font → Book title font** to use PT Serif 
 
 The bar at the bottom shows how many pages are left in the chapter and how far you are through the book. The progress bar has one segment for each chapter. Drag it to jump to another part of the book.
 
+When you jump to another part of the book from the contents, a search result, a link, or the progress bar, the bottom bar shows **Back to** with the place that you left. Select it, or press Backspace, to return. Delb remembers each jump until you close the reader. Turning a page is not a jump.
+
 In a window at least 1024 pixels wide, the contents and search panel opens beside the text, so you can keep reading while it is open. In a narrower window, it opens over the page.
 
 ![EPUB reader showing one column of text, the chapter name, and a progress bar with one segment for each chapter](../images/reader.png)
@@ -80,7 +82,7 @@ To check older books across the library, an Admin or Owner can select **Run deep
 3. Select **Table of contents** to jump to a chapter, if the PDF has an outline. The header shows the chapter that you are in, and the progress bar has one segment for each chapter.
 4. Press Escape to close an open panel. Press it again to return to the book details.
 
-The PDF reader shares the look and controls of the EPUB reader. The contents and search panel opens beside the page in a wide window, focus mode hides the toolbars, and the reader keeps the screen awake while it is open.
+The PDF reader shares the look and controls of the EPUB reader, including the **Back to** button after a jump. The contents and search panel opens beside the page in a wide window, focus mode hides the toolbars, and the reader keeps the screen awake while it is open.
 
 Select **Search in book**, or press `/`, to find a word or phrase. Results show the page and chapter of each match. Select a result to open its page with the match highlighted. The highlight goes away when you move to another page or close search. You can also select and copy the text on a page. Search and selection work only when the PDF contains text; a scanned PDF without a text layer has nothing to find.
 
