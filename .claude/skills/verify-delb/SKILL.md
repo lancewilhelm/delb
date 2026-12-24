@@ -119,6 +119,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/journeys/read-comic.mjs`          | Comic import, spreads, scrolling, manga direction, and phone taps. Fresh run. |
 | `scripts/journeys/cover-spines.mjs`        | Bookshelf spines drawn from dark, pale, and busy covers. Needs a fresh run.   |
 | `scripts/journeys/finish-book.mjs`         | The offer to finish and rate a book at its end. Needs a fresh run.            |
+| `scripts/journeys/reader-sidebar.mjs`      | The sidebar moves the page without a bounce in both readers. Fresh run.       |
 | `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.           |
 
 Overrides: `DELB_VERIFY_ROOT` (worktree parent), `DELB_VERIFY_EVIDENCE` (evidence parent), `DELB_VERIFY_PORT`, and `CHROME_BIN` (default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
