@@ -8,8 +8,12 @@ import (
 // ClassicPDF returns a one-page PDF with optional Info and catalog entries.
 // Extra objects start at object 6.
 func ClassicPDF(info, catalog, trailer string, extra ...string) []byte {
+	return classicPDF(info, "/Pages 2 0 R "+catalog, trailer, extra...)
+}
+
+func classicPDF(info, catalog, trailer string, extra ...string) []byte {
 	objects := []string{
-		"<< /Type /Catalog /Pages 2 0 R /PageMode /UseNone " + catalog + " >>",
+		"<< /Type /Catalog /PageMode /UseNone " + catalog + " >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
 		"<< /Length 14 >>\nstream\n0 0 50 50 re f\nendstream",
