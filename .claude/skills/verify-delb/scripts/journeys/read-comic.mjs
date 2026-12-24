@@ -1,6 +1,6 @@
 // Journey: a reader uploads two comics, reads one with spreads, a wide page,
 // width fit, and scrolling, reads a manga from right to left, returns to the
-// saved page, and finishes. Repeats the main steps at phone size and through a
+// saved page, and finishes. Adds a CB7 in the Add book dialog. Repeats the main steps at phone size and through a
 // temporary link.
 //
 //   scripts/drive.sh <run-name> read-comic.mjs
@@ -257,6 +257,45 @@ await journey('read-comic', { width: 1280, height: 860 }, async (ui) => {
   await ui.click(byLabel('Reader settings'));
   await proof('10-settings');
   await ui.press('Escape');
+
+  // A 7z archive, whose last page is a BMP image.
+  await ui.navigate('/books');
+  await ui.until(byLabel('Add book'), 'Add book');
+  await ui.click(byLabel('Add book'));
+  await ui.until(byText('span', 'Upload files'), 'the Add book dialog');
+  await ui.click(byText('span', 'Upload files'));
+  await ui.setFiles(`document.querySelector('input[type="file"]')`, [
+    path.join(worktree, 'internal/comic/testdata/lzma2.cb7'),
+  ]);
+  await ui.until(
+    `document.body.innerText.includes('lzma2.cb7')`,
+    'the CB7 in the list',
+  );
+  await proof('11-add-cb7');
+  await ui.click(
+    `[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='Upload')`,
+  );
+  const added = () => ui.api('/api/books?search=comet');
+  let found;
+  for (let i = 0; i < 50 && !found; i++) {
+    await delay(200);
+    found = JSON.stringify((await added()).json).match(
+      /"id":"([^"]+)"[^{}]*"title":"The Paper Comet"/,
+    )?.[1];
+  }
+  assert.ok(found, 'the CB7 is in the library');
+  await ui.navigate(`/books/${found}/read`);
+  await shows('1');
+  await ui.press('End');
+  await delay(300);
+  for (let i = 0; i < 6; i++) {
+    if ((await ui.evaluate(SHOWN))?.includes('7')) break;
+    await ui.press('ArrowRight');
+    await delay(300);
+  }
+  await ui.until(`${SHOWN}?.includes('7')`, 'the BMP page');
+  await proof('12-cb7-bmp');
+  ui.pass('a CB7 uploads in the app, and its BMP page shows');
 });
 
 await journey(

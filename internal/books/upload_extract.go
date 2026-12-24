@@ -13,21 +13,30 @@ import (
 
 const invalidCBZ = "Invalid CBZ file. It must be a ZIP archive with one image for each page."
 
-const invalidCBR = "Invalid CBR file. It must be a RAR archive with one image for each page and no password."
+var invalidArchives = map[string]string{
+	"cbr": "Invalid CBR file. It must be a RAR archive with one image for each page and no password.",
+	"cb7": "Invalid CB7 file. It must be a 7z archive with one image for each page and no password.",
+	"cbt": "Invalid CBT file. It must be a tar archive with one image for each page.",
+}
 
 // PrepareUpload returns the format and the bytes that Delb stores for an
-// uploaded file. A CBR becomes a CBZ. Every other file stays as it is.
+// uploaded file. A comic in another archive than ZIP becomes a CBZ, also when
+// it is named CBZ. Every other file stays as it is.
 func PrepareUpload(format string, data []byte) (string, []byte, error) {
-	if format != "cbr" {
+	if format != "cbz" && !comic.Converts(format) {
 		return format, data, nil
 	}
-	converted, err := comic.FromCBR(data)
+	converted, err := comic.ToCBZ(data)
 	if err == nil {
-		// Report a CBR without pages as a CBR, not as the CBZ it became.
+		// Report a CB7 without pages as a CB7, not as the CBZ it became.
 		_, err = comic.ReadUpload(converted, "Untitled", false)
 	}
 	if err != nil {
-		return "", nil, httpapi.NewError(http.StatusBadRequest, invalidCBR)
+		if format == "cbz" {
+			// The caller reports a bad CBZ.
+			return format, data, nil
+		}
+		return "", nil, httpapi.NewError(http.StatusBadRequest, invalidArchives[format])
 	}
 	return "cbz", converted, nil
 }

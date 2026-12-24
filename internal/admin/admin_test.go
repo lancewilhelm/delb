@@ -266,6 +266,13 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bookFolder, "book.pdf"), []byte("%PDF-1.4\nfixture\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	comicBytes, err := os.ReadFile("../comic/testdata/lzma2.cb7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bookFolder, "book.cb7"), comicBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(bookFolder, "cover.png"), makeSamplePNG(t), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -365,6 +372,10 @@ func TestAdminCalibreImportRescanAndRevocation(t *testing.T) {
 	}
 	if title != "The Calibre Novel" || !strings.HasSuffix(coverPath, "/thumb.webp") {
 		t.Fatalf("unexpected imported book title=%q cover=%q", title, coverPath)
+	}
+	var comics int
+	if err := env.db.QueryRow(`SELECT COUNT(*) FROM book_files WHERE book_id = ? AND format = 'cbz' AND relative_path LIKE '%.cbz'`, bookID).Scan(&comics); err != nil || comics != 1 {
+		t.Fatalf("CB7 stored as CBZ = %d (%v), want 1", comics, err)
 	}
 	var author, tag string
 	if err := env.db.QueryRow(`

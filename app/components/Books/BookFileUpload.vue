@@ -48,9 +48,9 @@ async function upload() {
       hidden
       :accept="
         !file
-          ? '.epub,.pdf,.mobi,.azw3,.cbz,.cbr'
+          ? '.epub,.pdf,.mobi,.azw3,.cbz,.cbr,.cb7,.cbt'
           : file.format.toLowerCase() === 'cbz'
-            ? '.cbz,.cbr'
+            ? '.cbz,.cbr,.cb7,.cbt'
             : '.' + file.format
       "
       @change="select"

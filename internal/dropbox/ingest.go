@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/books"
+	"github.com/lancewilhelm/delb/internal/comic"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
@@ -33,10 +34,10 @@ type IngestResult struct {
 
 func ensureSupportedBookFormat(filename string) (string, error) {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
-	if books.IsSupportedBookFormat(ext) || ext == "cbr" {
+	if books.IsSupportedBookFormat(ext) || comic.Converts(ext) {
 		return ext, nil
 	}
-	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3, .cbz, .cbr")
+	return "", httpapi.NewError(http.StatusBadRequest, "Unsupported format. Supported: .epub, .pdf, .mobi, .azw3, .cbz, .cbr, .cb7, .cbt")
 }
 
 func ingestDropboxFile(
@@ -66,7 +67,7 @@ func ingestDropboxFile(
 		return nil, err
 	}
 
-	converted := format == "cbr"
+	converted := format == "cbz" || comic.Converts(format)
 	format, buf, err = books.PrepareUpload(format, buf)
 	if err != nil {
 		return nil, err

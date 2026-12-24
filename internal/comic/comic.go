@@ -12,7 +12,7 @@ import (
 	"image"
 	_ "image/gif" // Page dimensions.
 	_ "image/jpeg"
-	_ "image/png"
+	"image/png"
 	"io"
 	"os"
 	"path"
@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/lancewilhelm/delb/internal/epub"
+	"golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
 )
 
@@ -43,6 +44,7 @@ var (
 var pageTypes = map[string]string{
 	".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
 	".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif",
+	".jpe": "image/jpeg", ".jfif": "image/jpeg", ".bmp": "image/bmp",
 }
 
 // Page is one image. Width and height are 0 when they could not be read.
@@ -312,10 +314,31 @@ func ReadUpload(data []byte, fallbackTitle string, includeCover bool) (epub.Uplo
 			}
 		}
 		if raw, err := readEntry(files[cover], PageLimit); err == nil {
-			out.Cover = &epub.CoverImage{Data: raw, MediaType: pageTypes[strings.ToLower(path.Ext(files[cover].Name))]}
+			out.Cover = coverImage(raw, pageTypes[strings.ToLower(path.Ext(files[cover].Name))])
 		}
 	}
 	return out, nil
+}
+
+// coverImage keeps the page as it is, except for a BMP, which is not a cover
+// format in the library and is very large.
+func coverImage(raw []byte, mediaType string) *epub.CoverImage {
+	if mediaType == "image/bmp" {
+		config, err := bmp.DecodeConfig(bytes.NewReader(raw))
+		if err != nil || config.Width*config.Height > PageLimit {
+			return nil
+		}
+		decoded, err := bmp.Decode(bytes.NewReader(raw))
+		if err != nil {
+			return nil
+		}
+		var out bytes.Buffer
+		if png.Encode(&out, decoded) != nil {
+			return nil
+		}
+		raw, mediaType = out.Bytes(), "image/png"
+	}
+	return &epub.CoverImage{Data: raw, MediaType: mediaType}
 }
 
 func (info *comicInfo) metadata(fallbackTitle string) epub.Metadata {

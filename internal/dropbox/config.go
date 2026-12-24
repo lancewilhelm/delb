@@ -37,7 +37,7 @@ type Config struct {
 }
 
 func defaultExtensions() []string {
-	return []string{".epub", ".pdf", ".mobi", ".azw3", ".cbz", ".cbr"}
+	return []string{".epub", ".pdf", ".mobi", ".azw3", ".cbz", ".cbr", ".cb7", ".cbt"}
 }
 
 func parseBoolSetting(v any, fallback bool) bool {

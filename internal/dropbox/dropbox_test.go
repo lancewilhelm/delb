@@ -320,6 +320,14 @@ func TestDropboxMobiIngestAndInvalidRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	comicBytes, err := os.ReadFile("../comic/testdata/lzma2.cb7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dropboxDir, "comet.cb7"), comicBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	watcher := dropbox.NewWatcher(dropbox.WatcherOptions{
 		DB:         sqlDB,
 		LibraryDir: libDir,
@@ -329,6 +337,19 @@ func TestDropboxMobiIngestAndInvalidRejection(t *testing.T) {
 
 	if err := watcher.ScanOnce(ctx); err != nil {
 		t.Fatalf("ScanOnce: %v", err)
+	}
+
+	// A comic in a 7z archive is stored as a CBZ.
+	var comicPath string
+	if err := sqlDB.QueryRow(`SELECT f.relative_path FROM books b JOIN book_files f ON f.book_id = b.id WHERE b.title = 'The Paper Comet' AND f.format = 'cbz'`).Scan(&comicPath); err != nil {
+		t.Fatalf("expected the comic: %v", err)
+	}
+	comicAbs, err := storage.ResolveUnderLibrary(libDir, comicPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := os.ReadFile(comicAbs); err != nil || !strings.HasPrefix(string(stored), "PK") {
+		t.Fatalf("stored comic is not a ZIP archive: %v", err)
 	}
 
 	var bookID, title, desc, lang, coverRel, author, genre string
@@ -356,8 +377,8 @@ func TestDropboxMobiIngestAndInvalidRejection(t *testing.T) {
 	// Corrupt MOBI should be rejected and moved to dropbox/failed.
 	var totalBooks int
 	_ = sqlDB.QueryRow(`SELECT COUNT(*) FROM books`).Scan(&totalBooks)
-	if totalBooks != 1 {
-		t.Fatalf("expected 1 book row, got %d", totalBooks)
+	if totalBooks != 2 {
+		t.Fatalf("expected 2 book rows, got %d", totalBooks)
 	}
 	failedEntries, err := os.ReadDir(filepath.Join(dropboxDir, "failed"))
 	if err != nil {
