@@ -16,6 +16,7 @@ import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderFinish from '~/components/Readers/ReaderFinish.vue';
 import ReaderMarkCards from '~/components/Readers/ReaderMarkCards.vue';
 import ReaderMarks from '~/components/Readers/ReaderMarks.vue';
+import ReaderJumps from '~/components/Readers/ReaderJumps.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import ReaderThemes from '~/components/Readers/ReaderThemes.vue';
 import { useReaderJumps } from '~/composables/useReaderJumps';
@@ -440,8 +441,10 @@ function goToPage(value: number) {
 const {
   jump,
   goBack,
+  goForward,
   clear: clearJumps,
   backTo,
+  forwardTo,
 } = useReaderJumps<number>({
   current: () => pageNumber.value,
   same: (a, b) => a === b,
@@ -588,7 +591,7 @@ function onKeydown(event: KeyboardEvent) {
       return;
     case 'Backspace':
       event.preventDefault();
-      void goBack();
+      void (event.shiftKey ? goForward() : goBack());
       return;
     case '/':
       event.preventDefault();
@@ -1392,16 +1395,13 @@ onBeforeUnmount(() => {
               Retry save
             </button>
           </span>
-          <button
-            v-else-if="backTo"
-            v-tooltip="'Back (Backspace)'"
-            type="button"
-            class="reader-back"
-            @click="goBack"
-          >
-            <Icon name="lucide:undo-2" class="text-sm" />
-            Back to page {{ backTo }}
-          </button>
+          <ReaderJumps
+            v-else
+            :back="backTo ? `page ${backTo}` : null"
+            :forward="forwardTo ? `page ${forwardTo}` : null"
+            @back="goBack"
+            @forward="goForward"
+          />
           <span class="shrink-0 reader-muted" aria-label="Progress">
             {{ percent == null ? '—' : `${percent}%` }}
           </span>

@@ -20,6 +20,7 @@ import ReaderDimming from '~/components/Readers/ReaderDimming.vue';
 import ReaderFinish from '~/components/Readers/ReaderFinish.vue';
 import ReaderMarkCards from '~/components/Readers/ReaderMarkCards.vue';
 import ReaderMarks from '~/components/Readers/ReaderMarks.vue';
+import ReaderJumps from '~/components/Readers/ReaderJumps.vue';
 import ReaderProgress from '~/components/Readers/ReaderProgress.vue';
 import ReaderThemes from '~/components/Readers/ReaderThemes.vue';
 import { installReaderFonts, READER_FONT_FACES } from '~/utils/epub/fonts';
@@ -50,7 +51,11 @@ import {
 } from '~/utils/epub/view';
 import { readerEndpoints, type ReaderSource } from '~/utils/readerFile';
 import { progressSegments } from '~/utils/readerProgress';
-import { createPaceTracker, formatReadingTime } from '~/utils/readingPace';
+import {
+  createPaceTracker,
+  createWordEstimate,
+  formatReadingTime,
+} from '~/utils/readingPace';
 import {
   highlightsAsMarkdown,
   parseEpubAnchor,
@@ -126,7 +131,7 @@ const pageWidth = userSettings.settingRef<ReaderPageWidth>('reader.pageWidth');
 const textOpacity = userSettings.settingRef<number>('reader.textOpacity');
 const dimInterface = userSettings.settingRef<boolean>('reader.dimInterface');
 
-const chapterStatusChoice = userSettings.settingRef<'time' | 'pages'>(
+const chapterStatusChoice = userSettings.settingRef<'time' | 'book' | 'pages'>(
   'reader.chapterStatus',
 );
 const savedPace = userSettings.settingRef<number>('reader.wordsPerMinute');
@@ -321,16 +326,38 @@ function timePage() {
   wordsPerMinute.value = pace.wordsPerMinute;
 }
 
+const wordEstimate = computed(() => {
+  const sections = publication.value?.sections;
+  if (!sections) return null;
+  // Non-linear sections, such as pop-up notes, are not read through.
+  const all = !sections.some((s) => s.linear);
+  return createWordEstimate(
+    sections.map((s) => ({ size: all || s.linear ? s.size : 0 })),
+  );
+});
+
 const canShowTime = computed(() => (relocation.value?.words ?? 0) > 0);
 const chapterStatus = computed(() => {
   const at = relocation.value;
   if (!at) return '';
+  const words = at.words * (1 - at.sectionFraction);
+  const timeFor = (count: number) =>
+    formatReadingTime(count, wordsPerMinute.value);
+  // The notes and index after the text have only a chapter time.
+  if (
+    chapterStatusChoice.value === 'book' &&
+    canShowTime.value &&
+    at.section <= textEnd.value
+  ) {
+    const after =
+      wordEstimate.value?.wordsAfter(at.section, textEnd.value) ?? 0;
+    return `${timeFor(words + after)} left in book`;
+  }
   if (at.pages != null && at.page === at.pages - 1) {
     return 'Last page in chapter';
   }
   if (chapterStatusChoice.value !== 'pages' && canShowTime.value) {
-    const words = at.words * (1 - at.sectionFraction);
-    return `${formatReadingTime(words, wordsPerMinute.value)} left in chapter`;
+    return `${timeFor(words)} left in chapter`;
   }
   if (at.pages != null && at.page != null) {
     const left = at.pages - at.page - 1;
@@ -340,6 +367,16 @@ const chapterStatus = computed(() => {
   }
   return '';
 });
+const nextChapterStatus = computed(() => {
+  if (chapterStatusChoice.value === 'time') return 'book';
+  const hasPages = relocation.value?.pages != null;
+  return chapterStatusChoice.value === 'book' && hasPages ? 'pages' : 'time';
+});
+const CHAPTER_STATUS_TITLES = {
+  time: 'Show the time left in the chapter',
+  book: 'Show the time left in the book',
+  pages: 'Show the pages left',
+};
 const progressModel = computed(() =>
   publication.value ? createProgressModel(publication.value.sections) : null,
 );
@@ -376,6 +413,7 @@ const positionQueue = createReadingPositionQueue({
 
 function onRelocate(next: Relocation) {
   relocation.value = next;
+  wordEstimate.value?.measure(next.section, next.words);
   note.value = null;
   marks.closeSelection();
   const card = marks.opened.value;
@@ -508,8 +546,10 @@ async function navigate(action: () => Promise<void> | undefined) {
 const {
   jump,
   goBack,
+  goForward,
   clear: clearJumps,
   backTo,
+  forwardTo,
 } = useReaderJumps<Relocation>({
   current: () => relocation.value,
   same: (a, b) => a.cfi === b.cfi,
@@ -710,7 +750,7 @@ function onKeydown(e: KeyboardEvent): boolean {
   }
   if (e.key === 'Backspace') {
     e.preventDefault();
-    void goBack();
+    void (e.shiftKey ? goForward() : goBack());
     return true;
   }
   if (e.key === '/') {
@@ -1273,16 +1313,9 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="reader-status min-w-0 truncate reader-muted"
-            :title="
-              chapterStatusChoice === 'pages'
-                ? 'Show the time left'
-                : 'Show the pages left'
-            "
-            :disabled="!canShowTime || relocation?.pages == null"
-            @click="
-              chapterStatusChoice =
-                chapterStatusChoice === 'pages' ? 'time' : 'pages'
-            "
+            :title="CHAPTER_STATUS_TITLES[nextChapterStatus]"
+            :disabled="!canShowTime"
+            @click="chapterStatusChoice = nextChapterStatus"
           >
             {{ chapterStatus }}
           </button>
@@ -1300,16 +1333,13 @@ onBeforeUnmount(() => {
               Retry save
             </button>
           </span>
-          <button
-            v-else-if="backTo"
-            v-tooltip="'Back (Backspace)'"
-            type="button"
-            class="reader-back"
-            @click="goBack"
-          >
-            <Icon name="lucide:undo-2" class="text-sm" />
-            Back to {{ Math.floor(backTo.fraction * 100) }}%
-          </button>
+          <ReaderJumps
+            v-else
+            :back="backTo && `${Math.floor(backTo.fraction * 100)}%`"
+            :forward="forwardTo && `${Math.floor(forwardTo.fraction * 100)}%`"
+            @back="goBack"
+            @forward="goForward"
+          />
           <span class="shrink-0 reader-muted" aria-label="Progress">
             {{ percent == null ? '—' : `${percent}%` }}
           </span>

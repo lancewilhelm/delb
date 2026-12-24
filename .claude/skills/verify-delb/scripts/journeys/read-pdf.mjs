@@ -483,3 +483,44 @@ await journey('read-pdf', { width: 1440, height: 900 }, async (ui) => {
     'a Reader sees that an editor must convert the book, with no Convert button',
   );
 });
+
+// Back and Forward together are the widest that the bottom bar gets.
+await journey(
+  'read-pdf-phone',
+  { width: 360, height: 740, mobile: true },
+  async (ui) => {
+    await ui.call('Network.setCookies', { cookies: owner.cookies });
+    await ui.navigate(`/books/${pdfId}/read`);
+    await ui.until(
+      `[...document.querySelectorAll('[data-pdf-page] canvas')].some((c) => c.width > 100)`,
+      'a page is rendered',
+      20000,
+    );
+    const goTo = async (page) => {
+      await ui.evaluate(`(() => {
+        const input = ${field('Page number')};
+        input.value = '${page}';
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await ui.until(`${field('Page number')}.value === '${page}'`, 'jumped');
+      await delay(500);
+    };
+    for (const page of [2, 7, 4]) await goTo(page);
+    await ui.press('Backspace');
+    await ui.until(
+      `document.querySelector('footer [aria-label^="Forward to "]')`,
+      'Forward offered beside Back',
+    );
+    await delay(300);
+    await ui.proof('01-back-and-forward');
+    const boxes = await ui.evaluate(
+      `[...document.querySelectorAll('footer button, footer input, footer [aria-label="Progress"]')].map(el => { const r = el.getBoundingClientRect(); return { text: el.getAttribute('aria-label') ?? el.innerText, left: r.left, right: r.right }; }).filter(b => b.right > b.left && b.text !== 'Book progress').sort((a, b) => a.left - b.left)`,
+    );
+    for (const [i, box] of boxes.entries()) {
+      assert.ok(box.left >= 0 && box.right <= 360, JSON.stringify(boxes));
+      if (i)
+        assert.ok(box.left >= boxes[i - 1].right - 1, JSON.stringify(boxes));
+    }
+    ui.pass('Back and Forward fit the bottom bar of a small phone');
+  },
+);

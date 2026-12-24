@@ -51,7 +51,7 @@ The text ends at the last linear section before the trailing reference sections.
 
 Search ([`search.ts`](../../../app/utils/epub/search.ts)) fetches and parses each section in the browser and matches text with accents and case folded. It highlights a match with the CSS Custom Highlight API. The view clears the highlight when the match leaves the visible page, and the reader clears it when the search panel closes.
 
-Contents entries, search results, links, and the progress bar are jumps. [`useReaderJumps`](../../../app/composables/useReaderJumps.ts) keeps the place that each jump left, up to 50, for the **Back to** button and the Backspace key. The PDF reader uses it too. The list lives in the open reader and is not saved.
+Contents entries, search results, links, and the progress bar are jumps. [`useReaderJumps`](../../../app/composables/useReaderJumps.ts) keeps the place that each jump left, up to 50, for the **Back to** button and the Backspace key. Going back keeps the place that it left for **Forward to** and Shift+Backspace, until the next jump. The PDF and comic readers use it too. The list lives in the open reader and is not saved.
 
 A link to a note opens [a card](../../../app/components/Readers/ReaderCard.vue) over the page. [`notes.ts`](../../../app/utils/epub/notes.ts) treats a link as a note reference when the book marks it with `noteref`, or when its text is a short number or symbol. The target must be marked as a note, or be a short block that starts at the target and holds no heading. The card shows a copy of the note that is rebuilt from a fixed list of elements without attributes, because it is drawn in the app's page and not in the sandboxed frame. The reader follows the link when the target is not a note, or when it holds pictures, tables, or math.
 
@@ -62,6 +62,8 @@ Selecting a word also shows its definition. [`textSelection.ts`](../../../app/ut
 Other links between sections open inside the reader. Links to other sites open in a new tab with `noopener` and `noreferrer`.
 
 The bottom bar shows the reading time left in the section: its remaining words divided by the reader's pace. [`readingPace.ts`](../../../app/utils/readingPace.ts) learns the pace in Pages layout. Each turn to the next page moves it a tenth of the way toward the measured speed. Pages with fewer than 40 words, pages open for less than 4 seconds or more than 5 minutes, speeds outside 60 to 700 words per minute, and time behind a panel or in a hidden tab do not count. The reader saves the pace when the tab is hidden or the reader closes.
+
+The bar can show the time left in the book instead. Only opened sections have a word count, so `createWordEstimate` estimates the rest from their file sizes. It starts at one word in seven bytes and learns the book's own ratio from each section that is opened. The count stops where [the text ends](../../../app/utils/epub/publication.ts), before notes and an index.
 
 ### Typefaces
 
@@ -87,7 +89,7 @@ Reader settings persist through account settings under `reader`:
 | `pageWidth`      | `narrow`, `medium`, `wide`, or `full`                          | `medium`    |
 | `textOpacity`    | Opacity of the book content, a whole percent from 30 to 100    | `100`       |
 | `dimInterface`   | `true` dims the reader chrome by `textOpacity` too             | `false`     |
-| `chapterStatus`  | `time` or `pages`; what the bottom bar shows about the chapter | `time`      |
+| `chapterStatus`  | `time`, `book`, or `pages`; what the bottom bar shows          | `time`      |
 | `wordsPerMinute` | The learned reading pace, from 80 to 900                       | `250`       |
 
 Unknown values load as the default, and `textOpacity` is rounded and clamped to its range. The `gray` and `shadow` themes override the book's text and background colors.
