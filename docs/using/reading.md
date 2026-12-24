@@ -16,9 +16,9 @@ Choose **Settings → Appearance → Font → Book title font** to use PT Serif 
 4. Select **Table of contents** to jump to a chapter. The header shows the chapter that you are in.
 5. Press Escape to close an open panel. Press it again to return to the book details.
 
-The bar at the bottom shows how much reading time is left in the chapter and how far you are through the book. Delb learns your pace as you turn pages in the Pages layout, and only you can see it. Select the time to show the pages left instead. The progress bar has one segment for each chapter. Drag it to jump to another part of the book.
+The bar at the bottom shows how much reading time is left in the chapter and how far you are through the book. Delb learns your pace as you turn pages in the Pages layout, and only you can see it. Select the time to show the time left in the whole book, and select it again to show the pages left in the chapter. The time for the book is an estimate, and leaves out notes and an index at the end. The progress bar has one segment for each chapter. Drag it to jump to another part of the book.
 
-When you jump to another part of the book from the contents, a search result, a link, or the progress bar, the bottom bar shows **Back to** with the place that you left. Select it, or press Backspace, to return. Delb remembers each jump until you close the reader. Turning a page is not a jump.
+When you jump to another part of the book from the contents, a search result, a link, or the progress bar, the bottom bar shows **Back to** with the place that you left. Select it, or press Backspace, to return. After you go back, **Forward to**, or Shift+Backspace, returns to the later place until your next jump. Delb remembers each jump until you close the reader. Turning a page is not a jump.
 
 In a window at least 1024 pixels wide, the contents and search panel opens beside the text, so you can keep reading while it is open. In a narrower window, it opens over the page.
 

@@ -166,6 +166,24 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
   await ui.until(`/\\d+ min left in chapter/.test(${footerText})`, 'time left');
   await ui.proof('03b-time-left');
   const status = `document.querySelector('footer .reader-status')`;
+  const minutes = async () => {
+    const [, hours, rest] = (await ui.evaluate(footerText)).match(
+      /(?:(\d+) h ?)?(?:(\d+) min )?left/,
+    );
+    return Number(hours ?? 0) * 60 + Number(rest ?? 0);
+  };
+  const inChapter = await minutes();
+  await ui.click(status);
+  await ui.until(
+    `/\\d+ (min|h) left in book/.test(${footerText})`,
+    'book time',
+  );
+  await ui.proof('03c-time-left-in-book');
+  const inBook = await minutes();
+  assert.ok(
+    inBook > inChapter,
+    `${inBook} min in book, ${inChapter} in chapter`,
+  );
   await ui.click(status);
   await ui.until(`/\\d+ pages? left in chapter/.test(${footerText})`, 'pages');
   await ui.click(status);
@@ -271,6 +289,36 @@ await journey('read-epub', { width: 1280, height: 860 }, async (ui) => {
     `${FIRST_VISIBLE} === ${JSON.stringify(beforeJump)}`,
     'Backspace goes back',
   );
+  // Forward undoes Back, by key and by button.
+  const FORWARD = `document.querySelector('footer [aria-label^="Forward to "]')`;
+  await ui.until(FORWARD, 'Forward offered');
+  await ui.proof('05c-forward-offered');
+  await ui.call('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Backspace',
+    code: 'Backspace',
+    windowsVirtualKeyCode: 8,
+    modifiers: 8,
+  });
+  await ui.call('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Backspace',
+    code: 'Backspace',
+    windowsVirtualKeyCode: 8,
+    modifiers: 8,
+  });
+  await ui.until(`${BACK} && !${FORWARD}`, 'Shift+Backspace goes forward');
+  assert.notEqual(await ui.evaluate(FIRST_VISIBLE), beforeJump);
+  await ui.click(BACK);
+  await ui.until(FORWARD, 'Forward offered again');
+  await ui.click(FORWARD);
+  await ui.until(`${BACK} && !${FORWARD}`, 'the button goes forward');
+  await ui.click(BACK);
+  await ui.until(
+    `${FIRST_VISIBLE} === ${JSON.stringify(beforeJump)}`,
+    'back again',
+  );
+  ui.pass('Forward returns to the place that Back left');
   await ui.click(byLabel('Table of contents'));
   await ui.click(byText('button', 'Part B'));
   await ui.click(byLabel('Close table of contents'));

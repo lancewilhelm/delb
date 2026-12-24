@@ -114,9 +114,9 @@ test('the reading pace and the chapter status are kept within known values', () 
   assert.equal(store.activeSettings.reader.chapterStatus, 'time');
   assert.equal(store.activeSettings.reader.wordsPerMinute, 250);
   store.applyRemoteSettings({
-    reader: { chapterStatus: 'pages', wordsPerMinute: 312 },
+    reader: { chapterStatus: 'book', wordsPerMinute: 312 },
   } as unknown as Partial<UserSettings>);
-  assert.equal(store.activeSettings.reader.chapterStatus, 'pages');
+  assert.equal(store.activeSettings.reader.chapterStatus, 'book');
   assert.equal(store.activeSettings.reader.wordsPerMinute, 312);
   store.applyRemoteSettings({
     reader: { chapterStatus: 'words', wordsPerMinute: 'fast' },

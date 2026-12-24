@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   countWords,
   createPaceTracker,
+  createWordEstimate,
   formatReadingTime,
   normalizeWordsPerMinute,
 } from './readingPace';
@@ -63,4 +64,20 @@ test('a stored pace is kept within sensible limits', () => {
   assert.equal(normalizeWordsPerMinute('fast'), 250);
   assert.equal(normalizeWordsPerMinute(5), 80);
   assert.equal(normalizeWordsPerMinute(9000), 900);
+});
+
+test('the words in unopened sections follow the size of the book’s files', () => {
+  const sections = [70_000, 70_000, 70_000, 700].map((size) => ({ size }));
+  const estimate = createWordEstimate(sections);
+  assert.equal(Math.round(estimate.wordsAfter(0, 2)), 20_000);
+  assert.equal(estimate.wordsAfter(2, 2), 0);
+
+  // This book has twice the markup, so half the words for its size.
+  estimate.measure(0, 5_000);
+  const learned = estimate.wordsAfter(0, 2);
+  assert.ok(learned > 10_000 && learned < 13_000, String(learned));
+
+  // A section that was opened counts as measured.
+  estimate.measure(2, 100);
+  assert.ok(estimate.wordsAfter(1, 2) === 100);
 });

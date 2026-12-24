@@ -51,3 +51,29 @@ test('opening the book is not a jump', async () => {
   await r.jumpTo(8);
   assert.equal(r.backTo.value, null);
 });
+
+test('going forward returns to the places that going back left', async () => {
+  const r = reader();
+  await r.jumpTo(10);
+  await r.jumpTo(30);
+  await r.goBack();
+  await r.goBack();
+  assert.equal(r.page(), 1);
+  assert.deepEqual(r.forwardTo.value, { page: 10 });
+  r.turnTo(2);
+  await r.goForward();
+  await r.goForward();
+  assert.equal(r.page(), 30);
+  assert.equal(r.forwardTo.value, null);
+  await r.goBack();
+  await r.goBack();
+  assert.equal(r.page(), 2);
+});
+
+test('a new jump forgets the places ahead', async () => {
+  const r = reader();
+  await r.jumpTo(10);
+  await r.goBack();
+  await r.jumpTo(20);
+  assert.equal(r.forwardTo.value, null);
+});

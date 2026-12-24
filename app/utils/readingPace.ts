@@ -90,3 +90,37 @@ export function formatReadingTime(words: number, wordsPerMinute: number) {
   const rest = minutes % 60;
   return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
 }
+
+/** A typical chapter file has about one word in seven bytes. */
+const TYPICAL_WORDS_PER_BYTE = 1 / 7;
+/** The typical value counts as much as this many bytes of measured text. */
+const TYPICAL_WEIGHT = 20000;
+
+/**
+ * Estimate the words in sections that are not open yet. Only their file sizes
+ * are known, so the sections that were opened show how many words this book
+ * has for its size.
+ */
+export function createWordEstimate(sections: { size: number }[]) {
+  const measured = new Map<number, number>();
+
+  return {
+    measure: (section: number, words: number) => {
+      if (words > 0 && sections[section]) measured.set(section, words);
+    },
+    /** Words after `section`, up to and including `last`. */
+    wordsAfter: (section: number, last: number) => {
+      let words = TYPICAL_WEIGHT * TYPICAL_WORDS_PER_BYTE;
+      let bytes = TYPICAL_WEIGHT;
+      for (const [i, count] of measured) {
+        words += count;
+        bytes += sections[i]!.size;
+      }
+      let left = 0;
+      for (let i = section + 1; i <= last; i++) {
+        left += measured.get(i) ?? ((sections[i]?.size ?? 0) * words) / bytes;
+      }
+      return left;
+    },
+  };
+}
