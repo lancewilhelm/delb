@@ -363,16 +363,14 @@ func (s *Service) processOneBookUpload(
 		}
 
 		coverImagePath := existingCoverImagePath
-		if embeddedCover != nil {
+		// An SVG can carry scripts, and Delb cannot make a thumbnail from one.
+		if embeddedCover != nil && !strings.Contains(strings.ToLower(embeddedCover.MediaType), "svg") {
+			// The bytes decide the extension; the book's declared type can be wrong.
 			srcExt := "bin"
-			if e := extFromMime(embeddedCover.MediaType); e != "" {
+			if meta, serr := SniffImageMeta(embeddedCover.Data); serr == nil && coverExtByFormat[meta.Format] != "" {
+				srcExt = coverExtByFormat[meta.Format]
+			} else if e := extFromMime(embeddedCover.MediaType); e != "" {
 				srcExt = e
-			} else if meta, serr := SniffImageMeta(embeddedCover.Data); serr == nil && meta.Format != "" {
-				if meta.Format == "jpeg" {
-					srcExt = "jpg"
-				} else {
-					srcExt = meta.Format
-				}
 			}
 			srcAbs := filepath.Join(bookDirAbs, "cover."+srcExt)
 			_ = os.WriteFile(srcAbs, embeddedCover.Data, 0o644)
@@ -675,6 +673,8 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 
 	setHeaders := func() {
 		w.Header().Set("Content-Type", contentType)
+		// Libraries may still hold SVG covers, which can carry scripts.
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 		w.Header().Set("Cache-Control", cacheControl)
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Vary", "Cookie")
