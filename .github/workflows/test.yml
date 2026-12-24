@@ -15,9 +15,29 @@ jobs:
           node-version: '22.22.3'
           cache: pnpm
       - uses: actions/setup-go@v5
+        id: go
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      # Go deletes build cache entries that are unused for five days, and a saved
+      # cache never changes. The date in the key makes main save a new one daily.
+      - name: Choose the Go cache key
+        id: go-cache-key
+        env:
+          PREFIX: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+          SUM: ${{ hashFiles('go.sum') }}
+        run: |
+          echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+          echo "key=$PREFIX$(date -u +%F)-$SUM" >> "$GITHUB_OUTPUT"
+      - name: Restore the Go cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache-key.outputs.key }}
+          restore-keys: ${{ steps.go-cache-key.outputs.prefix }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm docs:check
       - run: pnpm test
@@ -32,6 +52,15 @@ jobs:
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/delb-linux-amd64 ./cmd/delb
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /tmp/delb-linux-arm64 ./cmd/delb
+      # Pull requests can read this cache, but a cache that they save is private to them.
+      - name: Save the Go cache
+        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache-key.outputs.key }}
       - run: pnpm test:integration
       - name: Build production container
         run: docker build -t delb:ci .
