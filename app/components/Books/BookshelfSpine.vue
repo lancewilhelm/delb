@@ -7,6 +7,7 @@ import {
   coverSpineSrc,
   type SpineInk,
 } from '~/utils/coverSpine';
+import { fitSpineText } from '~/utils/spineText';
 import type { ShelfBook } from '~~/shared/bookshelf';
 
 const loadedSpineSrcs = new Set<string>();
@@ -114,6 +115,16 @@ const author = computed(
     props.book.author ||
     '',
 );
+
+const text = computed(() =>
+  fitSpineText({
+    title: props.book.title,
+    author: author.value,
+    authorSort: props.book.authorSort,
+    length: props.placement.height - (jacketInk.value ? 32 : 16),
+    thickness: props.placement.width,
+  }),
+);
 </script>
 
 <template>
@@ -163,8 +174,14 @@ const author = computed(
       @error="onSpineError"
     />
     <template v-if="!spineSrc || failed || !loaded"
-      ><span class="spine-title">{{ book.title }}</span
-      ><span class="spine-author">{{ author }}</span></template
+      ><span
+        class="spine-title"
+        :class="{ wrapped: text.wrap }"
+        :style="{ fontSize: `${text.size}px` }"
+        >{{ book.title }}</span
+      ><span v-if="text.author" class="spine-author">{{
+        text.author
+      }}</span></template
     >
   </span>
 </template>
@@ -247,8 +264,16 @@ const author = computed(
     serif;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+.spine-title.wrapped {
+  white-space: normal;
+  line-height: 1.15;
 }
 .spine-author {
+  flex: none;
+  white-space: nowrap;
   font-size: 8px;
   letter-spacing: 0.05em;
   overflow: hidden;
