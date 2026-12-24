@@ -63,6 +63,36 @@ func readDropboxClaimTarget(ctx context.Context, q library.Queryable, operationI
 }
 
 func removeDropboxClaimTarget(ctx context.Context, q library.Queryable, operationID string) error {
-	_, err := q.ExecContext(ctx, `DELETE FROM system_state WHERE key = ?`, "dropbox-claim:"+operationID)
+	_, err := q.ExecContext(ctx, `DELETE FROM system_state WHERE key IN (?, ?)`, "dropbox-claim:"+operationID, claimAttemptKey(operationID))
 	return err
+}
+
+// maxInterruptedAttempts allows for a restart or power loss during an import.
+const maxInterruptedAttempts = 2
+
+func claimAttemptKey(operationID string) string {
+	return "dropbox-claim-attempt:" + operationID
+}
+
+// beginClaimAttempt records that an import is starting. The record survives
+// only when the process dies before endClaimAttempt, for example when a file
+// exhausts memory. It returns an error once that has happened too often, so
+// that one file cannot stop the server at every start.
+func beginClaimAttempt(ctx context.Context, q library.Queryable, operationID string) error {
+	var attempt int
+	if err := q.QueryRowContext(ctx, `
+		INSERT INTO system_state (key, value) VALUES (?, '1')
+		ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
+		RETURNING CAST(value AS INTEGER)
+	`, claimAttemptKey(operationID)).Scan(&attempt); err != nil {
+		return err
+	}
+	if attempt > maxInterruptedAttempts {
+		return fmt.Errorf("Delb stopped %d times while it imported this file. Check the file before you try it again.", attempt-1)
+	}
+	return nil
+}
+
+func endClaimAttempt(ctx context.Context, q library.Queryable, operationID string) {
+	_, _ = q.ExecContext(context.WithoutCancel(ctx), `DELETE FROM system_state WHERE key = ?`, claimAttemptKey(operationID))
 }

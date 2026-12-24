@@ -12,7 +12,7 @@ Do not delete `.delb-*` directories or `storage_operations` rows to clear an err
 - An uncommitted operation restores or keeps its original files.
 - A conflicting uncommitted move saves copies of both versions inside its journal before writing a `.delb-failed-move-*` marker with an operator warning. Later moves or deletion of the canonical book do not invalidate those retained copies, and other requests can continue.
 - An unresolved committed target or a missing required original stops startup recovery. Preserve the journal, database, and library snapshots before investigating.
-- Failed creates keep staged inputs under `.delb-failed-create-*`. Dropbox ingestion failures move to unique exclusive paths under `dropbox/failed/` with `*.error.txt` sidecars. Processing claims reconcile on restart against their durable commit IDs.
+- Failed creates keep staged inputs under `.delb-failed-create-*`. Dropbox ingestion failures move to unique exclusive paths under `dropbox/failed/` with `*.error.txt` sidecars. Processing claims reconcile on restart against their durable commit IDs. If Delb stops twice while it imports the same file, the next start moves that file to `dropbox/failed/` instead of trying again.
 
 To investigate a recovery error:
 

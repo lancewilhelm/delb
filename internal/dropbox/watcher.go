@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -292,7 +293,18 @@ func (w *Watcher) ScanOnce(ctx context.Context) error {
 			}
 
 			ingestStart := time.Now()
-			err := func() error {
+			err := func() (err error) {
+				// Without this, a parser bug that one file triggers stops the server.
+				defer func() {
+					if rec := recover(); rec != nil {
+						w.logger.Error("dropbox ingest panicked", "filename", originalFilename, "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+						err = errors.New("Delb could not read this file because of an internal error. See the server log.")
+					}
+				}()
+				defer endClaimAttempt(ctx, w.db, operationID)
+				if err := beginClaimAttempt(ctx, w.db, operationID); err != nil {
+					return err
+				}
 				target, err := readDropboxClaimTarget(ctx, w.db, operationID)
 				if err != nil {
 					return err

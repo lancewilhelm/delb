@@ -224,7 +224,8 @@ func preflightArchive(input []byte, limits ArchiveLimits) error {
 			return invalidEpub("ZIP64 locator is missing", nil)
 		}
 		zip64Offset := binary.LittleEndian.Uint64(input[locOffset+8 : locOffset+16])
-		if zip64Offset+56 > uint64(len(input)) || binary.LittleEndian.Uint32(input[zip64Offset:zip64Offset+4]) != 0x06064b50 {
+		// Subtract instead of adding: the file controls the offset, and a sum can wrap.
+		if len(input) < 56 || zip64Offset > uint64(len(input)-56) || binary.LittleEndian.Uint32(input[zip64Offset:zip64Offset+4]) != 0x06064b50 {
 			return invalidEpub("ZIP64 directory record is missing", nil)
 		}
 		entryCount = binary.LittleEndian.Uint64(input[zip64Offset+32 : zip64Offset+40])
@@ -243,7 +244,7 @@ func preflightArchive(input []byte, limits ArchiveLimits) error {
 	names := make(map[string]struct{}, int(entryCount))
 
 	for i := uint64(0); i < entryCount; i++ {
-		if offset+46 > uint64(len(input)) || binary.LittleEndian.Uint32(input[offset:offset+4]) != 0x02014b50 {
+		if len(input) < 46 || offset > uint64(len(input)-46) || binary.LittleEndian.Uint32(input[offset:offset+4]) != 0x02014b50 {
 			return invalidEpub("ZIP central directory is malformed", nil)
 		}
 		method := binary.LittleEndian.Uint16(input[offset+10 : offset+12])
