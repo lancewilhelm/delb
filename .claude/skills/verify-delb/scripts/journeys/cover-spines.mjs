@@ -50,6 +50,32 @@ const BOOKS = [
   ['Small Hours', 'E. Pryce', '#4b3b78', '#f0b7c5', 180, 'noise'],
   ['Orchard Law', 'D. Finch', '#9fb8a0', '#7a2f2f', 560, 'leaves'],
   ['White Paper', 'P. Lunn', '#ffffff', '#111111', 330, 'noise'],
+  // A mid-toned cover, and titles too long for one line at full size.
+  ['Mosswood', 'E. Hallam', '#8fa37f', '#c9d6b4', 450, 'leaves'],
+  [
+    'The Return of the Heron',
+    'Joanna R. Tallis',
+    '#b5a184',
+    '#4a3724',
+    300,
+    'lines',
+  ],
+  [
+    'The Debts of Our Mothers',
+    'James S. A. Merrow',
+    '#a9b0b8',
+    '#eef1f4',
+    190,
+    'noise',
+  ],
+  [
+    'A Complete and Unhurried History of Small Harbors',
+    'I. Vale',
+    '#7fa9b8',
+    '#1d3a47',
+    640,
+    'waves',
+  ],
   ['No Cover Yet', 'A. Blank', null, null, 350, null],
 ];
 
@@ -118,6 +144,7 @@ await journey('cover-spines', { width: 1280, height: 860 }, async (ui) => {
   const ink = (title) => spines.find((s) => s.title === title)?.color;
   assert.equal(ink('The Salt Lantern'), 'rgb(255, 255, 255)');
   assert.equal(ink('Moth & Ember'), 'rgb(255, 255, 255)');
+  assert.equal(ink('Mosswood'), 'rgb(255, 255, 255)', 'a mid-tone goes dark');
   assert.equal(ink('Quiet Harbor'), 'rgb(31, 28, 24)');
   assert.equal(ink('The Cartographer'), 'rgb(31, 28, 24)');
   assert.equal(
@@ -125,6 +152,20 @@ await journey('cover-spines', { width: 1280, height: 860 }, async (ui) => {
     false,
     'a book without a cover keeps its colored spine',
   );
+  const titles =
+    await ui.evaluate(`[...document.querySelectorAll('.spine-title')].map(el => ({
+    title: el.textContent,
+    author: el.parentElement.querySelector('.spine-author')?.textContent ?? null,
+    size: parseFloat(getComputedStyle(el).fontSize),
+    lines: (() => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(q => Math.round(q.left))).size; })(),
+    cut: el.scrollHeight > el.clientHeight + 1,
+  }))`);
+  for (const t of titles) {
+    const long = t.title.startsWith('A Complete');
+    assert.equal(t.lines, long ? 2 : 1, JSON.stringify(t));
+    assert.ok(!t.cut, `the whole title shows: ${JSON.stringify(t)}`);
+  }
+  ui.pass('long titles shrink to one line', { titles });
   await delay(300);
   await ui.proof('01-library-bookshelf');
   ui.pass('covers wrap the library bookshelf, with readable text colors');

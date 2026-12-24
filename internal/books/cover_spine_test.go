@@ -64,7 +64,7 @@ func TestCoverSpineKeepsTextReadable(t *testing.T) {
 		"noise": {paint(func(int, int) color.RGBA {
 			v := uint8(random.IntN(256))
 			return color.RGBA{v, v, v, 255}
-		}), true},
+		}), false},
 		"tiny": {image.NewGray(image.Rect(0, 0, 1, 1)), false},
 	}
 	for name, cover := range covers {
@@ -114,6 +114,29 @@ func TestCoverSpineKeepsTextReadable(t *testing.T) {
 				t.Errorf("text contrast = %.2f, want at least 4.5", worst)
 			}
 		})
+	}
+}
+
+// A mid-toned cover becomes a dark spine that still shows its light and shade.
+func TestCoverSpineKeepsMidToneDetail(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 320, 480))
+	for y := range 480 {
+		for x := range 320 {
+			c := color.RGBA{143, 163, 127, 255}
+			if y/36%2 == 0 {
+				c = color.RGBA{180, 195, 160, 255}
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	spine := coverSpine(img)
+	if spine.Bounds().Dx() != coverSpineWidth {
+		t.Fatal("a mid-toned cover became a pale spine")
+	}
+	light := luminance(linearRGB(spine.Pix[spine.PixOffset(40, 15):]))
+	shade := luminance(linearRGB(spine.Pix[spine.PixOffset(40, 45):]))
+	if light < 1.3*shade {
+		t.Errorf("light = %.3f and shade = %.3f, want the detail kept", light, shade)
 	}
 }
 

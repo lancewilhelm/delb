@@ -28,6 +28,8 @@ export type BookViewBook = {
   authors?: Named[];
   authorNames?: string[];
   author?: string;
+  /** First author's sort name, such as "Vale, Iris". */
+  authorSort?: string | null;
   publisher?: Named | null;
   series?: Named | null;
   seriesIndex?: number | null;

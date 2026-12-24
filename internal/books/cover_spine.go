@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 
 	"golang.org/x/image/draw"
 )
@@ -20,7 +21,7 @@ const (
 	coverSpineHeight = 240
 
 	// coverSpineVersion is part of the ETag. Change it when the drawing changes.
-	coverSpineVersion = "spine-1"
+	coverSpineVersion = "spine-2"
 
 	// The strip comes from the upper part of the cover, which rarely reaches
 	// down to the author's name.
@@ -30,8 +31,11 @@ const (
 	// also under the spine gloss.
 	coverSpineMaxDark = 0.095
 	coverSpineMinPale = 0.44
-	// Strips with a higher mean luminance than this become pale spines.
-	coverSpinePaleFrom = 0.25
+	// Strips with a higher mean luminance than this become pale spines. The
+	// limit is high because lightening a mid-toned cover washes it out.
+	coverSpinePaleFrom = 0.45
+	// Darkening keeps the art's own light and shade, slightly softened.
+	coverSpineDarkGamma = 0.8
 )
 
 // GenerateCoverSpine draws the JPEG spine for a cover image.
@@ -55,13 +59,18 @@ func coverSpine(img image.Image) *image.RGBA {
 
 	const pixels = coverSpineWidth * coverSpineHeight
 	var sum, squares float64
+	levels := make([]float64, 0, pixels)
 	for i := 0; i < len(strip.Pix); i += 4 {
 		l := luminance(linearRGB(strip.Pix[i:]))
+		levels = append(levels, l)
 		sum += l
 		squares += l * l
 	}
 	mean := sum / pixels
 	contrast := math.Sqrt(max(0, squares/pixels-mean*mean))
+	// The brightest art, without stray highlights.
+	slices.Sort(levels)
+	top := levels[pixels*98/100]
 	pale := mean > coverSpinePaleFrom
 	// Busy covers get a stronger tint, so the art does not compete with the text.
 	tint := min(0.5, 0.15+contrast)
@@ -82,8 +91,15 @@ func coverSpine(img image.Image) *image.RGBA {
 					toWhite = (coverSpineMinPale - l) / (1 - l)
 				}
 			} else {
-				scale = 1 - tint
-				if l := luminance(rgb); l*scale > coverSpineMaxDark {
+				l := luminance(rgb)
+				if top > coverSpineMaxDark && l > 0 {
+					// Darken the strip as a whole, so bright areas do not
+					// all end up at the limit and lose their detail.
+					scale = min(1, coverSpineMaxDark*math.Pow(l/top, coverSpineDarkGamma)/l)
+				} else {
+					scale = 1 - tint
+				}
+				if l*scale > coverSpineMaxDark {
 					scale = coverSpineMaxDark / l
 				}
 			}
