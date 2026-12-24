@@ -314,8 +314,9 @@ func main() {
 		Middleware: []func(http.Handler) http.Handler{
 			recoveryGate.Middleware,
 		},
-		Upstream: upstream,
-		WebFS:    webFS,
+		TrustedProxies: cfg.TrustedProxies,
+		Upstream:       upstream,
+		WebFS:          webFS,
 	})
 
 	srv := &http.Server{

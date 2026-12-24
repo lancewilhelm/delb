@@ -5,8 +5,10 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 
 	"github.com/lancewilhelm/delb/internal/auth"
+	"github.com/lancewilhelm/delb/internal/clientip"
 	"github.com/lancewilhelm/delb/internal/kindle"
 )
 
@@ -22,8 +24,10 @@ type RouterOptions struct {
 	AuthService *auth.Service
 	Services    []RouteRegistrar
 	Middleware  []func(http.Handler) http.Handler
-	Upstream    http.Handler
-	WebFS       fs.FS
+	// TrustedProxies may set X-Forwarded-For. Other peers are the client.
+	TrustedProxies []netip.Prefix
+	Upstream       http.Handler
+	WebFS          fs.FS
 }
 
 // NewHandler constructs the root HTTP handler:
@@ -75,5 +79,6 @@ func NewHandler(opts RouterOptions) http.Handler {
 	handler = GzipMiddleware(handler)
 	handler = RecoveryMiddleware(opts.Logger)(handler)
 	handler = AccessLogMiddleware(opts.Logger)(handler)
+	handler = clientip.Middleware(opts.TrustedProxies, opts.Logger)(handler)
 	return RequestIDMiddleware(handler)
 }

@@ -5,12 +5,12 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/lancewilhelm/delb/internal/auth"
+	"github.com/lancewilhelm/delb/internal/clientip"
 	"github.com/lancewilhelm/delb/internal/ereader"
 	"github.com/lancewilhelm/delb/internal/logging"
 )
@@ -75,12 +75,7 @@ func (s *Server) requireConnection(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		username, password, ok := r.BasicAuth()
 		if ok {
-			// Use the peer address so clients cannot bypass the limit with a forged
-			// forwarding header. Readers behind the same proxy share the window.
-			peer, _, err := net.SplitHostPort(r.RemoteAddr)
-			if err != nil {
-				peer = r.RemoteAddr
-			}
+			peer := clientip.From(r)
 			if retry := s.failures.RetryAfter(peer); retry > 0 {
 				w.Header().Set("Retry-After", strconv.Itoa(retry))
 			} else {

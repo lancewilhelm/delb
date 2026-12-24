@@ -76,7 +76,9 @@ async function handleUpdatePassword() {
     }
 
     resetPasswordModal();
-    toastStore.show('Password updated', { tone: 'success' });
+    toastStore.show('Password updated. Other devices are signed out.', {
+      tone: 'success',
+    });
   } finally {
     changePasswordSaving.value = false;
   }

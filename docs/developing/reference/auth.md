@@ -26,6 +26,12 @@ The admin settings UI under **Settings → Admin → Users** manages accounts (c
 
 Because Delb does not configure an email provider, there is no self-serve password-reset email flow. An administrator sets a new password and shares it out of band.
 
+The server enforces who can manage whom in `loadAdminTarget` ([`store.go`](../../../internal/auth/store.go)): only the Owner can manage an Admin, and no one can manage the Owner through these endpoints. Setting an account's password deletes all of its sessions. When a person changes their own password, Delb deletes all of their sessions and issues a new one to the browser that made the change.
+
+## Client address
+
+The sign-in limits, the OPDS and KOSync login limits, session records, and logs use the address from [`internal/clientip`](../../../internal/clientip/clientip.go). It is the peer address unless the peer is listed in `DELB_TRUSTED_PROXIES`. For a trusted peer, Delb reads `X-Forwarded-For` from right to left and takes the first address that is not a trusted proxy.
+
 Implementation:
 
 - UI: [`app/components/Settings/SettingsAdminUsers.vue`](../../../app/components/Settings/SettingsAdminUsers.vue)
