@@ -826,6 +826,10 @@ watch([typography, flow, pageWidth, columns, minSpreadWidth], () => {
   });
 });
 
+// Fit the page before the browser paints the new width. Otherwise the text
+// first shows off center and then jumps back.
+watch(dockedPanel, () => view?.relayout(), { flush: 'post' });
+
 onMounted(() => {
   installReaderFonts();
   document.addEventListener('visibilitychange', flushOnHide);
@@ -1008,7 +1012,7 @@ onBeforeUnmount(() => {
     />
 
     <div
-      class="reader-main absolute inset-y-0 right-0"
+      class="absolute inset-y-0 right-0"
       :style="{ left: dockedPanel ? `${PANEL_WIDTH}px` : '0px' }"
     >
       <!-- Top bar -->

@@ -702,7 +702,8 @@ export class EpubView {
     this.reflowTimer = setTimeout(() => this.relayout(), 100);
   }
 
-  private relayout() {
+  /** Fit the page to the host's current size and keep the position. */
+  relayout() {
     if (!this.doc || !this.frame || this.loading || this.destroyed) return;
     const anchor = this.anchor ?? this.computeAnchor();
     this.applyLayout();
