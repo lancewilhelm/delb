@@ -174,7 +174,7 @@ onMounted(() => {
           label="Allow editing shared book metadata when my role permits it"
         />
         <UiCheckbox v-model="canReadText">
-          Allow reading the text of my EPUB books
+          Allow reading the text of my books
           <span class="block text-xs text-(--ui-muted)">
             The passages that the agent reads go to the AI service it uses.
           </span>

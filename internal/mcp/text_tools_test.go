@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lancewilhelm/delb/internal/testfixture"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -233,7 +234,7 @@ func TestMCPBookText(t *testing.T) {
 	callToolExpectErr(t, client, "search_book_text", args(map[string]any{"query": " \u0301 "}))
 	pdf := createMetadataBook(t, env, owner, map[string]any{})
 	env.addFile(pdf, "pdf", []byte("%PDF-1.4"))
-	if got := callToolExpectErr(t, client, "list_book_sections", map[string]any{"bookId": pdf}); !strings.Contains(got, "no EPUB file") {
+	if got := callToolExpectErr(t, client, "list_book_sections", map[string]any{"bookId": pdf}); !strings.Contains(got, "no EPUB or PDF file") {
 		t.Fatalf("PDF error = %q", got)
 	}
 }
@@ -263,5 +264,65 @@ func TestMCPBookTextFollowsVisibility(t *testing.T) {
 		if got := callToolExpectErr(t, client, name, args); got != "Book or shelf not found." {
 			t.Fatalf("%s on a hidden book: %q", name, got)
 		}
+	}
+}
+
+func TestMCPPDFText(t *testing.T) {
+	env := newMCPEnv(t)
+	owner := env.signUp("Owner", "owner@example.invalid")
+	_, client := env.textConnection(owner, true)
+
+	bookID := createMetadataBook(t, env, owner, map[string]any{})
+	env.addFile(bookID, "pdf", testfixture.TextPDF(
+		[]testfixture.OutlineItem{{Title: "The Harbor", Page: 2}, {Title: "The Storm", Page: 4}},
+		"Synthetic Tide", "The keeper lit the\nlamp.", "The lamp went out.", "A storm came.", "The lamp was found.",
+	))
+	args := func(extra map[string]any) map[string]any {
+		extra["bookId"] = bookID
+		return extra
+	}
+	outline := callToolJSON(t, client, "list_book_sections", args(map[string]any{}))
+	raw, _ := json.Marshal(outline["sections"])
+	if want := `[{"label":"Front matter","page":1,"section":1,"startPercent":0},{"label":"The Harbor","page":2,"section":2,"startPercent":20},{"label":"The Storm","page":4,"section":3,"startPercent":60}]`; string(raw) != want || outline["readerPosition"] != nil {
+		t.Fatalf("outline = %v", outline)
+	}
+	read := callToolJSON(t, client, "read_book_section", args(map[string]any{"section": 2}))
+	if read["text"] != "The keeper lit the\nlamp.\nThe lamp went out.\n" || read["pastReaderPosition"] != true {
+		t.Fatalf("section = %v", read)
+	}
+	pages := func(until bool) (out []any) {
+		found := callToolJSON(t, client, "search_book_text", args(map[string]any{"query": "the lamp", "untilReaderPosition": until}))
+		for _, match := range found["matches"].([]any) {
+			out = append(out, match.(map[string]any)["page"])
+		}
+		return out
+	}
+	if got := fmt.Sprint(pages(false), pages(true)); got != "[2 3 5] []" {
+		t.Fatalf("pages with a match = %s", got)
+	}
+	// The reader has page 3 of 5 on screen.
+	callToolJSON(t, client, "log_reading_progress", args(map[string]any{"progressPercent": 60}))
+	if got := fmt.Sprint(pages(true)); got != "[2 3]" {
+		t.Fatalf("pages before the reader = %s", got)
+	}
+	at := callToolJSON(t, client, "list_book_sections", args(map[string]any{}))["readerPosition"].(map[string]any)
+	if at["section"] != 2.0 || at["offset"] != 44.0 {
+		t.Fatalf("position = %v", at)
+	}
+
+	// A copy-protected or broken EPUB does not hide the PDF, and a scan has no text.
+	if _, err := env.db.Exec(`UPDATE book_files SET id = 'pdf'`); err != nil {
+		t.Fatal(err)
+	}
+	env.addFile(bookID, "epub", []byte("not an EPUB"))
+	callToolJSON(t, client, "read_book_section", args(map[string]any{"section": 1}))
+	scan := createMetadataBook(t, env, owner, map[string]any{"title": "Scan"})
+	env.addFile(scan, "pdf", testfixture.TextPDF(nil, "", ""))
+	result, err := client.CallTool(context.Background(), &sdkmcp.CallToolParams{
+		Name: "list_book_sections", Arguments: map[string]any{"bookId": scan},
+	})
+	message, _ := json.Marshal(result)
+	if err == nil && (!result.IsError || !strings.Contains(string(message), "scanned PDF")) {
+		t.Fatalf("scan = %s", message)
 	}
 }

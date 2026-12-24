@@ -22,7 +22,7 @@ func (s *Service) addTextTools(srv *sdkmcp.Server, actor *Actor) {
 
 	addTool(srv, &sdkmcp.Tool{
 		Name:        "list_book_sections",
-		Description: "List the chapters and other sections of a book's EPUB in reading order, with the section number that the other text tools take. readerPosition is about where you, the account owner, are in the book; null means not started. Before you discuss a book that is not finished, avoid revealing what comes after that place.",
+		Description: "List the chapters and other sections of a book's EPUB or PDF in reading order, with the section number that the other text tools take. Sections of a PDF also have the page where they start. readerPosition is about where you, the account owner, are in the book; null means not started. Before you discuss a book that is not finished, avoid revealing what comes after that place.",
 		InputSchema: map[string]any{
 			"type":       "object",
 			"properties": map[string]any{"bookId": idSchema},
@@ -39,7 +39,7 @@ func (s *Service) addTextTools(srv *sdkmcp.Server, actor *Actor) {
 
 	addTool(srv, &sdkmcp.Tool{
 		Name:        "search_book_text",
-		Description: "Find a word or phrase in the text of one book, ignoring case and accents. Each match has its section, a character offset that read_book_section takes, and the words around it. more is true when there are further matches.",
+		Description: "Find a word or phrase in the text of one book, ignoring case and accents. Each match has its section, a character offset that read_book_section takes, and the words around it. In a PDF, it also has the page. more is true when there are further matches.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

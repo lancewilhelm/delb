@@ -66,13 +66,52 @@ const TEXT_TOOLS = [
   'read_book_section',
 ];
 
+/** A PDF with three pages, two contents entries, and no compression. */
+function harborPdf() {
+  const page = (n, lines) => {
+    const text = `BT /F1 14 Tf 72 720 Td 18 TL ${lines.map((l) => `(${l}) Tj T*`).join(' ')} ET`;
+    return [
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${n + 1} 0 R >>`,
+      `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    ];
+  };
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 10 0 R >>',
+    '<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ...page(4, ['The Harbor', 'The keeper lit the light-', 'house lamp.']),
+    ...page(6, ['The lamp burned all night.']),
+    ...page(8, ['The Storm', 'At dawn the lamp went out.']),
+    '<< /Type /Outlines /First 11 0 R /Last 12 0 R /Count 2 >>',
+    '<< /Title (The Harbor) /Parent 10 0 R /Dest [4 0 R /Fit] /Next 12 0 R >>',
+    '<< /Title (The Storm) /Parent 10 0 R /Dest [8 0 R /Fit] /Prev 11 0 R >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((body, i) => {
+    const at = pdf.length;
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const start = pdf.length;
+  const row = (at) => `${String(at).padStart(10, '0')} 00000 n \n`;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(row).join('')}`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
+  return Buffer.from(pdf);
+}
+const pdfId = await upload(
+  owner.header,
+  harborPdf(),
+  'harbor.pdf',
+  'application/pdf',
+);
+
 await journey('agent-text', { width: 1280, height: 1100 }, async (ui) => {
   const { byText } = ui;
   await ui.call('Network.setCookies', { cookies: owner.cookies });
   await ui.navigate('/settings/connections');
   const box = (text) =>
     `[...document.querySelectorAll('label')].find(l=>l.textContent.includes(${JSON.stringify(text)}))`;
-  const create = box('Allow reading the text of my EPUB books');
+  const create = box('Allow reading the text of my books');
   await ui.until(create, 'the permission on a new connection');
   assert.equal(
     await ui.evaluate(`${create}.querySelector('input').checked`),
@@ -132,6 +171,49 @@ await journey('agent-text', { width: 1280, height: 1100 }, async (ui) => {
     sections: outline.sections,
     match,
     text: read.text.slice(0, 80),
+  });
+
+  // The same tools read a PDF, and follow the page that is on screen.
+  await ui.navigate(`/books/${pdfId}/read`);
+  await ui.until(
+    `document.querySelector('[data-pdf-page="1"] canvas')?.width > 100`,
+    'the PDF reader',
+    20000,
+  );
+  const PAGE = `document.querySelector('[aria-label="Page number"]')`;
+  await ui.evaluate(
+    `${PAGE}.value='2',${PAGE}.dispatchEvent(new Event('change',{bubbles:true}))`,
+  );
+  let pdfOutline;
+  const asked = Date.now();
+  for (let i = 0; i < 20; i++) {
+    pdfOutline = await call('list_book_sections', { bookId: pdfId });
+    if (pdfOutline.readerPosition?.progressPercent > 60) break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.deepEqual(
+    pdfOutline.sections.map((s) => [s.label, s.page]),
+    [
+      ['The Harbor', 1],
+      ['The Storm', 3],
+    ],
+  );
+  assert.equal(pdfOutline.readerPosition.section, 1);
+  const lamp = (untilReaderPosition) =>
+    call('search_book_text', {
+      bookId: pdfId,
+      query: 'lamp',
+      untilReaderPosition,
+    }).then((found) => found.matches.map((m) => m.page));
+  assert.deepEqual(await lamp(false), [1, 2, 3]);
+  assert.deepEqual(await lamp(true), [1, 2]);
+  const harbor = await call('read_book_section', { bookId: pdfId, section: 1 });
+  assert.match(harbor.text, /lit the lighthouse lamp\./);
+  await ui.proof('01b-pdf-page-2');
+  ui.pass('the agent reads a PDF up to the page on screen', {
+    pdfOutline,
+    text: harbor.text,
+    ms: Date.now() - asked,
   });
 
   // Read some of the book in the web reader; the agent sees the place.

@@ -2,14 +2,11 @@ package books
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"unicode"
 
-	"github.com/lancewilhelm/delb/internal/epub"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/storage"
 	"golang.org/x/text/unicode/norm"
@@ -22,7 +19,7 @@ const (
 )
 
 var errNoReadableText = httpapi.NewError(http.StatusBadRequest,
-	"This book has no EPUB file whose text can be read.")
+	"This book has no EPUB or PDF file whose text can be read. A scanned PDF has no text.")
 
 // BookTextSection is one part of a book, numbered from 1 in reading order.
 type BookTextSection struct {
@@ -32,6 +29,8 @@ type BookTextSection struct {
 	StartPercent float64 `json:"startPercent"`
 	// Reference marks notes, an index, and other parts that are not read through.
 	Reference bool `json:"reference,omitempty"`
+	// Page is where the section starts in a PDF.
+	Page int `json:"page,omitempty"`
 }
 
 // BookTextPosition is about where the reader is. Offset counts characters
@@ -68,6 +67,8 @@ type BookTextMatch struct {
 	Label   string `json:"label"`
 	Offset  int    `json:"offset"`
 	Snippet string `json:"snippet"`
+	// Page is the page of a PDF that holds the match.
+	Page int `json:"page,omitempty"`
 }
 
 // BookTextSearch holds the matches of a search in reading order.
@@ -78,49 +79,37 @@ type BookTextSearch struct {
 	More bool `json:"more"`
 }
 
+// textFile is a book file whose text can be read.
+type textFile interface {
+	// outline lists the sections, without the reader's place.
+	outline() []BookTextSection
+	// sectionText returns the text of the section at index.
+	sectionText(index int) ([]rune, error)
+	// place turns a fraction of the book into a section index and an offset.
+	place(fraction float64) (index, offset int, err error)
+	// pageOf returns the page of an offset, or 0 when the file has no pages.
+	pageOf(index, offset int) int
+}
+
 type bookText struct {
-	file     string
-	pub      *epub.Publication
-	labels   []string
-	starts   []float64 // Book fraction where each section starts.
-	weights  []float64 // Share of the book in each section.
+	textFile
+	title    string
+	sections []BookTextSection
 	progress *float64
 }
 
-// openBookText opens the EPUB of a book that the user can see.
+// openBookText opens the EPUB or PDF of a book that the user can see.
 func (s *Service) openBookText(ctx context.Context, userID, bookID string) (*bookText, error) {
 	// ReadReadingProgress also checks that the book is visible to the user.
 	reading, err := ReadReadingProgress(ctx, s.db, userID, bookID, 1)
 	if err != nil {
 		return nil, err
 	}
-	var rel string
-	err = s.db.QueryRowContext(ctx, `
-		SELECT f.relative_path FROM book_files f
-		INNER JOIN visible_books vb ON vb.book_id = f.book_id AND vb.user_id = ?
-		WHERE f.book_id = ? AND lower(trim(f.format)) = 'epub'
-		ORDER BY f.created_at, f.id LIMIT 1
-	`, userID, bookID).Scan(&rel)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, errNoReadableText
-	}
+	text, err := s.openTextFile(ctx, userID, bookID)
 	if err != nil {
 		return nil, err
 	}
-	text := &bookText{}
-	if text.file, err = storage.ResolveUnderLibrary(s.libraryDir, rel); err != nil {
-		return nil, err
-	}
-	text.pub, err = epub.OpenPublication(text.file)
-	var epubErr *epub.Error
-	if errors.As(err, &epubErr) || (err == nil && text.pub.Encrypted) {
-		return nil, errNoReadableText
-	}
-	if err != nil {
-		return nil, err
-	}
-	text.labels = sectionLabels(text.pub)
-	text.measure()
+	text.sections = text.outline()
 
 	// The place in the book is the later of the saved position and the log.
 	if at := reading.ReaderPosition; at != nil {
@@ -133,108 +122,74 @@ func (s *Service) openBookText(ctx context.Context, userID, bookID string) (*boo
 	return text, nil
 }
 
-// measure weighs sections by size, as the reader does for its percentages.
-func (t *bookText) measure() {
-	hasLinear := false
-	for _, section := range t.pub.Sections {
-		hasLinear = hasLinear || section.Linear
-	}
-	total := 0.0
-	for _, section := range t.pub.Sections {
-		weight := 0.0
-		if section.Linear || !hasLinear {
-			weight = float64(max(1, section.Size))
-		}
-		t.starts = append(t.starts, total)
-		t.weights = append(t.weights, weight)
-		total += weight
-	}
-	for i := range t.starts {
-		t.starts[i] /= max(1, total)
-		t.weights[i] /= max(1, total)
-	}
-}
-
-// sectionLabels names each section after the first contents entry in it, or
-// after the section before when the contents do not list it.
-func sectionLabels(pub *epub.Publication) []string {
-	labels := make([]string, len(pub.Sections))
-	var visit func(entries []epub.TOCEntry)
-	visit = func(entries []epub.TOCEntry) {
-		for _, entry := range entries {
-			if entry.Section >= 0 && entry.Section < len(labels) && labels[entry.Section] == "" {
-				labels[entry.Section] = entry.Label
-			}
-			visit(entry.Children)
-		}
-	}
-	visit(pub.TOC)
-	for i := 1; i < len(labels); i++ {
-		if labels[i] == "" {
-			labels[i] = labels[i-1]
-		}
-	}
-	return labels
-}
-
-func (t *bookText) sectionText(index int) ([]rune, error) {
-	data, err := t.pub.ReadResource(t.file, t.pub.Sections[index].Path)
-	if errors.Is(err, epub.ErrResourceNotFound) || errors.Is(err, epub.ErrResourceTooLarge) {
-		return nil, httpapi.NewError(http.StatusBadRequest, "This section could not be read.")
-	}
+// openTextFile opens the first readable file. An EPUB has better text than a
+// PDF, so it goes first.
+func (s *Service) openTextFile(ctx context.Context, userID, bookID string) (*bookText, error) {
+	type candidate struct{ title, format, rel string }
+	var files []candidate
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT b.title, lower(trim(f.format)), f.relative_path FROM book_files f
+		INNER JOIN books b ON b.id = f.book_id
+		INNER JOIN visible_books vb ON vb.book_id = f.book_id AND vb.user_id = ?
+		WHERE f.book_id = ? AND lower(trim(f.format)) IN ('epub', 'pdf')
+		ORDER BY lower(trim(f.format)), f.created_at, f.id
+	`, userID, bookID)
 	if err != nil {
 		return nil, err
 	}
-	text, err := epub.DocumentText(data)
-	if err != nil {
-		return nil, fmt.Errorf("read section text: %w", err)
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var file candidate
+		if err := rows.Scan(&file.title, &file.format, &file.rel); err != nil {
+			return nil, err
+		}
+		files = append(files, file)
 	}
-	return []rune(text), nil
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, file := range files {
+		abs, err := storage.ResolveUnderLibrary(s.libraryDir, file.rel)
+		if err != nil {
+			return nil, err
+		}
+		text := &bookText{title: file.title}
+		if file.format == "epub" {
+			var opened *epubText
+			if opened, err = openEpubText(abs); err == nil {
+				text.title, text.textFile = opened.pub.Title, opened
+			}
+		} else {
+			text.textFile, err = s.openPDFText(abs)
+		}
+		if errors.Is(err, errNoReadableText) {
+			continue
+		}
+		return text, err
+	}
+	return nil, errNoReadableText
 }
 
 // position turns the reader's percentage into a section and an offset. It
 // returns nil when the reader has not started the book.
 func (t *bookText) position() (*BookTextPosition, error) {
-	if t.progress == nil || len(t.pub.Sections) == 0 {
+	if t.progress == nil || len(t.sections) == 0 {
 		return nil, nil
 	}
-	fraction := min(1, max(0, *t.progress/100))
-	at := 0
-	for i := range t.starts {
-		if t.weights[i] > 0 && t.starts[i] <= fraction {
-			at = i
-		}
-	}
-	text, err := t.sectionText(at)
+	index, offset, err := t.place(min(1, max(0, *t.progress/100)))
 	if err != nil {
 		return nil, err
 	}
-	within := 0.0
-	if t.weights[at] > 0 {
-		within = min(1, (fraction-t.starts[at])/t.weights[at])
-	}
-	return &BookTextPosition{
-		ProgressPercent: *t.progress,
-		Section:         at + 1,
-		Offset:          int(within * float64(len(text))),
-	}, nil
+	return &BookTextPosition{ProgressPercent: *t.progress, Section: index + 1, Offset: offset}, nil
 }
 
-// ListBookSections lists the parts of a book's EPUB and the reader's place.
+// ListBookSections lists the parts of a book and the reader's place.
 func (s *Service) ListBookSections(ctx context.Context, userID, bookID string) (*BookTextOutline, error) {
 	text, err := s.openBookText(ctx, userID, bookID)
 	if err != nil {
 		return nil, err
 	}
-	out := &BookTextOutline{BookID: bookID, Title: text.pub.Title, Sections: []BookTextSection{}}
-	for i, section := range text.pub.Sections {
-		out.Sections = append(out.Sections, BookTextSection{
-			Section:      i + 1,
-			Label:        text.labels[i],
-			StartPercent: float64(int(text.starts[i]*1000)) / 10,
-			Reference:    section.Reference || !section.Linear,
-		})
-	}
+	out := &BookTextOutline{BookID: bookID, Title: text.title, Sections: text.sections}
 	out.ReaderPosition, err = text.position()
 	return out, err
 }
@@ -246,7 +201,7 @@ func (s *Service) ReadBookSection(ctx context.Context, userID, bookID string, se
 	if err != nil {
 		return nil, err
 	}
-	if section < 1 || section > len(text.pub.Sections) {
+	if section < 1 || section > len(text.sections) {
 		return nil, httpapi.NewError(http.StatusBadRequest, "The book has no such section.")
 	}
 	runes, err := text.sectionText(section - 1)
@@ -265,7 +220,7 @@ func (s *Service) ReadBookSection(ctx context.Context, userID, bookID string, se
 	start := min(max(0, offset), limit)
 	end := min(start+MaxSectionTextLength, limit)
 	out := &BookSectionText{
-		BookID: bookID, Section: section, Label: text.labels[section-1],
+		BookID: bookID, Section: section, Label: text.sections[section-1].Label,
 		Offset: start, Text: string(runes[start:end]), PastReaderPosition: end > reached,
 	}
 	if end < limit {
@@ -304,7 +259,7 @@ func (s *Service) SearchBookText(ctx context.Context, userID, bookID, query stri
 		}
 	}
 	out := &BookTextSearch{BookID: bookID, Matches: []BookTextMatch{}}
-	for i := range text.pub.Sections {
+	for i := range text.sections {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -334,7 +289,8 @@ func (s *Service) SearchBookText(ctx context.Context, userID, bookID, query stri
 			start := origin[runeAt]
 			end := origin[runeAt+len(needle)-1] + 1
 			out.Matches = append(out.Matches, BookTextMatch{
-				Section: i + 1, Label: text.labels[i], Offset: start, Snippet: snippet(runes, start, end),
+				Section: i + 1, Label: text.sections[i].Label, Offset: start, Snippet: snippet(runes, start, end),
+				Page: text.pageOf(i, start),
 			})
 			from += found + len(string(needle))
 			runeAt += len(needle)

@@ -19,6 +19,7 @@ import (
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/kindle"
 	"github.com/lancewilhelm/delb/internal/library"
+	"github.com/lancewilhelm/delb/internal/pdftext"
 )
 
 const iso8601Millis = "2006-01-02T15:04:05.000Z"
@@ -53,6 +54,7 @@ type Service struct {
 	kindleSMTP          *kindle.SMTP
 	kindleSMTPSettings  *kindle.SMTPSettings
 	kindleGmail         *kindle.Gmail
+	pdfs                pdftext.Reader
 
 	wake              chan struct{}
 	wg                sync.WaitGroup

@@ -5,7 +5,7 @@ Delb provides an MCP endpoint for agents such as Hermes. A connection acts as yo
 ## Create a connection
 
 1. Sign in to Delb and open **Settings > Connections**.
-2. Enter a name such as `Hermes`. Select personal changes if the agent should update your reading data. Select shared metadata edits if it should edit book metadata. Metadata edits also require the Editor or Admin server role. Select reading the text of your EPUB books if the agent should answer questions about what a book says.
+2. Enter a name such as `Hermes`. Select personal changes if the agent should update your reading data. Select shared metadata edits if it should edit book metadata. Metadata edits also require the Editor or Admin server role. Select reading the text of your books if the agent should answer questions about what a book says.
 3. Select **Create connection** and copy the token. Delb shows the token once.
 4. Store the token as a secret on the machine running the agent. Treat it like a password.
 5. Copy the **MCP server URL** from the same section and add it to your agent as a Streamable HTTP server. The agent must send the token in an `Authorization: Bearer` header. [Connect Hermes](#connect-hermes) shows a complete example.
@@ -59,7 +59,8 @@ With shared metadata edits enabled, the agent can update title, authors, descrip
 With **Allow reading book text** enabled, the agent can list the sections of a book, search one book for a word or phrase, and read a section. You can ask who a character is, what happened in the last chapter you read, or where a passage appears.
 
 - The text goes to the agent, and from there to the AI service that the agent uses. Leave the permission off if you do not want that.
-- Only EPUB files work. Delb cannot give an agent the text of a PDF or of a copy-protected EPUB.
+- EPUB and PDF files work. Delb uses the EPUB when a book has both. A scanned PDF has no text, and Delb cannot read a file with copy protection or a password. Comics have no text either.
+- A PDF uses its table of contents as sections, or 20 pages at a time without one. The agent also gets page numbers for a PDF. The first question about a PDF can take several seconds, or longer for a large book on a small server.
 - Delb tells the agent about how far you have read, based on your percentage. The agent can ask Delb to leave out everything after that point. This helps the agent avoid spoilers, but the agent decides whether to use it, and the point can be off by a few pages. Say "no spoilers" if it matters to you.
 - A connection without this permission does not see these tools.
 
