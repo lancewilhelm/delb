@@ -7,6 +7,8 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -85,6 +87,39 @@ func TestComicImportAndPages(t *testing.T) {
 	}
 	if _, message := env.uploadFile("bad.cbr", []byte("Rar!")); !strings.HasPrefix(message, "Invalid CBR file.") {
 		t.Fatalf("invalid CBR message = %q", message)
+	}
+	for _, format := range []string{"cb7", "cbt"} {
+		if _, message := env.uploadFile("bad."+format, []byte("7z")); !strings.HasPrefix(message, "Invalid "+strings.ToUpper(format)+" file.") {
+			t.Fatalf("invalid %s message = %q", format, message)
+		}
+	}
+	// A comic in a 7z archive is stored as a CBZ, also with the wrong extension.
+	packed, err := os.ReadFile("../comic/testdata/lzma2.cb7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	comet, _ := env.uploadFile("comet.cb7", packed)
+	renamedBook := env.book("Paper Comet")
+	env.attachFile(renamedBook, "comet.cbz", packed)
+	rows, err := env.db.Query(`SELECT relative_path FROM book_files WHERE book_id IN (?, ?) AND format = 'cbz'`, comet, renamedBook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	converted := 0
+	for rows.Next() {
+		var relative string
+		if err := rows.Scan(&relative); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(filepath.Join(env.lib, strings.TrimPrefix(relative, "library/")))
+		if err != nil || !bytes.HasPrefix(raw, []byte("PK")) {
+			t.Fatalf("%s is not a ZIP archive: %v", relative, err)
+		}
+		converted++
+	}
+	if converted != 2 {
+		t.Fatalf("converted 7z comics = %d, want 2", converted)
 	}
 	if _, message := env.uploadFile("empty.cbz", comicBytes(t, map[string][]byte{"a.txt": nil})); !strings.HasPrefix(message, "Invalid CBZ file.") {
 		t.Fatalf("invalid comic message = %q", message)

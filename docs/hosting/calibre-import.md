@@ -72,7 +72,7 @@ Calibre schemas vary across versions. If an import fails with a SQLite error ref
 If a book imports without its file, check the following:
 
 - Confirm that the file exists under `calibre/` and that `metadata.db` points to the actual path.
-- Confirm that the file extension is one of `epub`, `pdf`, `mobi`, `azw3`, `cbz`, or `cbr`.
+- Confirm that the file extension is one of `epub`, `pdf`, `mobi`, `azw3`, `cbz`, `cbr`, `cb7`, or `cbt`.
 - Re-run the import after fixing the source files or mount permissions.
 
 Each Calibre book stays linked to one Delb entry. For pre-1.0 preview installations that previously copied books between collections, copied entries are unlinked from Calibre and skipped by rescans; see [Upgrade to a single library](single-library-upgrade.md).

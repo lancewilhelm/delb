@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/books"
+	"github.com/lancewilhelm/delb/internal/comic"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/library"
 	"github.com/lancewilhelm/delb/internal/storage"
@@ -112,7 +113,7 @@ func scanCalibreBookDirForFormats(book calibreBookRow, calibreRootAbs string) []
 		}
 		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
 		switch ext {
-		case "epub", "pdf", "mobi", "azw3", "cbz", "cbr":
+		case "epub", "pdf", "mobi", "azw3", "cbz", "cbr", "cb7", "cbt":
 			out = append(out, calibreFormatFile{
 				CalibreBookID: book.CalibreBookID,
 				Format:        ext,
@@ -123,8 +124,8 @@ func scanCalibreBookDirForFormats(book calibreBookRow, calibreRootAbs string) []
 	return out
 }
 
-// maxCBRBytes bounds a comic that is converted in memory.
-const maxCBRBytes = 512 << 20
+// maxComicBytes bounds a comic that is converted in memory.
+const maxComicBytes = 512 << 20
 
 func copyFileIfMissing(srcAbs, destAbs string) error {
 	if existsFile(destAbs) {
@@ -151,16 +152,16 @@ func copyFileIfMissing(srcAbs, destAbs string) error {
 	return closeErr
 }
 
-// convertCBRIfMissing stores the CBR at srcAbs as a CBZ at destAbs.
-func convertCBRIfMissing(srcAbs, destAbs string) error {
+// convertComicIfMissing stores the comic at srcAbs as a CBZ at destAbs.
+func convertComicIfMissing(format, srcAbs, destAbs string) error {
 	if existsFile(destAbs) {
 		return nil
 	}
-	raw, err := storage.ReadRegularFile(srcAbs, maxCBRBytes)
+	raw, err := storage.ReadRegularFile(srcAbs, maxComicBytes)
 	if err != nil {
 		return err
 	}
-	_, converted, err := books.PrepareUpload("cbr", raw)
+	_, converted, err := books.PrepareUpload(format, raw)
 	if err != nil {
 		return err
 	}
@@ -637,8 +638,8 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 
-				fromCBR := format == "cbr"
-				if fromCBR {
+				sourceFormat := format
+				if comic.Converts(format) {
 					format = "cbz"
 				}
 				destFileName := bookTitle + "." + format
@@ -656,8 +657,8 @@ func (s *Service) handleAdminCalibre(w http.ResponseWriter, r *http.Request) {
 
 				if !body.DryRun {
 					copyFile := copyFileIfMissing
-					if fromCBR {
-						copyFile = convertCBRIfMissing
+					if comic.Converts(sourceFormat) {
+						copyFile = func(src, dest string) error { return convertComicIfMissing(sourceFormat, src, dest) }
 					}
 					if cerr := copyFile(sourceAbs, destAbs); cerr != nil {
 						s.logger.Warn("calibre import: failed to copy format file", "error", cerr)

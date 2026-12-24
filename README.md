@@ -26,7 +26,7 @@ won't:
   separate and tag rules that control which books each account can see
 - Import of an existing Calibre library
 - Metadata search with Google Books and Hardcover
-- Readers in the browser for EPUB, PDF, and comics (CBZ, CBR)
+- Readers in the browser for EPUB, PDF, and comics (CBZ, CBR, CB7, CBT)
 - Conversion of DRM-free MOBI and AZW3 files to EPUB
 - Catalog entries for books without a file, such as print copies
 - A modern interface with several ways to browse, including a shelf of book

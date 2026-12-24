@@ -252,7 +252,7 @@ func (s *Service) processOneBookUpload(
 		}
 		part.Data = data
 		if ext == "" || !IsSupportedBookFormat(ext) {
-			return httpapi.NewError(http.StatusBadRequest, "Unsupported upload format. Supported: .epub, .pdf, .mobi, .azw3, .cbz, .cbr")
+			return httpapi.NewError(http.StatusBadRequest, "Unsupported upload format. Supported: .epub, .pdf, .mobi, .azw3, .cbz, .cbr, .cb7, .cbt")
 		}
 
 		fallbackTitle := strings.TrimSuffix(path.Base(part.Filename), path.Ext(part.Filename))

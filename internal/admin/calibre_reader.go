@@ -657,7 +657,7 @@ func (r *calibreReader) getFormatFiles(ctx context.Context, bookList []calibreBo
 	// 2. Disk fallback scan
 	knownExts := map[string]struct{}{
 		"EPUB": {}, "MOBI": {}, "AZW": {}, "AZW3": {}, "PDF": {},
-		"CBZ": {}, "CBR": {}, "TXT": {}, "RTF": {}, "DJVU": {},
+		"CBZ": {}, "CBR": {}, "CB7": {}, "CBT": {}, "TXT": {}, "RTF": {}, "DJVU": {},
 		"DOC": {}, "DOCX": {}, "HTML": {}, "HTM": {},
 	}
 	for _, b := range bookList {
