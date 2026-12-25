@@ -1,6 +1,6 @@
 # KOReader Progress Sync
 
-Delb serves the KOReader Progress Sync protocol (KOSync) under `/api/kosync`. Clients authenticate with `x-auth-user` and `x-auth-key`. The key is the lowercase hexadecimal MD5 of the e-reader connection password. Delb hashes that key with SHA-256 and compares it with the digest from the connection. Requests use the connection's owning account and require only those headers. Failed credential checks are rate-limited per peer address. Missing, invalid, and revoked credentials return `401` with `{"message":"Unauthorized"}`.
+Delb serves the KOReader Progress Sync protocol (KOSync) under `/api/kosync`. Clients authenticate with `x-auth-user` and `x-auth-key`. The key is the lowercase hexadecimal MD5 of the e-reader connection password. Delb hashes that key with SHA-256 and compares it with the digest from the connection. Requests use the connection's owning account and require only those headers. Failed credential checks are rate-limited per [client address](auth.md#client-address). Missing, invalid, and revoked credentials return `401` with `{"message":"Unauthorized"}`.
 
 [Connect an e-reader](../../using/connect-an-ereader.md) · [Connection management](opds.md#connection-management) · [Upstream protocol](https://github.com/koreader/koreader-sync-server)
 

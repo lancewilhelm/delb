@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lancewilhelm/delb/internal/clientip"
 	"github.com/lancewilhelm/delb/internal/logging"
 )
 
@@ -179,7 +180,7 @@ func AccessLogMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 				slog.Int("status", sr.status),
 				slog.Float64("durationMs", durationMs),
 				slog.Int64("bytes", sr.bytes),
-				slog.String("remoteIp", clientRemoteIP(r)),
+				slog.String("remoteIp", clientip.From(r)),
 			}
 			if sanitizedQuery := logging.SanitizeQuery(r.URL.RawQuery); sanitizedQuery != "" {
 				attrs = append(attrs, slog.String("query", sanitizedQuery))
@@ -223,21 +224,4 @@ func isQuietAssetPath(reqPath string) bool {
 		return true
 	}
 	return false
-}
-
-func clientRemoteIP(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		first, _, _ := strings.Cut(xff, ",")
-		if trimmed := strings.TrimSpace(first); trimmed != "" {
-			return trimmed
-		}
-	}
-	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-		return xri
-	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
-	}
-	return strings.TrimSpace(r.RemoteAddr)
 }

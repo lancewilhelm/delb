@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -539,9 +540,8 @@ func TestAuthEndpointsFullLifecycleAndRBAC(t *testing.T) {
 		t.Fatalf("change-email = %d", code)
 	}
 	code, _, rotatedCookie := env.doJSON(http.MethodPost, "/api/auth/change-password", readerCookie, map[string]any{
-		"currentPassword":     "reader-password-123",
-		"newPassword":         "reader-new-password-456",
-		"revokeOtherSessions": true,
+		"currentPassword": "reader-password-123",
+		"newPassword":     "reader-new-password-456",
 	})
 	if code != http.StatusOK || rotatedCookie == "" {
 		t.Fatalf("change-password = %d, cookie=%q", code, rotatedCookie)
@@ -699,11 +699,15 @@ func TestAuthRateLimiting(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
+	requests := 0
 	post := func(path string, body map[string]any) *http.Response {
 		b, _ := json.Marshal(body)
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, bytes.NewReader(b))
 		req.Header.Set("Origin", srv.URL)
 		req.Header.Set("Content-Type", "application/json")
+		// A client must not get a new limit by changing this header.
+		requests++
+		req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", requests))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("POST %s: %v", path, err)
@@ -839,5 +843,81 @@ func TestAdminUpdateUserSetsAndClearsNullableFields(t *testing.T) {
 	cleared := update(map[string]any{"image": nil, "banned": false, "banReason": nil, "banExpires": nil})
 	if cleared["image"] != nil || cleared["banned"] != false || cleared["banReason"] != nil || cleared["banExpires"] != nil {
 		t.Fatalf("clear nullable fields = %v", cleared)
+	}
+}
+
+func TestAdminManagementFollowsRoles(t *testing.T) {
+	env := newTestEnv(t)
+	status, body, ownerCookie := env.doJSON(http.MethodPost, "/api/auth/sign-up/email", "", map[string]any{
+		"name": "Owner", "email": "owner@example.invalid", "password": "owner-password-123",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("sign-up = %d %v", status, body)
+	}
+	ids := map[string]string{"owner": body["user"].(map[string]any)["id"].(string)}
+	for name, role := range map[string]string{"admin": "admin", "peer": "admin", "reader": "reader"} {
+		status, body, _ := env.doJSON(http.MethodPost, "/api/auth/admin/create-user", ownerCookie, map[string]any{
+			"name": name, "email": name + "@example.invalid", "password": name + "-password-123", "role": role,
+		})
+		if status != http.StatusOK {
+			t.Fatalf("create %s = %d %v", name, status, body)
+		}
+		ids[name] = body["user"].(map[string]any)["id"].(string)
+	}
+	signIn := func(name, password string) (int, string) {
+		status, _, cookie := env.doJSON(http.MethodPost, "/api/auth/sign-in/email", "", map[string]any{
+			"email": name + "@example.invalid", "password": password,
+		})
+		return status, cookie
+	}
+	_, adminCookie := signIn("admin", "admin-password-123")
+
+	actions := []struct {
+		name   string
+		fields map[string]any
+	}{
+		{"set-user-password", map[string]any{"newPassword": "taken-over-password"}},
+		{"update-user", map[string]any{"data": map[string]any{"email": "attacker@example.invalid"}}},
+		{"set-role", map[string]any{"role": "reader"}},
+		{"ban-user", nil},
+		{"unban-user", nil},
+		{"remove-user", nil},
+	}
+	for _, target := range []string{"owner", "peer", "admin"} {
+		for _, action := range actions {
+			fields := map[string]any{"userId": ids[target]}
+			for key, value := range action.fields {
+				fields[key] = value
+			}
+			want := http.StatusForbidden
+			if target == "admin" && action.name == "remove-user" {
+				want = http.StatusBadRequest // "You cannot remove yourself"
+			}
+			if status, body, _ := env.doJSON(http.MethodPost, "/api/auth/admin/"+action.name, adminCookie, fields); status != want {
+				t.Errorf("admin %s on %s = %d %v, want %d", action.name, target, status, body, want)
+			}
+		}
+	}
+	for _, name := range []string{"owner", "peer"} {
+		if status, _ := signIn(name, name+"-password-123"); status != http.StatusOK {
+			t.Errorf("%s sign-in after refused changes = %d", name, status)
+		}
+	}
+
+	// Admins still manage other accounts, and the Owner still manages Admins.
+	for _, tc := range []struct{ target, cookie string }{{"reader", adminCookie}, {"peer", ownerCookie}} {
+		_, session := signIn(tc.target, tc.target+"-password-123")
+		status, body, _ := env.doJSON(http.MethodPost, "/api/auth/admin/set-user-password", tc.cookie, map[string]any{
+			"userId": ids[tc.target], "newPassword": "reset-password-456",
+		})
+		if status != http.StatusOK {
+			t.Fatalf("reset %s = %d %v", tc.target, status, body)
+		}
+		if _, body, _ := env.doJSON(http.MethodGet, "/api/auth/get-session", session, nil); body != nil {
+			t.Errorf("%s session survived a password reset: %v", tc.target, body)
+		}
+		if status, _ := signIn(tc.target, "reset-password-456"); status != http.StatusOK {
+			t.Errorf("%s sign-in with the new password = %d", tc.target, status)
+		}
 	}
 }

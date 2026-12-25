@@ -32,7 +32,9 @@ Registration is closed after the Owner account exists, so new people cannot sign
 3. Choose **admin**, **editor**, or **reader**.
 4. Select **save**.
 
-Only the Owner can edit another Admin. Nobody can edit the Owner.
+Only the Owner can edit, ban, or remove an Admin, or set an Admin's password. Nobody can edit the Owner. Owners and Admins change their own password under **Settings → General**.
+
+When you set a new password for an account, Delb signs that account out everywhere.
 
 ## Tag visibility rules
 

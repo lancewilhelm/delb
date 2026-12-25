@@ -402,3 +402,42 @@ func TestDropboxMobiIngestAndInvalidRejection(t *testing.T) {
 		t.Fatalf("expected corrupt.mobi error file in dropbox/failed, got %v", failedEntries)
 	}
 }
+
+func TestDropboxMovesWrappingZip64OffsetToFailed(t *testing.T) {
+	sqlDB, baseDir, libDir, ownerID := setupDropboxDB(t)
+	dropboxDir := filepath.Join(baseDir, "dropbox")
+	if err := os.MkdirAll(dropboxDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A ZIP64 locator whose record offset wraps when 56 is added to it.
+	data := make([]byte, 98)
+	binary.LittleEndian.PutUint32(data[56:], 0x07064b50)
+	binary.LittleEndian.PutUint64(data[64:], 1<<64-16)
+	binary.LittleEndian.PutUint32(data[76:], 0x06054b50)
+	binary.LittleEndian.PutUint16(data[86:], 0xffff)
+	claimID := uuid.NewString()
+	if err := os.WriteFile(filepath.Join(dropboxDir, "Bad.epub.delb-processing-"+claimID), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	target, _ := json.Marshal(map[string]any{"ownerUserId": ownerID})
+	if _, err := sqlDB.Exec(`INSERT INTO system_state (key, value) VALUES (?, ?)`, "dropbox-claim:"+claimID, string(target)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`INSERT INTO global_settings (user_id, settings, updated_at) VALUES (?, '{"dropbox":{"enabled":true}}', 0)`, dropbox.GlobalSettingsID); err != nil {
+		t.Fatal(err)
+	}
+
+	watcher := dropbox.NewWatcher(dropbox.WatcherOptions{
+		DB: sqlDB, LibraryDir: libDir, BaseDir: baseDir, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err := watcher.ScanOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if failed, _ := filepath.Glob(filepath.Join(dropboxDir, "failed", "Bad.*.epub")); len(failed) != 1 {
+		t.Fatalf("failed files = %v, want the bad EPUB", failed)
+	}
+	var left int
+	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM system_state WHERE key LIKE 'dropbox-claim%'`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("claim records left = (%d, %v), want 0", left, err)
+	}
+}

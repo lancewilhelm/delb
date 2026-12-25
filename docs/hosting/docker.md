@@ -128,6 +128,7 @@ You can run Delb as a custom Docker container on Unraid using the published GHCR
   - `BETTER_AUTH_SECRET`: Required persistent random secret (at least 32 characters).
   - `BETTER_AUTH_URL`: The full URL that you use to access Delb in a browser, such as `http://<unraid-ip>:<port>` or `https://books.example.com`.
   - `BETTER_AUTH_TRUSTED_ORIGINS`: Optional comma-separated list of additional allowed origins when accessing Delb through multiple addresses or a reverse proxy.
+  - `DELB_TRUSTED_PROXIES`: Optional comma-separated list of reverse proxy addresses. See [Host Delb](README.md#deployment-configuration).
 - **User ownership:** Unraid shares are normally owned by `nobody:users` (UID `99`, GID `100`). Either add `--user 99:100` to the container's **Extra Parameters**, or make the mapped host directories writable by `1001:1001`.
 
 ### Unraid user shares

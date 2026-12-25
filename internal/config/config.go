@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lancewilhelm/delb/internal/clientip"
 	"github.com/lancewilhelm/delb/internal/logging"
 )
 
@@ -39,6 +41,7 @@ type Config struct {
 	AuthSecret       string
 	AuthURL          string
 	TrustedOrigins   []string
+	TrustedProxies   []netip.Prefix
 	UpstreamURL      string
 	CodexAuthURL     string
 	CodexAPIURL      string
@@ -100,6 +103,11 @@ func Load() (Config, error) {
 		}
 	}
 
+	trustedProxies, err := clientip.ParseTrustedProxies(os.Getenv("DELB_TRUSTED_PROXIES"))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid DELB_TRUSTED_PROXIES: %w", err)
+	}
+
 	// httpURL reads an http(s) URL from key without trailing slashes, or
 	// fallback when key is unset. urlErr keeps the first invalid URL.
 	var urlErr error
@@ -151,6 +159,7 @@ func Load() (Config, error) {
 		AuthSecret:       secret,
 		AuthURL:          authURL,
 		TrustedOrigins:   trustedOrigins,
+		TrustedProxies:   trustedProxies,
 		UpstreamURL:      upstreamURL,
 		CodexAuthURL:     codexAuthURL,
 		CodexAPIURL:      codexAPIURL,

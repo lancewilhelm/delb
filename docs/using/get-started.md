@@ -57,6 +57,8 @@ See the [dashboard reference](../developing/reference/dashboard.md) for list ord
 
 Open `/login`, enter your email and password, and select **Login**. Delb restores your account settings after sign-in.
 
+To change your password, open **Settings → General**. Delb then signs out your other browsers and devices. E-reader and agent connections keep working until you revoke them.
+
 If a form reports an error, correct the named field and submit again. A failed registration does not establish that an account or usable session exists.
 
 ## Install Delb as an app

@@ -383,8 +383,6 @@ func extFromMime(mime string) string {
 		return "webp"
 	case strings.Contains(m, "image/gif"):
 		return "gif"
-	case strings.Contains(m, "image/svg"):
-		return "svg"
 	case strings.Contains(m, "image/tiff"):
 		return "tiff"
 	default:

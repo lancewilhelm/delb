@@ -6,7 +6,7 @@ Delb serves an authenticated OPDS 1.2 catalog at `/opds`. Clients use HTTP Basic
 
 ## Catalog routes
 
-All routes support `GET` and `HEAD`. An unauthorized request returns `401` with `WWW-Authenticate: Basic realm="Delb OPDS", charset="UTF-8"`. Failed Basic authentication attempts are throttled per peer address. During the throttle window, Delb includes `Retry-After` in the challenge response. Responses use `Cache-Control: private, no-store`.
+All routes support `GET` and `HEAD`. An unauthorized request returns `401` with `WWW-Authenticate: Basic realm="Delb OPDS", charset="UTF-8"`. Failed Basic authentication attempts are throttled per [client address](auth.md#client-address). During the throttle window, Delb includes `Retry-After` in the challenge response. Responses use `Cache-Control: private, no-store`.
 
 | Route                                    | Response                                                                             |
 | ---------------------------------------- | ------------------------------------------------------------------------------------ |

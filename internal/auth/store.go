@@ -436,8 +436,8 @@ func claimBootstrapOwnerTx(ctx context.Context, tx *sql.Tx, userID string, now i
 	return promoted, nil
 }
 
-func (s *Store) ChangePassword(ctx context.Context, userID, currentToken, newHash string, revokeOthers bool, ipAddress, userAgent string) (*string, User, error) {
-	var rotatedToken *string
+func (s *Store) ChangePassword(ctx context.Context, userID, newHash, ipAddress, userAgent string) (string, User, error) {
+	var rotatedToken string
 	usr, err := s.updateUserTx(ctx, userID, "reload user after password change", func(tx *sql.Tx) error {
 		now := time.Now().UTC().Unix()
 		res, err := tx.ExecContext(ctx, `
@@ -454,9 +454,6 @@ func (s *Store) ChangePassword(ctx context.Context, userID, currentToken, newHas
 				Message: "Credential account not found",
 			}
 		}
-		if !revokeOthers {
-			return nil
-		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
 		}
@@ -464,11 +461,11 @@ func (s *Store) ChangePassword(ctx context.Context, userID, currentToken, newHas
 		if err != nil {
 			return err
 		}
-		rotatedToken = &newSess.Token
+		rotatedToken = newSess.Token
 		return nil
 	})
 	if err != nil {
-		return nil, User{}, err
+		return "", User{}, err
 	}
 	return rotatedToken, usr, nil
 }
@@ -661,7 +658,22 @@ func guardUserDeletionQ(ctx context.Context, q queryable, userID string) error {
 	return nil
 }
 
-func loadAdminTarget(ctx context.Context, tx *sql.Tx, id string) (*User, error) {
+// loadAdminTarget returns the account that actorID wants to manage. Only the
+// Owner can manage an Admin, and nobody can manage the Owner. The same rule
+// keeps Admins from using these endpoints on themselves, which would skip the
+// current-password check. It reads both roles in the caller's transaction.
+func loadAdminTarget(ctx context.Context, tx *sql.Tx, actorID, id string) (*User, error) {
+	actor, err := findUserByIDQ(ctx, tx, actorID)
+	if err != nil {
+		return nil, err
+	}
+	if actor == nil || (actor.Role != "admin" && actor.Role != "owner") {
+		return nil, &APIError{
+			Status:  http.StatusForbidden,
+			Code:    "FORBIDDEN",
+			Message: "Administrator access required",
+		}
+	}
 	user, err := findUserByIDQ(ctx, tx, id)
 	if err != nil {
 		return nil, err
@@ -671,6 +683,20 @@ func loadAdminTarget(ctx context.Context, tx *sql.Tx, id string) (*User, error) 
 			Status:  http.StatusNotFound,
 			Code:    "USER_NOT_FOUND",
 			Message: "User not found",
+		}
+	}
+	if user.Role == "owner" {
+		return nil, &APIError{
+			Status:  http.StatusForbidden,
+			Code:    "FORBIDDEN",
+			Message: "The system owner's account cannot be managed by an administrator.",
+		}
+	}
+	if user.Role == "admin" && actor.Role != "owner" {
+		return nil, &APIError{
+			Status:  http.StatusForbidden,
+			Code:    "FORBIDDEN",
+			Message: "Only the owner can manage an administrator.",
 		}
 	}
 	return user, nil
@@ -695,7 +721,7 @@ func (s *Store) AdminRemoveUser(ctx context.Context, actorID, targetUserID strin
 			Message: "You cannot remove yourself",
 		}
 	}
-	if _, err := loadAdminTarget(ctx, tx, targetUserID); err != nil {
+	if _, err := loadAdminTarget(ctx, tx, actorID, targetUserID); err != nil {
 		return err
 	}
 
@@ -708,9 +734,9 @@ func (s *Store) AdminRemoveUser(ctx context.Context, actorID, targetUserID strin
 	return tx.Commit()
 }
 
-func (s *Store) AdminSetRole(ctx context.Context, targetUserID, newRole string) (User, error) {
+func (s *Store) AdminSetRole(ctx context.Context, actorID, targetUserID, newRole string) (User, error) {
 	return s.updateUserTx(ctx, targetUserID, "reload user after set-role", func(tx *sql.Tx) error {
-		target, err := loadAdminTarget(ctx, tx, targetUserID)
+		target, err := loadAdminTarget(ctx, tx, actorID, targetUserID)
 		if err != nil {
 			return err
 		}
@@ -754,7 +780,7 @@ func checkBanTarget(actorID string, target *User) error {
 
 func (s *Store) AdminBanUser(ctx context.Context, actorID, targetUserID, reason string, banExpiresIn *int64) (User, error) {
 	return s.updateUserTx(ctx, targetUserID, "reload banned user", func(tx *sql.Tx) error {
-		target, err := loadAdminTarget(ctx, tx, targetUserID)
+		target, err := loadAdminTarget(ctx, tx, actorID, targetUserID)
 		if err != nil {
 			return err
 		}
@@ -783,9 +809,9 @@ func (s *Store) AdminBanUser(ctx context.Context, actorID, targetUserID, reason 
 	})
 }
 
-func (s *Store) AdminUnbanUser(ctx context.Context, targetUserID string) (User, error) {
+func (s *Store) AdminUnbanUser(ctx context.Context, actorID, targetUserID string) (User, error) {
 	return s.updateUserTx(ctx, targetUserID, "reload unbanned user", func(tx *sql.Tx) error {
-		if _, err := loadAdminTarget(ctx, tx, targetUserID); err != nil {
+		if _, err := loadAdminTarget(ctx, tx, actorID, targetUserID); err != nil {
 			return err
 		}
 		now := time.Now().UTC().Unix()
@@ -817,7 +843,7 @@ type AdminUpdateUserFields struct {
 
 func (s *Store) AdminUpdateUser(ctx context.Context, actorID, targetUserID string, f AdminUpdateUserFields) (User, error) {
 	return s.updateUserTx(ctx, targetUserID, "reload user after admin update", func(tx *sql.Tx) error {
-		target, err := loadAdminTarget(ctx, tx, targetUserID)
+		target, err := loadAdminTarget(ctx, tx, actorID, targetUserID)
 		if err != nil {
 			return err
 		}
@@ -900,7 +926,7 @@ func userExistsError(status int) *APIError {
 	}
 }
 
-func (s *Store) AdminSetUserPassword(ctx context.Context, targetUserID, newHash string) error {
+func (s *Store) AdminSetUserPassword(ctx context.Context, actorID, targetUserID, newHash string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -909,7 +935,7 @@ func (s *Store) AdminSetUserPassword(ctx context.Context, targetUserID, newHash 
 		_ = tx.Rollback()
 	}()
 
-	if _, err := loadAdminTarget(ctx, tx, targetUserID); err != nil {
+	if _, err := loadAdminTarget(ctx, tx, actorID, targetUserID); err != nil {
 		return err
 	}
 
@@ -929,6 +955,10 @@ func (s *Store) AdminSetUserPassword(ctx context.Context, targetUserID, newHash 
 		if err := insertCredentialAccountTx(ctx, tx, accountID, targetUserID, newHash, now); err != nil {
 			return err
 		}
+	}
+	// A reset must also end sessions that someone else may hold.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, targetUserID); err != nil {
+		return fmt.Errorf("revoke sessions after password reset: %w", err)
 	}
 
 	return tx.Commit()

@@ -6,13 +6,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/mail"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/lancewilhelm/delb/internal/clientip"
 	"github.com/lancewilhelm/delb/internal/logging"
 )
 
@@ -156,7 +156,7 @@ func (s *Service) checkRateLimit(w http.ResponseWriter, r *http.Request, bucket 
 }
 
 func (s *Service) rateLimitError(w http.ResponseWriter, r *http.Request, bucket string) *APIError {
-	ip := clientIP(r)
+	ip := clientip.From(r)
 	key := bucket + ":" + ip
 	allowed, retryAfter := s.limiter.Allow(key)
 	if !allowed {
@@ -252,7 +252,7 @@ func (s *Service) signInWithPassword(w http.ResponseWriter, r *http.Request, inp
 	if user == nil {
 		// Timing mitigation matching Better Auth.
 		_, _ = HashPassword(password)
-		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "unknown_account", "remoteIp", clientIP(r))
+		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "unknown_account", "remoteIp", clientip.From(r))
 		return nil, invalidCredentials
 	}
 
@@ -263,13 +263,13 @@ func (s *Service) signInWithPassword(w http.ResponseWriter, r *http.Request, inp
 	}
 	if !hasAccount {
 		_, _ = HashPassword(password)
-		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "missing_credential", "userId", user.ID, "remoteIp", clientIP(r))
+		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "missing_credential", "userId", user.ID, "remoteIp", clientip.From(r))
 		return nil, invalidCredentials
 	}
 
 	matched, err := VerifyPassword(storedHash, password)
 	if err != nil || !matched {
-		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "invalid_password", "userId", user.ID, "remoteIp", clientIP(r))
+		s.logger.WarnContext(r.Context(), "sign-in failed", "reason", "invalid_password", "userId", user.ID, "remoteIp", clientip.From(r))
 		return nil, invalidCredentials
 	}
 
@@ -283,7 +283,7 @@ func (s *Service) signInWithPassword(w http.ResponseWriter, r *http.Request, inp
 			}
 		}
 		if user.Banned {
-			s.logger.WarnContext(r.Context(), "sign-in rejected for banned user", "userId", user.ID, "remoteIp", clientIP(r))
+			s.logger.WarnContext(r.Context(), "sign-in rejected for banned user", "userId", user.ID, "remoteIp", clientip.From(r))
 			return nil, &APIError{
 				Status:  http.StatusForbidden,
 				Code:    "BANNED_USER",
@@ -292,14 +292,14 @@ func (s *Service) signInWithPassword(w http.ResponseWriter, r *http.Request, inp
 		}
 	}
 
-	sess, err := s.store.CreateSession(r.Context(), user.ID, clientIP(r), r.UserAgent())
+	sess, err := s.store.CreateSession(r.Context(), user.ID, clientip.From(r), r.UserAgent())
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "sign-in session creation failed", "error", err)
 		return nil, internalError()
 	}
 
 	logging.SetRequestUserID(r.Context(), user.ID)
-	s.logger.InfoContext(r.Context(), "user signed in", "userId", user.ID, "role", user.Role, "remoteIp", clientIP(r))
+	s.logger.InfoContext(r.Context(), "user signed in", "userId", user.ID, "role", user.Role, "remoteIp", clientip.From(r))
 
 	SetSessionCookie(w, r, s.baseURL, s.secret, sess.Token, SessionExpiresInSecs)
 
@@ -351,7 +351,7 @@ func (s *Service) handleSignUpEmail(w http.ResponseWriter, r *http.Request) {
 		Email:        email,
 		PasswordHash: passwordHash,
 		Image:        body.Image,
-		IPAddress:    clientIP(r),
+		IPAddress:    clientip.From(r),
 		UserAgent:    r.UserAgent(),
 	})
 	if err != nil {
@@ -399,9 +399,8 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		CurrentPassword     string `json:"currentPassword"`
-		NewPassword         string `json:"newPassword"`
-		RevokeOtherSessions bool   `json:"revokeOtherSessions"`
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
 	}
 	swu, ok := s.readAuthedBody(w, r, s.requireSession, &body)
 	if !ok {
@@ -453,10 +452,8 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	newToken, updatedUser, err := s.store.ChangePassword(
 		r.Context(),
 		swu.User.ID,
-		swu.Session.Token,
 		newHash,
-		body.RevokeOtherSessions,
-		clientIP(r),
+		clientip.From(r),
 		r.UserAgent(),
 	)
 	if err != nil {
@@ -464,13 +461,10 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if newToken != nil {
-		SetSessionCookie(w, r, s.baseURL, s.secret, *newToken, SessionExpiresInSecs)
-	}
+	SetSessionCookie(w, r, s.baseURL, s.secret, newToken, SessionExpiresInSecs)
 
 	s.logger.InfoContext(r.Context(), "user password changed",
 		"userId", swu.User.ID,
-		"revokedOtherSessions", body.RevokeOtherSessions,
 	)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -695,7 +689,7 @@ func (s *Service) handleAdminSetRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := s.store.AdminSetRole(r.Context(), body.UserID, roleStr)
+	updated, err := s.store.AdminSetRole(r.Context(), actor.User.ID, body.UserID, roleStr)
 	if err != nil {
 		s.writeStoreError(w, "admin set-role failed", err)
 		return
@@ -744,7 +738,7 @@ func (s *Service) handleAdminUnbanUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := s.store.AdminUnbanUser(r.Context(), body.UserID)
+	updated, err := s.store.AdminUnbanUser(r.Context(), actor.User.ID, body.UserID)
 	if err != nil {
 		s.writeStoreError(w, "admin unban-user failed", err)
 		return
@@ -894,7 +888,7 @@ func (s *Service) handleAdminSetUserPassword(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if err := s.store.AdminSetUserPassword(r.Context(), body.UserID, hash); err != nil {
+	if err := s.store.AdminSetUserPassword(r.Context(), actor.User.ID, body.UserID, hash); err != nil {
 		s.writeStoreError(w, "admin set-user-password failed", err)
 		return
 	}
@@ -1077,19 +1071,6 @@ func isValidEmail(email string) bool {
 	}
 	domain := email[at+1:]
 	return strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
-}
-
-func clientIP(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		first := strings.TrimSpace(strings.Split(xff, ",")[0])
-		if first != "" {
-			return first
-		}
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
-	}
-	return r.RemoteAddr
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {

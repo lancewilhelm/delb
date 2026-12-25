@@ -139,11 +139,7 @@ export function createDelbAuthClient(fetcher: AuthFetcher) {
 
     signOut: () => post<{ success: boolean }>('/sign-out', {}),
 
-    changePassword: (body: {
-      currentPassword: string;
-      newPassword: string;
-      revokeOtherSessions?: boolean;
-    }) =>
+    changePassword: (body: { currentPassword: string; newPassword: string }) =>
       post<{ token?: string | null; user?: User }>('/change-password', body),
 
     changeEmail: (body: { newEmail: string; callbackURL?: string }) =>

@@ -5,13 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"regexp"
 	"strconv"
 	"time"
 
 	"github.com/lancewilhelm/delb/internal/auth"
+	"github.com/lancewilhelm/delb/internal/clientip"
 	"github.com/lancewilhelm/delb/internal/ereader"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/logging"
@@ -63,11 +63,7 @@ func (s *Server) requireConnection(next func(http.ResponseWriter, *http.Request,
 			writeError(w, http.StatusUnauthorized, "Unauthorized")
 			return
 		}
-		// Use the peer address, as the OPDS catalog does.
-		peer, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			peer = r.RemoteAddr
-		}
+		peer := clientip.From(r)
 		if retry := s.failures.RetryAfter(peer); retry > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(retry))
 			writeError(w, http.StatusUnauthorized, "Unauthorized")
