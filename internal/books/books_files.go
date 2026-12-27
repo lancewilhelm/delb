@@ -375,7 +375,7 @@ func (s *Service) processOneBookUpload(
 			srcAbs := filepath.Join(bookDirAbs, "cover."+srcExt)
 			_ = os.WriteFile(srcAbs, embeddedCover.Data, 0o644)
 
-			thumbBytes, terr := GenerateCoverThumbWebP(embeddedCover.Data, 320)
+			thumbBytes, terr := GenerateCoverThumb(embeddedCover.Data, 320)
 			if terr != nil {
 				thumbBytes = embeddedCover.Data
 			}
@@ -663,16 +663,15 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 		httpapi.WriteError(w, http.StatusNotFound, "Not found")
 		return
 	}
-	contentType, etagVariant := CoverContentType(filepath.Ext(chosenAbs)), variant
+	etagVariant := variant
 	if variant == "spine" {
-		contentType, etagVariant = "image/jpeg", coverSpineVersion
+		etagVariant = coverSpineVersion
 	}
 	rawEtag := fmt.Sprintf("%s:%s:%d:%d", bookID, etagVariant, st.Size(), st.ModTime().UnixMilli())
 	sum := sha1.Sum([]byte(rawEtag))
 	etag := `"` + hex.EncodeToString(sum[:]) + `"`
 
 	setHeaders := func() {
-		w.Header().Set("Content-Type", contentType)
 		// Libraries may still hold SVG covers, which can carry scripts.
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 		w.Header().Set("Cache-Control", cacheControl)
@@ -687,7 +686,9 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 	}
 
 	data, err := os.ReadFile(chosenAbs)
+	contentType := CoverContentType(filepath.Ext(chosenAbs), data)
 	if err == nil && variant == "spine" {
+		contentType = "image/jpeg"
 		data, err = GenerateCoverSpine(data)
 	}
 	if err != nil {
@@ -695,6 +696,7 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 		return
 	}
 	setHeaders()
+	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 }
@@ -738,8 +740,13 @@ func DownloadMIMEType(format string) string {
 	return downloadMimeByFormat[format]
 }
 
-// CoverContentType returns the media type of a stored cover extension.
-func CoverContentType(ext string) string {
+// CoverContentType returns the media type of a stored cover from its first
+// bytes, because thumb.webp usually holds a JPEG. The extension decides when
+// the bytes are not a known image.
+func CoverContentType(ext string, head []byte) string {
+	if sniffed := http.DetectContentType(head); strings.HasPrefix(sniffed, "image/") {
+		return sniffed
+	}
 	switch strings.ToLower(ext) {
 	case ".jpg", ".jpeg":
 		return "image/jpeg"
@@ -888,7 +895,7 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 		if err != nil {
 			return httpapi.NewError(http.StatusUnsupportedMediaType, "Unsupported or invalid cover image")
 		}
-		thumbWebp, err := EncodeWebP(ResizeMaxWidth(img, 320))
+		thumbData, err := EncodeCoverThumb(ResizeMaxWidth(img, 320))
 		if err != nil {
 			return err
 		}
@@ -907,7 +914,7 @@ func (s *Service) handleUploadBookCover(w http.ResponseWriter, r *http.Request) 
 
 		updates := []storage.CoverUpdateFile{
 			{TargetPath: sourceAbs, Data: coverData},
-			{TargetPath: thumbAbs, Data: thumbWebp},
+			{TargetPath: thumbAbs, Data: thumbData},
 		}
 
 		epubWarnings := make([]string, 0)

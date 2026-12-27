@@ -51,7 +51,7 @@ Because Calibre's file schema varies across versions, Delb first checks Calibre'
 Delb uses a two-file cover model:
 
 - **Source cover:** The original Calibre cover (`cover.jpg`, `cover.jpeg`, or `cover.png`) copied into the Delb book folder at full resolution.
-- **Thumbnail:** A 320px-wide `thumb.webp` generated alongside the source cover.
+- **Thumbnail:** A 320px-wide `thumb.webp` generated alongside the source cover. Despite the name, it holds a JPEG unless the cover has transparent pixels. Delb serves it with the matching media type.
 
 Delb points `books.cover_image_path` to `thumb.webp`. Lists and grids request the thumbnail, and opening the cover on the book detail page loads the full-resolution source cover on demand. Thumbnails are generated only when missing so repeat imports stay fast. If a cover image is corrupt or unsupported, Delb skips the cover and continues importing the book.
 
