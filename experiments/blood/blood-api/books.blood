@@ -1,0 +1,282 @@
+/// `GET /api/books` with the default sort: the queries and the JSON of `handleListBooks` and
+/// `enrichBookViewPage` in `internal/books/books_crud.go`.
+namespace delbapi
+
+/// Delb joins the `visible_books` view here. `bsqlite` refuses its correlated subqueries, so
+/// this states the same rules for one account (`?1`) without them.
+priv const VISIBLE: str = "((SELECT role FROM users WHERE id = ?1) IN ('owner', 'admin') OR (b.id NOT IN (SELECT bt.book_id FROM book_tags bt INNER JOIN user_tag_rules r ON r.tag_id = bt.tag_id WHERE r.user_id = ?1 AND r.mode = 'block') AND (NOT EXISTS (SELECT 1 FROM user_tag_rules r WHERE r.user_id = ?1 AND r.mode = 'allow') OR b.id IN (SELECT bt.book_id FROM book_tags bt INNER JOIN user_tag_rules r ON r.tag_id = bt.tag_id WHERE r.user_id = ?1 AND r.mode = 'allow'))))"
+
+priv const COLUMNS: str = "b.id, b.added_by_user_id, b.added_at, b.title, b.sort_title, b.calibre_book_id, b.description, b.published, b.published_at, b.language, b.has_physical_copy, b.has_audiobook_copy, b.pages, b.cover_image_path, b.publisher_id, b.series_id, b.series_index, b.created_by_user_id, b.created_at, b.updated_at"
+
+@derive(std.Json)
+pub struct Cursor { v: str, id: str }
+
+/// Statement numbers for the prepared-statement cache.
+priv const SESSION: u64 = 1
+priv const PAGE: u64 = 2
+priv const PAGE_AFTER: u64 = 3
+priv const RELATIONS: u64 = 10
+
+priv fn select(text: str, params: [sql.Val], id: u64) -> Vec<sql.Record> needs { sql.Db } fails { sql.Error } {
+    match sql.Db.run(.Auto, .Query, text, params, id)? {
+        .Rows { rows } => rows.items,
+        .Exec { .. } => fail sql.Error.Internal,
+    }
+}
+
+/// The account of a session that has not expired. The test setup leaves out the check of the
+/// cookie's signature, the ban check and the renewal of old sessions.
+pub fn session_user(token: str) -> Option<str> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let rows = select("SELECT s.id, s.token, s.user_id, s.expires_at, s.created_at, s.updated_at, s.ip_address, s.user_agent, s.impersonated_by, u.id, u.name, u.email, u.email_verified, u.image, u.created_at, u.updated_at, u.role, u.banned, u.ban_reason, u.ban_expires FROM sessions s INNER JOIN users u ON u.id = s.user_id WHERE s.token = ? LIMIT 1", [sql.Val.Text(token.clone())], SESSION)?
+    if rows.is_empty() || int(rows[0].vals[3]) < std.time.wall_ns() / 1_000_000_000 { return .None }
+    .Some(text(rows[0].vals[2]))
+}
+
+priv fn text(v: sql.Val) -> str { match v { .Text(s) => s.clone(), _ => "" } }
+
+priv fn int(v: sql.Val) -> i64 { match v { .Int(n) => n, _ => 0 } }
+
+/// Row numbers by the book in the first column, in query order.
+priv struct Index { at: Map<str, u64>, lists: Vec<Vec<u64>> }
+
+priv fn by_book(rows: [sql.Record]) -> Index {
+    let at: Map<str, u64> = Map.new()
+    let lists: Vec<Vec<u64>> = []
+    for i in 0..rows.len() {
+        let id = text(rows[i].vals[0])
+        if at.lookup(id) is .Some(n) { lists[n].push(i) } else {
+            at.insert(id, lists.len())
+            lists.push([i])
+        }
+    }
+    Index { at, lists }
+}
+
+priv fn rows_of(index: Index, id: str) -> Vec<u64> {
+    if index.at.lookup(id) is .Some(n) { index.lists[n].clone() } else { [] }
+}
+
+priv fn marks(n: u64) -> str {
+    let out = ""
+    for i in 0..n { out.push(if i == 0 { "?" } else { ",?" }) }
+    out
+}
+
+/// Writes JSON as Go's encoder does: `<`, `>` and `&` in strings are escaped.
+priv fn push_text(mut out: std.bytes.Bytes, s: str) {
+    let from = out.len()
+    std.json.push_str(mut out, s)
+    let plain = true
+    for i in from..out.len() {
+        let c = out.byte(i)
+        if c == '<' || c == '>' || c == '&' || c == 0xE2 { plain = false; break }
+    }
+    if plain { return }
+    let raw = out.view_range(from, out.len()).to_vec()
+    out.truncate(from)
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw[i]
+        if c == '<' { out.push_str("\\u003c") } else if c == '>' { out.push_str("\\u003e") } else if c == '&' { out.push_str("\\u0026") } else if c == 0xE2 && raw[i + 1] == 0x80 && (raw[i + 2] == 0xA8 || raw[i + 2] == 0xA9) {
+            out.push_str(if raw[i + 2] == 0xA8 { "\\u2028" } else { "\\u2029" })
+            i += 2
+        } else { out.push_byte(c) }
+        i += 1
+    }
+}
+
+priv fn push_val(mut out: std.bytes.Bytes, v: sql.Val) {
+    match v {
+        .Text(s) => push_text(mut out, s),
+        .Int(n) => out.push_i64(n),
+        .Real(x) => { let s = ""; std.text.push_f64_shortest_compact(mut s, x); out.push_str(s) },
+        _ => out.push_str("null"),
+    }
+}
+
+priv fn iso(seconds: i64) -> str {
+    let s = std.time.format_rfc3339(std.time.Timestamp { ns: seconds * 1_000_000_000 })
+    "${s[0..19]}.000Z"
+}
+
+priv fn push_time(mut out: std.bytes.Bytes, v: sql.Val) {
+    if v is .Int(n) { push_text(mut out, iso(n)) } else { out.push_str("null") }
+}
+
+/// `{"id":..,"name":..}` from two neighboring columns.
+priv fn push_ref(mut out: std.bytes.Bytes, row: sql.Record, id_column: u64) {
+    out.push_str("{\"id\":")
+    push_val(mut out, row.vals[id_column])
+    out.push_str(",\"name\":")
+    push_val(mut out, row.vals[id_column + 1])
+    out.push_byte('}')
+}
+
+priv fn push_refs(mut out: std.bytes.Bytes, rows: [sql.Record], of: [u64]) {
+    out.push_byte('[')
+    for k in 0..of.len() {
+        if k > 0 { out.push_byte(',') }
+        push_ref(mut out, rows[of[k]], 1)
+    }
+    out.push_byte(']')
+}
+
+priv fn push_named(mut out: std.bytes.Bytes, rows: [sql.Record], index: Index, id: str) {
+    let of = rows_of(index, id)
+    if of.is_empty() { out.push_str("null") } else { push_ref(mut out, rows[of[0]], 0) }
+}
+
+priv fn push_first(mut out: std.bytes.Bytes, rows: [sql.Record], index: Index, id: str) {
+    let of = rows_of(index, id)
+    if of.is_empty() { out.push_str("null") } else { push_val(mut out, rows[of[0]].vals[1]) }
+}
+
+/// Distinct IDs of one column, for the lookups of publishers and series.
+priv fn distinct(page: [sql.Record], column: u64) -> Vec<sql.Val> {
+    let seen: Set<str> = Set.new()
+    let out: Vec<sql.Val> = []
+    for row in page {
+        let id = text(row.vals[column])
+        if !id.is_empty() && seen.insert(id.clone()) { out.push(sql.Val.Text(id)) }
+    }
+    out
+}
+
+priv fn named_by_id(table: str, ids: Vec<sql.Val>, at: u64) -> Vec<sql.Record> needs { sql.Db } fails { sql.Error } {
+    if ids.is_empty() { return [] }
+    select("SELECT id, name FROM $table WHERE id IN (${marks(ids.len())})", ids, at)?
+}
+
+pub fn decode_cursor(raw: str) -> Option<Cursor> {
+    let .Ok(bytes) = try std.enc.base64_decode_vec(raw, .UrlNoPad) else { return .None }
+    let .Ok(c) = try std.json.decode_bytes<Cursor>(bytes) else { return .None }
+    if c.id.is_empty() { .None } else { .Some(c) }
+}
+
+pub fn list_books(user: str, limit: u64, cursor: Option<Cursor>) -> Vec<u8> needs { sql.Db } fails { sql.Error } {
+    let params: Vec<sql.Val> = [sql.Val.Text(user.clone()), sql.Val.Int((limit + 1).to_i64())]
+    let after = ""
+    let id = PAGE
+    if cursor is .Some(c) {
+        if (try std.time.parse_rfc3339(c.v)) is .Ok(t) {
+            params.push(sql.Val.Int(t.ns / 1_000_000_000))
+            params.push(sql.Val.Text(c.id.clone()))
+            after = " AND (b.created_at < ?3 OR (b.created_at = ?3 AND b.id < ?4))"
+            id = PAGE_AFTER
+        }
+    }
+    let page = select("SELECT $COLUMNS FROM books b WHERE $VISIBLE$after GROUP BY b.id ORDER BY b.created_at DESC, b.id DESC LIMIT ?2", params, id)?
+    let more = page.len() > limit
+    if more { page.truncate(limit) }
+    let out = std.bytes.Bytes.with_capacity(128 + page.len() * 2048)
+    out.push_str("{\"data\":{\"books\":[")
+    if !page.is_empty() { push_books(mut out, page, user)? }
+    out.push_str("],\"nextCursor\":")
+    if more {
+        let last = page[page.len() - 1]
+        let c = std.json.encode(Cursor { v: iso(int(last.vals[18])), id: text(last.vals[0]) })
+        out.push_byte('"')
+        out.push_str(std.enc.base64_str(c, .UrlNoPad))
+        out.push_byte('"')
+    } else { out.push_str("null") }
+    out.push_str("},\"success\":true}\n")
+    out.into_vec()
+}
+
+priv fn push_books(mut out: std.bytes.Bytes, page: [sql.Record], user: str) needs { sql.Db } fails { sql.Error } {
+    let ids: Vec<sql.Val> = []
+    for row in page { ids.push(row.vals[0].clone()) }
+    let ph = marks(ids.len())
+    // The statement number depends on the number of marks, because the text does.
+    let at = RELATIONS + 1000 * ids.len()
+    let authors = select("SELECT ba.book_id, a.id, a.name FROM book_authors ba JOIN authors a ON a.id = ba.author_id WHERE ba.book_id IN ($ph) AND a.id <> '' AND a.name <> '' ORDER BY ba.book_id, COALESCE(ba.position, 10000), ba.rowid", ids, at)?
+    let publisher_ids = distinct(page, 14)
+    let publishers = named_by_id("publishers", publisher_ids, RELATIONS + 1 + 1000 * publisher_ids.len())?
+    let series_ids = distinct(page, 15)
+    let series = named_by_id("series", series_ids, RELATIONS + 2 + 1000 * series_ids.len())?
+    let tags = select("SELECT bt.book_id, t.id, t.name FROM book_tags bt INNER JOIN tags t ON t.id = bt.tag_id WHERE bt.book_id IN ($ph) ORDER BY t.name ASC, t.id ASC", ids, at + 3)?
+    let genres = select("SELECT bg.book_id, g.id, g.name FROM book_genres bg INNER JOIN genres g ON g.id = bg.genre_id WHERE bg.book_id IN ($ph) ORDER BY g.name ASC, g.id ASC", ids, at + 4)?
+    let identifiers = select("SELECT book_id, type, value FROM book_identifiers WHERE book_id IN ($ph) ORDER BY type ASC", ids, at + 5)?
+    let formats = select("SELECT book_id, format FROM book_files WHERE book_id IN ($ph) ORDER BY format ASC", ids, at + 6)?
+    let spines = select("SELECT book_id, revision FROM book_spines WHERE book_id IN ($ph)", ids, at + 7)?
+    ids.push(sql.Val.Text(user.clone()))
+    let ratings = select("SELECT book_id, rating FROM book_ratings WHERE book_id IN ($ph) AND user_id = ?", ids, at + 8)?
+    let statuses = select("SELECT book_id, status FROM user_book_status WHERE book_id IN ($ph) AND user_id = ?", ids, at + 9)?
+
+    let authors_of = by_book(authors)
+    let publishers_of = by_book(publishers)
+    let series_of = by_book(series)
+    let tags_of = by_book(tags)
+    let genres_of = by_book(genres)
+    let identifiers_of = by_book(identifiers)
+    let formats_of = by_book(formats)
+    let spines_of = by_book(spines)
+    let ratings_of = by_book(ratings)
+    let statuses_of = by_book(statuses)
+
+    for n in 0..page.len() {
+        if n > 0 { out.push_byte(',') }
+        let b = page[n]
+        let id = text(b.vals[0])
+        push_columns(mut out, b)
+        let mine = rows_of(authors_of, id)
+        if !mine.is_empty() {
+            out.push_str(",\"author\":")
+            push_val(mut out, authors[mine[0]].vals[2])
+        }
+        out.push_str(",\"authorNames\":[")
+        for k in 0..mine.len() {
+            if k > 0 { out.push_byte(',') }
+            push_val(mut out, authors[mine[k]].vals[2])
+        }
+        out.push_str("],\"authors\":")
+        push_refs(mut out, authors, mine)
+        out.push_str(",\"publisher\":")
+        push_named(mut out, publishers, publishers_of, text(b.vals[14]))
+        out.push_str(",\"series\":")
+        push_named(mut out, series, series_of, text(b.vals[15]))
+        out.push_str(",\"spineRevision\":")
+        push_first(mut out, spines, spines_of, id)
+        out.push_str(",\"tags\":")
+        push_refs(mut out, tags, rows_of(tags_of, id))
+        out.push_str(",\"genres\":")
+        push_refs(mut out, genres, rows_of(genres_of, id))
+        out.push_str(",\"identifiers\":[")
+        let own = rows_of(identifiers_of, id)
+        for k in 0..own.len() {
+            out.push_str(if k > 0 { ",{\"type\":" } else { "{\"type\":" })
+            push_val(mut out, identifiers[own[k]].vals[1])
+            out.push_str(",\"value\":")
+            push_val(mut out, identifiers[own[k]].vals[2])
+            out.push_byte('}')
+        }
+        out.push_str("],\"formats\":[")
+        let seen: Set<str> = Set.new()
+        for k in rows_of(formats_of, id) {
+            let format = std.text.lower(text(formats[k].vals[1]))
+            if !seen.insert(format.clone()) { continue }
+            if seen.len() > 1 { out.push_byte(',') }
+            push_text(mut out, format)
+        }
+        out.push_str("],\"rating\":")
+        push_first(mut out, ratings, ratings_of, id)
+        out.push_str(",\"status\":")
+        push_first(mut out, statuses, statuses_of, id)
+        out.push_byte('}')
+    }
+}
+
+/// The fields of `bookBaseJSON`, in its order. They follow the order of `COLUMNS`.
+priv fn push_columns(mut out: std.bytes.Bytes, b: sql.Record) {
+    let names = ["id", "addedByUserId", "addedAt", "title", "sortTitle", "calibreBookId", "description", "published", "publishedAt", "language", "hasPhysicalCopy", "hasAudiobookCopy", "pages", "coverImagePath", "publisherId", "seriesId", "seriesIndex", "createdByUserId", "createdAt", "updatedAt"]
+    for i in 0..20 {
+        out.push_str(if i == 0 { "{\"" } else { ",\"" })
+        out.push_str(names[i])
+        out.push_str("\":")
+        match i {
+            2 | 8 | 18 | 19 => push_time(mut out, b.vals[i]),
+            10 | 11 => out.push_str(if int(b.vals[i]) != 0 { "true" } else { "false" }),
+            _ => push_val(mut out, b.vals[i]),
+        }
+    }
+}

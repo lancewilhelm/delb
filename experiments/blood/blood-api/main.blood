@@ -1,0 +1,62 @@
+/// `delbapi DB PORT` serves the book list on the loopback address with four threads, like the
+/// four connections of Delb's pool. Each thread accepts connections and runs their queries.
+/// `http.WorkerPool` would share the load better, but its handlers may not use `sql.Db`.
+namespace delbapi
+
+/// Database connections, one for each of the four server threads.
+priv const READERS: u64 = 4
+
+priv fn refuse(status: u16, message: str) -> http.Response {
+    http.Response.text(status, "{\"message\":\"$message\",\"statusCode\":$status,\"statusMessage\":\"$message\",\"success\":false}\n").with_content_type("application/json; charset=utf-8")
+}
+
+priv fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let cookie = ""
+    std.enc.push_percent_decode(mut cookie, http.Cookie.get(req.header("Cookie") ?? "", "delb.session_token") ?? "") ?? ()
+    let dot = cookie.rfind(".") ?? 0
+    let .Some(user) = session_user(cookie[0..dot].clone())? else { return refuse(401, "Unauthorized") }
+    let limit: u64 = 48
+    let cursor: Option<Cursor> = .None
+    for (key, value) in http.parse_query_pairs(std.text.from_utf8_lossy(req.query())) ?? [] {
+        if key == "limit" { limit = std.num.clamp(std.num.parse_i64(value) ?? 48, 1, 200).to_u64() } else if key == "cursor" { cursor = decode_cursor(value) } else { return refuse(400, "This filter is not part of the experiment") }
+    }
+    http.Response.bytes(200, list_books(user, limit, cursor)?).with_content_type("application/json; charset=utf-8")
+}
+
+priv layer Api.App: http.App needs { sql.Db, std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Get, "/api/books", 1)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(other) { return other }
+        answer(req) catch { _ => refuse(500, "Failed to fetch books") }
+    }
+}
+
+priv fn serve(listener: std.os.Fd) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    http.serve_on(listener, http.ServeOptions {}, { _ => .Continue }) catch { _ => std.sys.Stdio.eprintln("delbapi: a server thread stopped") }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 2 { std.sys.Stdio.eprintln("usage: delbapi DB PORT"); return 2 }
+        try {
+            let port = std.num.parse_u64(args[1])?.to_u16()
+            provide { sql.sqlite.Open(args[0], readers: READERS) } {
+                let listener = http.listen(port)?
+                defer std.sys.Net.close_quiet(move listener)
+                // A Vec of tasks cannot be emptied (tasks are linear), so the threads are spelled out.
+                scope {
+                    let a = fork { provide { Api.App } { serve(listener) } }
+                    let b = fork { provide { Api.App } { serve(listener) } }
+                    let c = fork { provide { Api.App } { serve(listener) } }
+                    provide { Api.App } { serve(listener) }
+                    std.tasks.Task.join_ok(move a)
+                    std.tasks.Task.join_ok(move b)
+                    std.tasks.Task.join_ok(move c)
+                }
+            }
+            0
+        } catch { _ => { std.sys.Stdio.eprintln("delbapi: could not start"); 1 } }
+    }
+}
