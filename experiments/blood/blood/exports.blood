@@ -1,0 +1,22 @@
+/// The functions that a host calls when this package is built as a WebAssembly module or as a
+/// C library. Each writes its result into `out` and returns the length, or a negative number:
+/// -1 when the input is refused and -2 when `out` is too small.
+namespace delbport
+
+priv fn put(result: Vec<u8>, mut out: [u8]) -> i64 {
+    if result.len() > out.len() { return -2 }
+    for i in 0..result.len() { out[i] = result[i] }
+    result.len().to_i64()
+}
+
+@export("delb_thumb")
+pub fn delb_thumb(input: [u8], mut out: [u8]) -> i64 {
+    let .Ok(webp) = try covers.thumb_webp(input, covers.THUMB_WIDTH) else { return -1 }
+    put(webp, mut out)
+}
+
+@export("delb_epub")
+pub fn delb_epub(input: [u8], mut out: [u8]) -> i64 {
+    let .Ok(up) = try read_upload(input, "Fallback title", true) else { return -1 }
+    put(upload_report(up), mut out)
+}

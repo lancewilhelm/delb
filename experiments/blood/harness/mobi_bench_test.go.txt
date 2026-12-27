@@ -1,0 +1,35 @@
+package mobi_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/lancewilhelm/delb/internal/mobi"
+)
+
+func BenchmarkConvertNovel(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString("<html><head></head><body>")
+	for c := 0; c < 40; c++ {
+		fmt.Fprintf(&sb, "<mbp:pagebreak/><h1>Chapter %d</h1>", c+1)
+		for p := 0; p < 60; p++ {
+			fmt.Fprintf(&sb, "<p>Invented paragraph %d of chapter %d: the lantern keeper walked past the quiet harbour and counted %d boats before the rain came in from the east.</p>", p, c, p*c)
+		}
+	}
+	sb.WriteString("</body></html>")
+	full := []byte(sb.String())
+	var recs [][]byte
+	for i := 0; i < len(full); i += 4096 {
+		recs = append(recs, compressPalmDOCSimple(full[i:min(i+4096, len(full))]))
+	}
+	rec0 := buildTestHeaderRecord(testHeaderConfig{version: 6, compression: 2, numTextRecords: uint16(len(recs)), encoding: 65001, uid: 1, localeLang: 9, resourceStart: uint32(len(recs) + 1), title: []byte("Synthetic")})
+	in := buildPDB("Synthetic", "BOOK", "MOBI", append([][]byte{rec0}, recs...))
+	b.Logf("text %d bytes, file %d bytes", len(full), len(in))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := mobi.ConvertToEPUB(in, mobi.ConvertOptions{}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

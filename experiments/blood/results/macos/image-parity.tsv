@@ -1,0 +1,45 @@
+file	result	size	mean abs diff	max diff	PSNR dB	decode max diff	Go bytes	Blood bytes	lossless
+b1-jpeg-600x900.jpg	both accept	320x480	0.317	27	51.0	62	193986	196076	(True, True)
+b2-jpeg-1600x2400.jpg	both accept	320x480	0.202	8	55.0	79	230116	219460	(True, True)
+b3-progressive-1600x2400.jpg	both accept	320x480	0.202	8	55.0	79	230116	219460	(True, True)
+b4-png-1000x1500.png	both accept	320x480	0.145	6	56.5	0	219452	217394	(True, True)
+b5-webp-1000x1500.webp	both accept	320x480	4.973	20	31.6	75	210670	213574	(True, True)
+b6-flat-1600x2400.jpg	both accept	320x480	0.204	2	55.0	36	9500	9916	(True, True)
+e-16bit.png	both accept	320x467	0.155	7	56.2	0	223442	211588	(True, True)
+e-422.jpg	both accept	320x467	0.316	30	51.2	60	195542	194418	(True, True)
+e-444.jpg	both accept	320x467	0.191	7	55.3	4	219220	209456	(True, True)
+e-alpha.png	both accept	320x467	0.465	7	50.4	0	234102	228350	(True, True)
+e-alpha.webp	both accept	320x467	5.030	33	31.4	58	168924	199216	(True, True)
+e-cmyk.jpg	both accept	320x467	0.213	7	54.8	4	227640	215030	(True, True)
+e-exif1.jpg	both accept	320x467	0.191	7	55.3	4	219220	209456	(True, True)
+e-exif2.jpg	both accept	320x467	0.273	7	53.5	4	219156	211696	(True, True)
+e-exif3.jpg	both accept	320x467	0.273	7	53.5	4	216540	209434	(True, True)
+e-exif4.jpg	both accept	320x467	0.273	7	53.5	4	216296	211588	(True, True)
+e-exif5.jpg	both accept	320x219	0.256	4	53.9	4	106068	103678	(True, True)
+e-exif6.jpg	both accept	320x219	0.256	4	53.9	4	106574	105304	(True, True)
+e-exif7.jpg	both accept	320x219	0.256	4	53.9	4	106560	103736	(True, True)
+e-exif8.jpg	both accept	320x219	0.256	4	53.9	4	106192	105328	(True, True)
+e-gray.jpg	both accept	320x467	0.166	4	55.9	1	78356	61820	(True, True)
+e-gray.png	both accept	320x467	0.161	3	56.1	0	81524	63142	(True, True)
+e-interlaced.png	both accept	320x467	0.155	7	56.2	0	223442	211588	(True, True)
+e-lossless.webp	both accept	320x467	0.155	7	56.2	0	223442	211588	(True, True)
+e-palette.png	both accept	320x467	0.137	4	56.7	0	231014	228558	(True, True)
+e-restart.jpg	both accept	320x467	0.403	38	48.9	62	181730	188538	(True, True)
+e-rgb.bmp	both accept	320x467	0.155	7	56.2	0	223442	211588	(True, True)
+e-rgb.tiff	ONLY BLOOD REFUSES							Error.Unsupported	
+e-small-no-resize.jpg	both accept	200x300	0.148	3	56.1	3	89422	91614	(True, True)
+e-still.gif	both accept	320x467	0.147	6	56.5	0	239846	233134	(True, True)
+e-tiny-1x700.png	both accept	1x700	0.000	0	identical	0	956	632	(True, True)
+e-tiny-321x1.png	both accept	320x1	0.054	1	60.8	0	746	370	(True, True)
+x-badcrc-text.png	ONLY GO REFUSES						png: invalid format: invalid checksum		
+x-badidat.png	both refuse						png: invalid format: invalid checksum	Error.Malformed	
+x-corrupt-scan.jpg	both accept	320x467	0.250	8	54.0	4	206878	204154	(True, True)
+x-empty.jpg	both refuse						image: unknown format	Error.Unsupported	
+x-huge-header.png	both refuse						png: invalid format: invalid checksum	Error.Malformed	
+x-svg.png	both refuse						image: unknown format	Error.Unsupported	
+x-text.jpg	both refuse						image: unknown format	Error.Unsupported	
+x-trailing.jpg	both accept	320x467	0.191	7	55.3	4	219220	209456	(True, True)
+x-truncated-header.jpg	both refuse						unexpected EOF	Error.Malformed	
+x-truncated.jpg	both refuse						invalid JPEG format: short Huffman data	Error.Malformed	
+x-truncated.png	both refuse						png: invalid format: not enough pixel data	Error.Malformed	
+{'both accept': 33, 'ONLY BLOOD REFUSES': 1, 'ONLY GO REFUSES': 1, 'both refuse': 8}

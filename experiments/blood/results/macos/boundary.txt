@@ -1,0 +1,12 @@
+compile	215.4 ms
+b1-jpeg-600x900.jpg	wasm 6.59 ms	process 15.82 ms	same output true
+b2-jpeg-1600x2400.jpg	wasm 28.13 ms	process 22.88 ms	same output true
+b3-progressive-1600x2400.jpg	wasm 48.04 ms	process 34.85 ms	same output true
+b4-png-1000x1500.png	wasm 17.42 ms	process 19.06 ms	same output true
+b5-webp-1000x1500.webp	wasm 24.82 ms	process 23.95 ms	same output true
+b6-flat-1600x2400.jpg	wasm 20.48 ms	process 18.06 ms	same output true
+compile	203.2 ms
+b1-small.epub	wasm 1.06 ms	process 10.04 ms	same output true
+b2-novel.epub	wasm 4.77 ms	process 13.00 ms	same output true
+b3-long.epub	wasm 17.38 ms	process 16.97 ms	same output true
+b4-illustrated.epub	wasm 115.65 ms	process 74.90 ms	same output true

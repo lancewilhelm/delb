@@ -1,7 +1,7 @@
 // Command api serves only the book list with Delb's own handler and session
 // check, and holds the load generator and the SQL timings of the comparison.
 //
-//	api serve DB PORT [uncorrelated|ungrouped]
+//	api serve DB PORT [uncorrelated|ungrouped|group-only]
 //	api cookie TOKEN
 //	api load URL COOKIE CLIENTS SECONDS
 //	api sql DB USER RUNS QUERY_FILE...
@@ -39,7 +39,7 @@ func run(args []string) error {
 	switch {
 	case len(args) == 3 && args[0] == "serve":
 		return serve(args[1], args[2], "")
-	case len(args) == 4 && args[0] == "serve" && (args[3] == "uncorrelated" || args[3] == "ungrouped"):
+	case len(args) == 4 && args[0] == "serve" && (args[3] == "uncorrelated" || args[3] == "ungrouped" || args[3] == "group-only"):
 		return serve(args[1], args[2], args[3])
 	case len(args) == 2 && args[0] == "cookie":
 		fmt.Println(auth.SessionCookieName(false) + "=" + auth.SignCookieValue(args[1], secret))
@@ -71,7 +71,7 @@ func serve(path, port, control string) error {
 	}
 	pool := opened.DB
 	if control != "" {
-		if pool, err = openRewritten(path, opened.DB.Driver(), control == "ungrouped"); err != nil {
+		if pool, err = openRewritten(path, opened.DB.Driver(), control != "uncorrelated", control == "group-only"); err != nil {
 			return err
 		}
 	}

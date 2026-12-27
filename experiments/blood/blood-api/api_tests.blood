@@ -1,0 +1,23 @@
+/// Tests of the JSON details in which Go's encoder differs from Blood's.
+namespace delbapi
+
+test "strings are escaped as Go escapes them" {
+    let out = std.bytes.Bytes.new()
+    push_text(mut out, "<a> & \"é\" \u{2028}")
+    assert out.into_str()? == "\"\\u003ca\\u003e \\u0026 \\\"é\\\" \\u2028\""
+}
+
+test "whole numbers have no fraction and times have milliseconds" {
+    let out = std.bytes.Bytes.new()
+    push_val(mut out, sql.Val.Real(3.0))
+    out.push_byte(' ')
+    push_val(mut out, sql.Val.Real(2.5))
+    assert out.into_str()? == "3 2.5"
+    assert iso(1_700_000_000) == "2023-11-14T22:13:20.000Z"
+}
+
+test "a cursor needs an ID" {
+    assert decode_cursor(std.enc.base64_str("{\"v\":\"x\",\"id\":\"b\"}", .UrlNoPad)) is .Some(_)
+    assert decode_cursor(std.enc.base64_str("{\"v\":\"x\",\"id\":\"\"}", .UrlNoPad)) is .None
+    assert decode_cursor("%%%") is .None
+}

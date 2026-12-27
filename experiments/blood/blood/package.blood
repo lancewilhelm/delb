@@ -4,6 +4,7 @@ Package {
     entry: "delbport.main"
     toolchain: "0.0.24"
     caps: [.Env, .Fs, .Stdio]
+    ffi: Ffi { symbols: ["delb_*"] }
     deps: [
         Dep { name: "image", source: .Blood, caps: [] },
         Dep { name: "xml", source: .Blood, caps: [] },

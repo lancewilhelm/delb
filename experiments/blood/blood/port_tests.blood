@@ -1,0 +1,46 @@
+/// Tests of the parts of the ports where Go and Blood behave differently by default.
+namespace delbport
+
+test "archive paths are normalized and unsafe ones refused" {
+    assert normalize_path("OEBPS/./text//../a.xhtml")? == "OEBPS/a.xhtml"
+    for path in ["", "/a", "a\\b", "C:/a", "../a", "a/../..", "./"] { assert (try normalize_path(path)) is .Err(_) }
+}
+
+test "references are resolved against the package file" {
+    assert resolve_href("OEBPS/content.opf", "my%20images/../c.jpg?x#y")? == "OEBPS/c.jpg"
+    assert resolve_href("content.opf", "c.jpg")? == "c.jpg"
+    assert (try resolve_href("content.opf", "%zz")) is .Err(_)
+    assert (try resolve_href("content.opf", "../c.jpg")) is .Err(_)
+}
+
+test "text stops at the first child, and comments do not end it" {
+    let dom = Dom.parse("<a><t>one<!-- x --> two<b>inner</b>three</t></a>")?
+    assert dom.first_text(0, "t") == "one two"
+}
+
+test "line endings are normalized before references are decoded" {
+    let dom = Dom.parse("<t>a\r\nb\rc&#13;d</t>")?
+    assert dom.nodes[0].text == "a\nb\nc\rd"
+}
+
+test "the last duplicate attribute wins" {
+    let dom = Dom.parse("<t id='1' id='2'/>")?
+    assert (dom.attr(0, "id") ?? "") == "2"
+}
+
+test "documents that Go refuses are refused" {
+    for source in ["", "<a>", "<a></b>", "</a>", "<a>&nbsp;</a>", "<a>&</a>", "<a:b:c/>", "<?xml version='1.1'?><a/>"] {
+        assert (try Dom.parse(source)) is .Err(_)
+    }
+}
+
+test "all Unicode white space is trimmed" {
+    assert trim_space("\u{a0}\u{3000}\t Élan \u{2003}") == "Élan"
+    assert trim_space(" \u{2003} ") == ""
+}
+
+test "a rotation by 180 degrees reverses the pixels" {
+    let img = image.Image { w: 2, h: 1, pixels: [1, 2, 3, 255, 4, 5, 6, 255] }
+    let turned = covers.orient(img, 3)
+    assert turned.pixels[0] == 4 && turned.pixels[4] == 1
+}

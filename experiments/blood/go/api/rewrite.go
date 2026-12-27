@@ -17,25 +17,27 @@ const (
 )
 
 type rewriteDriver struct {
-	inner     driver.Driver
-	ungrouped bool
+	inner               driver.Driver
+	ungrouped, keepView bool
 }
 
 type rewriteConn struct {
 	driver.Conn
-	ungrouped bool
+	ungrouped, keepView bool
 }
 
 func (d rewriteDriver) Open(name string) (driver.Conn, error) {
 	conn, err := d.inner.Open(name)
-	return rewriteConn{Conn: conn, ungrouped: d.ungrouped}, err
+	return rewriteConn{Conn: conn, ungrouped: d.ungrouped, keepView: d.keepView}, err
 }
 
 func (c rewriteConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	if strings.Contains(query, joinVisible) {
-		query = strings.Replace(query, joinVisible, whereVisible, 1)
-		// Requests with a cursor have a condition of their own.
-		query = strings.Replace(query, whereVisible+" WHERE ", whereVisible+" AND ", 1)
+		if !c.keepView {
+			query = strings.Replace(query, joinVisible, whereVisible, 1)
+			// Requests with a cursor have a condition of their own.
+			query = strings.Replace(query, whereVisible+" WHERE ", whereVisible+" AND ", 1)
+		}
 		if c.ungrouped {
 			query = strings.Replace(query, "GROUP BY b.id", "", 1)
 		}
@@ -44,8 +46,8 @@ func (c rewriteConn) QueryContext(ctx context.Context, query string, args []driv
 }
 
 // openRewritten opens the pool with the same settings as internal/db.
-func openRewritten(path string, inner driver.Driver, ungrouped bool) (*sql.DB, error) {
-	sql.Register("rewrite", rewriteDriver{inner: inner, ungrouped: ungrouped})
+func openRewritten(path string, inner driver.Driver, ungrouped, keepView bool) (*sql.DB, error) {
+	sql.Register("rewrite", rewriteDriver{inner: inner, ungrouped: ungrouped, keepView: keepView})
 	pool, err := sql.Open("rewrite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
 	if err != nil {
 		return nil, err
