@@ -525,7 +525,6 @@ func (s *Service) handleListSeriesBooks(w http.ResponseWriter, r *http.Request) 
 		SELECT `+bookSelectColumns+`
 		FROM books b
 		WHERE `+strings.Join(where, " AND ")+`
-		GROUP BY b.id
 		ORDER BY b.created_at DESC, b.id DESC
 		LIMIT ?
 	`, args, scanBookRow)
