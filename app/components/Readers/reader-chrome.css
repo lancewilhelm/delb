@@ -13,6 +13,9 @@
     var(--reader-accent) 16%,
     transparent
   );
+  /* A border, unlike padding, also moves the absolutely positioned bars. The
+     reader's background shows through it. */
+  border-top: var(--top-inset) solid transparent;
   background: var(--reader-bg);
   color: var(--reader-text);
   font-family: Geist, system-ui, sans-serif;

@@ -7,6 +7,7 @@ import { createApp } from 'vue';
 import App from '~/app.vue';
 import AppIcon from '~/components/AppIcon.vue';
 import { useAuth } from '~/composables/useAuth';
+import { initTopPadding } from '~/composables/useAppTopPadding';
 import tooltip from '~/directives/tooltip';
 import { initContrast } from '~/plugins/init-contrast';
 import { initFont } from '~/plugins/init-font';
@@ -38,6 +39,7 @@ async function bootstrap() {
 
   initContrast();
   initFont();
+  initTopPadding();
 
   // Resolve the auth session BEFORE installing the router (`app.use(router)`
   // triggers the initial navigation immediately). Otherwise `router.beforeEach`

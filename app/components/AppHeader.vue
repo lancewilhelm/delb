@@ -55,15 +55,17 @@ watch(drawerOpen, (open) => {
   <div
     v-if="!sidebar"
     v-bind="$attrs"
-    class="z-140 flex justify-between items-center h-[calc(2.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] app-header bg-(--sub-alt-color) border-b border-(--contrast-border-color)"
+    class="z-140 flex justify-between items-center isolate h-[calc(2.5rem+var(--top-inset))] pt-(--top-inset) app-header bg-(--sub-alt-color) border-b border-(--contrast-border-color)"
   >
     <!--
       iOS takes the status bar color from a fixed element at the top of the
-      page. Pseudo-elements do not count, so this must be a real element.
+      page, and blurs the top edge when it finds none. It looks 4px below the
+      edge and wants a box more than 10px tall, so this fills the bar behind
+      its buttons. Pseudo-elements do not count.
     -->
     <div
       aria-hidden="true"
-      class="fixed top-0 inset-x-0 h-px z-140 pointer-events-none bg-(--sub-alt-color)"
+      class="fixed top-0 inset-x-0 h-[calc(2.5rem+var(--top-inset))] -z-1 pointer-events-none bg-(--sub-alt-color)"
     />
 
     <!-- Left: app/home -->
@@ -117,11 +119,11 @@ watch(drawerOpen, (open) => {
     <div
       v-if="!wide"
       v-bind="$attrs"
-      class="z-140 flex shrink-0 items-center gap-3 h-[calc(2.75rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-3 app-header bg-(--sub-alt-color) border-b border-(--contrast-border-color) text-(--contrast-main-color)"
+      class="z-140 flex shrink-0 items-center gap-3 isolate h-[calc(2.75rem+var(--top-inset))] pt-(--top-inset) px-3 app-header bg-(--sub-alt-color) border-b border-(--contrast-border-color) text-(--contrast-main-color)"
     >
       <div
         aria-hidden="true"
-        class="fixed top-0 inset-x-0 h-px z-140 pointer-events-none bg-(--sub-alt-color)"
+        class="fixed top-0 inset-x-0 h-[calc(2.75rem+var(--top-inset))] -z-1 pointer-events-none bg-(--sub-alt-color)"
       />
       <button
         ref="menuButton"

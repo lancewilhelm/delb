@@ -1,4 +1,8 @@
 import type { Ref } from 'vue';
+import {
+  MAX_APP_TOP_PADDING,
+  useAppTopPadding,
+} from '~/composables/useAppTopPadding';
 import type { useUserSettingsStore } from '~/stores/userSettings';
 import type { BookshelfDesign, BookshelfTexture } from '~/stores/userSettings';
 import {
@@ -692,6 +696,13 @@ export function createSearchCommands(sources: SearchCommandSources) {
       type: 'toggle',
       model: store.mobileSettingRef<boolean>('mobileSpecific.searchButton'),
     }),
+    setting(
+      'Extra top padding',
+      'Mobile',
+      'lucide:smartphone',
+      slider(useAppTopPadding(), 0, MAX_APP_TOP_PADDING, 'px', 2),
+      { keywords: 'ios iphone blur status bar offset safe area' },
+    ),
     setting(
       'Minimum spread width',
       'Reader',

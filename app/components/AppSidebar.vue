@@ -205,7 +205,7 @@ onKeyStroke('Escape', () => {
   flex-direction: column;
   width: 13rem;
   height: 100%;
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--top-inset);
   padding-bottom: env(safe-area-inset-bottom);
   overflow: hidden;
   background: var(--sub-alt-color);

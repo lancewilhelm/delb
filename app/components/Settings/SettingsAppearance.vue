@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  MAX_APP_TOP_PADDING,
+  useAppTopPadding,
+} from '~/composables/useAppTopPadding';
 import { useIsMobileDevice } from '~/composables/useIsMobileDevice';
 import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useUserSettingsStore } from '~/stores/userSettings';
@@ -174,6 +178,7 @@ const separateMobileSettings =
 const mobileSearchButton = userSettingsStore.mobileSettingRef<boolean>(
   'mobileSpecific.searchButton',
 );
+const appTopPadding = useAppTopPadding();
 
 // ------------------------------
 // Cover Style controls
@@ -667,6 +672,16 @@ function handleSortChange(byName: boolean) {
         v-model="mobileSearchButton"
         title="Mobile search button"
         description="On mobile devices, show a search button in the bottom right instead of in the header"
+      />
+      <SettingsUISlider
+        v-model="appTopPadding"
+        title="Extra top padding"
+        description="Moves the top of Delb down when it runs from the Home Screen. Recent iOS versions blur the top edge, so raise this until the top bar is sharp. Saved on this device only, with no effect in a browser tab."
+        :min="0"
+        :max="MAX_APP_TOP_PADDING"
+        :step="2"
+        :value-input="true"
+        suffix="px"
       />
     </SettingsUIGroup>
 
