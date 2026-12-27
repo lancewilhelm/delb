@@ -110,15 +110,18 @@ type UploadContents struct {
 	Cover    *CoverImage
 }
 
+// ReadUpload reads the metadata and, with includeCover, the cover of an EPUB.
+// It checks the archive's directory but decompresses only the entries it needs,
+// so it does not notice a corrupt chapter.
 func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadContents, error) {
 	if len(input) > 100*1024*1024 {
 		return UploadContents{}, errors.New("EPUB exceeds the 100 MiB file limit")
 	}
-	files, err := ReadArchive(input, &UploadArchiveLimits)
+	entries, err := openArchive(input, &UploadArchiveLimits)
 	if err != nil {
 		return UploadContents{}, err
 	}
-	opf, err := loadOPFFromFiles(files)
+	opf, err := loadOPF(entries.read)
 	if err != nil {
 		return UploadContents{}, err
 	}
@@ -126,7 +129,9 @@ func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadCo
 	metaElem := findChildByLocalName(pkg, "metadata")
 	out := UploadContents{Metadata: parseUploadMetadata(metaElem, fallbackTitle)}
 	if includeCover {
-		out.Cover = findUploadCover(files, opf.path, pkg, metaElem)
+		if out.Cover, err = findUploadCover(entries, opf.path, pkg, metaElem); err != nil {
+			return UploadContents{}, err
+		}
 	}
 	return out, nil
 }
@@ -176,10 +181,10 @@ func parseUploadMetadata(metaElem *etree.Element, fallbackTitle string) Metadata
 	return out
 }
 
-func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etree.Element) *CoverImage {
+func findUploadCover(entries *archiveEntries, opfPath string, pkg, metaElem *etree.Element) (*CoverImage, error) {
 	manifestElem := findChildByLocalName(pkg, "manifest")
 	if manifestElem == nil {
-		return nil
+		return nil, nil
 	}
 
 	items := parseManifestItems(manifestElem, opfPath)
@@ -188,18 +193,22 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		byID[it.id] = it
 	}
 
-	coverFrom := func(it manifestItem) *CoverImage {
-		if data := files[it.path]; isImageItem(&it) && len(data) > 0 {
-			return &CoverImage{Data: data, MediaType: it.mediaType}
+	coverFrom := func(it manifestItem) (*CoverImage, error) {
+		if !isImageItem(&it) {
+			return nil, nil
 		}
-		return nil
+		data, _, err := entries.read(it.path)
+		if err != nil || len(data) == 0 {
+			return nil, err
+		}
+		return &CoverImage{Data: data, MediaType: it.mediaType}, nil
 	}
 
 	// 1. EPUB 3 cover-image property
 	for _, it := range items {
 		if hasProp(it.properties, "cover-image") {
-			if cover := coverFrom(it); cover != nil {
-				return cover
+			if cover, err := coverFrom(it); cover != nil || err != nil {
+				return cover, err
 			}
 		}
 	}
@@ -212,13 +221,13 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		if ref == "" {
 			continue
 		}
-		if cover := coverFrom(byID[ref]); cover != nil {
-			return cover
+		if cover, err := coverFrom(byID[ref]); cover != nil || err != nil {
+			return cover, err
 		}
 		for _, it := range items {
 			if it.href == ref {
-				if cover := coverFrom(it); cover != nil {
-					return cover
+				if cover, err := coverFrom(it); cover != nil || err != nil {
+					return cover, err
 				}
 			}
 		}
@@ -262,11 +271,11 @@ func findUploadCover(files map[string][]byte, opfPath string, pkg, metaElem *etr
 		return cands[i].score > cands[j].score
 	})
 	for _, c := range cands {
-		if cover := coverFrom(c.item); cover != nil {
-			return cover
+		if cover, err := coverFrom(c.item); cover != nil || err != nil {
+			return cover, err
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // InspectCover mirrors packages/epub/src/cover.ts inspectCover.
@@ -409,7 +418,17 @@ func validateCoverInput(data []byte, mediaType string) error {
 }
 
 func loadOPFFromFiles(files map[string][]byte) (resolvedOPF, error) {
-	containerBytes, ok := files["META-INF/container.xml"]
+	return loadOPF(func(name string) ([]byte, bool, error) {
+		data, ok := files[name]
+		return data, ok, nil
+	})
+}
+
+func loadOPF(read func(name string) ([]byte, bool, error)) (resolvedOPF, error) {
+	containerBytes, ok, err := read("META-INF/container.xml")
+	if err != nil {
+		return resolvedOPF{}, err
+	}
 	if !ok {
 		return resolvedOPF{}, invalidEpub("META-INF/container.xml is missing", nil)
 	}
@@ -440,7 +459,10 @@ func loadOPFFromFiles(files map[string][]byte) (resolvedOPF, error) {
 	if err != nil {
 		return resolvedOPF{}, err
 	}
-	opfBytes, ok := files[opfPath]
+	opfBytes, ok, err := read(opfPath)
+	if err != nil {
+		return resolvedOPF{}, err
+	}
 	if !ok {
 		return resolvedOPF{}, invalidEpub("Declared OPF rootfile is missing: "+opfPath, nil)
 	}

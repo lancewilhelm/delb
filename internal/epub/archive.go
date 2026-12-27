@@ -343,8 +343,15 @@ func findExtraField(buf []byte, start, length int, wanted uint16) (int, int, boo
 	return 0, 0, false, nil
 }
 
-// ReadArchive validates archive limits and decompresses all entries into a normalized map.
-func ReadArchive(input []byte, overrides *ArchiveLimits) (map[string][]byte, error) {
+// archiveEntries is an opened archive whose directory passed the limits. Its
+// entries are decompressed only when they are read.
+type archiveEntries struct {
+	names  []string // in archive order
+	files  map[string]*zip.File
+	limits ArchiveLimits
+}
+
+func openArchive(input []byte, overrides *ArchiveLimits) (*archiveEntries, error) {
 	lim := resolveLimits(overrides)
 	if err := preflightArchive(input, lim); err != nil {
 		return nil, err
@@ -353,42 +360,69 @@ func ReadArchive(input []byte, overrides *ArchiveLimits) (map[string][]byte, err
 	if err != nil {
 		return nil, invalidEpub("The input is not a readable ZIP-based EPUB archive", err)
 	}
-	files := make(map[string][]byte, len(zr.File))
-	var actualTotal int64
+	entries := &archiveEntries{files: make(map[string]*zip.File, len(zr.File)), limits: lim}
 	for _, f := range zr.File {
 		if strings.HasSuffix(f.Name, "/") {
 			continue
 		}
-		normName, err := NormalizeArchivePath(f.Name)
+		name, err := NormalizeArchivePath(f.Name)
 		if err != nil {
 			return nil, err
 		}
-		if _, dup := files[normName]; dup {
-			return nil, invalidEpub("Duplicate EPUB archive path: "+normName, nil)
+		if _, dup := entries.files[name]; dup {
+			return nil, invalidEpub("Duplicate EPUB archive path: "+name, nil)
 		}
-		rc, err := f.Open()
+		entries.names = append(entries.names, name)
+		entries.files[name] = f
+	}
+	return entries, nil
+}
+
+// read decompresses one entry. A missing entry gives false and no error.
+func (a *archiveEntries) read(name string) ([]byte, bool, error) {
+	f, ok := a.files[name]
+	if !ok {
+		return nil, false, nil
+	}
+	rc, err := f.Open()
+	if err != nil {
+		return nil, true, invalidEpub("The input is not a readable ZIP-based EPUB archive", err)
+	}
+	defer func() { _ = rc.Close() }()
+	data, err := io.ReadAll(io.LimitReader(rc, a.limits.MaxEntryUncompressedBytes+1))
+	if err != nil {
+		return nil, true, invalidEpub("The input is not a readable ZIP-based EPUB archive", err)
+	}
+	if int64(len(data)) > a.limits.MaxEntryUncompressedBytes {
+		return nil, true, &Error{
+			Code:    ErrArchiveLimitExceeded,
+			Message: fmt.Sprintf("%s exceeds the per-entry uncompressed size limit", name),
+		}
+	}
+	return data, true, nil
+}
+
+// ReadArchive validates archive limits and decompresses all entries into a normalized map.
+func ReadArchive(input []byte, overrides *ArchiveLimits) (map[string][]byte, error) {
+	entries, err := openArchive(input, overrides)
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string][]byte, len(entries.names))
+	var actualTotal int64
+	for _, name := range entries.names {
+		data, _, err := entries.read(name)
 		if err != nil {
-			return nil, invalidEpub("The input is not a readable ZIP-based EPUB archive", err)
-		}
-		data, err := io.ReadAll(io.LimitReader(rc, lim.MaxEntryUncompressedBytes+1))
-		_ = rc.Close()
-		if err != nil {
-			return nil, invalidEpub("The input is not a readable ZIP-based EPUB archive", err)
-		}
-		if int64(len(data)) > lim.MaxEntryUncompressedBytes {
-			return nil, &Error{
-				Code:    ErrArchiveLimitExceeded,
-				Message: fmt.Sprintf("%s exceeds the per-entry uncompressed size limit", normName),
-			}
+			return nil, err
 		}
 		actualTotal += int64(len(data))
-		if actualTotal > lim.MaxTotalUncompressedBytes {
+		if actualTotal > entries.limits.MaxTotalUncompressedBytes {
 			return nil, &Error{
 				Code:    ErrArchiveLimitExceeded,
 				Message: "EPUB exceeds the total uncompressed size limit",
 			}
 		}
-		files[normName] = data
+		files[name] = data
 	}
 	return files, nil
 }

@@ -160,6 +160,42 @@ func TestReadUploadWithMissingCoverFile(t *testing.T) {
 	}
 }
 
+// An upload decompresses only the package document and the cover.
+func TestReadUploadWithCorruptEntry(t *testing.T) {
+	for name, wantErr := range map[string]bool{
+		"OEBPS/ch1.xhtml":        false,
+		"OEBPS/images/cover.png": true,
+		"OEBPS/content.opf":      true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := makeMinimalEPUB(t, "3.0", true, false)
+			zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range zr.File {
+				if f.Name == name {
+					offset, err := f.DataOffset()
+					if err != nil {
+						t.Fatal(err)
+					}
+					raw[offset+int64(f.CompressedSize64)/2] ^= 0xff
+				}
+			}
+			if _, err := ReadArchive(raw, &UploadArchiveLimits); err == nil {
+				t.Fatal("ReadArchive accepted the corrupt entry")
+			}
+			contents, err := ReadUpload(raw, "Fallback", true)
+			if (err != nil) != wantErr {
+				t.Fatalf("ReadUpload error = %v, want an error: %t", err, wantErr)
+			}
+			if !wantErr && (contents.Metadata.Title != "Test EPUB 3.0" || contents.Cover == nil) {
+				t.Fatalf("contents = %+v", contents)
+			}
+		})
+	}
+}
+
 func TestSetCoverRejectsSignedEPUB(t *testing.T) {
 	raw := makeMinimalEPUB(t, "3.0", true, true)
 	newPNG := testfixture.SolidPNG(t, 12, 12, color.RGBA{R: 1, G: 2, B: 3, A: 255})
