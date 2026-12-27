@@ -1,0 +1,165 @@
+/// A small XML tree with the rules of Go's `etree`, built on Blood's `xml` token scanner.
+/// The scanner checks tokens only, so matching tags, unknown entities, line endings and
+/// duplicate attributes are handled here.
+namespace delbport
+
+pub struct Attr { space: str, key: str, value: str }
+
+/// Nodes are stored in document order. `end` is the index after the last descendant.
+pub struct Node { space: str, tag: str, attrs: Vec<Attr>, text: str = "", collecting: bool = true, end: u64 = 0 }
+
+pub struct Dom { nodes: Vec<Node> }
+
+priv const MAX_DEPTH: u64 = 1024
+
+priv fn bad(message: str) -> Failure { Failure.Text { message: message.clone() } }
+
+/// Go turns CR LF and CR into LF before it decodes entities.
+priv fn normalize_newlines(src: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(src.len())
+    let i: u64 = 0
+    while i < src.len() {
+        if src[i] == '\r' {
+            out.push_byte('\n')
+            if i + 1 < src.len() && src[i + 1] == '\n' { i += 1 }
+        } else {
+            out.push_byte(src[i])
+        }
+        i += 1
+    }
+    out.into_vec()
+}
+
+/// Decodes references, and refuses the ones that `xml.decode` leaves as they are.
+priv fn decode_strict(raw: [u8]) -> str fails { Failure } {
+    let i = std.bytes.find_byte(raw, 0, raw.len(), '&')
+    while i < raw.len() {
+        let j = std.bytes.find_byte(raw, i, raw.len(), ';')
+        if j == raw.len() || xml.decode(raw[i..j + 1]).len() >= j + 1 - i { fail bad("invalid character entity") }
+        i = std.bytes.find_byte(raw, j, raw.len(), '&')
+    }
+    xml.decode(raw)
+}
+
+/// `strings.TrimSpace`: Blood's `std.text.trim` removes ASCII whitespace only.
+pub fn trim_space(s: str) -> str {
+    let from: u64 = 0
+    while from < s.len() {
+        let c = std.text.decode_char(s, from)
+        if !std.text.is_whitespace(c.c) { break }
+        from += c.len
+    }
+    let to = s.len()
+    while to > from {
+        let at = to - 1
+        while !s.is_char_boundary(at) { at -= 1 }
+        if !std.text.is_whitespace(std.text.decode_char(s, at).c) { break }
+        to = at
+    }
+    s[from..to].clone()
+}
+
+/// Go refuses a name with two colons, and an XML declaration with another version than 1.0.
+priv fn check_as_go(token: xml.Token, buf: [u8]) fails { Failure } {
+    if std.bytes.count_byte(token.qualified(buf), ':') > 1 { fail bad("a name has more than one colon") }
+    if token.kind is .Pi && std.bytes.eq(token.qualified(buf), "xml") {
+        let body = std.text.from_utf8_lossy(token.content(buf))
+        if body.contains("version=") && !body.contains("version=\"1.0\"") && !body.contains("version='1.0'") {
+            fail bad("only XML version 1.0 is supported")
+        }
+    }
+}
+
+pub fn Dom.parse(src: [u8]) -> Dom fails { Failure } {
+    if std.bytes.find_byte(src, 0, src.len(), '\r') < src.len() {
+        return Dom.parse_lines(normalize_newlines(src))?
+    }
+    Dom.parse_lines(src)?
+}
+
+priv fn Dom.parse_lines(src: [u8]) -> Dom fails { Failure } {
+    let s = xml.Scanner.with_options(xml.Options { max_token_bytes: MAX_ENTRY_BYTES, reject_duplicate_attrs: false })
+    s.push(src)
+    s.finish()
+    let nodes: Vec<Node> = []
+    let stack: Vec<u64> = []
+    loop {
+        let step = s.next() catch { e => fail Failure.Text { message: "XML syntax error: $e" } }
+        let .Token { token } = step else { break }
+        check_as_go(token, s.buffer())?
+        let top: Option<u64> = if stack.is_empty() { .None } else { .Some(stack[stack.len() - 1]) }
+        match token.kind {
+            .StartTag | .EmptyTag => {
+                if stack.len() >= MAX_DEPTH { fail bad("XML is nested too deeply") }
+                if top is .Some(t) { nodes[t].collecting = false }
+                let attrs: Vec<Attr> = []
+                let it = token.attrs(s.buffer())
+                while it.next(s.buffer()) is .Some(a) {
+                    let space = std.text.from_utf8_lossy(a.prefix(s.buffer()))
+                    let key = std.text.from_utf8_lossy(a.local(s.buffer()))
+                    let value = decode_strict(a.raw_value(s.buffer()))?
+                    let at: u64 = 0
+                    while at < attrs.len() && !(attrs[at].key == key && attrs[at].space == space) { at += 1 }
+                    if at < attrs.len() { attrs[at].value = value } else { attrs.push(Attr { space, key, value }) }
+                }
+                let empty = token.kind is .EmptyTag
+                if !empty { stack.push(nodes.len()) }
+                nodes.push(Node {
+                    space: std.text.from_utf8_lossy(token.prefix(s.buffer())),
+                    tag: std.text.from_utf8_lossy(token.local(s.buffer())),
+                    attrs,
+                    end: nodes.len() + 1,
+                })
+            },
+            .EndTag => {
+                let .Some(t) = top else { fail bad("unexpected end element") }
+                if !std.bytes.eq(nodes[t].tag, token.local(s.buffer())) || !std.bytes.eq(nodes[t].space, token.prefix(s.buffer())) {
+                    fail bad("element is closed by another name")
+                }
+                nodes[t].end = nodes.len()
+                stack.truncate(stack.len() - 1)
+            },
+            .Text | .Cdata => {
+                let text = if token.kind is .Text { decode_strict(token.content(s.buffer()))? } else { std.text.from_utf8_lossy(token.content(s.buffer())) }
+                if top is .Some(t) { if nodes[t].collecting { nodes[t].text.push(text) } }
+            },
+            .Pi | .Declaration => { if top is .Some(t) { nodes[t].collecting = false } },
+            .Comment => {},
+        }
+    }
+    if !stack.is_empty() { fail bad("an element is not closed") }
+    if nodes.is_empty() { fail bad("missing document element") }
+    Dom { nodes }
+}
+
+/// The first child of `parent` with this local name.
+pub fn Dom.child(d: Dom, parent: u64, tag: str) -> Option<u64> {
+    let i = parent + 1
+    while i < d.nodes[parent].end {
+        if d.nodes[i].tag == tag { return .Some(i) }
+        i = d.nodes[i].end
+    }
+    .None
+}
+
+/// Every descendant of `parent` with this local name, in document order.
+pub fn Dom.all(d: Dom, parent: u64, tag: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in parent + 1..d.nodes[parent].end { if d.nodes[i].tag == tag { out.push(i) } }
+    out
+}
+
+/// The value of the first attribute with this local name, whatever its prefix.
+pub fn Dom.attr(d: Dom, node: u64, key: str) -> Option<str> {
+    for a in d.nodes[node].attrs { if a.key == key { return .Some(a.value.clone()) } }
+    .None
+}
+
+/// The first text that is not blank among the descendants with this local name.
+pub fn Dom.first_text(d: Dom, parent: u64, tag: str) -> str {
+    for i in d.all(parent, tag) {
+        let text = trim_space(d.nodes[i].text)
+        if !text.is_empty() { return text }
+    }
+    ""
+}

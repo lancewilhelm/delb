@@ -1,0 +1,232 @@
+/// A port of `ReadUpload` in `internal/epub`: the metadata and the cover of an uploaded EPUB.
+namespace delbport
+
+pub const MAX_ENTRY_BYTES: u64 = 33_554_432
+priv const MAX_UPLOAD_BYTES: u64 = 104_857_600
+priv const LIMITS: zip.Options = zip.Options {
+    max_entries: 10_000,
+    max_archive_bytes: MAX_UPLOAD_BYTES,
+    max_entry_bytes: MAX_ENTRY_BYTES,
+    max_inflated_bytes: 268_435_456,
+    max_inflate_bytes: MAX_ENTRY_BYTES,
+}
+
+pub struct Metadata {
+    title: str = "", author: str = "", description: str = "", language: str = "", identifier: str = "",
+    publisher: str = "", published: str = "", subject: str = "", subjects: Vec<str>, isbn: str = "", uuid: str = "",
+}
+
+pub struct Cover { data: Vec<u8>, media_type: str }
+
+pub struct Upload { metadata: Metadata, cover: Option<Cover> = .None }
+
+/// The entries of an archive by normalized path. `plain` is empty when entries are read on demand.
+priv struct Files { archive: zip.Archive, index: Map<str, u64>, plain: Vec<Vec<u8>> }
+
+priv fn zip_failed(e: zip.Error) -> Failure { Failure.Text { message: "zip: $e" } }
+
+pub fn normalize_path(input: str) -> str fails { Failure } {
+    if input.is_empty() || input.contains("\\") || input.starts_with("/") || (input.len() >= 2 && std.text.is_ascii_alpha(input.byte(0)) && input.byte(1) == ':') {
+        fail bad("Unsafe EPUB archive path")
+    }
+    let parts: Vec<str> = []
+    for part in input.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." {
+            if parts.is_empty() { fail bad("EPUB path escapes the archive root") }
+            parts.truncate(parts.len() - 1)
+            continue
+        }
+        if part.contains("\0") { fail bad("EPUB paths cannot contain NUL bytes") }
+        parts.push(part.clone())
+    }
+    if parts.is_empty() { fail bad("Unsafe EPUB archive path") }
+    std.text.join(parts, "/")
+}
+
+priv fn until(s: str, stop: str) -> str {
+    let .Ok(at) = try s.find(stop) else { return s.clone() }
+    s[0..at].clone()
+}
+
+pub fn resolve_href(base: str, href: str) -> str fails { Failure } {
+    let raw = until(until(href, "#"), "?")
+    let path = ""
+    if (try base.rfind("/")) is .Ok(at) { path = base[0..at].clone() }
+    if !path.is_empty() && !raw.is_empty() { path.push("/") }
+    std.enc.push_percent_decode(mut path, raw) catch { _ => fail bad("Invalid percent-encoding in EPUB href") }
+    normalize_path(path)?
+}
+
+/// Checks every entry name. With `eager`, it also inflates every entry, as Delb does today.
+priv fn Files.open(input: [u8], eager: bool) -> Files fails { Failure } {
+    let archive = zip.Archive.from_bytes_with(input, LIMITS) catch { e => fail zip_failed(e) }
+    let index: Map<str, u64> = Map.new()
+    let plain: Vec<Vec<u8>> = []
+    let scratch = zip.DecodeScratch.new()
+    let entries = archive.entries()
+    for i in 0..entries.len() {
+        let out: Vec<u8> = []
+        if !entries[i].path.ends_with("/") {
+            let path = normalize_path(entries[i].path)?
+            if index.contains(path) { fail bad("Duplicate EPUB archive path") }
+            index.insert(path, i)
+            if eager { let _ = archive.bytes_at_into(i, LIMITS, mut scratch, mut out) catch { e => fail zip_failed(e) } }
+        }
+        if eager { plain.push(move out) }
+    }
+    Files { archive, index, plain }
+}
+
+priv fn Files.read(f: Files, path: str) -> Option<Vec<u8>> fails { Failure } {
+    let .Some(i) = f.index.lookup(path) else { return .None }
+    if !f.plain.is_empty() { return .Some(f.plain[i].clone()) }
+    .Some(f.archive.bytes_at(i, LIMITS) catch { e => fail zip_failed(e) })
+}
+
+pub fn read_upload(input: [u8], fallback_title: str, eager: bool) -> Upload fails { Failure } {
+    if input.len() > MAX_UPLOAD_BYTES { fail bad("EPUB exceeds the 100 MiB file limit") }
+    let files = Files.open(input, eager)?
+    let .Some(container) = files.read("META-INF/container.xml")? else { fail bad("META-INF/container.xml is missing") }
+    let opf_path = rootfile_path(Dom.parse(container)?)?
+    let .Some(opf) = files.read(opf_path)? else { fail bad("Declared OPF rootfile is missing") }
+    let dom = Dom.parse(opf)?
+    let meta = dom.child(0, "metadata")
+    Upload { metadata: read_metadata(dom, meta, fallback_title), cover: find_cover(files, opf_path, dom, meta)? }
+}
+
+priv fn rootfile_path(container: Dom) -> str fails { Failure } {
+    let rootfiles = container.all(0, "rootfile")
+    let chosen: Option<u64> = .None
+    for r in rootfiles {
+        if chosen is .None && (container.attr(r, "media-type") ?? "") == "application/oebps-package+xml" { chosen = .Some(r) }
+    }
+    for r in rootfiles {
+        if chosen is .None && container.attr(r, "full-path") is .Some(_) { chosen = .Some(r) }
+    }
+    let .Some(r) = chosen else { fail bad("EPUB container does not declare an OPF rootfile") }
+    let path = container.attr(r, "full-path") ?? ""
+    if path.is_empty() { fail bad("EPUB container does not declare an OPF rootfile") }
+    resolve_href("root", path)?
+}
+
+priv fn strip(s: str, prefix: str) -> str { if s.starts_with(prefix) { s[prefix.len()..].clone() } else { s.clone() } }
+
+priv fn read_metadata(dom: Dom, meta: Option<u64>, fallback_title: str) -> Metadata {
+    let out = Metadata { subjects: [] }
+    if meta is .Some(m) {
+        out.title = dom.first_text(m, "title")
+        out.author = dom.first_text(m, "creator")
+        if out.author.is_empty() { out.author = dom.first_text(m, "author") }
+        out.description = dom.first_text(m, "description")
+        out.language = dom.first_text(m, "language")
+        out.publisher = dom.first_text(m, "publisher")
+        out.subject = dom.first_text(m, "subject")
+        out.published = dom.first_text(m, "date")
+        let seen: Set<str> = Set.new()
+        for i in dom.all(m, "subject") {
+            let text = trim_space(dom.nodes[i].text)
+            if !text.is_empty() && seen.insert(std.text.lower(text)) { out.subjects.push(text) }
+        }
+        for i in dom.all(m, "identifier") {
+            let value = trim_space(dom.nodes[i].text)
+            if value.is_empty() { continue }
+            if out.identifier.is_empty() { out.identifier = value.clone() }
+            let scheme = std.text.lower(trim_space(dom.attr(i, "scheme") ?? ""))
+            let low = std.text.lower(value)
+            if out.isbn.is_empty() && (scheme == "isbn" || low.starts_with("urn:isbn:")) {
+                out.isbn = strip(strip(value, "urn:isbn:"), "URN:ISBN:")
+            }
+            if out.uuid.is_empty() && (scheme == "uuid" || low.starts_with("urn:uuid:")) {
+                out.uuid = strip(strip(value, "urn:uuid:"), "URN:UUID:")
+            }
+        }
+    }
+    if out.title.is_empty() { out.title = trim_space(fallback_title) }
+    if out.title.is_empty() { out.title = "Untitled" }
+    if out.author.is_empty() { out.author = "Unknown Author" }
+    out
+}
+
+priv struct Item { id: str, href: str, path: str, media_type: str, is_cover: bool }
+
+priv fn cover_from(files: Files, item: Item) -> Option<Cover> fails { Failure } {
+    if !std.text.lower(item.media_type).starts_with("image/") { return .None }
+    let .Some(data) = files.read(item.path)? else { return .None }
+    if data.is_empty() { return .None }
+    .Some(Cover { data, media_type: item.media_type.clone() })
+}
+
+priv fn cover_score(item: Item) -> i64 {
+    let media_type = std.text.lower(item.media_type)
+    if !media_type.starts_with("image/") { return 0 }
+    let id = std.text.lower(item.id)
+    let href = std.text.lower(item.href)
+    let score: i64 = 0
+    if id.contains("cover") { score += 5 }
+    if href.contains("cover") { score += 5 }
+    if href.contains("front") { score += 2 }
+    if href.contains("thumbnail") { score -= 2 }
+    if media_type.contains("jpeg") || media_type.contains("jpg") { score += 2 }
+    if media_type.contains("png") { score += 1 }
+    if media_type.contains("svg") { score -= 3 }
+    if media_type.contains("gif") { score -= 2 }
+    score
+}
+
+priv fn find_cover(files: Files, opf_path: str, dom: Dom, meta: Option<u64>) -> Option<Cover> fails { Failure } {
+    let .Some(manifest) = dom.child(0, "manifest") else { return .None }
+    let items: Vec<Item> = []
+    for i in dom.all(manifest, "item") {
+        let href = dom.attr(i, "href") ?? ""
+        let .Ok(path) = try resolve_href(opf_path, href) else { continue }
+        let is_cover = false
+        for p in std.text.split_whitespace(dom.attr(i, "properties") ?? "") { if p == "cover-image" { is_cover = true } }
+        items.push(Item { id: dom.attr(i, "id") ?? "", href, path, media_type: dom.attr(i, "media-type") ?? "application/octet-stream", is_cover })
+    }
+    for item in items { if item.is_cover { if cover_from(files, item)? is .Some(c) { return .Some(c) } } }
+    if meta is .Some(m) {
+        for i in dom.all(m, "meta") {
+            let wanted = trim_space(dom.attr(i, "content") ?? "")
+            if (dom.attr(i, "name") ?? "") != "cover" || wanted.is_empty() { continue }
+            // The last item with an id wins, as in Go's map.
+            let by_id: Option<u64> = .None
+            for k in 0..items.len() { if items[k].id == wanted { by_id = .Some(k) } }
+            if by_id is .Some(k) { if cover_from(files, items[k])? is .Some(c) { return .Some(c) } }
+            for item in items { if item.href == wanted { if cover_from(files, item)? is .Some(c) { return .Some(c) } } }
+        }
+    }
+    let scores: Vec<i64> = []
+    for item in items { scores.push(cover_score(item)) }
+    loop {
+        let best: u64 = items.len()
+        for k in 0..items.len() { if scores[k] > 0 && (best == items.len() || scores[k] > scores[best]) { best = k } }
+        if best == items.len() { return .None }
+        if cover_from(files, items[best])? is .Some(c) { return .Some(c) }
+        scores[best] = 0
+    }
+}
+
+/// The same report as `contents` in `../go/bench/main.go`.
+pub fn upload_report(up: Upload) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let m = up.metadata
+    push_field(mut out, "title", m.title)
+    push_field(mut out, "author", m.author)
+    push_field(mut out, "description", m.description)
+    push_field(mut out, "language", m.language)
+    push_field(mut out, "identifier", m.identifier)
+    push_field(mut out, "publisher", m.publisher)
+    push_field(mut out, "published", m.published)
+    push_field(mut out, "subject", m.subject)
+    push_field(mut out, "subjects", std.text.join(m.subjects, "\u{1f}"))
+    push_field(mut out, "isbn", m.isbn)
+    push_field(mut out, "uuid", m.uuid)
+    if up.cover is .Some(c) {
+        push_field(mut out, "cover", c.media_type)
+        out.push_bytes(c.data)
+    }
+    out.into_vec()
+}
+
+priv fn push_field(mut out: std.bytes.Bytes, name: str, value: str) { out.push_str("$name\t${value.len()}\t$value\n") }

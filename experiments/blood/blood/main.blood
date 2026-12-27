@@ -71,6 +71,8 @@ priv fn image_op(op: str, data: [u8]) -> Vec<u8> fails { image.Error } {
 priv fn once(op: str, data: [u8]) -> Vec<u8> fails { Failure } {
     match op {
         "thumb" | "thumb-pixels" | "decode-pixels" | "decode" => image_op(op, data) catch { e => fail Failure.Image { error: e } },
+        "epub" => upload_report(read_upload(data, "Fallback title", true)?),
+        "epub-lazy" => upload_report(read_upload(data, "Fallback title", false)?),
         _ => fail Failure.UnknownOp,
     }
 }

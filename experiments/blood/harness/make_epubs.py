@@ -99,6 +99,10 @@ simple("e-rootfile-untyped.epub", ok, container='<container><rootfiles><rootfile
 simple("e-latin1-declared.epub", opf(items=COVER_ITEM, head='<?xml version="1.0" encoding="ISO-8859-1"?>\n'))
 simple("e-uppercase-urn.epub", opf('<dc:identifier>URN:ISBN:978-0-00</dc:identifier><dc:identifier scheme="ISBN">123</dc:identifier><dc:title>T</dc:title>', COVER_ITEM))
 
+simple("e-attrs-without-space.epub", opf(items=COVER_ITEM.replace('" ', '"')))
+simple("e-many-colons.epub", opf(META + "<a:b:c>x</a:b:c>", COVER_ITEM))
+simple("e-old-xml-version.epub", opf(items=COVER_ITEM, head='<?xml version="1.1"?>\n'))
+
 simple("x-latin1-bytes.epub", opf("<dc:title>\xe9</dc:title>", COVER_ITEM).encode("latin-1"))
 simple("x-unknown-entity.epub", opf("<dc:title>A&nbsp;B</dc:title>", COVER_ITEM))
 simple("x-bare-ampersand.epub", opf("<dc:title>A & B</dc:title>", COVER_ITEM))
