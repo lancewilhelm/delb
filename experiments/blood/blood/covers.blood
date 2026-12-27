@@ -1,0 +1,100 @@
+/// Cover thumbnails: a port of `GenerateCoverThumbWebP` in `internal/books/images.go`.
+namespace delbport.covers
+
+pub const THUMB_WIDTH: u32 = 320
+
+/// Delb accepts JPEG, PNG, WebP, GIF, TIFF and BMP. `image` has no TIFF decoder. Its QOI and PPM
+/// decoders are refused here because Delb refuses those formats.
+pub fn decode_and_orient(data: [u8]) -> image.Image fails { image.Error } {
+    let caps = image.Caps { max_pixels: image.MAX_RASTER_PIXELS }
+    let header = image.inspect(data, caps)?
+    if header.format is .Qoi | .Ppm { fail image.Error.Unsupported }
+    let img = image.decode(data, caps)?
+    if header.format is .Jpeg {
+        let turn = exif_orientation(data)
+        if turn > 1 && turn <= 8 { return orient(img, turn) }
+    }
+    img
+}
+
+/// Shrinks to `max_width`, never enlarges. `.Bicubic` is the Catmull-Rom kernel that Delb uses.
+pub fn resize_max_width(move img: image.Image, max_width: u32) -> image.Image fails { image.Error } {
+    if img.w <= max_width { return img }
+    let h = (img.h.to_f64() * max_width.to_f64() / img.w.to_f64() + 0.5).to_u32()
+    image.resample(img, max_width, std.num.max(h, 1), .Bicubic)?
+}
+
+pub fn thumb_webp(data: [u8], max_width: u32) -> Vec<u8> fails { image.Error } {
+    let img = decode_and_orient(data)?
+    let small = resize_max_width(move img, max_width)?
+    image.webp_encode(small)?
+}
+
+priv fn u16_be(d: [u8], at: u64) -> u64 { d[at].to_u64() << 8 | d[at + 1].to_u64() }
+
+priv fn u16_at(d: [u8], little: bool, at: u64) -> u64 {
+    if little { d[at + 1].to_u64() << 8 | d[at].to_u64() } else { u16_be(d, at) }
+}
+
+/// Scans for the APP1 EXIF orientation tag (0x0112). Anything malformed means upright.
+pub fn exif_orientation(d: [u8]) -> u64 {
+    if d.len() < 12 || d[0] != 0xff || d[1] != 0xd8 { return 1 }
+    let pos: u64 = 2
+    while pos + 4 <= d.len() {
+        if d[pos] != 0xff { return 1 }
+        let marker = d[pos + 1]
+        pos += 2
+        if marker == 0xd9 || marker == 0xda { return 1 }
+        let size = u16_be(d, pos)
+        if size < 2 || pos + size > d.len() { return 1 }
+        if marker == 0xe1 && size >= 14 && d[pos + 2..pos + 8] == b"Exif\0\0" {
+            return tiff_orientation(d[pos + 8..pos + size])
+        }
+        pos += size
+    }
+    1
+}
+
+priv fn tiff_orientation(d: [u8]) -> u64 {
+    if d.len() < 8 || d[0] != d[1] || (d[0] != 'I' && d[0] != 'M') { return 1 }
+    let little = d[0] == 'I'
+    if u16_at(d, little, 2) != 42 { return 1 }
+    let ifd = if little { u16_at(d, little, 6) << 16 | u16_at(d, little, 4) } else { u16_at(d, little, 4) << 16 | u16_at(d, little, 6) }
+    if ifd + 2 > d.len() { return 1 }
+    let count = u16_at(d, little, ifd)
+    let at = ifd + 2
+    for _ in 0..count {
+        if at + 12 > d.len() { return 1 }
+        if u16_at(d, little, at) == 0x0112 { return u16_at(d, little, at + 8) }
+        at += 12
+    }
+    1
+}
+
+/// Applies EXIF orientation 2 to 8, one pixel at a time as Delb does.
+pub fn orient(img: image.Image, turn: u64) -> image.Image {
+    let w = img.w.to_u64()
+    let h = img.h.to_u64()
+    let swap = turn >= 5
+    let out_w = if swap { h } else { w }
+    let src = img.pixels.view_of()
+    let pixels: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let dst = pixels.view_of_mut()
+    for y in 0..h {
+        for x in 0..w {
+            let (dx, dy) = match turn {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (h - 1 - y, x),
+                7 => (h - 1 - y, w - 1 - x),
+                _ => (y, w - 1 - x),
+            }
+            let from = (y * w + x) * 4
+            let to = (dy * out_w + dx) * 4
+            for c in 0..4u64 { dst[to + c] = src[from + c] }
+        }
+    }
+    image.Image { w: if swap { img.h } else { img.w }, h: if swap { img.w } else { img.h }, pixels: move pixels }
+}

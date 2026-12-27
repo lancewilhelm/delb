@@ -1,0 +1,103 @@
+/// The same command line as `../go/bench`:
+///
+///     delbport out OP IN OUT      write one result, or "error: ..." on failure
+///     delbport time OP N IN...    one discarded warm-up, then N timed runs per file
+namespace delbport
+
+pub enum Failure { Image { error: image.Error }, Text { message: str }, UnknownOp }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    try {
+        if args.len() == 4 && args[0] == "out" {
+            let data = std.sys.Fs.read(args[2])?
+            let result: Result<Vec<u8>, Failure> = try once(args[1], data)
+            let bytes = match move result {
+                .Ok(out) => out,
+                .Err(e) => std.bytes.of_str("error: ${describe(e)}"),
+            }
+            std.sys.Fs.write(args[3], bytes)?
+            return 0
+        }
+        if args.len() >= 4 && args[0] == "time" {
+            let runs = std.num.parse_u64(args[2])?
+            for path in args[3..] {
+                let data = std.sys.Fs.read(path)?
+                time_file(args[1], path, data, runs)?
+            }
+            return 0
+        }
+        std.sys.Stdio.eprintln("usage: delbport out OP IN OUT | delbport time OP N IN...")
+        2
+    } catch {
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("delbport: cannot read or write $path"); 1 },
+        std.Malformed { .. } | std.Overflow { .. } => { std.sys.Stdio.eprintln("delbport: bad number"); 1 },
+        e => { std.sys.Stdio.eprintln("delbport: ${describe(e)}"); 1 },
+    }
+}
+
+priv fn describe(e: Failure) -> str {
+    match e {
+        .Image { error } => "$error",
+        .Text { message } => message.clone(),
+        .UnknownOp => "unknown operation",
+    }
+}
+
+/// Two little-endian sizes, then straight RGBA pixels.
+priv fn rgba(img: image.Image) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(8 + img.pixels.len())
+    out.push_u32_le(img.w)
+    out.push_u32_le(img.h)
+    out.push_bytes(img.pixels)
+    out.into_vec()
+}
+
+priv fn image_op(op: str, data: [u8]) -> Vec<u8> fails { image.Error } {
+    match op {
+        "thumb" => covers.thumb_webp(data, covers.THUMB_WIDTH)?,
+        "thumb-pixels" => {
+            let img = covers.decode_and_orient(data)?
+            rgba(covers.resize_max_width(move img, covers.THUMB_WIDTH)?)
+        },
+        "decode-pixels" => rgba(covers.decode_and_orient(data)?),
+        _ => {
+            let img = covers.decode_and_orient(data)?
+            [img.pixels[img.pixels.len() / 2]]
+        },
+    }
+}
+
+priv fn once(op: str, data: [u8]) -> Vec<u8> fails { Failure } {
+    match op {
+        "thumb" | "thumb-pixels" | "decode-pixels" | "decode" => image_op(op, data) catch { e => fail Failure.Image { error: e } },
+        _ => fail Failure.UnknownOp,
+    }
+}
+
+priv fn time_file(op: str, path: str, data: [u8], runs: u64) needs { std.sys.Stdio } fails { Failure, std.sys.IoError } {
+    let img: image.Image = image.Image { w: 0, h: 0, pixels: [] }
+    if op == "resize" || op == "encode" {
+        img = covers.decode_and_orient(data) catch { e => fail Failure.Image { error: e } }
+        if op == "encode" { img = covers.resize_max_width(move img, covers.THUMB_WIDTH) catch { e => fail Failure.Image { error: e } } }
+    }
+    // Printing the total output size keeps the optimizer from removing the work.
+    let sink: u64 = 0
+    for i in 0..=runs {
+        let start = std.perf.now_ns()
+        if op == "resize" {
+            let h = (img.h.to_f64() * covers.THUMB_WIDTH.to_f64() / img.w.to_f64() + 0.5).to_u32()
+            let small = image.resample(img, covers.THUMB_WIDTH, h, .Bicubic) catch { e => fail Failure.Image { error: e } }
+            sink += small.pixels[small.pixels.len() / 2].to_u64()
+        } else if op == "encode" {
+            let webp = image.webp_encode(img) catch { e => fail Failure.Image { error: e } }
+            sink += webp.len() + webp[webp.len() / 2].to_u64()
+        } else {
+            let out = once(op, data)?
+            sink += out.len()
+        }
+        let elapsed = std.perf.now_ns() - start
+        if i > 0 { std.sys.Stdio.write_out("$path\t$elapsed\n")? }
+    }
+    std.sys.Stdio.eprintln("sink $sink")
+}
