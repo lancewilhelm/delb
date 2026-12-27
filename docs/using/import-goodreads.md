@@ -31,11 +31,11 @@ A close title match is labeled **Likely match — confirm**. Each book has a **D
 
 ## Books that are not in Delb
 
-Choose one of three options:
+Choose one option:
 
-- **Skip them.** Only books that are already in Delb get reading data.
-- **Create catalog entries from the Goodreads data.** Delb creates entries without ebook files. They include the title, authors, series, ISBNs, page count, publisher, and publication year. This option is fast, and the entries have no covers.
-- **Create entries and look up metadata.** Delb also asks the configured metadata provider for each book and adds its description, cover, and other details when the result matches the title and author. This option is slower, and the provider can limit the request rate. A book without an acceptable result gets the Goodreads data.
+- **Skip them:** Only books that are already in Delb get reading data.
+- **Create entries from the Goodreads data:** Delb creates entries without ebook files. They include the title, authors, series, ISBNs, page count, publisher, and publication year. This option is fast, and the entries have no covers.
+- **Create entries and look up covers and descriptions:** Delb also asks the configured metadata provider for each book and adds its description, cover, and other details when the result matches the title and author. This option is slower, and the provider can limit the request rate. A book without an acceptable result gets the Goodreads data.
 
 New entries go into the shared library. Other accounts can see them unless their tag visibility rules hide them. Your statuses, ratings, reviews, and notes stay private.
 

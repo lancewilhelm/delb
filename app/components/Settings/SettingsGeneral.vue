@@ -222,7 +222,6 @@ async function handleUpdateProfile() {
       <SettingsUIToggle
         v-model="shareCardPrompt"
         title="Offer a share card when I finish a book"
-        description="Shows a short notice with a Share card button after you mark a book as Finished."
       />
     </SettingsUIGroup>
     <SettingsUIGroup

@@ -124,10 +124,6 @@ onMounted(() => {
     <SettingsReaderConnections />
     <SettingsUIGroup title="MCP connections" icon="lucide:plug">
       <div class="flex flex-col gap-4 max-w-2xl">
-        <p>
-          Connect an agent to the books you can access. Each connection has its
-          own token and expires after one year.
-        </p>
         <div class="flex flex-col gap-1 text-sm">
           <label for="mcp-server-url">MCP server URL</label>
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -135,7 +131,6 @@ onMounted(() => {
               id="mcp-server-url"
               :value="serverURL"
               readonly
-              aria-describedby="mcp-server-url-hint"
               class="ui-input min-w-0 flex-1 font-mono text-xs"
             />
             <button
@@ -147,19 +142,13 @@ onMounted(() => {
               {{ copied === 'server URL' ? 'Copied' : 'Copy URL' }}
             </button>
           </div>
-          <p id="mcp-server-url-hint" class="text-xs text-(--ui-muted)">
-            Add this URL to your agent as a Streamable HTTP server, and send the
-            token as an <code>Authorization: Bearer</code> header. Your agent's
-            machine must be able to reach this address. Agents that only support
-            OAuth sign-in cannot connect.
-            <a
-              href="https://github.com/lancewilhelm/delb/blob/main/docs/using/connect-an-agent.md"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="underline"
-              >Setup guide</a
-            >
-          </p>
+          <a
+            href="https://github.com/lancewilhelm/delb/blob/main/docs/using/connect-an-agent.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="self-start text-xs underline"
+            >Agent setup guide</a
+          >
         </div>
         <label class="flex flex-col gap-1 text-sm"
           >Connection name
@@ -171,12 +160,12 @@ onMounted(() => {
         />
         <UiCheckbox
           v-model="canEditMetadata"
-          label="Allow editing shared book metadata when my role permits it"
+          label="Allow editing shared book metadata"
         />
         <UiCheckbox v-model="canReadText">
           Allow reading the text of my books
           <span class="block text-xs text-(--ui-muted)">
-            The passages that the agent reads go to the AI service it uses.
+            Sends book passages to the agent's AI service.
           </span>
         </UiCheckbox>
         <button
@@ -191,10 +180,7 @@ onMounted(() => {
           v-if="token"
           class="flex flex-col gap-2.5 p-4 rounded-lg border border-(--ui-edge-soft) bg-(--ui-well)"
         >
-          <p class="text-sm">
-            Copy this token now. Delb cannot show it again. Store it in your
-            agent's secrets.
-          </p>
+          <p class="text-sm">Copy the token now. Delb shows it only once.</p>
           <textarea
             :value="token"
             readonly

@@ -35,14 +35,8 @@ const bookTitleFont =
     role="group"
     aria-labelledby="book-title-font-label"
   >
-    <div>
-      <div id="book-title-font-label" class="text-sm font-semibold">
-        Book title font
-      </div>
-      <p class="text-xs opacity-70">
-        The title on each book’s details page. Choose a serif for a classic
-        bookish look.
-      </p>
+    <div id="book-title-font-label" class="text-sm font-semibold">
+      Book title font
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
       <button

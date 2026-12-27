@@ -103,12 +103,8 @@ function createCredentialForm({
 </script>
 
 <template>
-  <SettingsUIGroup
-    title="Metadata Providers"
-    icon="lucide:book-open"
-    description="configure external metadata sources (Hardcover, Google Books, etc.)"
-  >
-    <div class="flex flex-col gap-4">
+  <SettingsUIGroup title="Metadata Providers" icon="lucide:book-open">
+    <div class="flex w-full max-w-2xl flex-col gap-4">
       <div class="flex flex-col gap-2">
         <div class="text-sm font-semibold">Default provider</div>
 
@@ -121,30 +117,18 @@ function createCredentialForm({
             {{ opt.label }}
           </option>
         </select>
-
-        <div class="text-xs opacity-70">
-          This selects which provider the UI should prefer by default. (Actual
-          usage depends on the metadata search modal implementation.)
-        </div>
       </div>
 
       <div class="border-t border-(--contrast-border-color) pt-4">
         <div class="flex flex-col gap-2">
           <div class="text-sm font-semibold">Hardcover API token</div>
 
-          <div class="text-xs opacity-70">
-            Enter your Hardcover bearer token. You can paste either the raw
-            token or
-            <span class="font-mono">Bearer &lt;token&gt;</span>. The token is
-            stored server-side and is never returned to the client.
-          </div>
-
           <input
             v-model="hardcover.input"
             type="password"
             autocomplete="off"
             spellcheck="false"
-            placeholder="Hardcover token (stored server-side)"
+            aria-label="Hardcover API token"
             class="ui-input"
             :disabled="!isAdmin || hardcover.saving"
             @keyup.enter="hardcover.save"
@@ -192,28 +176,13 @@ function createCredentialForm({
           <div v-else-if="hardcover.ok" class="text-sm opacity-80">
             {{ hardcover.ok }}
           </div>
-
-          <div class="mt-2 text-xs opacity-70">
-            <div class="font-semibold">Security note</div>
-            <div>
-              This token is stored server-side and is never included in
-              <span class="font-mono">/api/settings</span> responses. The client
-              only receives a non-secret capability flag indicating whether
-              Hardcover is available.
-            </div>
-          </div>
         </div>
       </div>
 
       <div class="border-t border-(--contrast-border-color) pt-4">
         <div class="flex flex-col gap-2">
-          <div class="text-sm font-semibold">Google Books API key</div>
-
-          <div class="text-xs opacity-70">
-            Optional Google Cloud API key with the Books API enabled.
-            Unauthenticated Google Books requests share an anonymous quota that
-            can fail with HTTP 429 errors. The API key is stored server-side and
-            is never returned to the client.
+          <div class="text-sm font-semibold">
+            Google Books API key (optional)
           </div>
 
           <input
@@ -221,7 +190,7 @@ function createCredentialForm({
             type="password"
             autocomplete="off"
             spellcheck="false"
-            placeholder="Google Books API key (stored server-side)"
+            aria-label="Google Books API key"
             class="ui-input"
             :disabled="!isAdmin || googleBooks.saving"
             @keyup.enter="googleBooks.save"
@@ -270,16 +239,6 @@ function createCredentialForm({
           </div>
           <div v-else-if="googleBooks.ok" class="text-sm opacity-80">
             {{ googleBooks.ok }}
-          </div>
-
-          <div class="mt-2 text-xs opacity-70">
-            <div class="font-semibold">Security note</div>
-            <div>
-              This API key is stored server-side and is never included in
-              <span class="font-mono">/api/settings</span> responses. The client
-              only receives a non-secret capability flag indicating whether a
-              Google Books API key is configured.
-            </div>
           </div>
         </div>
       </div>

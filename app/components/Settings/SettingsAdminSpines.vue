@@ -165,16 +165,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="w-full">
     <SettingsUIGroup
-      title="Spine generation"
+      title="Spine generation (experimental)"
       icon="lucide:sparkles"
-      description="Connect ChatGPT for experimental spine artwork generation"
     >
       <div class="flex flex-col items-start gap-3 text-sm">
         <p>
-          All book editors can use this shared ChatGPT connection to generate
-          spine artwork for books they can edit. Delb sends the saved book cover
-          and editing instructions to OpenAI through Codex. The service may
-          change or be unavailable for some accounts.
+          All book editors share this connection. Generating a spine sends the
+          book's cover and the editor's instructions to OpenAI.
         </p>
         <p v-if="error" role="alert" class="text-(--contrast-error-color)">
           {{ error }}
@@ -228,19 +225,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </SettingsUIGroup>
-    <SettingsUIGroup
-      title="Generation prompt"
-      icon="lucide:scroll-text"
-      description="Edit the shared instructions sent with each spine generation request"
-    >
+    <SettingsUIGroup title="Generation prompt" icon="lucide:scroll-text">
       <div class="flex w-full flex-col items-start gap-3 text-sm">
-        <p>
-          The template applies to new previews and updates for all book editors.
-          Delb replaces each required placeholder with the book details,
-          reference-image instructions, or the editor's extra instructions.
-        </p>
         <p v-pre class="text-(--contrast-sub-color)">
-          Required: {{ title }}, {{ authors }}, {{ reference }},
+          Required placeholders: {{ title }}, {{ authors }}, {{ reference }},
           {{ instructions }}
         </p>
         <label

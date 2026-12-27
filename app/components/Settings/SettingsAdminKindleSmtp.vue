@@ -130,62 +130,34 @@ async function remove() {
       >
     </div>
     <p v-if="status.environmentAddress" class="text-sm">
-      The server provides an SMTP relay that sends from
+      The server's own relay sends from
       <strong class="break-all">{{ status.environmentAddress }}</strong
-      >. Delb uses the relay saved here when one is set up.
+      >. Settings saved here replace it.
     </p>
     <p v-if="status.smtp?.needsPassword" role="alert">
       Delb could not read the saved SMTP password. Enter the password again to
       use this relay.
     </p>
-    <div class="rounded-lg border border-(--contrast-border-color) p-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="font-semibold">Gmail with an App Password</h4>
-        <button
-          v-if="status.available"
-          type="button"
-          :disabled="busy"
-          class="ui-btn ui-btn--secondary ui-btn--sm"
-          @click="useGmailSettings"
-        >
-          Use Gmail settings
-        </button>
-      </div>
-      <ol class="mt-2 flex list-decimal flex-col gap-1 pl-5 text-sm">
-        <li>
-          Turn on
-          <a
-            href="https://myaccount.google.com/signinoptions/two-step-verification"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="underline"
-            >2-Step Verification</a
-          >
-          for the Gmail account that will send the books.
-        </li>
-        <li>
-          Create an
-          <a
-            href="https://myaccount.google.com/apppasswords"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="underline"
-            >App Password</a
-          >
-          named Delb.
-        </li>
-        <li>
-          Use <code>smtp.gmail.com</code> on port <code>465</code>. Enter your
-          Gmail address as both the sender and username, and paste the App
-          Password.
-        </li>
-      </ol>
+    <div
+      v-if="status.available"
+      class="flex flex-wrap items-center gap-x-4 gap-y-2"
+    >
+      <button
+        type="button"
+        :disabled="busy"
+        class="ui-btn ui-btn--secondary ui-btn--sm"
+        @click="useGmailSettings"
+      >
+        Use Gmail settings
+      </button>
+      <a
+        href="https://myaccount.google.com/apppasswords"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-sm underline"
+        >Create a Google App Password</a
+      >
     </div>
-    <p class="text-sm">
-      For another provider, use its SMTP hostname, TLS port, and authorized
-      sender address. If the relay requires sign-in, enter its username and
-      password.
-    </p>
 
     <p v-if="!status.available" role="alert">
       Set a <code>BETTER_AUTH_SECRET</code> of at least 32 characters on the
@@ -224,12 +196,8 @@ async function remove() {
             required
             min="1"
             max="65535"
-            aria-describedby="kindle-smtp-tls"
             class="ui-input min-w-0"
           />
-          <span id="kindle-smtp-tls" class="text-sm">
-            Port 465 uses implicit TLS. Other ports require STARTTLS.
-          </span>
         </label>
         <label for="kindle-smtp-from" class="flex min-w-0 flex-col gap-1">
           Sender email
@@ -253,15 +221,11 @@ async function remove() {
             required
             min="1"
             max="34"
-            aria-describedby="kindle-smtp-limit-hint"
             class="ui-input min-w-0"
           />
-          <span id="kindle-smtp-limit-hint" class="text-sm"
-            >Original book file size, before email encoding.</span
-          >
         </label>
         <label for="kindle-smtp-username" class="flex min-w-0 flex-col gap-1">
-          SMTP username
+          SMTP username{{ isGmail ? '' : ' (optional)' }}
           <input
             id="kindle-smtp-username"
             v-model.trim="form.username"
@@ -272,9 +236,6 @@ async function remove() {
             spellcheck="false"
             class="ui-input min-w-0"
           />
-          <span class="text-sm"
-            >Leave empty if the relay allows sending without signing in.</span
-          >
         </label>
         <label for="kindle-smtp-password" class="flex min-w-0 flex-col gap-1">
           SMTP password or App Password
@@ -284,17 +245,10 @@ async function remove() {
             type="password"
             maxlength="512"
             :required="!!form.username && !savedPassword"
-            :placeholder="savedPassword ? 'Saved' : undefined"
+            :placeholder="savedPassword ? 'Saved (blank keeps it)' : undefined"
             autocomplete="new-password"
             class="ui-input min-w-0"
           />
-          <span class="text-sm">
-            {{
-              savedPassword
-                ? 'Leave empty to keep the encrypted password for this host, port, and username.'
-                : 'Delb stores the password encrypted.'
-            }}
-          </span>
         </label>
       </fieldset>
     </form>
@@ -318,10 +272,6 @@ async function remove() {
         Remove saved SMTP
       </button>
     </div>
-    <p class="text-sm">
-      Readers add the active sender to their Amazon approved list. They can copy
-      the address from <strong>Settings → Connections → Kindle</strong>.
-    </p>
     <p v-if="message" role="status">{{ message }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
   </section>

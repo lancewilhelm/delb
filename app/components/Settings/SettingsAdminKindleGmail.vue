@@ -25,7 +25,6 @@ const emit = defineEmits<{ callbackShown: [] }>();
 
 const statusUrl = '/api/settings/admin/kindle-gmail';
 
-const sendScope = 'https://www.googleapis.com/auth/gmail.send';
 const outcomes: Record<string, { text: string; error: boolean }> = {
   connected: { text: 'Gmail is connected.', error: false },
   denied: {
@@ -164,161 +163,35 @@ async function copyRedirect() {
     >
       {{ outcome.text }}
     </p>
-    <p>
-      Connect one Gmail account for Send to Kindle. You’ll need a Google Cloud
-      project and a web application OAuth client.
-    </p>
 
-    <div
-      role="note"
-      aria-label="Before you connect"
-      class="flex flex-col gap-2 p-4 rounded-lg border border-(--contrast-border-color) bg-(--sub-alt-color)"
-    >
-      <p class="font-semibold">Before you connect</p>
-      <ul class="flex flex-col gap-1 list-disc pl-5">
-        <li>
-          Google’s <code>gmail.send</code> permission lets an app send any email
-          as the account that you connect. Delb asks for that permission and
-          nothing else, so it can’t read the account’s mail.
-        </li>
-        <li>
-          Delb uses the account only to send books that readers choose to their
-          own Kindle addresses.
-        </li>
-        <li>
-          Every reader’s deliveries come from this one address. Use a Gmail
-          account that you create just for Delb deliveries, not your personal
-          account.
-        </li>
-        <li>
-          A personal Gmail account can send about 500 emails a day. Each book
-          that Delb sends counts as one email.
-        </li>
-        <li>
-          Delb stores the client secret and the Gmail token encrypted on this
-          server. Anyone who runs this server and holds its secret key could use
-          them.
-        </li>
-        <li>
-          To revoke access, select Disconnect Gmail here, or remove Delb on
-          <a
-            href="https://myaccount.google.com/connections"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="underline"
-            >Google’s third-party apps and services page</a
-          >
-          while you are signed in to the connected account.
-        </li>
-        <li>Delb isn’t affiliated with Google or Amazon.</li>
-      </ul>
+    <p role="note">
+      Google’s permission lets Delb send any email as this account, so use one
+      that you create only for Delb.
+      <a
+        href="https://github.com/lancewilhelm/delb/blob/main/docs/using/reading.md#set-up-gmail-sending-admins"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="underline"
+        >Gmail setup guide</a
+      >
+    </p>
+    <div class="flex flex-col gap-1">
+      <span>Authorized redirect URI</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <code
+          class="px-2 py-1 rounded bg-(--sub-alt-color) break-all"
+          aria-label="Redirect URI"
+          >{{ status.redirectUri }}</code
+        >
+        <button
+          type="button"
+          class="ui-btn ui-btn--secondary ui-btn--sm"
+          @click="copyRedirect"
+        >
+          {{ copied ? 'Copied' : 'Copy' }}
+        </button>
+      </span>
     </div>
-    <ol
-      aria-label="Set up Gmail sending"
-      class="flex flex-col gap-3 list-decimal pl-5"
-    >
-      <li>
-        <a
-          href="https://console.cloud.google.com/projectcreate"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >Create a Google Cloud project</a
-        >. Any name works.
-      </li>
-      <li>
-        In that project,
-        <a
-          href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >enable the Gmail API</a
-        >.
-      </li>
-      <li>
-        Open
-        <a
-          href="https://console.cloud.google.com/auth/overview"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >Google Auth Platform</a
-        >
-        and set up the consent screen. Choose the user type
-        <strong>External</strong>, and add the Gmail address that you will
-        connect as a test user. While the app’s publishing status is
-        <strong>Testing</strong>, Google ends the connection after 7 days. To
-        keep it, select <strong>Publish app</strong> on the
-        <a
-          href="https://console.cloud.google.com/auth/audience"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >Audience page</a
-        >
-        so that the status is <strong>In production</strong>. Google then shows
-        an “unverified app” warning when you connect. That is expected for an
-        app that only this server uses. Select <strong>Advanced</strong> and
-        continue.
-      </li>
-      <li>
-        On the
-        <a
-          href="https://console.cloud.google.com/auth/scopes"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >Data access page</a
-        >, add only this scope:
-        <code class="break-all">{{ sendScope }}</code>
-      </li>
-      <li>
-        On the
-        <a
-          href="https://console.cloud.google.com/auth/clients"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >Clients page</a
-        >, create a client with the application type
-        <strong>Web application</strong>. Under
-        <strong>Authorized redirect URIs</strong>, add this exact address:
-        <span class="flex flex-wrap items-center gap-2 mt-2">
-          <code
-            class="px-2 py-1 rounded bg-(--sub-alt-color) break-all"
-            aria-label="Redirect URI"
-            >{{ status.redirectUri }}</code
-          >
-          <button
-            type="button"
-            class="ui-btn ui-btn--secondary ui-btn--sm"
-            @click="copyRedirect"
-          >
-            {{ copied ? 'Copied' : 'Copy' }}
-          </button>
-        </span>
-      </li>
-      <li>
-        Copy the client ID and client secret into the form below. Enter the
-        Gmail address of the account that you will sign in with, then select
-        <strong>Connect Gmail</strong>. Sign in to Google with that same
-        account. Gmail sends from the account that you sign in with.
-      </li>
-      <li>
-        Ask each reader to add that Gmail address to the
-        <strong>Approved Personal Document E-mail List</strong> in Amazon’s
-        Personal Document Settings. Delb shows them the address under Settings →
-        Connections → Kindle. See
-        <a
-          href="https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >Amazon’s instructions</a
-        >.
-      </li>
-    </ol>
 
     <p v-if="!status.available" role="alert">
       This Delb server can’t store Gmail credentials until its host sets a
@@ -364,13 +237,10 @@ async function copyRedirect() {
           :required="!secretSaved"
           maxlength="256"
           autocomplete="off"
-          :placeholder="secretSaved ? 'Saved' : 'GOCSPX-…'"
+          :placeholder="secretSaved ? 'Saved (blank keeps it)' : 'GOCSPX-…'"
           :disabled="busy"
           class="ui-input max-w-96"
         />
-        <span v-if="secretSaved" class="text-sm"
-          >Saved. Leave it empty to keep the saved secret.</span
-        >
       </label>
       <div class="flex flex-wrap gap-2">
         <button type="submit" :disabled="busy" class="ui-btn ui-btn--primary">

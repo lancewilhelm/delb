@@ -30,11 +30,9 @@ import {
   CARD_ART_LABELS,
   CARD_ART_STYLES,
   type CardArtDefault,
-  DEFAULT_WALL_DRIFT_SPEED,
   MAX_WALL_DRIFT_SPEED,
   MIN_WALL_DRIFT_SPEED,
   DEFAULT_CUSTOM_PILE_SIZE,
-  DEFAULT_POUR_SPEED,
   MAX_PILE_SIZE,
   MAX_POUR_SPEED,
   MIN_POUR_SPEED,
@@ -300,39 +298,26 @@ function handleSortChange(byName: boolean) {
 
 <template>
   <div class="w-full">
-    <SettingsUIGroup
-      title="Device Settings"
-      icon="lucide:smartphone"
-      description="choose whether mobile devices can override your default settings"
-    >
+    <SettingsUIGroup title="Device Settings" icon="lucide:smartphone">
       <SettingsUIToggle
         v-model="separateMobileSettings"
         title="Separate mobile settings"
-        description="When enabled, mobile devices can override the defaults with a full mobile-specific copy."
       />
       <div
         v-if="separateMobileSettings && isMobileDevice"
         class="text-sm italic text-(--contrast-sub-color)"
       >
-        You are currently editing mobile-specific settings.
+        Editing mobile settings
       </div>
     </SettingsUIGroup>
     <SettingsUIGroup
       title="Navigation"
       anchor="navigation"
       icon="lucide:panel-left"
-      description="choose where the main navigation sits"
     >
       <div class="bookshelf-appearance">
         <div class="bookshelf-texture-choice">
-          <span
-            ><strong>Layout</strong
-            ><small
-              >Top bar puts the views in a row under the header. Sidebar lists
-              Home and the views down the left side; on narrow screens it opens
-              from a menu button.</small
-            ></span
-          >
+          <span><strong>Layout</strong></span>
           <SegmentedOptions
             class="shrink-0 whitespace-nowrap"
             label="Navigation layout"
@@ -343,22 +328,14 @@ function handleSortChange(byName: boolean) {
         </div>
       </div>
     </SettingsUIGroup>
-    <SettingsUIGroup
-      title="Bookshelf"
-      anchor="bookshelf"
-      icon="lucide:library"
-      description="Personalize your bookshelf"
-    >
+    <SettingsUIGroup title="Bookshelf" anchor="bookshelf" icon="lucide:library">
       <div class="bookshelf-appearance">
         <BookshelfDesignPicker
           :current="userSettingsStore.activeSettings.bookshelfStyle"
           @select="bookshelfDesign = $event"
         />
         <label class="bookshelf-color-choice">
-          <span
-            ><strong>Color</strong
-            ><small>Choose a color for the bookcases.</small></span
-          >
+          <span><strong>Color</strong></span>
           <input
             v-model="bookshelfColor"
             type="color"
@@ -366,10 +343,7 @@ function handleSortChange(byName: boolean) {
           />
         </label>
         <div class="bookshelf-texture-choice">
-          <span
-            ><strong>Texture</strong
-            ><small>Choose the finish for your shelves.</small></span
-          >
+          <span><strong>Texture</strong></span>
           <SegmentedOptions
             label="Bookshelf texture"
             :selected="bookshelfTexture"
@@ -399,18 +373,10 @@ function handleSortChange(byName: boolean) {
       title="Dashboard"
       anchor="dashboard"
       icon="lucide:layout-dashboard"
-      description="choose how the dashboard summarizes your library"
     >
       <div class="bookshelf-appearance">
         <div class="bookshelf-texture-choice">
-          <span
-            ><strong>Library art</strong
-            ><small
-              >The art in the dashboard's Library view: a pile you can pick up
-              and toss, a tilted wall of recent covers, or a row of
-              spines.</small
-            ></span
-          >
+          <span><strong>Library art</strong></span>
           <SegmentedOptions
             label="Library art"
             :selected="dashboardLibraryArt"
@@ -421,7 +387,6 @@ function handleSortChange(byName: boolean) {
         <SettingsUISlider
           v-model="readingBackdropOpacity"
           title="Reading backdrop"
-          description="Adjust the art behind your books in progress on wide screens. Set it to 0% to hide the backdrop."
           :min="0"
           :max="100"
           suffix="%"
@@ -431,16 +396,9 @@ function handleSortChange(byName: boolean) {
           v-if="dashboardLibraryArt === 'shelf'"
           v-model="dashboardShelfSpinesOnly"
           title="Spine art only"
-          description="Fill the Library view's shelf with only the books that have spine art."
         />
         <div class="bookshelf-texture-choice">
-          <span
-            ><strong>Pile size</strong
-            ><small
-              >How many books each pile holds, in the Library view and on Pile
-              cards. Auto uses 24 in the Library view and 10 on a card.</small
-            ></span
-          >
+          <span><strong>Pile size</strong></span>
           <SegmentedOptions
             class="flex-wrap"
             label="Pile size"
@@ -456,20 +414,13 @@ function handleSortChange(byName: boolean) {
           v-if="dashboardPileSize !== 'auto'"
           v-model="dashboardCustomPileSize"
           title="Books per pile"
-          :description="`From 1 to ${MAX_PILE_SIZE}. Big piles load more covers.`"
           :min="1"
           :max="MAX_PILE_SIZE"
           :step="1"
           :value-input="true"
         />
         <div class="bookshelf-texture-choice">
-          <span
-            ><strong>Pile pour</strong
-            ><small
-              >Choose how books arrive. When your system reduces motion, books
-              start in place.</small
-            ></span
-          >
+          <span><strong>Pile pour</strong></span>
           <SegmentedOptions
             class="flex-wrap"
             label="Pile pour"
@@ -482,21 +433,13 @@ function handleSortChange(byName: boolean) {
           v-if="dashboardPilePourMode === 'staggered'"
           v-model="dashboardPourSpeed"
           title="Pour speed"
-          :description="`How quickly a pile's books pour in: 1 is the slowest, 10 the fastest (default: ${DEFAULT_POUR_SPEED})`"
           :min="MIN_POUR_SPEED"
           :max="MAX_POUR_SPEED"
           :step="1"
           :value-input="true"
         />
         <div class="bookshelf-texture-choice">
-          <span
-            ><strong>Wall motion</strong
-            ><small
-              >Let the Library view's wall drift slowly upward, bringing in more
-              of your covers as it goes. Off when your system reduces
-              motion.</small
-            ></span
-          >
+          <span><strong>Wall motion</strong></span>
           <SegmentedOptions
             label="Wall motion"
             :selected="dashboardWallMotion"
@@ -508,20 +451,13 @@ function handleSortChange(byName: boolean) {
           v-if="dashboardWallMotion === 'up'"
           v-model="dashboardWallDriftSpeed"
           title="Drift speed"
-          :description="`1 is the slowest, 10 the fastest (default: ${DEFAULT_WALL_DRIFT_SPEED})`"
           :min="MIN_WALL_DRIFT_SPEED"
           :max="MAX_WALL_DRIFT_SPEED"
           :step="1"
           :value-input="true"
         />
         <div class="bookshelf-texture-choice">
-          <span
-            ><strong>Card art</strong
-            ><small
-              >The default art for status and shelf cards. Auto gives each list
-              its own style. Change a single card from its ⋯ menu.</small
-            ></span
-          >
+          <span><strong>Default card art</strong></span>
           <SegmentedOptions
             class="flex-wrap"
             label="Default card art"
@@ -545,14 +481,10 @@ function handleSortChange(byName: boolean) {
       title="Cover Style"
       anchor="cover-style"
       icon="lucide:book-image"
-      description="customize the cover style"
     >
       <div class="bookshelf-texture-choice w-full mb-4">
         <span>
           <strong>Cover gloss</strong>
-          <small
-            >Choose the highlight along the left edge of book covers.</small
-          >
         </span>
         <SegmentedOptions
           label="Cover gloss"
@@ -561,55 +493,42 @@ function handleSortChange(byName: boolean) {
           @select="coverGloss = $event"
         />
       </div>
-      <SettingsUIToggle
-        v-model="detailSpineGloss"
-        title="Spine gloss"
-        description="Adds a glossy effect to spines on bookshelves and the book detail page."
-      />
+      <SettingsUIToggle v-model="detailSpineGloss" title="Spine gloss" />
       <SettingsUIToggle
         v-model="showDetailSpine"
         title="Show spine on book details"
-        description="Display custom spine artwork next to the cover on book detail pages."
       />
       <SettingsUIToggle
         v-model="coverStyleRoundedRight"
-        title="Rounded Right"
-        description="Rounds the right edge of the cover like some covers in Goodreads"
+        title="Rounded right edge"
       />
       <SettingsUIToggle
         v-model="coverStyleGrayscale"
-        title="Grayscale"
-        description="Applies a grayscale filter to covers and spines"
+        title="Grayscale covers and spines"
       />
       <SettingsUIToggle
         v-model="coverReadingStatus"
         title="Reading status badges"
-        description="Show a small reading-status icon in the top-right corner of book covers."
       />
       <SettingsUIToggle
         v-model="coverCopyIndicators"
-        title="Copy indicators"
-        description="Show physical and audiobook icons in the bottom-right corner of book covers."
+        title="Physical and audiobook badges"
       />
       <SettingsUIInput
         v-model="authorsMaxCovers"
-        title="Authors Max Cover Count"
-        description="Maximum preview books per author. Use -1 for up to 25 books."
+        title="Covers per author (up to 25)"
       />
       <SettingsUIInput
         v-model="seriesMaxCovers"
-        title="Series Max Cover Count"
-        description="Maximum preview books per series. Use -1 for up to 25 books."
+        title="Covers per series (up to 25)"
       />
       <SettingsUIInput
         v-model="publishersMaxCovers"
-        title="Publisher Max Cover Count"
-        description="Maximum preview books per publisher. Use -1 for up to 25 books."
+        title="Covers per publisher (up to 25)"
       />
       <SettingsUIInput
         v-model="tagsMaxCovers"
-        title="Tags and Genres Max Cover Count"
-        description="Maximum preview books per tag or genre. Use -1 for up to 25 books."
+        title="Covers per tag or genre (up to 25)"
       />
     </SettingsUIGroup>
 
@@ -617,17 +536,14 @@ function handleSortChange(byName: boolean) {
       title="Book Grid"
       anchor="book-grid"
       icon="lucide:layout-grid"
-      description="customize grid cover sizing"
     >
       <SettingsUIToggle
         v-model="gridCoverDynamicSizing"
-        title="Dynamic Cover Sizing"
-        description="When enabled, covers grow/shrink together to fill the row. When disabled, covers keep a fixed width."
+        title="Stretch covers to fill each row"
       />
       <SettingsUISlider
         v-model="gridCoverSizeValue"
         title="Cover size"
-        description="Sets the minimum cover width used by the grid (default: 172px)"
         :min="100"
         :max="250"
         :value-input="true"
@@ -636,7 +552,6 @@ function handleSortChange(byName: boolean) {
       <SettingsUISlider
         v-model="gridCoverGapValue"
         title="Cover gap"
-        description="Sets the distance between cover thumbnails (default: 12px)"
         :min="2"
         :max="100"
         :value-input="true"
@@ -645,16 +560,10 @@ function handleSortChange(byName: boolean) {
       <BooksViewFieldsSettings mode="grid" />
     </SettingsUIGroup>
 
-    <SettingsUIGroup
-      title="Book List"
-      anchor="book-list"
-      icon="lucide:list"
-      description="customize list row sizing"
-    >
+    <SettingsUIGroup title="Book List" anchor="book-list" icon="lucide:list">
       <SettingsUISlider
         v-model="listRowHeightValue"
         title="Row height"
-        description="Sets the minimum height for each row in list view (default: 84px)"
         :min="56"
         :max="160"
         :value-input="true"
@@ -663,20 +572,15 @@ function handleSortChange(byName: boolean) {
       <BooksViewFieldsSettings mode="list" />
     </SettingsUIGroup>
 
-    <SettingsUIGroup
-      title="Mobile"
-      icon="lucide:smartphone"
-      description="Mobile device specific settings"
-    >
+    <SettingsUIGroup title="Mobile" icon="lucide:smartphone">
       <SettingsUIToggle
         v-model="mobileSearchButton"
-        title="Mobile search button"
-        description="On mobile devices, show a search button in the bottom right instead of in the header"
+        title="Search button at the bottom right"
       />
       <SettingsUISlider
         v-model="appTopPadding"
         title="Extra top padding"
-        description="Moves the top of Delb down when it runs from the Home Screen. Recent iOS versions blur the top edge, so raise this until the top bar is sharp. Saved on this device only, with no effect in a browser tab."
+        description="For a blurred top bar in the installed iOS app. Saved on this device only."
         :min="0"
         :max="MAX_APP_TOP_PADDING"
         :step="2"
@@ -685,16 +589,10 @@ function handleSortChange(byName: boolean) {
       />
     </SettingsUIGroup>
 
-    <SettingsUIGroup
-      title="Reader"
-      anchor="reader"
-      icon="lucide:book-open"
-      description="Reader settings"
-    >
+    <SettingsUIGroup title="Reader" anchor="reader" icon="lucide:book-open">
       <SettingsUISlider
         v-model="readerMinSpreadWidth"
-        title="Reader Min Spread Width"
-        description="Min width where the reader displays as two columns (default: 1100px)"
+        title="Minimum width for two columns"
         :min="400"
         :max="5000"
         :value-input="true"
@@ -702,12 +600,7 @@ function handleSortChange(byName: boolean) {
       />
     </SettingsUIGroup>
 
-    <SettingsUIGroup
-      title="Font"
-      anchor="font"
-      icon="ri:font-family"
-      description="customize the font style"
-    >
+    <SettingsUIGroup title="Font" anchor="font" icon="ri:font-family">
       <SettingsAppearanceFonts />
     </SettingsUIGroup>
     <SettingsUIGroup title="Themes" anchor="themes" icon="lucide:palette">
@@ -715,7 +608,6 @@ function handleSortChange(byName: boolean) {
         <SettingsUISlider
           v-model="contrast"
           title="Contrast"
-          description="Below 100% softens text and borders. Above 100% strengthens text and gradually emphasizes borders."
           :min="MIN_APPEARANCE_CONTRAST"
           :max="MAX_APPEARANCE_CONTRAST"
           :step="5"
@@ -748,8 +640,8 @@ function handleSortChange(byName: boolean) {
           Follow system appearance
         </button>
         <span class="text-(--contrast-sub-color)"
-          >Right-click or press and hold a theme to set its system slot. On a
-          keyboard, use Shift+F10.</span
+          >Right-click or long-press a theme to use it for system light or
+          dark.</span
         >
       </div>
       <div class="w-full flex gap-2 mb-4">
@@ -848,11 +740,6 @@ function handleSortChange(byName: boolean) {
   display: grid;
   gap: 3px;
   color: var(--contrast-main-color);
-}
-.bookshelf-appearance small,
-.bookshelf-texture-choice small {
-  color: var(--contrast-text-color);
-  font-size: 12px;
 }
 .bookshelf-color-choice input {
   width: 42px;

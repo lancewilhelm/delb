@@ -192,7 +192,9 @@ Use the zoom controls or scroll over the preview to inspect it. Drag a zoomed im
 
 Under **Settings → Appearance → Cover Style → Cover gloss**, choose **Off**, **Classic**, or **Rounded**. Classic gives the cover a narrow highlight along the left edge. Rounded gives it the softer curve from the dashboard piles. The same choice applies to the dashboard, Books grid and list, and book detail pages.
 
-Use **Spine gloss** to change the highlight on bookshelf spines and spine artwork on the book detail page. To hide or show spine artwork next to the cover on book detail pages without changing bookshelves or the book editor, use **Show spine on book details**. The **Grayscale** setting applies to covers and spines.
+Use **Spine gloss** to change the highlight on bookshelf spines and spine artwork on the book detail page. To hide or show spine artwork next to the cover on book detail pages without changing bookshelves or the book editor, use **Show spine on book details**. **Grayscale covers and spines** applies to both.
+
+The **Covers per author**, **series**, **publisher**, and **tag or genre** settings in the same group limit the preview covers on each browse card, up to 25. Under **Book Grid**, turn on **Stretch covers to fill each row** to let covers grow past the chosen **Cover size**, or turn it off to keep a fixed width.
 
 To generate a spine, an administrator must first connect a ChatGPT account under **Settings → Admin → Spine generation**. All book editors use that shared connection. The book must have a saved cover. In **Edit spine**, select **Generate preview**. Delb sends the saved cover and your instructions to OpenAI. To change the result, add instructions and select **Update preview**. Adjust the crop, select **Done**, and save the book to share the result. Generation is experimental and depends on the connected account's access to the Codex image service. The image dimensions may differ from the requested shape. An administrator can edit the shared prompt template under **Settings → Admin → Spine generation**. Changes apply to future previews and updates.
 

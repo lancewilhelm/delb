@@ -313,7 +313,7 @@ export function createSearchCommands(sources: SearchCommandSources) {
 
   const navigationLayout =
     store.settingRef<NavigationLayout>('navigation.layout');
-  const coverLimitHint = 'Use -1 for up to 25 books.';
+  const coverLimitHint = 'Up to 25 books.';
   const coverLimit = (
     name: string,
     key: string,
@@ -474,11 +474,11 @@ export function createSearchCommands(sources: SearchCommandSources) {
       toggle('coverStyle.showReadingStatus'),
     ),
     setting(
-      'Copy indicators',
+      'Physical and audiobook badges',
       'Cover style',
       'lucide:copy',
       toggle('coverStyle.showCopyIndicators'),
-      { keywords: 'physical audiobook' },
+      { keywords: 'copy indicators' },
     ),
     coverLimit('Cover limit for authors', 'authors'),
     coverLimit('Cover limit for series', 'series'),
@@ -499,10 +499,11 @@ export function createSearchCommands(sources: SearchCommandSources) {
       { keywords: 'space spacing between' },
     ),
     setting(
-      'Dynamic cover sizing',
+      'Stretch covers to fill each row',
       'Book grid',
       'lucide:arrow-left-right',
       toggle('bookGrid.dynamicCoverSizing'),
+      { keywords: 'dynamic cover sizing' },
     ),
     fieldList(
       'Book grid fields',
@@ -704,11 +705,11 @@ export function createSearchCommands(sources: SearchCommandSources) {
       { keywords: 'ios iphone blur status bar offset safe area' },
     ),
     setting(
-      'Minimum spread width',
+      'Minimum width for two columns',
       'Reader',
       'lucide:book-open',
       slider(numberPath('reader.minSpreadWidth'), 400, 5000, 'px'),
-      { keywords: 'two columns pages' },
+      { keywords: 'reader spread pages' },
     ),
   ];
 

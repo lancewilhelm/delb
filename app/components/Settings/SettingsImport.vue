@@ -379,19 +379,12 @@ function startOver() {
 
 <template>
   <div class="w-full">
-    <SettingsUIGroup
-      title="Import from Goodreads"
-      icon="lucide:book-up"
-      description="Statuses, To be read order, ratings, reviews, notes, and shelves"
-    >
+    <SettingsUIGroup title="Import from Goodreads" icon="lucide:book-up">
       <!-- Upload -->
       <div v-if="step === 'upload'" class="flex flex-col gap-4 max-w-2xl">
         <p>
-          In Goodreads, open <strong>My Books</strong>, choose
-          <strong>Import and export</strong>, and select
-          <strong>Export Library</strong>. Goodreads prepares a CSV file that
-          you can download. Delb shows what it will import before it changes
-          anything.
+          In Goodreads, open <strong>My Books</strong> →
+          <strong>Import and export</strong> → <strong>Export Library</strong>.
         </p>
         <label class="flex flex-col gap-2">
           Goodreads export (CSV)
@@ -438,10 +431,6 @@ function startOver() {
               {{ option.label }}</label
             >
           </div>
-          <p class="text-xs opacity-70">
-            Goodreads exports only the most recent read date and no start dates.
-            Delb leaves missing dates empty instead of using today.
-          </p>
         </section>
 
         <section v-if="include.statuses" class="flex flex-col gap-2">
@@ -471,10 +460,6 @@ function startOver() {
               </select>
             </template>
           </div>
-          <p class="text-xs opacity-70">
-            Books that join To be read keep their Goodreads order and follow the
-            books already in your Delb queue.
-          </p>
         </section>
 
         <section
@@ -482,10 +467,6 @@ function startOver() {
           class="flex flex-col gap-2"
         >
           <h3 class="font-semibold">Shelves</h3>
-          <p class="text-sm opacity-80">
-            Each selected Goodreads shelf becomes a personal Delb shelf. A shelf
-            with the same name gets the new books added to it.
-          </p>
           <div class="flex flex-wrap gap-2 text-sm">
             <label
               v-for="shelf in preview.shelves"
@@ -496,7 +477,7 @@ function startOver() {
               {{ shelf.name }}
               <span class="opacity-60">{{ shelf.count }}</span>
               <span v-if="shelf.existing" class="text-xs opacity-60"
-                >(existing)</span
+                >(adds to existing)</span
               >
             </label>
           </div>
@@ -514,14 +495,10 @@ function startOver() {
                 value="skip"
                 class="mt-1"
               />
-              <span
-                >Skip them. Only books already in Delb get reading data.</span
-              ></label
+              <span>Skip them</span></label
             >
             <p v-if="!canEditCatalog" class="opacity-80">
-              Your account is a reader, so it cannot add books to the library.
-              Ask an editor or administrator to add the missing books, then run
-              the import again.
+              Only Editors and Admins can add missing books.
             </p>
             <label v-if="canEditCatalog" class="flex gap-2 items-start"
               ><input
@@ -530,10 +507,7 @@ function startOver() {
                 value="reference"
                 class="mt-1"
               />
-              <span
-                >Create catalog entries from the Goodreads data (title, authors,
-                series, ISBN, pages). Fast, without covers.</span
-              ></label
+              <span>Create entries from the Goodreads data</span></label
             >
             <label v-if="canEditCatalog" class="flex gap-2 items-start"
               ><input
@@ -543,16 +517,13 @@ function startOver() {
                 class="mt-1"
               />
               <span
-                >Create entries and look up descriptions and covers with the
-                metadata provider. Slower, and subject to provider rate limits.
-                A book without an acceptable result gets the Goodreads
-                data.</span
+                >Create entries and look up covers and descriptions
+                (slower)</span
               ></label
             >
           </div>
           <p v-if="unmatchedMode !== 'skip'" class="text-sm opacity-80 mt-2">
-            New entries go into the shared library, where everyone whose tag
-            visibility rules allow them can see them. Your reading data stays
+            New entries go into the shared library. Your reading data stays
             private.
           </p>
         </section>
@@ -561,11 +532,6 @@ function startOver() {
           <h3 class="font-semibold">
             Differences from Delb ({{ counts.conflicts }})
           </h3>
-          <p class="text-sm opacity-80">
-            Some books already have a different status, rating, or review in
-            Delb. Choose which to keep by default, then change individual books
-            under <em>Differences</em> below.
-          </p>
           <div class="flex flex-wrap gap-4 text-sm">
             <label class="flex gap-2 items-center"
               ><input

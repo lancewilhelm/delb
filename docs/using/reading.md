@@ -240,7 +240,7 @@ On the book details page, use the physical copy and audiobook copy switches unde
 
 To update several books, select them in **Books**, then choose **Actions → Set copies**. For each copy type, choose **Mark available**, **Clear mark**, or **Leave unchanged**, then select **Apply**. Delb reports how many books it skipped because you could not edit them.
 
-To show copy icons on covers, enable **Copy indicators** under **Settings → Appearance → Cover Style**. The setting is personal and starts disabled.
+To show copy icons on covers, enable **Physical and audiobook badges** under **Settings → Appearance → Cover Style**. The setting is personal and starts disabled.
 
 ## Set a reading status
 

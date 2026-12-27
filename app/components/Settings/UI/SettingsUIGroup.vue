@@ -5,7 +5,6 @@ import { useRouter } from 'vue-router';
 const props = defineProps<{
   title: string;
   icon: string | Component;
-  description?: string;
   /** Lets a link such as `/settings/appearance#dashboard` open at this group. */
   anchor?: string;
 }>();
@@ -55,11 +54,6 @@ watch(
           class="text-(--contrast-main-color) fill-(--main-color)"
         />
         {{ title }}
-      </div>
-      <div
-        class="justify-self-end text-right text-(--contrast-sub-color) text-sm settings-group-description"
-      >
-        {{ description }}
       </div>
     </div>
     <div class="w-full h-px bg-(--contrast-border-color) my-2 header-line" />

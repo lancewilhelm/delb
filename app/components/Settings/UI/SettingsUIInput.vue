@@ -61,7 +61,7 @@ function onBlur() {
 
 <template>
   <div
-    class="w-full grid grid-cols-1 sm:grid-cols-[1fr_min-content] sm:grid-rows-2 items-center gap-2 relative setting-select-item"
+    class="w-full py-1 grid grid-cols-1 sm:grid-cols-[1fr_min-content] sm:grid-rows-2 items-center gap-2 relative setting-select-item"
   >
     <div
       v-if="title"

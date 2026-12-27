@@ -130,31 +130,29 @@ const targetUserId = computed({
 </script>
 
 <template>
-  <SettingsUIGroup
-    title="Dropbox Ingestion"
-    icon="lucide:inbox"
-    description="watch a local folder and auto-ingest supported book files"
-  >
+  <SettingsUIGroup title="Dropbox Folder" icon="lucide:inbox">
     <div class="space-y-4 w-full">
-      <UiCheckbox v-model="enabled" :disabled="!isAdmin" label="Enabled" />
+      <UiCheckbox
+        v-model="enabled"
+        :disabled="!isAdmin"
+        label="Import books from this folder automatically"
+      />
 
       <div class="space-y-1">
-        <div class="text-sm font-semibold">dropbox folder (relative)</div>
+        <div class="text-sm font-semibold">
+          Folder (relative to the Delb directory)
+        </div>
         <input
           v-model="dir"
           class="ui-input"
           placeholder="dropbox"
           :disabled="!isAdmin"
         />
-        <div class="text-xs opacity-70">
-          Relative to the project root. Default: <code>dropbox</code>
-        </div>
       </div>
 
       <div class="space-y-2">
-        <div class="text-sm font-semibold">allowed extensions</div>
-        <div class="text-xs opacity-70">
-          Comma-separated. Example: <code>.epub, .pdf</code>
+        <div class="text-sm font-semibold">
+          Allowed extensions (comma-separated)
         </div>
         <div class="flex gap-2">
           <input
@@ -169,14 +167,14 @@ const targetUserId = computed({
             :disabled="!isAdmin"
             @click="saveExtensions"
           >
-            save
+            Save
           </button>
         </div>
       </div>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div class="space-y-1">
-          <div class="text-sm font-semibold">poll interval (ms)</div>
+          <div class="text-sm font-semibold">Check every (ms)</div>
           <input
             v-model.number="pollIntervalMs"
             type="number"
@@ -186,7 +184,9 @@ const targetUserId = computed({
           />
         </div>
         <div class="space-y-1">
-          <div class="text-sm font-semibold">stable passes</div>
+          <div class="text-sm font-semibold">
+            Unchanged checks before import
+          </div>
           <input
             v-model.number="stablePassesRequired"
             type="number"
@@ -196,7 +196,9 @@ const targetUserId = computed({
           />
         </div>
         <div class="space-y-1">
-          <div class="text-sm font-semibold">stable max age (ms)</div>
+          <div class="text-sm font-semibold">
+            Forget missing files after (ms)
+          </div>
           <input
             v-model.number="stableMaxAgeMs"
             type="number"
@@ -208,21 +210,17 @@ const targetUserId = computed({
       </div>
 
       <div class="space-y-2">
-        <div class="text-sm font-semibold">importing user (optional)</div>
+        <div class="text-sm font-semibold">Importing user</div>
         <select
           v-model="targetUserId"
           class="ui-select"
           :disabled="!isAdmin || usersLoading"
         >
-          <option value="">(default: system owner)</option>
+          <option value="">Owner (default)</option>
           <option v-for="u in importingUsers" :key="u.id" :value="u.id">
             {{ u.email }}{{ u.role ? ` (${u.role})` : '' }}
           </option>
         </select>
-        <div class="text-xs opacity-70">
-          Dropbox books go into the shared library. This user is recorded as the
-          uploader and must be an editor or administrator.
-        </div>
       </div>
     </div>
   </SettingsUIGroup>
