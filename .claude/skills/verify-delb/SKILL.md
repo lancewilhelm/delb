@@ -118,6 +118,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/journeys/agent-text.mjs`          | An MCP client reads book text once Settings allows it. Fresh run.             |
 | `scripts/journeys/read-comic.mjs`          | Comic import, spreads, scrolling, manga direction, and phone taps. Fresh run. |
 | `scripts/journeys/cover-spines.mjs`        | Bookshelf spines drawn from dark, pale, and busy covers. Needs a fresh run.   |
+| `scripts/journeys/spine-punctuation.mjs`   | Curly quotes and Japanese on upright and stacked spines. Needs a fresh run.   |
 | `scripts/journeys/finish-book.mjs`         | The offer to finish and rate a book at its end. Needs a fresh run.            |
 | `scripts/journeys/reader-sidebar.mjs`      | The sidebar moves the page without a bounce in both readers. Fresh run.       |
 | `scripts/journeys/top-padding.mjs`         | Extra top padding in the installed app and in a tab. Needs a fresh run.       |

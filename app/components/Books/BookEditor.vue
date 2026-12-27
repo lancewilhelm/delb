@@ -55,6 +55,7 @@ import {
   type MetadataImportSelection,
 } from '~/utils/bookMetadata';
 import { fetchGoogleBooksItems } from '~/utils/bookMetadataClient';
+import { verticalTextOrientation } from '~/utils/verticalText';
 import {
   extractFetchErrorMessage,
   readResponseError,
@@ -1545,6 +1546,11 @@ watch(
                 <div
                   v-else
                   class="absolute inset-0 flex items-center justify-center text-xs opacity-60 [writing-mode:vertical-rl] p-2"
+                  :style="{
+                    textOrientation: verticalTextOrientation(
+                      displayTitle || '',
+                    ),
+                  }"
                 >
                   {{ displayTitle || 'Spine' }}
                 </div>

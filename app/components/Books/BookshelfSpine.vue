@@ -8,6 +8,7 @@ import {
   type SpineInk,
 } from '~/utils/coverSpine';
 import { fitSpineText } from '~/utils/spineText';
+import { verticalTextOrientation } from '~/utils/verticalText';
 import type { ShelfBook } from '~~/shared/bookshelf';
 
 const loadedSpineSrcs = new Set<string>();
@@ -177,11 +178,17 @@ const text = computed(() =>
       ><span
         class="spine-title"
         :class="{ wrapped: text.wrap }"
-        :style="{ fontSize: `${text.size}px` }"
+        :style="{
+          fontSize: `${text.size}px`,
+          textOrientation: verticalTextOrientation(book.title),
+        }"
         >{{ book.title }}</span
-      ><span v-if="text.author" class="spine-author">{{
-        text.author
-      }}</span></template
+      ><span
+        v-if="text.author"
+        class="spine-author"
+        :style="{ textOrientation: verticalTextOrientation(text.author) }"
+        >{{ text.author }}</span
+      ></template
     >
   </span>
 </template>
