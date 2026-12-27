@@ -65,7 +65,7 @@ Run it first whenever anything looks wrong. It is read-only. It checks the workt
 | `pass(label, detail?)`                          | Records a passed check in `results.json`.                                                               |
 | `q(sel)`, `byText(sel, text)`, `byLabel(label)` | Build element expressions. `byText` matches visible elements by exact trimmed text.                     |
 
-Wrap the body in `journey(name, options, async (ui) => { ... })`. It always closes Chrome, and it records a failure with a screenshot. Pass `{ width: 390, height: 844, mobile: true }` for phone width. Copy `scripts/journeys/register-and-upload.mjs` as a template.
+Wrap the body in `journey(name, options, async (ui) => { ... })`. It always closes Chrome, and it records a failure with a screenshot. Pass `{ width: 390, height: 844, mobile: true }` for phone width. Add `app: true` to run as an installed app (`display-mode: standalone`). Copy `scripts/journeys/register-and-upload.mjs` as a template.
 
 Prefer stable handles, in this order: `aria-label` (`Add book`, `Read book`, `Your status`, `Next page`, `Table of contents`, `Search and commands`, `List View`), roles (`[role=menuitemradio]`, `[role=alert]`, `[role=status]`), visible button text through `byText`, and form `placeholder`s (the login and register forms have only placeholders). Avoid coordinates, `nth-child`, and Tailwind classes.
 
@@ -120,6 +120,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/journeys/cover-spines.mjs`        | Bookshelf spines drawn from dark, pale, and busy covers. Needs a fresh run.   |
 | `scripts/journeys/finish-book.mjs`         | The offer to finish and rate a book at its end. Needs a fresh run.            |
 | `scripts/journeys/reader-sidebar.mjs`      | The sidebar moves the page without a bounce in both readers. Fresh run.       |
+| `scripts/journeys/top-padding.mjs`         | Extra top padding in the installed app and in a tab. Needs a fresh run.       |
 | `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.           |
 
 Overrides: `DELB_VERIFY_ROOT` (worktree parent), `DELB_VERIFY_EVIDENCE` (evidence parent), `DELB_VERIFY_PORT`, and `CHROME_BIN` (default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).

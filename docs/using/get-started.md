@@ -71,6 +71,8 @@ You can add Delb to your home screen or dock so that it opens in its own window 
 
 Browsers offer installation only when Delb is served over HTTPS, or from `localhost`. The installed app is the same web app: it needs a connection to your Delb server and does not work offline.
 
+Recent iOS versions can blur the top edge of installed web apps. If the top bar looks blurred on your iPhone or iPad, open **Settings → Appearance → Mobile** in the installed app and raise **Extra top padding** until the bar is sharp. The value is saved on that device only and has no effect in a browser tab.
+
 ## Change appearance from the search window
 
 1. Press **Command+Shift+P** on a Mac or **Ctrl+Shift+P** on another computer. The search window opens with commands and settings only.

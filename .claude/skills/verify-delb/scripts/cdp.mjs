@@ -38,7 +38,7 @@ function preflight() {
 
 export async function open(
   journey,
-  { width = 1280, height = 900, mobile = false } = {},
+  { width = 1280, height = 900, mobile = false, app = false } = {},
 ) {
   preflight();
   assert.equal(
@@ -72,7 +72,8 @@ export async function open(
       '--disable-background-networking',
       // Blocks every non-loopback request from the page.
       '--proxy-server=http://127.0.0.1:1',
-      'about:blank',
+      // An app window reports `display-mode: standalone`, as an installed app does.
+      app ? `--app=${base}/` : 'about:blank',
     ],
     { stdio: 'ignore' },
   );

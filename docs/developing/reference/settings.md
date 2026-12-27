@@ -33,6 +33,14 @@ Each group on the Appearance page has an anchor, such as `/settings/appearance#d
 
 Below 768 CSS pixels the sidebar becomes a drawer, and `sidebarCollapsed` does not apply. AppHeader shows a slim bar with a menu button and the current view's name. The drawer closes when a link is chosen, the route changes, the scrim is selected, or **Escape** is pressed, and focus returns to the menu button.
 
+## Extra top padding
+
+**Appearance → Mobile → Extra top padding** (0 to 48 px, default 0) moves the top of the installed app down, out of the band that iOS blurs in Home Screen web apps ([WebKit bug 301994](https://bugs.webkit.org/show_bug.cgi?id=301994)). The band depends on the phone, so [useAppTopPadding](../../../app/composables/useAppTopPadding.ts) keeps the value in `localStorage` under `delb.appTopPadding`. It is not part of the account settings, and signing out does not clear it.
+
+[Shared CSS](../../../app/assets/css/main.css) defines `--top-inset` as the top safe area, plus this padding when `display-mode` is `standalone`. The top bar, sidebar, full-screen search window, and readers use it. Use `--top-inset` instead of `env(safe-area-inset-top)` for anything else at the top edge of the screen.
+
+AppHeader also keeps a fixed, opaque element behind the bar. WebKit takes the status bar color from it.
+
 ## Client boot and sign-in
 
 1. The inline [SPA boot script](../../../app/utils/spaBootScript.ts) reads `delb.userSettings` from `localStorage` and sets the first-paint background, favicon, and font in `<head>`. The favicon is the Delb mark in the resolved theme's main color, built from the same [template](../../../app/utils/favicon.ts) that the app uses after it mounts. The font is the saved font on every route, or Nunito when nothing is saved, which matches what the app applies. It applies custom theme CSS immediately. For a preset it keeps the app content hidden until the theme stylesheet loads or fails, while the page paints the selected background.

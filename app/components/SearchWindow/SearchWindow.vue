@@ -518,7 +518,7 @@ function optionId(entry: SearchEntry | undefined) {
     max-width: none;
     height: 100%;
     max-height: none;
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--top-inset);
     padding-bottom: env(safe-area-inset-bottom);
     border: 0;
     border-radius: 0;
