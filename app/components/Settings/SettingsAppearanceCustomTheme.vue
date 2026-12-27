@@ -177,10 +177,6 @@ function keydown(event: KeyboardEvent) {
         :theme="{ name: 'custom', ...palette }"
         :is-favorite="store.activeSettings.favoriteThemes.includes('custom')"
       />
-      <p class="text-sm text-(--contrast-sub-color)">
-        Select custom to apply your colors, or right-click or press and hold it
-        to assign a system slot. Changes save automatically.
-      </p>
     </div>
     <div class="min-w-0">
       <div class="flex flex-wrap gap-2 mb-4" aria-label="Theme color">
@@ -293,10 +289,7 @@ function keydown(event: KeyboardEvent) {
           </label>
         </div>
       </div>
-      <p
-        id="custom-color-keyboard-help"
-        class="mt-3 text-xs text-(--contrast-sub-color)"
-      >
+      <p id="custom-color-keyboard-help" class="sr-only">
         Use arrow keys in the color square to adjust saturation and brightness.
         Hold Shift for larger steps.
       </p>

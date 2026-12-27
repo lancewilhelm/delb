@@ -72,11 +72,7 @@ function onSelect(key: 'group' | 'order', event: Event) {
           {{ preset.label }}
         </button>
       </div>
-      <p v-if="!view" class="view-note">
-        Custom is the arrangement made by hand. The other views place the books
-        by rule and leave it as it is.
-      </p>
-      <template v-else>
+      <template v-if="view">
         <label class="view-row"
           >Group by
           <select :value="view.group" @change="onSelect('group', $event)">
@@ -119,10 +115,7 @@ function onSelect(key: 'group' | 'order', event: Event) {
             @update:model-value="change({ labels: $event })"
           />
         </template>
-        <p class="view-note">
-          Only you see this view. Your choice does not change the custom
-          arrangement.
-        </p>
+        <p class="view-note">Only you see this view.</p>
         <button
           v-if="canEdit"
           type="button"

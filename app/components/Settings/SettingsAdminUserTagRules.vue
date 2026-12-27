@@ -127,11 +127,6 @@ async function save() {
 <template>
   <div class="flex flex-col gap-2 w-full">
     <div class="text-(--contrast-text-color) text-sm">tag visibility rules</div>
-    <p class="text-(--contrast-sub-color) text-xs">
-      Allow tags to show this account only books with at least one allowed tag.
-      Hide tags to keep books with any hidden tag out of every page, search,
-      count, and agent tool for this account. Rules never apply to admins.
-    </p>
     <p class="text-xs" aria-live="polite">{{ summary }}</p>
 
     <div v-if="loading" class="text-sm opacity-80">Loading tags…</div>

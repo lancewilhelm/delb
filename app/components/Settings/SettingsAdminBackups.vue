@@ -143,11 +143,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <SettingsUIGroup
-    title="Database backups"
-    icon="lucide:database-backup"
-    description="scheduled copies of the catalog, accounts, and reading data"
-  >
+  <SettingsUIGroup title="Database backups" icon="lucide:database-backup">
     <p v-if="loading" role="status">Loading backup settings…</p>
     <p v-else-if="loadError" role="alert">{{ loadError }}</p>
     <p v-else-if="status && !status.available" role="status">
@@ -227,10 +223,8 @@ onBeforeUnmount(() => {
         >
           <Icon name="lucide:triangle-alert" class="mt-0.5 shrink-0" />
           <span>
-            Backups are on the same volume as the database. They help you
-            recover from a bad upgrade or an accidental change, but not from a
-            lost disk or a deleted volume. Mount a separate volume for backups
-            and enter its path below.
+            Backups are on the same volume as the database, so losing that
+            volume loses both. Use a backup folder on a separate volume.
           </span>
         </p>
       </section>
@@ -244,11 +238,7 @@ onBeforeUnmount(() => {
           Schedule
         </h3>
         <fieldset :disabled="busy" class="flex min-w-0 flex-col gap-4">
-          <SettingsUIToggle
-            v-model="form.enabled"
-            title="Scheduled backups"
-            description="Pause the schedule without losing its settings."
-          />
+          <SettingsUIToggle v-model="form.enabled" title="Scheduled backups" />
           <div class="flex flex-col gap-1">
             <span class="text-sm font-semibold">Frequency</span>
             <SegmentedOptions
@@ -331,16 +321,12 @@ onBeforeUnmount(() => {
                 required
                 min="1"
                 max="365"
-                aria-describedby="backup-keep-hint"
                 class="ui-input min-w-0"
               />
-              <span id="backup-keep-hint" class="text-sm">
-                Delb removes the oldest backups after a new one is verified.
-              </span>
             </label>
           </div>
           <label for="backup-directory" class="flex min-w-0 flex-col gap-1">
-            Backup folder
+            Backup folder (absolute path on the server)
             <input
               id="backup-directory"
               v-model="form.directory"
@@ -348,16 +334,8 @@ onBeforeUnmount(() => {
               autocomplete="off"
               spellcheck="false"
               :placeholder="status.defaultDirectory"
-              aria-describedby="backup-directory-hint"
               class="ui-input min-w-0 font-mono text-sm"
             />
-            <span id="backup-directory-hint" class="text-sm">
-              An absolute path on the server. Leave it blank to use
-              <code class="break-all">{{ status.defaultDirectory }}</code
-              >. In Docker, mount a volume such as
-              <code>-v /srv/delb-backups:/backups</code> and enter
-              <code>/backups</code>.
-            </span>
           </label>
         </fieldset>
         <div class="flex flex-wrap items-center gap-3">
@@ -405,9 +383,8 @@ onBeforeUnmount(() => {
           </li>
         </ul>
         <p class="text-sm">
-          A backup holds account data and may hold encrypted integration
-          credentials, so store it as carefully as the server itself. Book files
-          and covers are not included; back up the library folder too.
+          Backups contain account data. They do not include book files or
+          covers, so back up the library folder too.
         </p>
       </section>
     </div>

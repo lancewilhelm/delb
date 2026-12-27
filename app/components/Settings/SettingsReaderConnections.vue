@@ -127,10 +127,6 @@ onMounted(async () => {
 <template>
   <SettingsUIGroup title="E-reader connections" icon="lucide:book-open">
     <div class="flex w-full min-w-0 max-w-2xl flex-col gap-4">
-      <p>
-        Use the same e-reader username and password for the OPDS catalog and
-        KOReader Progress Sync.
-      </p>
       <div
         v-for="connectionURL in connectionURLs"
         :key="connectionURL.id"
@@ -175,14 +171,11 @@ onMounted(async () => {
             minlength="3"
             maxlength="64"
             pattern="[a-z0-9._\-]{3,64}"
-            aria-describedby="reader-username-hint"
+            title="Use 3–64 lowercase letters, digits, periods, underscores, or hyphens."
+            placeholder="Generated if left blank"
             class="ui-input min-w-0 max-w-96"
           />
         </label>
-        <p id="reader-username-hint" class="text-xs text-(--ui-muted)">
-          Use 3–64 lowercase letters, digits, periods, underscores, or hyphens.
-          Leave blank to generate a username.
-        </p>
         <button
           type="submit"
           :disabled="busy || !name.trim() || !!created"

@@ -1805,10 +1805,6 @@ onBeforeUnmount(() => {
             <div class="controls-heading">
               <div>
                 <h3>Mini spine (10 × 30 mm · 1:3)</h3>
-                <p>
-                  Saved separately from the book’s bookshelf spine so you can
-                  tune 1:3 wraps independently.
-                </p>
               </div>
               <Icon name="lucide:columns-3" aria-hidden="true" />
             </div>
@@ -2167,7 +2163,6 @@ onBeforeUnmount(() => {
             <div class="controls-heading">
               <div>
                 <h3>Covers (20 × 30 mm · 2:3)</h3>
-                <p>Configure the left and right cover panels.</p>
               </div>
               <Icon name="lucide:book-open" aria-hidden="true" />
             </div>

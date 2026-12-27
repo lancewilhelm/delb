@@ -89,7 +89,7 @@ async function save() {
               rel="noopener noreferrer"
               class="underline"
               >Amazon’s Personal Document Settings</a
-            >. Delb sends your books from that address.
+            >.
           </span>
           <button
             type="button"
@@ -101,9 +101,6 @@ async function save() {
         </p>
         <p v-else>Ask a Delb admin to set up Send to Kindle.</p>
         <form class="flex flex-col gap-3" @submit.prevent="save">
-          <p>
-            Find your Kindle address in Amazon’s Personal Document Settings.
-          </p>
           <label class="flex flex-col gap-1 text-sm">
             Kindle email
             <input

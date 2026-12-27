@@ -3,7 +3,6 @@ import type { Component } from 'vue';
 defineProps<{
   title: string;
   icon?: string | Component;
-  description?: string;
 }>();
 </script>
 <template>
@@ -25,11 +24,6 @@ defineProps<{
           class="text-(--contrast-main-color) fill-(--main-color)"
         />
         {{ title }}
-      </div>
-      <div
-        class="justify-self-end text-(--contrast-sub-color) text-sm settings-sub-group-description"
-      >
-        {{ description }}
       </div>
     </div>
     <slot />

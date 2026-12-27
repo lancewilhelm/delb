@@ -138,7 +138,7 @@ See [storage recovery](storage-recovery.md) for interrupted operations and files
 ## Ingestion and administration
 
 - Use [Calibre import](calibre-import.md) for a one-way migration from an existing Calibre library. Keep the Calibre directory mounted read-only and keep a backup of the source.
-- Configure **Settings → Admin → Dropbox** for a local ingestion directory, allowed file extensions, and the importing user. This watches a local filesystem folder, not the Dropbox cloud service. Imported books go into the shared library, and the importing user must be an Editor or Admin.
+- Configure **Settings → Admin → Dropbox** for a local ingestion directory, allowed file extensions, and the importing user. This watches a local filesystem folder, not the Dropbox cloud service. Imported books go into the shared library, and the importing user must be an Editor or Admin. Delb records that user as the uploader. Delb checks the folder at the **Check every** interval and imports a file once its size and modified time stay the same for the number of **Unchanged checks before import**.
 - Configure Google Books and Hardcover under **Settings → Admin → Metadata**. Secrets stay on the server; clients receive only an availability flag. See [metadata providers](../developing/reference/metadata.md).
 - Run [health checks](health-checks.md) from **Settings → Admin → Library**. Quick checks inspect database conditions; deep checks also run bounded file, cover, thumbnail, and fuzzy duplicate checks.
 - Schedule [database backups](backups.md) under **Settings → Admin → Backups**, or take one on demand.

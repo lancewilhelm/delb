@@ -309,47 +309,21 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
 <template>
   <div class="w-full">
     <SettingsUIGroup
-      title="Library Management"
-      icon="lucide:library"
-      description="migrate an existing Calibre library mounted at ./calibre into Delb’s library"
-    >
-      <div class="mt-2 space-y-3">
-        <div class="text-sm opacity-80">
-          <div class="flex items-center gap-2">
-            <span class="font-semibold">Calibre mount:</span>
-            <code class="px-2 py-1 rounded bg-(--sub-color)/15">calibre/</code>
-          </div>
-          <div class="flex items-center gap-2 mt-1">
-            <span class="font-semibold">Calibre DB:</span>
-            <code class="px-2 py-1 rounded bg-(--sub-color)/15"
-              >calibre/metadata.db</code
-            >
-          </div>
-          <div class="mt-2 text-xs opacity-70">
-            Delb will create/update records in
-            <code>data/delb.db</code> and will copy files into
-            <code>library/</code>.
-          </div>
-        </div>
-
-        <div class="text-xs opacity-70">
-          New entries go into the shared library. Existing Calibre entries are
-          updated in place.
-        </div>
-      </div>
-    </SettingsUIGroup>
-
-    <SettingsUIGroup
       title="Import From Calibre"
       anchor="import-calibre"
       icon="lucide:download"
-      description="one-time import of metadata + file pointers (idempotent via calibre book id)"
     >
       <div class="mt-4 space-y-3">
+        <div class="flex items-center gap-2 text-sm">
+          <span class="font-semibold">Source:</span>
+          <code class="px-2 py-1 rounded bg-(--sub-color)/15"
+            >calibre/metadata.db</code
+          >
+        </div>
         <UiCheckbox
           v-model="importDryRun"
           :disabled="runBusy"
-          label="dry run (preview only; no changes)"
+          label="Dry run (no changes)"
         />
 
         <div class="flex gap-2">
@@ -364,11 +338,7 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
       </div>
     </SettingsUIGroup>
 
-    <SettingsUIGroup
-      title="Health Checks"
-      icon="lucide:heart-pulse"
-      description="find common library/database issues that affect the user experience"
-    >
+    <SettingsUIGroup title="Health Checks" icon="lucide:heart-pulse">
       <div class="mt-4 space-y-3">
         <div class="flex flex-wrap gap-2">
           <button
@@ -548,7 +518,6 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
       v-if="lastResult"
       title="Last Run Summary"
       icon="lucide:clipboard-list"
-      description="results from the most recent import"
     >
       <div class="mt-4 space-y-3 text-sm">
         <div class="flex flex-wrap gap-2 items-center">

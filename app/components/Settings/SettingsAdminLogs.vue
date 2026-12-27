@@ -334,11 +334,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="w-full px-3 pb-10">
-    <SettingsUIGroup
-      title="System Logs"
-      icon="lucide:scroll-text"
-      description="inspect, filter, and download structured server logs"
-    >
+    <SettingsUIGroup title="System Logs" icon="lucide:scroll-text">
       <div class="space-y-4 w-full">
         <!-- Runtime log level + storage summary -->
         <div

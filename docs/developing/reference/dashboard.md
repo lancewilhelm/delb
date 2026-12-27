@@ -58,7 +58,7 @@ Books without a cover image, or whose image fails to load, use the generated tit
 
 ### Card art
 
-Status cards and shelf tiles draw their art in one of six styles: Collage, Fan, Stack, Shelf, Pile, or Wall. Each tile's **⋯** menu picks a style for that tile; **Use default** removes the choice. **Appearance → Dashboard → Card art** sets the default for the rest. **Auto**, the default, gives each list its own style:
+Status cards and shelf tiles draw their art in one of six styles: Collage, Fan, Stack, Shelf, Pile, or Wall. Each tile's **⋯** menu picks a style for that tile; **Use default** removes the choice. **Appearance → Dashboard → Default card art** sets the default for the rest. **Auto**, the default, gives each list its own style:
 
 | List       | Auto style |
 | ---------- | ---------- |

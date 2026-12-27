@@ -34,9 +34,7 @@ function startDrag(event: DragEvent, id: BookFieldId) {
 
 <template>
   <div class="flex flex-col gap-1">
-    <div class="text-xs opacity-70 mb-1">
-      Choose fields and their order. Changes save automatically.
-    </div>
+    <div class="text-sm font-semibold mb-1">Visible fields</div>
     <div
       v-for="(field, index) in fields"
       :key="field.id"

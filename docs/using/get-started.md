@@ -73,6 +73,8 @@ Browsers offer installation only when Delb is served over HTTPS, or from `localh
 
 Recent iOS versions can blur the top edge of installed web apps. If the top bar looks blurred on your iPhone or iPad, open **Settings → Appearance → Mobile** in the installed app and raise **Extra top padding** until the bar is sharp. The value is saved on that device only and has no effect in a browser tab.
 
+To reach search with your thumb, turn on **Search button at the bottom right** in the same group. It moves the search button out of the header on phones.
+
 ## Change appearance from the search window
 
 1. Press **Command+Shift+P** on a Mac or **Ctrl+Shift+P** on another computer. The search window opens with commands and settings only.
@@ -94,6 +96,8 @@ When editing a book description, select **HTML** to see the source in Paper Mono
 1. Open **Settings → Appearance**.
 2. Move **Contrast** below 100% to soften text and borders, or above 100% to strengthen them.
 3. Select **Reset contrast to 100%** to restore the original theme.
+
+To choose the themes that Delb uses for your system's light and dark modes, right-click or long-press a theme under **Themes**. On a keyboard, focus the theme and press **Shift+F10**.
 
 Changes save automatically. When separate mobile settings are enabled, the slider changes the active device profile. See the [contrast reference](../developing/reference/settings.md#interface-contrast) for the text and border behavior.
 

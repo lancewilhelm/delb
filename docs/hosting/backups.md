@@ -26,7 +26,7 @@ docker run -d \
   ghcr.io/lancewilhelm/delb:stable
 ```
 
-Make the host folder writable by UID/GID `1001:1001`, or by the user that you set with `--user`. Then open **Settings → Admin → Backups**, enter `/backups` as the backup folder, and save. When the schedule is turned on, Delb checks that it can create and write files in the folder before it saves the settings.
+Make the host folder writable by UID/GID `1001:1001`, or by the user that you set with `--user`. Then open **Settings → Admin → Backups**, enter `/backups` as the backup folder, and save. Leave the folder blank to use the default. When the schedule is turned on, Delb checks that it can create and write files in the folder before it saves the settings.
 
 Delb refuses a backup folder inside the managed library or the Dropbox folder, because it would treat the backup files as library content there.
 

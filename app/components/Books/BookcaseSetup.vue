@@ -102,13 +102,6 @@ watch(open, (isOpen) => {
         :model-value="shown.fill"
         @update:model-value="change({ fill: $event })"
       />
-      <p class="setup-note">
-        {{
-          shown.fill
-            ? 'Books keep their order and move together to close the gaps.'
-            : 'The books on each shelf stay together, with their gaps.'
-        }}
-      </p>
       <p class="setup-summary" role="status">{{ summary }}</p>
       <div class="setup-actions">
         <button
@@ -182,11 +175,6 @@ output {
 input[type='range'] {
   width: 100%;
   accent-color: var(--contrast-main-color);
-}
-.setup-note {
-  margin-top: -6px;
-  font-size: 12px;
-  line-height: 1.45;
 }
 .setup-summary {
   font-weight: 650;

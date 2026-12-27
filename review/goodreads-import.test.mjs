@@ -278,7 +278,7 @@ test('a reader can import reading data but cannot create books', async () => {
   await settle();
   await previewExport(view);
 
-  assert.match(view.text(), /Your account is a reader/);
+  assert.match(view.text(), /Only Editors and Admins can add missing books/);
   const createChoices = [];
   const walk = (el) => {
     if (

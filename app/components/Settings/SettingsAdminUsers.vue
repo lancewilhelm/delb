@@ -443,11 +443,10 @@ async function setUserPassword() {
         </button>
       </div>
     </SettingsUIGroup>
-    <SettingsUIGroup title="Allow Registration" icon="lucide:lock">
+    <SettingsUIGroup title="Registration" icon="lucide:lock">
       <SettingsUIToggle
         v-model="allowRegistration"
-        label="Allow Registration"
-        description="allow users to register themselves at /register"
+        title="Allow Registration"
       />
     </SettingsUIGroup>
 
@@ -687,10 +686,6 @@ async function setUserPassword() {
                 {{ option.label }}
               </option>
             </select>
-            <p class="text-(--ui-muted) text-xs">
-              Admins manage users and settings. Editors add and change books.
-              Readers browse and keep their own reading data.
-            </p>
             <p
               v-if="editUserError"
               role="alert"
@@ -752,10 +747,6 @@ async function setUserPassword() {
               class="text-sm text-(--ui-error-ink)"
             >
               {{ editUserPasswordError }}
-            </p>
-            <p class="text-(--ui-muted) text-xs">
-              No email provider is configured. This sets the user&apos;s
-              password directly; share it with them securely.
             </p>
           </div>
         </div>
