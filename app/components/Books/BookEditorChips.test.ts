@@ -9,6 +9,7 @@ import {
 import * as bookEditorDirty from '../../utils/bookEditorDirty';
 import * as bookMetadata from '../../utils/bookMetadata';
 import * as responseError from '../../utils/responseError';
+import * as verticalText from '../../utils/verticalText';
 import * as suggestions from '../../composables/useBookEditorSuggestions';
 
 const code = compileVueTestComponent(
@@ -82,6 +83,7 @@ async function mountCreateEditor() {
     '~/utils/bookMetadata': bookMetadata,
     '~/utils/bookMetadataClient': { fetchGoogleBooksItems: async () => [] },
     '~/utils/responseError': responseError,
+    '~/utils/verticalText': verticalText,
     '~/composables/useBookEditorSuggestions': suggestions,
     '~/components/ui/UiCombobox.vue': stubModule('ui-combobox'),
     '~/components/ui/UiDropdownMenu.vue': stubModule('ui-dropdown-menu'),
