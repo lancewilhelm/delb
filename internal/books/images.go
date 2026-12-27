@@ -69,7 +69,9 @@ func DecodeImageAndOrient(data []byte) (image.Image, string, error) {
 	case "png":
 		img, err = png.Decode(bytes.NewReader(data))
 	case "webp":
-		img, err = webp.Decode(bytes.NewReader(data))
+		if img, err = webp.Decode(bytes.NewReader(data)); err == nil {
+			img = lossyWebPToNRGBA(img)
+		}
 	case "gif":
 		img, err = gif.Decode(bytes.NewReader(data))
 	case "tiff":
@@ -86,6 +88,44 @@ func DecodeImageAndOrient(data []byte) (image.Image, string, error) {
 		}
 	}
 	return img, meta.Format, nil
+}
+
+// lossyWebPToNRGBA converts the pixels of a lossy WebP image. Lossy WebP stores
+// limited-range BT.601 values, but image.YCbCr treats them as the full-range
+// values of JPEG, which washes the colors out. Other images are returned as
+// they are.
+func lossyWebPToNRGBA(img image.Image) image.Image {
+	var src *image.YCbCr
+	var alpha *image.NYCbCrA
+	switch v := img.(type) {
+	case *image.YCbCr:
+		src = v
+	case *image.NYCbCrA:
+		src, alpha = &v.YCbCr, v
+	default:
+		return img
+	}
+	// The fixed-point factors are those of libwebp.
+	clip := func(v int) uint8 { return uint8(min(max(v>>6, 0), 255)) }
+	b := src.Rect
+	dst := image.NewNRGBA(b)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		row := dst.Pix[dst.PixOffset(b.Min.X, y):]
+		for x := b.Min.X; x < b.Max.X; x++ {
+			ci := src.COffset(x, y)
+			luma := int(src.Y[src.YOffset(x, y)]) * 19077 >> 8
+			cb, cr := int(src.Cb[ci]), int(src.Cr[ci])
+			px := row[4*(x-b.Min.X):][:4]
+			px[0] = clip(luma + cr*26149>>8 - 14234)
+			px[1] = clip(luma - cb*6419>>8 - cr*13320>>8 + 8708)
+			px[2] = clip(luma + cb*33050>>8 - 17685)
+			px[3] = 255
+			if alpha != nil {
+				px[3] = alpha.A[alpha.AOffset(x, y)]
+			}
+		}
+	}
+	return dst
 }
 
 // ResizeMaxWidth resizes img proportionally so its width is at most maxWidth (without enlarging).
@@ -229,8 +269,9 @@ func EncodePNG(img image.Image) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// GenerateCoverThumbWebP creates a 320px-wide (default) WebP thumbnail.
-func GenerateCoverThumbWebP(sourceBytes []byte, maxWidth int) ([]byte, error) {
+// GenerateCoverThumb creates a 320px-wide (default) thumbnail with
+// EncodeCoverThumb.
+func GenerateCoverThumb(sourceBytes []byte, maxWidth int) ([]byte, error) {
 	if maxWidth <= 0 {
 		maxWidth = 320
 	}
@@ -238,8 +279,18 @@ func GenerateCoverThumbWebP(sourceBytes []byte, maxWidth int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resized := ResizeMaxWidth(img, maxWidth)
-	return EncodeWebP(resized)
+	return EncodeCoverThumb(ResizeMaxWidth(img, maxWidth))
+}
+
+// EncodeCoverThumb encodes a thumbnail as JPEG, which is several times smaller
+// than the lossless WebP of EncodeWebP. A cover with transparent pixels stays
+// WebP because JPEG has no transparency. Both are stored as thumb.webp, and
+// CoverContentType tells them apart when they are served.
+func EncodeCoverThumb(img image.Image) ([]byte, error) {
+	if o, ok := img.(interface{ Opaque() bool }); ok && o.Opaque() {
+		return EncodeJPEG(img, 85)
+	}
+	return EncodeWebP(img)
 }
 
 type StoredCoverInfo struct {
@@ -314,7 +365,7 @@ func EnsureCoverOutputsFromBytes(sourceBytes []byte, sourceMimeHint, sourceExtHi
 	}
 
 	if !p.DoNotOverwrite || !fileExistsNonEmpty(thumbAbs) {
-		thumbBytes, terr := GenerateCoverThumbWebP(sourceBytes, p.ThumbMaxWidth)
+		thumbBytes, terr := GenerateCoverThumb(sourceBytes, p.ThumbMaxWidth)
 		if terr != nil {
 			return source, thumb, false, terr
 		}
@@ -343,8 +394,6 @@ func EnsureCoverOutputsFromBytes(sourceBytes []byte, sourceMimeHint, sourceExtHi
 	thumb = StoredCoverInfo{
 		RelativePath: thumbRel,
 		AbsPath:      thumbAbs,
-		MimeType:     "image/webp",
-		Extension:    "webp",
 		ByteLength:   tStat.Size(),
 	}
 	return source, thumb, changed, nil

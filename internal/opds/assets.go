@@ -58,7 +58,9 @@ func (s *Server) cover(w http.ResponseWriter, r *http.Request) {
 		}
 		defer file.Close()
 
-		w.Header().Set("Content-Type", books.CoverContentType(path.Ext(candidate)))
+		head := make([]byte, 512)
+		n, _ := file.ReadAt(head, 0)
+		w.Header().Set("Content-Type", books.CoverContentType(path.Ext(candidate), head[:n]))
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 		http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 		return

@@ -65,6 +65,10 @@ Hardcover results are mapped into the shape consumed by the shared import flow. 
 
 External images pass through [server image handling](../../../internal/books/external_image.go). The current contract accepts decoded JPEG, PNG, and WebP input, normalizes output to PNG for metadata delivery, and bounds input/output size, pixels, redirects, and elapsed time. Active SVG input is rejected.
 
+Each stored cover has a thumbnail named `thumb.webp`, at most 320 pixels wide. New thumbnails hold a JPEG at quality 85, or a lossless WebP when the cover has transparent pixels. Older ones hold a lossless WebP. The cover endpoints and OPDS read the media type from the file's first bytes, not from its name.
+
+Reading an uploaded EPUB decompresses only its container, package document, and cover. An upload with a corrupt chapter is therefore accepted, while later changes that rewrite the file, such as a cover or metadata update, fail.
+
 Cover storage and ebook embedding are separate operations. A stored cover can be delivered through the authorized book-cover endpoint; supported EPUB cover updates use the independent [EPUB package](../../../internal/epub/epub.go) and Delb's storage coordination.
 
 ## Sources and evidence

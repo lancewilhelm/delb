@@ -669,7 +669,8 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 // queryBookPage loads up to limit books b that match joins and where, in the
 // order and after the cursor of ordering, and returns the cursor of the next
 // page. With idsOnly, the rows hold only bookCursorColumns. Callers put their
-// visibility check in joins or where.
+// visibility check in joins or where. Each join must match at most one row per
+// book: grouping here would make SQLite read the whole library for every page.
 func (s *Service) queryBookPage(ctx context.Context, userID string, sortKey SortKey, ordering BookSortClause, limit int, idsOnly bool, joins string, where []string, args []any) ([]bookRow, *string, error) {
 	if ordering.WhereSQL != "" {
 		where = append(where, ordering.WhereSQL)
@@ -684,7 +685,7 @@ func (s *Service) queryBookPage(ctx context.Context, userID string, sortKey Sort
 		columns, scan = bookCursorColumns, scanBookCursorRow
 	}
 	page, err := queryList(ctx, s.db, `SELECT `+columns+` FROM books b `+joins+whereSQL+
-		` GROUP BY b.id ORDER BY `+ordering.OrderSQL+` LIMIT ?`, append(args, limit+1), scan)
+		` ORDER BY `+ordering.OrderSQL+` LIMIT ?`, append(args, limit+1), scan)
 	if err != nil {
 		return nil, nil, err
 	}
