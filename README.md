@@ -4,7 +4,7 @@ Delb is a self-hosted ebook library for a household. Everyone shares one
 library, and each person keeps their own reading progress, ratings,
 notes, and shelves.
 
-![The Delb dashboard in dark mode, showing the Reading view with three books in progress and the Up next queue](docs/images/readme-hero.png)
+https://github.com/user-attachments/assets/c9efef37-dd52-4e1c-8842-2f7ee0e9d913
 
 <p>
   <img src="docs/images/readme-bookshelf.png" height="420" alt="The bookshelf view: invented books shown as colored spines across three shelves">
