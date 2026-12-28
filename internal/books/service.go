@@ -109,6 +109,10 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 	// Books core CRUD
 	mux.HandleFunc("GET /api/books", reqSess(s.handleListBooks))
+	mux.HandleFunc("GET /api/books/facets", reqSess(s.handleBookFacets))
+	mux.HandleFunc("GET /api/saved-filters", reqSess(s.handleListSavedFilters))
+	mux.HandleFunc("POST /api/saved-filters", reqSess(s.handleSaveFilter))
+	mux.HandleFunc("DELETE /api/saved-filters/{id}", reqSess(s.handleDeleteSavedFilter))
 	mux.HandleFunc("POST /api/books", reqSess(s.handleCreateBook))
 	mux.HandleFunc("POST /api/books/merge", reqSess(s.handleMergeBooks))
 	mux.HandleFunc("GET /api/books/{id}", reqSess(s.handleGetBook))

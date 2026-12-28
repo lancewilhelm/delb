@@ -369,7 +369,9 @@ try {
       loadedRequests.clear();
       await call('Fetch.enable', {
         patterns: [
-          { urlPattern: '*/api/books?*title=*', requestStage: 'Request' },
+          // An unescaped "?" matches any character, including the slash in
+          // /api/books/facets.
+          { urlPattern: '*/api/books\\?*title=*', requestStage: 'Request' },
         ],
       });
       try {

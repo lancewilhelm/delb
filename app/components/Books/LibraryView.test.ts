@@ -9,6 +9,7 @@ import {
   type VueTestNode,
 } from '../../../review/vue-test-harness';
 import * as bookReadingStatus from '../../utils/bookReadingStatus';
+import * as bookFilters from '../../utils/bookFilters';
 import * as bulkConversionSummary from '../../utils/bulkConversionSummary';
 import * as fetchBookIds from '../../utils/fetchBookIds';
 import * as responseError from '../../utils/responseError';
@@ -86,6 +87,10 @@ function mountLibrary(opts: {
       useRoute: () => route,
     },
     '~/utils/bulkConversionSummary': bulkConversionSummary,
+    '~/utils/bookFilters': {
+      ...bookFilters,
+      fetchBookFacets: async () => ({ total: 7, labels: { g1: 'Fantasy' } }),
+    },
     '~/utils/bookReadingStatus': bookReadingStatus,
     '~/utils/fetchBookIds': fetchBookIds,
     '~/utils/responseError': responseError,
@@ -101,7 +106,6 @@ function mountLibrary(opts: {
     '~/stores/addedBooks': addedBooks,
     '~/stores/ui': ui,
     '~/components/ui/UiConfirmDialog.vue': stubModule('ui-confirm-dialog'),
-    '~/components/ui/UiCheckbox.vue': stubModule('ui-checkbox'),
     '~/components/ui/UiDropdownMenu.vue': stubModule('ui-dropdown-menu'),
     '~/components/ui/UiPopover.vue': { __esModule: true, default: popoverStub },
     '~/components/AppHeader.vue': stubModule('app-header'),
@@ -116,7 +120,8 @@ function mountLibrary(opts: {
       __esModule: true,
       default: vue.defineComponent({ render: () => null }),
     },
-    '~/components/Books/LibraryDateRange.vue': stubModule('date-range'),
+    '~/components/Books/LibraryFilters.vue': stubModule('library-filters'),
+    '~/components/Books/LibraryFilterChips.vue': stubModule('filter-chips'),
     '~/components/ViewSelectorDropdown.vue': stubModule('view-selector'),
     '~/components/Books/BookshelfView.vue': stubModule('bookshelf-view'),
   };
@@ -200,31 +205,15 @@ function prop(node: VueTestNode, name: string) {
   return node.props[name] ?? node.props[kebab];
 }
 
-function dateRange(view: Library, label: string) {
-  const node = view.one(
-    (n) => n.type === 'date-range' && n.props.label === label,
+const panelFilters = (view: Library) =>
+  view.one((n) => n.type === 'library-filters').props
+    .filters as bookFilters.BookFilters;
+
+function chips(view: Library) {
+  const row = view.find((n) => n.type === 'filter-chips')[0];
+  return (row?.props.chips as bookFilters.FilterChip[] | undefined)?.map(
+    (chip) => `${chip.label}: ${chip.text}`,
   );
-  return [node.props.start, node.props.end];
-}
-
-function checkedStatuses(view: Library) {
-  return view
-    .find((n) => n.type === 'ui-checkbox' && prop(n, 'modelValue') === true)
-    .map((n) => n.props.label);
-}
-
-function selectedOption(view: Library, label: string) {
-  const select = view
-    .one(
-      (n) =>
-        n.type === 'label' &&
-        n.children.some((c) => c.type === '#text' && c.text.trim() === label),
-    )
-    .children.find((c) => c.type === 'select') as VueTestNode & {
-    options: VueTestNode[];
-    selectedIndex: number;
-  };
-  return select.options[select.selectedIndex]?.value;
 }
 
 function filtersButtonHighlighted(view: Library) {
@@ -235,15 +224,13 @@ function filtersButtonHighlighted(view: Library) {
 }
 
 const persistedFilters = {
-  addedStart: '2026-01-01',
-  addedEnd: '2026-02-01',
-  finishedStart: '2026-03-01',
-  finishedEnd: '2026-04-01',
-  selectedStatuses: ['reading'],
-  includeNoStatus: false,
-  filesFilter: 'has',
-  physicalFilter: 'marked',
-  audiobookFilter: 'any',
+  filters: {
+    ...bookFilters.emptyBookFilters(),
+    addedStart: '2026-01-01',
+    status: ['reading'],
+    genres: ['g1'],
+    physical: 'marked',
+  },
 };
 
 test('library shows persisted filters and the persisted list view after mount', async () => {
@@ -256,17 +243,20 @@ test('library shows persisted filters and the persisted list view after mount', 
   try {
     await vue.nextTick();
 
-    assert.deepEqual(dateRange(view, 'Added'), ['2026-01-01', '2026-02-01']);
-    assert.deepEqual(dateRange(view, 'Finished'), ['2026-03-01', '2026-04-01']);
-    assert.deepEqual(checkedStatuses(view), ['Reading']);
-    assert.equal(selectedOption(view, 'Files'), 'has');
-    assert.equal(selectedOption(view, 'Physical'), 'marked');
+    await vue.nextTick();
+    assert.deepEqual(panelFilters(view), persistedFilters.filters);
+    assert.deepEqual(chips(view), [
+      'Status: Reading',
+      'Genre: Fantasy',
+      'Added: from 2026-01-01',
+      'Physical copy: Marked',
+    ]);
     assert.equal(filtersButtonHighlighted(view), true);
 
     const list = view.one((n) => n.type === 'books-list');
     assert.equal(
       list.props.endpoint,
-      '/api/books?addedStart=2026-01-01&addedEnd=2026-02-01&finishedStart=2026-03-01&finishedEnd=2026-04-01&status=reading&files=has&physical=marked',
+      '/api/books?status=reading&genres=g1&addedStart=2026-01-01&physical=marked',
     );
     assert.equal(view.find((n) => n.type === 'books-grid').length, 0);
     assert.equal(view.find((n) => n.type === 'bookshelf-view').length, 0);
@@ -295,8 +285,8 @@ test('a status deep link replaces the persisted status filter in the controls', 
   try {
     await vue.nextTick();
 
-    assert.deepEqual(checkedStatuses(view), ['No status', 'Finished']);
-    assert.deepEqual(dateRange(view, 'Added'), ['2026-01-01', '2026-02-01']);
+    assert.deepEqual(panelFilters(view).status, ['finished', 'none']);
+    assert.equal(panelFilters(view).addedStart, '2026-01-01');
     assert.equal(filtersButtonHighlighted(view), true);
     assert.equal(view.find((n) => n.type === 'books-grid').length, 1);
   } finally {
@@ -309,9 +299,8 @@ test('library with no saved filters shows defaults and an unhighlighted filter b
   try {
     await vue.nextTick();
 
-    assert.deepEqual(dateRange(view, 'Added'), ['', '']);
-    assert.deepEqual(checkedStatuses(view), []);
-    assert.equal(selectedOption(view, 'Files'), 'any');
+    assert.deepEqual(panelFilters(view), bookFilters.emptyBookFilters());
+    assert.equal(chips(view), undefined);
     assert.equal(filtersButtonHighlighted(view), false);
     assert.equal(view.find((n) => n.type === 'books-grid').length, 1);
   } finally {
@@ -353,12 +342,31 @@ test('the title filter comes back with its history entry', async () => {
     const grid = view.one((n) => n.type === 'books-grid');
     assert.equal(grid.props.endpoint, '/api/books?title=lantern');
 
-    const input = view.one(
-      (n) => n.type === 'input' && 'onUpdate:modelValue' in n.props,
-    );
-    (input.props['onUpdate:modelValue'] as (value: string) => void)('harbor');
+    const panel = view.one((n) => n.type === 'library-filters');
+    (panel.props['onUpdate:title'] as (value: string) => void)('harbor');
     await vue.nextTick();
     assert.equal(entry.titleFilter, 'harbor');
+  } finally {
+    view.app.unmount();
+  }
+});
+
+test('removing a chip clears only its own filter', async () => {
+  const view = mountLibrary({
+    persisted: { booksIndexFilters: persistedFilters },
+  });
+  try {
+    await vue.nextTick();
+    const row = view.one((n) => n.type === 'filter-chips');
+    const genre = (row.props.chips as bookFilters.FilterChip[]).find(
+      (chip) => chip.label === 'Genre',
+    );
+    (row.props.onRemove as (chip: unknown) => void)(genre);
+    await vue.nextTick();
+    assert.equal(
+      view.one((n) => n.type === 'books-grid').props.endpoint,
+      '/api/books?status=reading&addedStart=2026-01-01&physical=marked',
+    );
   } finally {
     view.app.unmount();
   }

@@ -622,6 +622,11 @@ func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID string, kind enti
 			return err
 		}
 	}
+	if op == "merge" {
+		if err := moveSavedFilters(ctx, tx, sourceID, targetID); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.link+` WHERE `+cfg.column+` = ?`, sourceID); err != nil {
 		return err
 	}

@@ -51,6 +51,9 @@ A shared bibliographic category attached to a book entry, populated automaticall
 **Tag**:
 A manual shared label attached to a book entry for browsing and filtering, kept separate from provider-imported genres. Tags also drive tag visibility rules.
 
+**Saved filter**:
+A named set of Books view filters that one reader keeps. It is private and finds books again each time, unlike a Shelf, which holds chosen books.
+
 **Catalog metadata**:
 Book metadata recorded in Delb's catalog.
 

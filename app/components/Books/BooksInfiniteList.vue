@@ -26,6 +26,8 @@ const props = withDefaults(defineProps<InfiniteBookViewProps>(), {
 });
 
 const emit = defineEmits<{
+  /** A book's status changed or it was deleted, so other counts are stale. */
+  (e: 'changed'): void;
   (e: 'error', message: string): void;
   (e: 'update:count', count: number): void;
 }>();
@@ -276,9 +278,15 @@ trackLayout({
               :selectable="props.selectionEnabled && selectionStore.selectMode"
               :selected="selectionStore.isSelected(b.id)"
               @toggle-select="onBookToggleSelect"
-              @status-change="onBookStatusChanged"
+              @status-change="
+                onBookStatusChanged($event);
+                emit('changed');
+              "
               @shelves-change="onBookShelvesChanged"
-              @deleted="onBookDeleted"
+              @deleted="
+                onBookDeleted($event);
+                emit('changed');
+              "
               @measure="measureRow"
             />
           </div>

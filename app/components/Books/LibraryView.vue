@@ -6,13 +6,20 @@ import {
   type BulkConversionSummary,
 } from '~/utils/bulkConversionSummary';
 import UiConfirmDialog from '~/components/ui/UiConfirmDialog.vue';
-import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import UiDropdownMenu from '~/components/ui/UiDropdownMenu.vue';
 import UiPopover from '~/components/ui/UiPopover.vue';
 import {
   noReadingStatus,
   readingStatusOptions,
 } from '~/utils/bookReadingStatus';
+import {
+  bookFiltersQuery,
+  emptyBookFilters,
+  fetchBookFacets,
+  filterChips,
+  type FilterChip,
+  type FilterLabels,
+} from '~/utils/bookFilters';
 import { useHead } from '~/composables/useHead';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
@@ -45,7 +52,8 @@ import BooksInfiniteList from '~/components/Books/BooksInfiniteList.vue';
 import BooksSortDropdown from '~/components/Books/SortDropdown.vue';
 import BooksViewToggle from '~/components/Books/BooksViewToggle.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
-import LibraryDateRange from '~/components/Books/LibraryDateRange.vue';
+import LibraryFilterChips from '~/components/Books/LibraryFilterChips.vue';
+import LibraryFilters from '~/components/Books/LibraryFilters.vue';
 import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
 import BookshelfView from '~/components/Books/BookshelfView.vue';
 const props = defineProps<{ shelfId?: string }>();
@@ -80,6 +88,7 @@ type BulkStatusResponse = {
 function refreshBooksGrid() {
   booksGridKey.value += 1;
   void bookshelfView.value?.refreshCatalog();
+  void loadFilterSummary();
 }
 
 function toggleSelectMode() {
@@ -446,24 +455,47 @@ function clearFilters() {
   titleFilter.value = '';
 }
 
+const filtersQuery = computed(() =>
+  bookFiltersQuery(booksFiltersStore.filters, titleFilter.value),
+);
 const booksEndpoint = computed(() => {
-  const q = {
-    ...(props.shelfId ? { shelfId: props.shelfId } : {}),
-    ...booksFiltersStore.addedDateQuery,
-    ...booksFiltersStore.statusQuery,
-    ...booksFiltersStore.filesQuery,
-    ...booksFiltersStore.copyQuery,
-    ...(titleFilter.value.trim() ? { title: titleFilter.value.trim() } : {}),
-  };
-  const pairs = Object.entries(q).filter(([, v]) => typeof v === 'string' && v);
-  if (!pairs.length) return '/api/books';
-
-  const query = pairs
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
-    .join('&');
-
-  return `/api/books?${query}`;
+  const params = new URLSearchParams(filtersQuery.value);
+  if (props.shelfId) params.set('shelfId', props.shelfId);
+  return params.size ? `/api/books?${params}` : '/api/books';
 });
+
+// The number of matches and the names of the selected authors, series, genres,
+// and tags. Both are extras, so a failed request only leaves them out.
+const filterTotal = ref<number | null>(null);
+const filterLabels = ref<FilterLabels>({});
+let latestSummary = 0;
+async function loadFilterSummary() {
+  const request = ++latestSummary;
+  if (!filtersQuery.value) return;
+  try {
+    const { total, labels } = await fetchBookFacets(
+      booksEndpoint.value.split('?')[1] ?? '',
+    );
+    if (request !== latestSummary) return;
+    filterTotal.value = total;
+    filterLabels.value = labels;
+  } catch {
+    if (request === latestSummary) filterTotal.value = null;
+  }
+}
+watch(booksEndpoint, loadFilterSummary);
+const chips = computed(() =>
+  filterChips(booksFiltersStore.filters, titleFilter.value, filterLabels.value),
+);
+function removeChip(chip: FilterChip) {
+  const empty = emptyBookFilters();
+  const next = { ...booksFiltersStore.filters };
+  for (const key of chip.keys) {
+    if (key === 'title') titleFilter.value = '';
+    else Object.assign(next, { [key]: empty[key] });
+  }
+  booksFiltersStore.filters = next;
+}
 
 // Allow deep-linking from dashboard via `?status=...`
 watch(
@@ -476,9 +508,9 @@ watch(
   { immediate: true },
 );
 
-const isFiltersApplied = computed(
-  () => booksFiltersStore.isApplied || Boolean(titleFilter.value.trim()),
-);
+onMounted(loadFilterSummary);
+
+const isFiltersApplied = computed(() => filtersQuery.value !== '');
 
 // ------------------------------
 // UI helpers
@@ -893,7 +925,7 @@ onBeforeUnmount(() => {
                 v-model:open="filtersOpen"
                 label="Filters"
                 focus-selector="#books-title-filter"
-                panel-class="ui-sheet absolute right-0 mt-1.5 w-80 max-h-[calc(100dvh-6rem)] overflow-y-auto z-50"
+                panel-class="ui-sheet absolute right-0 mt-1.5 flex w-84 max-h-[calc(100dvh-7rem)] flex-col whitespace-normal z-50 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:w-auto max-sm:max-h-[80dvh]"
               >
                 <template #trigger="{ open, toggle, panelId }">
                   <button
@@ -930,131 +962,14 @@ onBeforeUnmount(() => {
                   </button>
                 </template>
 
-                <div
-                  class="p-2 border-b border-(--contrast-border-color) flex items-center justify-between gap-3"
-                >
-                  <div class="text-xs opacity-70">Filters</div>
-
-                  <button
-                    class="text-xs opacity-70 hover:opacity-100"
-                    type="button"
-                    @click="clearFilters"
-                  >
-                    Clear
-                  </button>
-                </div>
-
-                <div class="p-2 space-y-2">
-                  <label
-                    for="books-title-filter"
-                    class="block text-sm font-medium opacity-90"
-                    >Title</label
-                  >
-                  <div
-                    class="flex items-center gap-2 rounded-md border border-(--contrast-border-color) bg-(--sub-alt-color) px-2 focus-within:ring-2 focus-within:ring-(--main-color)"
-                  >
-                    <Icon
-                      name="lucide:search"
-                      class="shrink-0 opacity-60"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="books-title-filter"
-                      v-model="titleFilter"
-                      type="search"
-                      placeholder="Filter by title"
-                      class="min-w-0 flex-1 bg-transparent text-sm"
-                    />
-                  </div>
-                  <div
-                    v-if="selectionStore.selectMode && titleFilter.trim()"
-                    class="text-xs opacity-70"
-                  >
-                    Select books individually while filtering by title.
-                  </div>
-                  <div class="border-t border-(--contrast-border-color)"></div>
-                  <div class="text-sm font-medium opacity-90">Added date</div>
-
-                  <LibraryDateRange
-                    v-model:start="booksFiltersStore.addedStart"
-                    v-model:end="booksFiltersStore.addedEnd"
-                    label="Added"
-                  />
-
-                  <div class="border-t border-(--contrast-border-color)"></div>
-
-                  <div>
-                    <div class="text-sm font-medium opacity-90">
-                      Finished date
-                    </div>
-                    <div class="text-xs opacity-70">
-                      Your finished books with a finish date in this range
-                    </div>
-                  </div>
-                  <LibraryDateRange
-                    v-model:start="booksFiltersStore.finishedStart"
-                    v-model:end="booksFiltersStore.finishedEnd"
-                    label="Finished"
-                  />
-
-                  <div class="border-t border-(--contrast-border-color)"></div>
-
-                  <div class="text-sm font-medium opacity-90">Status</div>
-
-                  <div class="flex flex-col gap-2">
-                    <UiCheckbox
-                      :model-value="booksFiltersStore.includeNoStatus"
-                      label="No status"
-                      @update:model-value="booksFiltersStore.toggleNoStatus()"
-                    />
-
-                    <UiCheckbox
-                      v-for="opt in readingStatusOptions"
-                      :key="opt.value"
-                      :model-value="
-                        booksFiltersStore.selectedStatuses.includes(opt.value)
-                      "
-                      :label="opt.label"
-                      @update:model-value="
-                        booksFiltersStore.toggleStatusSelected(opt.value)
-                      "
-                    />
-                  </div>
-
-                  <div class="border-t border-(--contrast-border-color)"></div>
-
-                  <label class="flex justify-between items-center gap-2 text-sm"
-                    >Files
-                    <select
-                      v-model="booksFiltersStore.filesFilter"
-                      class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                    >
-                      <option value="any">Any</option>
-                      <option value="has">Has files</option>
-                      <option value="none">No files</option>
-                    </select>
-                  </label>
-
-                  <div class="border-t border-(--contrast-border-color)"></div>
-                  <div class="text-sm font-medium opacity-90">Copies</div>
-                  <label
-                    v-for="item in [
-                      { label: 'Physical', key: 'physicalFilter' },
-                      { label: 'Audiobook', key: 'audiobookFilter' },
-                    ] as const"
-                    :key="item.key"
-                    class="flex justify-between items-center gap-2 text-sm"
-                    >{{ item.label }}
-                    <select
-                      v-model="booksFiltersStore[item.key]"
-                      class="px-2 py-1 rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
-                    >
-                      <option value="any">Any</option>
-                      <option value="marked">Marked</option>
-                      <option value="unmarked">Not marked</option>
-                    </select>
-                  </label>
-                </div>
+                <LibraryFilters
+                  v-model:filters="booksFiltersStore.filters"
+                  v-model:title="titleFilter"
+                  :shelf-id="shelfId"
+                  :labels="filterLabels"
+                  :selecting="selectionStore.selectMode"
+                  @clear="clearFilters"
+                />
               </UiPopover>
 
               <BooksSortDropdown v-if="!uiStore.bookshelfActive" />
@@ -1063,6 +978,14 @@ onBeforeUnmount(() => {
         </div>
 
         <slot name="scope" />
+
+        <LibraryFilterChips
+          v-if="isFiltersApplied"
+          :chips="chips"
+          :total="filterTotal"
+          @remove="removeChip"
+          @clear="clearFilters"
+        />
 
         <!-- Body -->
         <p
@@ -1220,13 +1143,14 @@ onBeforeUnmount(() => {
               :sort-dir="booksSortDir"
               :endpoint="booksEndpoint"
               :empty-message="
-                titleFilter.trim()
-                  ? 'No books match this title.'
+                isFiltersApplied
+                  ? 'No books match these filters.'
                   : shelfId
                     ? 'This Shelf is empty. Add books to get started.'
                     : undefined
               "
               :selection-enabled="true"
+              @changed="loadFilterSummary"
               class="flex-1 min-h-0"
             />
             <BookshelfView
