@@ -7,7 +7,12 @@ import {
   handleMenuKeydown,
 } from '~/composables/useMenuKeyboard';
 import { $fetch } from '~/utils/apiFetch';
+import {
+  BROWSE_ENTITY_KINDS,
+  type BrowseEntityKind,
+} from '~/utils/browseCards';
 import { clampFixedPosition } from '~/utils/floatingPosition';
+import { fetchErrorText } from '~/utils/responseError';
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 type EntityRef = { id: string; name: string };
 type MenuOrigin =
@@ -15,11 +20,12 @@ type MenuOrigin =
   | { kind: 'anchor'; anchor: HTMLElement; returnFocus: HTMLElement | null };
 type DialogState =
   | { kind: 'closed' }
+  | { kind: 'rename' }
   | { kind: 'delete' }
   | { kind: 'merge'; target: EntityRef | null };
 const props = withDefaults(
   defineProps<{
-    kind: 'genre' | 'tag';
+    kind: BrowseEntityKind;
     entity?: EntityRef;
     showTrigger?: boolean;
     focusFallback?: () => void;
@@ -30,26 +36,45 @@ const emit = defineEmits<{ changed: [targetId?: string] }>();
 const { isAdmin } = useAuth();
 const state = ref<DialogState>({ kind: 'closed' });
 const source = ref<EntityRef | null>(null);
-const endpoint = computed(() => `/api/${props.kind}s`);
-const kindLabel = computed(() => (props.kind === 'tag' ? 'Tag' : 'Genre'));
-const mergeTitle = computed(() => `Merge ${props.kind}`);
-const deleteTitle = computed(() => `Delete ${props.kind}`);
+const labels = computed(() => BROWSE_ENTITY_KINDS[props.kind]);
+const endpoint = computed(() => `/api/${labels.value.plural}`);
+const titles = computed(() => ({
+  rename: `Rename ${props.kind}`,
+  merge: `Merge ${props.kind}`,
+  delete: `Delete ${props.kind}`,
+}));
+const dialogTitle = computed(() =>
+  state.value.kind === 'closed' ? '' : titles.value[state.value.kind],
+);
+/** Every book needs an author, so only genres and tags can be deleted. */
+const canDelete = computed(
+  () => props.kind === 'genre' || props.kind === 'tag',
+);
 const mergeDescription = computed(() => {
   const { kind } = props;
   const name = source.value?.name ?? '';
-  const relation = kind === 'tag' ? 'tagged' : 'in genre';
   return (
-    `Move all books ${relation} “${name}” to an existing ${kind} across the library. ` +
-    `The destination ${kind} stays and “${name}” is deleted. Books are not deleted.`
+    `Move all books ${labels.value.relation} “${name}” to an existing ${kind} across the library. ` +
+    `The destination ${kind} stays and “${name}” is deleted. Books are not deleted.` +
+    (kind === 'series' ? ' Each book keeps its number.' : '')
   );
 });
 const menuOpen = ref(false);
 const id = useId();
 const titleId = `${id}-title`;
 const searchId = `${id}-search`;
+const nameId = `${id}-name`;
 const pending = ref(false);
 const error = ref('');
 const query = ref('');
+const newName = ref('');
+const nameInput = ref<HTMLInputElement | null>(null);
+const ready = computed(() => {
+  if (state.value.kind === 'merge') return state.value.target !== null;
+  if (state.value.kind !== 'rename') return true;
+  const name = newName.value.trim();
+  return name !== '' && name !== source.value?.name;
+});
 const results = ref<EntityRef[]>([]);
 const menu = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
@@ -109,16 +134,19 @@ defineExpose({ openFor });
 function closeDialog() {
   if (!pending.value) dialog.value?.close();
 }
-function openDialog(kind: 'delete' | 'merge') {
+function openDialog(kind: 'rename' | 'delete' | 'merge') {
   if (!source.value || pending.value || state.value.kind !== 'closed') return;
   closeMenu();
   searchGeneration++;
   error.value = '';
   query.value = '';
   results.value = [];
-  state.value = kind === 'delete' ? { kind } : { kind, target: null };
+  newName.value = source.value.name;
+  state.value = kind === 'merge' ? { kind, target: null } : { kind };
   nextTick(() => {
-    if (state.value.kind !== 'closed') dialog.value?.showModal();
+    if (state.value.kind === 'closed') return;
+    dialog.value?.showModal();
+    nameInput.value?.select();
   });
 }
 function onClose() {
@@ -167,7 +195,7 @@ watch(query, async (value) => {
       );
   } catch {
     if (generation === searchGeneration && state.value.kind === 'merge')
-      error.value = `Could not search ${props.kind}s. Try again.`;
+      error.value = `Could not search ${labels.value.plural}. Try again.`;
   }
 });
 async function submit() {
@@ -175,11 +203,12 @@ async function submit() {
     pending.value ||
     !source.value ||
     state.value.kind === 'closed' ||
-    (state.value.kind === 'merge' && !state.value.target)
+    !ready.value
   )
     return;
   const sourceId = source.value.id;
   const target = state.value.kind === 'merge' ? state.value.target : null;
+  const renamed = state.value.kind === 'rename';
   pending.value = true;
   error.value = '';
   try {
@@ -189,14 +218,16 @@ async function submit() {
         method: 'POST',
         body: { targetId: target.id },
       });
+    else if (renamed)
+      await $fetch(path, { method: 'PATCH', body: { name: newName.value } });
     else await $fetch(path, { method: 'DELETE' });
     dialog.value?.close();
-    emit('changed', target?.id);
+    emit('changed', renamed ? sourceId : target?.id);
   } catch (e) {
-    error.value =
-      e instanceof Error
-        ? e.message
-        : `Could not update ${props.kind}. Try again.`;
+    error.value = fetchErrorText(
+      e,
+      `Could not update the ${props.kind}. Try again.`,
+    );
   } finally {
     pending.value = false;
   }
@@ -234,17 +265,26 @@ async function submit() {
           type="button"
           role="menuitem"
           class="ui-menu-item"
-          @click="openDialog('merge')"
+          @click="openDialog('rename')"
         >
-          {{ mergeTitle }}
+          {{ titles.rename }}
         </button>
         <button
           type="button"
           role="menuitem"
           class="ui-menu-item"
+          @click="openDialog('merge')"
+        >
+          {{ titles.merge }}
+        </button>
+        <button
+          v-if="canDelete"
+          type="button"
+          role="menuitem"
+          class="ui-menu-item"
           @click="openDialog('delete')"
         >
-          {{ deleteTitle }}
+          {{ titles.delete }}
         </button>
       </div>
       <dialog
@@ -255,11 +295,31 @@ async function submit() {
         @cancel="pending && $event.preventDefault()"
       >
         <div :id="titleId" class="text-xl font-serif mb-3">
-          {{ state.kind === 'merge' ? mergeTitle : deleteTitle }}
+          {{ dialogTitle }}
         </div>
         <p v-if="state.kind === 'merge'" class="text-sm mb-4">
           {{ mergeDescription }}
         </p>
+        <form
+          v-else-if="state.kind === 'rename'"
+          class="space-y-2"
+          @submit.prevent="submit"
+        >
+          <p class="text-sm mb-4">
+            Every book {{ labels.relation }} “{{ source?.name }}” gets the new
+            name.
+          </p>
+          <label :for="nameId" class="text-sm">Name</label>
+          <input
+            :id="nameId"
+            ref="nameInput"
+            v-model="newName"
+            type="text"
+            maxlength="500"
+            class="ui-input w-full"
+            :disabled="pending"
+          />
+        </form>
         <p v-else class="text-sm mb-4">
           Delete “{{ source?.name }}” from all books in the library. Books are
           not deleted.
@@ -267,7 +327,7 @@ async function submit() {
         <div v-if="state.kind === 'merge'" class="space-y-2">
           <div
             role="group"
-            :aria-label="`${kindLabel} merge preview`"
+            :aria-label="`${labels.label} merge preview`"
             class="flex items-center gap-3 mb-4"
           >
             <div
@@ -302,7 +362,7 @@ async function submit() {
             v-model="query"
             :options="results"
             :open="!state.target && results.length > 0"
-            :placeholder="`Search ${kind}s`"
+            :placeholder="`Search ${labels.plural}`"
             :disabled="pending"
             listbox-class="mt-1 max-h-40 overflow-auto rounded-md border border-(--contrast-border-color) bg-(--bg-color)"
             @input="state.target = null"
@@ -329,16 +389,10 @@ async function submit() {
           <button
             type="button"
             class="px-3 py-2 rounded-md bg-(--main-color) text-(--contrast-inverse-color)"
-            :disabled="pending || (state.kind === 'merge' && !state.target)"
+            :disabled="pending || !ready"
             @click="submit"
           >
-            {{
-              pending
-                ? 'Saving...'
-                : state.kind === 'merge'
-                  ? mergeTitle
-                  : deleteTitle
-            }}
+            {{ pending ? 'Saving...' : dialogTitle }}
           </button>
         </div>
       </dialog>

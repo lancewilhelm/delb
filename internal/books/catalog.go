@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
@@ -537,14 +538,116 @@ func (s *Service) handleDeleteCatalogTerm(w http.ResponseWriter, r *http.Request
 		httpapi.WriteError(w, http.StatusBadRequest, "Missing "+entityConfigs[kind].singular+" id")
 		return
 	}
-	if err := mutateCatalogTerm(r.Context(), s.db, user.ID, kind, "delete", sourceID, ""); err != nil {
+	if _, err := mutateCatalogTerm(r.Context(), s.db, user.ID, kind, "delete", sourceID, ""); err != nil {
 		s.writeErr(w, "DELETE /api/"+string(kind)+"/{id} failed", err)
 		return
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
-// POST /api/tags/{id}/merge, /api/genres/{id}/merge
+// maxEntityNameLength is the longest name, in UTF-16 code units, that an
+// administrator can give an author, series, publisher, tag, or genre.
+const maxEntityNameLength = 500
+
+// PATCH /api/{authors,publishers,series,tags,genres}/{id}
+func (s *Service) handleRenameEntity(w http.ResponseWriter, r *http.Request, kind entityKind) {
+	user := httpapi.SessionFromContext(r.Context()).User
+	if !library.IsAdminRole(user.Role) {
+		httpapi.WriteError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil {
+		httpapi.WriteHTTPError(w, err)
+		return
+	}
+	name := normalizeSpaces(body.Name)
+	if name == "" || utf16Len(name) > maxEntityNameLength {
+		httpapi.WriteError(w, http.StatusBadRequest, "Enter a name of up to 500 characters")
+		return
+	}
+	id := r.PathValue("id")
+	bookIDs, err := renameEntity(r.Context(), s.db, user.ID, kind, id, name)
+	if err != nil {
+		s.writeErr(w, "PATCH /api/"+string(kind)+"/{id} failed", err)
+		return
+	}
+	s.syncBookFiles(r.Context(), user.ID, bookIDs)
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    namedRef{ID: id, Name: name},
+	})
+}
+
+// renameEntity returns the books that have the entity.
+func renameEntity(ctx context.Context, db *sql.DB, userID string, kind entityKind, id, name string) ([]string, error) {
+	cfg := entityConfigs[kind]
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := requireVisibleEntity(ctx, tx, userID, kind, id); err != nil {
+		return nil, err
+	}
+	// Names that differ only in case are the same name to a reader.
+	rows, err := queryStringColumn(ctx, tx, `SELECT name FROM `+cfg.table+` WHERE lower(name) = lower(?) AND id <> ? LIMIT 1`, name, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) > 0 {
+		return nil, httpapi.NewError(http.StatusConflict, "“"+rows[0]+"” already exists. Use Merge "+cfg.singular+" to combine them.")
+	}
+	now := time.Now().UTC().Unix()
+	set, args := "name = ?, updated_at = ?", []any{name, now}
+	if kind == entityAuthors {
+		set += ", sort_name = ?"
+		args = append(args, MakeAuthorSortKey(name))
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE `+cfg.table+` SET `+set+` WHERE id = ?`, append(args, id)...); err != nil {
+		return nil, err
+	}
+	bookIDs, err := touchEntityBooks(ctx, tx, cfg, id, now)
+	if err != nil {
+		return nil, err
+	}
+	return bookIDs, tx.Commit()
+}
+
+func requireVisibleEntity(ctx context.Context, tx *sql.Tx, userID string, kind entityKind, id string) error {
+	cfg := entityConfigs[kind]
+	var existing string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM `+cfg.table+` WHERE id = ? AND `+visibleEntitySQL(kind)+` LIMIT 1`, id, userID).Scan(&existing)
+	if errors.Is(err, sql.ErrNoRows) {
+		return httpapi.NewError(http.StatusNotFound, cfg.label+" not found")
+	}
+	return err
+}
+
+// touchEntityBooks marks every book that has the entity as updated, and
+// returns their ids.
+func touchEntityBooks(ctx context.Context, tx *sql.Tx, cfg entityConfig, id string, now int64) ([]string, error) {
+	in := `id IN (SELECT book_id FROM ` + cfg.link + ` WHERE ` + cfg.column + ` = ?)`
+	if cfg.link == "" {
+		in = cfg.column + ` = ?`
+	}
+	return queryStringColumn(ctx, tx, `UPDATE books SET updated_at = ? WHERE `+in+` RETURNING id`, now, id)
+}
+
+// syncBookFiles queues the update that writes catalog metadata into the files
+// of each book. The catalog change is already saved, so a failure only logs.
+func (s *Service) syncBookFiles(ctx context.Context, userID string, bookIDs []string) {
+	ctx = context.WithoutCancel(ctx)
+	for _, id := range bookIDs {
+		if _, _, err := s.EnqueueMetadataSync(ctx, id, userID); err != nil {
+			s.logger.WarnContext(ctx, "catalog change: failed to enqueue file metadata sync", "bookId", id, "error", err)
+		}
+	}
+}
+
+// POST /api/{authors,publishers,series,tags,genres}/{id}/merge
 func (s *Service) handleMergeCatalogTerm(w http.ResponseWriter, r *http.Request, kind entityKind) {
 	user := httpapi.SessionFromContext(r.Context()).User
 	if user.Role != "admin" && user.Role != "owner" {
@@ -571,24 +674,28 @@ func (s *Service) handleMergeCatalogTerm(w http.ResponseWriter, r *http.Request,
 		httpapi.WriteError(w, http.StatusBadRequest, "Source and destination are required")
 		return
 	}
-	if err := mutateCatalogTerm(r.Context(), s.db, user.ID, kind, "merge", sourceID, targetID); err != nil {
+	bookIDs, err := mutateCatalogTerm(r.Context(), s.db, user.ID, kind, "merge", sourceID, targetID)
+	if err != nil {
 		s.writeErr(w, "POST /api/"+string(kind)+"/{id}/merge failed", err)
 		return
 	}
+	s.syncBookFiles(r.Context(), user.ID, bookIDs)
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    map[string]string{"targetId": targetID},
 	})
 }
 
-func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID string, kind entityKind, op, sourceID, targetID string) error {
+// mutateCatalogTerm deletes an entity, or merges it into another one. A merge
+// returns the books that it changed.
+func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID string, kind entityKind, op, sourceID, targetID string) ([]string, error) {
 	cfg := entityConfigs[kind]
 	if op == "merge" && sourceID == targetID {
-		return httpapi.NewError(http.StatusBadRequest, "Choose a different destination "+cfg.singular)
+		return nil, httpapi.NewError(http.StatusBadRequest, "Choose a different destination "+cfg.singular)
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -596,44 +703,65 @@ func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID string, kind enti
 	if op == "merge" {
 		checkIDs = append(checkIDs, targetID)
 	}
-	vis := visibleEntitySQL(kind)
 	for _, id := range checkIDs {
-		var existing string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM `+cfg.table+` WHERE id = ? AND `+vis+` LIMIT 1`, id, userID).Scan(&existing)
-		if errors.Is(err, sql.ErrNoRows) {
-			return httpapi.NewError(http.StatusNotFound, cfg.label+" not found")
-		}
-		if err != nil {
-			return err
+		if err := requireVisibleEntity(ctx, tx, userID, kind, id); err != nil {
+			return nil, err
 		}
 	}
 
 	if kind == entityTags {
 		if err := moveTagRules(ctx, tx, op, sourceID, targetID); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	var bookIDs []string
 	if op == "merge" {
-		if _, err := tx.ExecContext(ctx, `
+		bookIDs, err = touchEntityBooks(ctx, tx, cfg, sourceID, time.Now().UTC().Unix())
+		if err != nil {
+			return nil, err
+		}
+		if err := moveEntityBooks(ctx, tx, kind, sourceID, targetID); err != nil {
+			return nil, err
+		}
+		if err := moveSavedFilters(ctx, tx, sourceID, targetID); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.link != "" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.link+` WHERE `+cfg.column+` = ?`, sourceID); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.table+` WHERE id = ?`, sourceID); err != nil {
+		return nil, err
+	}
+	return bookIDs, tx.Commit()
+}
+
+// moveEntityBooks gives every book of the source entity to the target. A book
+// keeps its series number, and an author keeps the earlier place in the credit
+// order when the book already has both authors.
+func moveEntityBooks(ctx context.Context, tx *sql.Tx, kind entityKind, sourceID, targetID string) error {
+	cfg := entityConfigs[kind]
+	var err error
+	switch {
+	case cfg.link == "":
+		_, err = tx.ExecContext(ctx, `UPDATE books SET `+cfg.column+` = ? WHERE `+cfg.column+` = ?`, targetID, sourceID)
+	case kind == entityAuthors:
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO book_authors (book_id, author_id, position)
+			SELECT book_id, ?, position FROM book_authors WHERE author_id = ?
+			ON CONFLICT(book_id, author_id) DO UPDATE SET
+				position = min(coalesce(position, excluded.position), coalesce(excluded.position, position))
+		`, targetID, sourceID)
+	default:
+		_, err = tx.ExecContext(ctx, `
 			INSERT INTO `+cfg.link+` (book_id, `+cfg.column+`)
 			SELECT book_id, ? FROM `+cfg.link+` WHERE `+cfg.column+` = ?
 			ON CONFLICT(book_id, `+cfg.column+`) DO NOTHING
-		`, targetID, sourceID); err != nil {
-			return err
-		}
+		`, targetID, sourceID)
 	}
-	if op == "merge" {
-		if err := moveSavedFilters(ctx, tx, sourceID, targetID); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.link+` WHERE `+cfg.column+` = ?`, sourceID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.table+` WHERE id = ?`, sourceID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return err
 }
 
 // moveTagRules keeps tag visibility rules intact when a tag goes away. A merge

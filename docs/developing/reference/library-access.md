@@ -14,7 +14,7 @@ Delb has one shared library that the server owns. Server roles decide who can ch
 | Rearrange the library bookshelf (without tag rules)             | Yes     | Yes     | Yes      | No       |
 | Create Goodreads, Calibre, or Dropbox catalog entries           | Yes     | Yes     | Yes¹     | No       |
 | Manage accounts, roles, tag rules, and server settings          | Yes     | Yes     | No       | No       |
-| Delete or merge tags and genres                                 | Yes     | Yes     | No       | No       |
+| Rename or merge catalog names, delete tags and genres           | Yes     | Yes     | No       | No       |
 | Subject to tag visibility rules                                 | No      | No      | Yes      | Yes      |
 | Role can be changed, account can be deleted                     | No      | Yes     | Yes      | Yes      |
 
@@ -70,6 +70,18 @@ The shared Bookshelf view layout is stored in `bookshelf_layouts` with `scope_ki
 `POST /api/books/export` requires a session and a trusted request origin. Every signed-in role can export its visible books. The request takes either `bookIds` or `allVisible: true`, and a `format` of `zip`, `csv`, or `json`. Delb omits hidden books even when the caller supplies their IDs. Status, rating, and progress come from the caller's own reading data.
 
 A ZIP contains managed ebook bytes and a `catalog.json` manifest that lists the exported filenames and any skipped files. Use `fileFormat` to limit the archive to `epub`, `pdf`, `mobi`, `azw3`, or `cbz`. The default is `all`. A ZIP request that exceeds 200 visible books or 512 MiB of ebook files returns 413. A request that has no visible books or no downloadable files for a ZIP returns 404.
+
+## Catalog names
+
+Authors, series, publishers, tags, and genres share one set of handlers in [`catalog.go`](../../../internal/books/catalog.go). All of them require the `admin` or `owner` role.
+
+| Endpoint                                                       | Effect                                                                              |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `PATCH /api/{authors,series,publishers,tags,genres}/{id}`      | Renames the entry. Returns 409 when another entry has the name, ignoring ASCII case |
+| `POST /api/{authors,series,publishers,tags,genres}/{id}/merge` | Moves the books and saved filters to `targetId`, and deletes the source             |
+| `DELETE /api/{tags,genres}/{id}`                               | Removes the entry from its books                                                    |
+
+Renaming an author also rebuilds its sort name. When a book credits both authors of a merge, the destination takes the earlier of the two places. A rename or merge sets `updated_at` on each affected book and queues a file metadata update for it. As with bulk edits, files stay in their current folders; the next edit of the book's title or authors moves them.
 
 ## Book merges
 

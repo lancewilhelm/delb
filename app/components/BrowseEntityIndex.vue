@@ -14,28 +14,29 @@ import {
 import { useHead } from '~/composables/useHead';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import {
+  BROWSE_ENTITY_KINDS,
   browseCardPreviewLimit,
   type BrowseCardPage,
   type BrowseCardRow,
+  type BrowseEntityKind,
 } from '~/utils/browseCards';
 import type { CardArtStyle } from '~/utils/dashboardArt';
 
 const props = defineProps<{ page: Exclude<BrowseCardPage, 'shelves'> }>();
 const page = props.page;
-const taxonomyKind =
-  page === 'tags' ? 'tag' : page === 'genres' ? 'genre' : undefined;
+const kind = (Object.keys(BROWSE_ENTITY_KINDS) as BrowseEntityKind[]).find(
+  (key) => BROWSE_ENTITY_KINDS[key].plural === page,
+)!;
 
 useHead({ title: page === 'genres' ? 'Genres' : 'Home' });
 
-const isAdmin = taxonomyKind ? useAuth().isAdmin : null;
+const { isAdmin } = useAuth();
+// Tag and genre cards have only the context menu.
+const hasActionsButton = page !== 'tags' && page !== 'genres';
 const actions = ref<InstanceType<typeof BrowseEntityActions> | null>(null);
 const filterInput = ref<HTMLInputElement | null>(null);
-const cardListeners = taxonomyKind
-  ? { 'card-contextmenu': onCardContextMenu, 'card-keydown': onCardKey }
-  : {};
-
 function onCardContextMenu(event: MouseEvent, row: BrowseCardRow) {
-  if (!isAdmin?.value) return;
+  if (!isAdmin.value) return;
   event.preventDefault();
   const card = event.currentTarget;
   const link = card instanceof HTMLElement ? card.querySelector('a') : null;
@@ -49,13 +50,17 @@ function onCardContextMenu(event: MouseEvent, row: BrowseCardRow) {
 
 function onCardKey(event: KeyboardEvent, row: BrowseCardRow) {
   if (
-    !isAdmin?.value ||
+    !isAdmin.value ||
     !(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
   )
     return;
   const anchor = event.target;
   if (!(anchor instanceof HTMLElement)) return;
   event.preventDefault();
+  actions.value?.openFor(row, { kind: 'anchor', anchor, returnFocus: anchor });
+}
+
+function onCardActions(anchor: HTMLElement, row: BrowseCardRow) {
   actions.value?.openFor(row, { kind: 'anchor', anchor, returnFocus: anchor });
 }
 
@@ -87,9 +92,8 @@ const { rows, hasMore, loading, error, scrollRoot, reset, loadMore, retry } =
   <div class="flex flex-col w-full h-full overflow-hidden">
     <AppHeader class="w-full" />
     <BrowseEntityActions
-      v-if="taxonomyKind"
       ref="actions"
-      :kind="taxonomyKind"
+      :kind="kind"
       :show-trigger="false"
       :focus-fallback="focusFilter"
       @changed="reset()"
@@ -128,7 +132,10 @@ const { rows, hasMore, loading, error, scrollRoot, reset, loadMore, retry } =
               :page="page"
               :rows="rows"
               :art-style="cardArt"
-              v-on="cardListeners"
+              :show-actions="isAdmin && hasActionsButton"
+              @card-contextmenu="onCardContextMenu"
+              @card-keydown="onCardKey"
+              @card-actions="onCardActions"
             />
             <EntityPaginationControl
               :root="scrollRoot"

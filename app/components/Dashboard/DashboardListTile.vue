@@ -81,12 +81,15 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
           <path d="M16 7v34M21 16h10M21 21h7" />
         </svg>
       </span>
-      <span class="dash-tile-name">
+      <span class="dash-tile-name" :class="{ 'has-action': $slots.action }">
         <span class="dash-tile-title">{{ title }}</span>
         <span class="dash-tile-count">{{ count.toLocaleString() }}</span>
       </span>
       <span v-if="line" class="dash-tile-line">{{ line }}</span>
     </RouterLink>
+    <div v-if="$slots.action" class="dash-tile-action">
+      <slot name="action" />
+    </div>
 
     <DashboardArtMenu
       v-if="hasArt && showArtMenu"
@@ -165,6 +168,15 @@ const hasArt = computed(() => props.count > 0 && props.books.length > 0);
   margin-top: 10px;
   font-size: 15px;
   font-weight: 600;
+}
+/* The button sits beside the count, outside the link. */
+.dash-tile-name.has-action {
+  padding-right: 32px;
+}
+.dash-tile-action {
+  position: absolute;
+  right: 0;
+  bottom: -3px;
 }
 .dash-tile-title {
   min-width: 0;
