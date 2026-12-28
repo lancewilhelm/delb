@@ -738,7 +738,11 @@ export function createSearchCommands(sources: SearchCommandSources) {
         aliases: to === '/to-be-read' ? ['TBR'] : undefined,
       }),
     ),
-    ...CATALOG_NAV_ITEMS.map(({ label, to, icon }) => page(label, to, icon)),
+    ...CATALOG_NAV_ITEMS.map(({ label, to, icon }) =>
+      page(label, to, icon, {
+        keywords: to === '/highlights' ? 'quotes notes passages' : undefined,
+      }),
+    ),
     page('Settings', '/settings/general', 'lucide:settings', {
       keywords:
         'preferences options general account profile password email credentials share cards about version',

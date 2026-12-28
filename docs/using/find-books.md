@@ -10,8 +10,8 @@ Sign in and select **Books** in the navigation. The Books view shows every book 
 2. Open a book or an entity to see its available books.
 3. In book grids and lists, use the sort control to choose an order.
 
-If the navigation has less room, open **More** to find Authors, Series,
-Publishers, Genres, and Tags. On the narrowest screens, select the current
+If the navigation has less room, open **More** to find the views that do not
+fit. On the narrowest screens, select the current
 view's name or **Browse** to open the menu. Select **Delb** in the header to
 return to the dashboard.
 

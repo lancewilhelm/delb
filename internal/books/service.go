@@ -165,6 +165,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/books/{id}/notes", reqSess(s.handleCreateNote))
 	mux.HandleFunc("PUT /api/books/{id}/notes/{noteId}", reqSess(s.handleUpdateNote))
 	mux.HandleFunc("DELETE /api/books/{id}/notes/{noteId}", reqSess(s.handleDeleteNote))
+	mux.HandleFunc("GET /api/quotes", reqSess(s.handleListQuotedBooks))
 	mux.HandleFunc("GET /api/books/{id}/quotes", reqSess(s.handleListQuotes))
 	mux.HandleFunc("POST /api/books/{id}/quotes", reqSess(s.handleCreateQuote))
 	mux.HandleFunc("PUT /api/books/{id}/quotes/{quoteId}", reqSess(s.handleUpdateQuote))
