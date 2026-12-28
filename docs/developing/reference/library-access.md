@@ -83,6 +83,19 @@ Authors, series, publishers, tags, and genres share one set of handlers in [`cat
 
 Renaming an author also rebuilds its sort name. When a book credits both authors of a merge, the destination takes the earlier of the two places. A rename or merge sets `updated_at` on each affected book and queues a file metadata update for it. As with bulk edits, files stay in their current folders; the next edit of the book's title or authors moves them.
 
+### Similar names
+
+[`similar_names.go`](../../../internal/books/similar_names.go) finds authors, series, and publishers that may be one entry with two names. Both endpoints require the `admin` or `owner` role.
+
+| Endpoint                                         | Effect                                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `GET /api/settings/admin/similar-names`          | Returns `groups`, each with a `kind` and its `names`, most books first             |
+| `POST /api/settings/admin/similar-names/dismiss` | Records that `ids` of one `kind` differ. With `id`, records only the pairs with it |
+
+Every two names in a group are alike, so an initial that fits two authors joins only one of them. If that pair is dismissed, the next load offers the other. The page merges with the merge endpoint above, once for each name that goes away.
+
+`dismissed_similar_names` stores one row per pair, with the smaller ID first. A merge moves the source's pairs to the destination. Pairs whose names no longer exist are removed at the next dismissal.
+
 ## Book merges
 
 `POST /api/books/merge` takes a `primaryBookId` and a nonempty `secondaryBookIds` array. Delb checks the session, request origin, and edit access to every entry. It deduplicates secondary IDs and returns 400 for a self-merge.

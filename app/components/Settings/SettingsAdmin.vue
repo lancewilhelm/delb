@@ -6,6 +6,7 @@ import SettingsAdminKindle from '~/components/Settings/SettingsAdminKindle.vue';
 import SettingsAdminLibrary from '~/components/Settings/SettingsAdminLibrary.vue';
 import SettingsAdminLogs from '~/components/Settings/SettingsAdminLogs.vue';
 import SettingsAdminMetadata from '~/components/Settings/SettingsAdminMetadata.vue';
+import SettingsAdminNames from '~/components/Settings/SettingsAdminNames.vue';
 import SettingsAdminSpines from '~/components/Settings/SettingsAdminSpines.vue';
 import SettingsAdminUsers from '~/components/Settings/SettingsAdminUsers.vue';
 import SettingsTabBarItem from '~/components/Settings/SettingsTabBarItem.vue';
@@ -25,6 +26,12 @@ const tabs: Record<string, Tab> = {
     component: SettingsAdminLibrary,
     icon: 'lucide:library',
     path: '/settings/admin/library',
+  },
+  names: {
+    name: 'Similar names',
+    component: SettingsAdminNames,
+    icon: 'lucide:combine',
+    path: '/settings/admin/names',
   },
   dropbox: {
     name: 'Dropbox',

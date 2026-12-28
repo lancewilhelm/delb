@@ -116,6 +116,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run.       |
 | `scripts/journeys/highlights.mjs`          | Highlights, notes, and bookmarks in both readers. Needs a fresh run.          |
 | `scripts/journeys/catalog-names.mjs`       | Rename and merge authors, series, and publishers. Needs a fresh run.          |
+| `scripts/journeys/similar-names.mjs`       | Review similar names in Settings. Needs a fresh run.                          |
 | `scripts/journeys/all-highlights.mjs`      | The page with every highlight: search, colors, and copying. Fresh run.        |
 | `scripts/journeys/agent-text.mjs`          | An MCP client reads book text once Settings allows it. Fresh run.             |
 | `scripts/journeys/read-comic.mjs`          | Comic import, spreads, scrolling, manga direction, and phone taps. Fresh run. |
