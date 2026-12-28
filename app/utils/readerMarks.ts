@@ -84,6 +84,18 @@ export function sameWords(a: string, b: string): boolean {
   return plain(a) === plain(b);
 }
 
+/** Where the reader opens a passage that was highlighted in it. */
+export function readerLink(
+  bookId: string,
+  { id, anchor }: Pick<Highlight, 'id' | 'anchor'>,
+) {
+  const format = anchor.startsWith('pdf:') ? 'pdf' : 'epub';
+  return {
+    path: `/books/${encodeURIComponent(bookId)}/read`,
+    query: { format, quote: id },
+  };
+}
+
 /** Highlights and their notes as Markdown quotes. */
 export function highlightsAsMarkdown(
   title: string,

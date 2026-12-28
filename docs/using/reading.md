@@ -335,7 +335,16 @@ Save passages that you want to remember under **Quotes**, below your notes. Only
 3. Optionally enter where the passage appears under **Location**, such as `p. 41` or `Chapter 3`. If you have logged a page, **Location** starts at that page.
 4. Select **Save quote**, or press Ctrl+Enter (Cmd+Enter on a Mac). Press Esc to cancel.
 
-Each quote shows its location and the date that you saved it, with **Edit** and **Delete** links. **Edit** changes the passage, its location, and its note. The words of a [highlight](#highlight-text-and-bookmark-pages) stay as they are in the book. **Copy all** copies the quotes and their notes as Markdown. A quote can be up to 10,000 characters, and a location up to 100 characters. If saving fails, the form keeps your draft for retry.
+Each quote shows its location and the date that you saved it, with **Edit** and **Delete** links. **Edit** changes the passage, its location, and its note. The words of a [highlight](#highlight-text-and-bookmark-pages) stay as they are in the book. **Copy all** copies the quotes and their notes as Markdown. To see the passages from every book, open [**Highlights**](#see-all-your-highlights). A quote can be up to 10,000 characters, and a location up to 100 characters. If saving fails, the form keeps your draft for retry.
+
+### See all your highlights
+
+Select **Highlights** in the navigation to see every highlight and quote that you saved, grouped by book. The book with your newest passage comes first. Only you can see this page.
+
+- Search for words in the passages, their notes, and their locations. A search for a title or an author shows every passage from that book.
+- Select one or more colors to show only those highlights. Quotes that you typed in have no color.
+- Select a highlighted passage to open it in the reader. To edit or delete a passage, select the book's title, and then open **My reading**.
+- **Copy as Markdown** copies the passages that are shown, with their notes, under the title of each book.
 
 To bring reviews and notes from Goodreads, see [import from Goodreads](import-goodreads.md).
 

@@ -27,6 +27,7 @@ export const CATALOG_NAV_ITEMS: NavItem[] = [
   { label: 'Publishers', to: '/publishers', icon: 'lucide:building-2' },
   { label: 'Genres', to: '/genres', icon: 'lucide:shapes' },
   { label: 'Tags', to: '/tags', icon: 'lucide:tag' },
+  { label: 'Highlights', to: '/highlights', icon: 'lucide:highlighter' },
 ];
 
 /** Whether `path` is the item's page or one of the pages beneath it. */

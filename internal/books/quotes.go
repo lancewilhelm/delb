@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/library"
 )
 
 // MaxQuoteLength is the longest saved quote, in UTF-16 code units, that Delb stores.
@@ -117,6 +118,71 @@ func listQuotes(ctx context.Context, db *sql.DB, userID, bookID string) ([]Quote
 	`, []any{userID, bookID}, scanQuote)
 }
 
+// quotedBookDTO is one book with the passages that the reader saved from it.
+type quotedBookDTO struct {
+	ID             string     `json:"id"`
+	Title          string     `json:"title"`
+	Authors        []string   `json:"authors"`
+	CoverImagePath *string    `json:"coverImagePath"`
+	UpdatedAt      string     `json:"updatedAt"`
+	Quotes         []QuoteDTO `json:"quotes"`
+}
+
+// listQuotedBooks returns every passage that the reader saved from a visible
+// book. The book with the newest passage comes first, and the passages of a
+// book are in the order of listQuotes.
+func listQuotedBooks(ctx context.Context, db *sql.DB, userID string) ([]quotedBookDTO, error) {
+	quotes := map[string][]QuoteDTO{}
+	if err := queryEach(ctx, db, `
+		SELECT book_id, `+quoteColumns+`
+		FROM book_quotes WHERE user_id = ?
+		ORDER BY progress IS NULL, progress ASC, created_at ASC, id ASC
+	`, []any{userID}, func(row rowScanner) error {
+		var bookID string
+		quote, err := scanQuote(prefixedRow{row, &bookID})
+		quotes[bookID] = append(quotes[bookID], quote)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return queryList(ctx, db, `
+		SELECT b.id, b.title, b.cover_image_path, b.updated_at,
+			(SELECT group_concat(name, char(31)) FROM (
+				SELECT a.name FROM book_authors ba JOIN authors a ON a.id = ba.author_id
+				WHERE ba.book_id = b.id
+				ORDER BY ba.position IS NULL, ba.position, a.sort_name
+			))
+		FROM books b
+		JOIN (
+			SELECT book_id, MAX(created_at) AS newest FROM book_quotes WHERE user_id = ? GROUP BY book_id
+		) saved ON saved.book_id = b.id
+		WHERE `+library.VisibleBookFilter("b")+`
+		ORDER BY saved.newest DESC, b.id ASC
+	`, []any{userID, userID}, func(row rowScanner) (quotedBookDTO, error) {
+		book := quotedBookDTO{Authors: []string{}}
+		var updatedAt int64
+		var authors sql.NullString
+		err := row.Scan(&book.ID, &book.Title, &book.CoverImagePath, &updatedAt, &authors)
+		if authors.String != "" {
+			book.Authors = strings.Split(authors.String, authorSeparator)
+		}
+		book.UpdatedAt = formatUnixSecISO(updatedAt)
+		// A passage saved between the two queries has no text here yet.
+		book.Quotes = append([]QuoteDTO{}, quotes[book.ID]...)
+		return book, err
+	})
+}
+
+// prefixedRow scans the first column of a row into first and the rest as usual.
+type prefixedRow struct {
+	row   rowScanner
+	first any
+}
+
+func (p prefixedRow) Scan(dest ...any) error {
+	return p.row.Scan(append([]any{p.first}, dest...)...)
+}
+
 func createQuote(ctx context.Context, db *sql.DB, userID, bookID string, in quoteInput) (QuoteDTO, error) {
 	now := time.Now().UTC().Unix()
 	return scanQuote(db.QueryRowContext(ctx, `
@@ -154,6 +220,16 @@ func deleteQuote(ctx context.Context, db *sql.DB, userID, bookID, quoteID string
 		return errQuoteNotFound
 	}
 	return nil
+}
+
+// GET /api/quotes
+func (s *Service) handleListQuotedBooks(w http.ResponseWriter, r *http.Request) {
+	books, err := listQuotedBooks(r.Context(), s.db, httpapi.SessionFromContext(r.Context()).User.ID)
+	if err != nil {
+		s.writeErr(w, "GET /api/quotes query failed", err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": books})
 }
 
 // GET /api/books/{id}/quotes

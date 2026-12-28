@@ -7,6 +7,7 @@ import {
 import {
   HIGHLIGHT_COLORS,
   highlightsAsMarkdown,
+  readerLink,
   type Highlight,
 } from '~/utils/readerMarks';
 
@@ -69,15 +70,6 @@ async function saveEdit(quote: Quote) {
     location: editLocation.value,
     note: editNote.value,
   });
-}
-
-/** Where the reader opens a passage that was highlighted in it. */
-function readerLink(quote: Quote) {
-  const format = quote.anchor.startsWith('pdf:') ? 'pdf' : 'epub';
-  return {
-    path: `/books/${props.bookId}/read`,
-    query: { format, quote: quote.id },
-  };
 }
 
 const canCopy = computed(() => quotes.value.length > 0 && !loading.value);
@@ -255,7 +247,7 @@ async function copyAll() {
               <RouterLink
                 v-if="quote.anchor"
                 class="bd-link"
-                :to="readerLink(quote)"
+                :to="readerLink(bookId, quote)"
                 >Open in reader</RouterLink
               >
               <button

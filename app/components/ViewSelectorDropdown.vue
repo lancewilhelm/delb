@@ -18,6 +18,8 @@ const moreIcon = 'lucide:ellipsis';
 const route = useRoute();
 
 const layout = ref<'full' | 'compact' | 'collapsed'>('collapsed');
+/** How many catalog tabs fit beside More in the compact layout. */
+const catalogShown = ref(0);
 const open = ref(false);
 const navRef = ref<HTMLElement | null>(null);
 const primaryMeasure = ref<HTMLElement | null>(null);
@@ -27,13 +29,14 @@ const moreMeasure = ref<HTMLElement | null>(null);
 const activeItem = computed(() => items.find(isActive));
 const visibleItems = computed(() => {
   if (layout.value === 'full') return items;
-  if (layout.value === 'compact') return primaryItems;
+  if (layout.value === 'compact')
+    return [...primaryItems, ...catalogItems.slice(0, catalogShown.value)];
   return [];
 });
 const menuItems = computed(() =>
-  layout.value === 'compact' ? catalogItems : items,
+  layout.value === 'compact' ? catalogItems.slice(catalogShown.value) : items,
 );
-const catalogIsActive = computed(() => catalogItems.some(isActive));
+const menuIsActive = computed(() => menuItems.value.some(isActive));
 
 function isActive(item: NavItem) {
   return isNavItemActive(route.path, item);
@@ -59,6 +62,13 @@ function updateLayout() {
   if (available >= primary + catalog) layout.value = 'full';
   else if (available >= primary + more) layout.value = 'compact';
   else layout.value = 'collapsed';
+
+  let room = available - primary - more;
+  const tabs = [...catalogMeasure.value.children];
+  const overflow = tabs.findIndex(
+    (tab) => (room -= tab.getBoundingClientRect().width) < 0,
+  );
+  catalogShown.value = overflow < 0 ? tabs.length - 1 : overflow;
 }
 
 useResizeObserver(
@@ -104,7 +114,7 @@ onMounted(updateLayout);
           class="max-w-full"
           :class="
             layout === 'compact'
-              ? ['view-tab', { 'view-tab-current': open || catalogIsActive }]
+              ? ['view-tab', { 'view-tab-current': open || menuIsActive }]
               : 'p-1 gap-2 hover:bg-transparent rounded-none active:bg-transparent focus:bg-transparent'
           "
           :aria-expanded="open"
