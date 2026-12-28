@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
 import AppViewBar from '~/components/AppViewBar.vue';
+import BrowseEntityActions from '~/components/BrowseEntityActions.vue';
 import BookCover from '~/components/BookCover.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useHead } from '~/composables/useHead';
@@ -10,6 +11,7 @@ import { useAddedBooksStore } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
 import { readingStatusDetails } from '~/utils/bookReadingStatus';
 import { buildSavedBookCoverUrl } from '~/utils/covers';
+import { navigateTo } from '~/utils/navigation';
 import { fetchErrorText } from '~/utils/responseError';
 import {
   fetchSeries,
@@ -55,6 +57,11 @@ async function load() {
   } finally {
     if (request === latestLoad) loading.value = false;
   }
+}
+
+function onSeriesChanged(targetId?: string) {
+  if (targetId === seriesId.value) void load();
+  else void navigateTo(`/series/${encodeURIComponent(targetId ?? '')}`);
 }
 
 function statusText(book: SeriesBook) {
@@ -108,6 +115,12 @@ watch(() => addedBooks.revision, load);
           </h1>
           <p class="text-sm text-(--ui-muted)">{{ summary }}</p>
         </div>
+        <BrowseEntityActions
+          v-if="data"
+          kind="series"
+          :entity="data.series"
+          @changed="onSeriesChanged"
+        />
       </div>
 
       <p v-if="loading && !data" role="status" class="text-sm opacity-80">

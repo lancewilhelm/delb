@@ -62,6 +62,11 @@ async function refreshHeaderName() {
 }
 
 function onEntityChanged(targetId?: string) {
+  if (targetId === entityId.value) {
+    gridKey.value++;
+    void refreshHeaderName();
+    return;
+  }
   void navigateTo(
     targetId ? `${browsePath}/${encodeURIComponent(targetId)}` : browsePath,
   );

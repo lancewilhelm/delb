@@ -83,9 +83,23 @@ Select **Browse all books** on the dashboard to clear every filter except the ti
 
 Your saved filters appear at the top of the panel, and only you can see them. Select one to replace the current filters with it. A saved filter keeps the title text too, but not the sort order. To delete one, select its trash button twice. You can save up to 50.
 
-When an administrator merges two genres or tags, your saved filters follow the merge. If a saved genre, tag, author, or series no longer exists or is hidden from you, the filter shows **Unavailable** for it.
+When an administrator merges two authors, series, genres, or tags, your saved filters follow the merge. If a saved genre, tag, author, or series no longer exists or is hidden from you, the filter shows **Unavailable** for it.
 
 Clear applied filters when a book seems to be missing. Empty results can mean that no books match, or that an administrator hid the book from your account with [tag visibility rules](library-access.md#tag-visibility-rules).
+
+## Rename or merge authors, series, and other names
+
+Admins and Owners can fix a name that has two spellings, such as `Maren Oldacre` and `Oldacre, Maren`.
+
+1. Open **Authors**, **Series**, **Publishers**, **Genres**, or **Tags**.
+2. Open the actions menu. On an author, series, or publisher card, select the ellipsis button beside the name. On any card, you can also right-click it, or press **Shift+F10** while it has focus. The same menu is beside the name on its own page.
+3. Select **Rename** to correct the name, or **Merge** to move its books to another name that already exists.
+
+A rename changes the name on every book. A merge moves the books to the destination and deletes the old name. Books are never deleted, and a book keeps its number in a merged series. If the new name already exists, Delb asks you to merge instead. Neither change can be undone in one step.
+
+Delb then updates the metadata inside the book files in the background, as it does after [other catalog changes](reading.md#keep-file-metadata-in-sync-with-the-catalog). A later import or edit that uses the old name creates it again.
+
+Genres and tags can also be deleted. Every book needs an author, so Delb offers no **Delete** for authors, series, and publishers.
 
 ## Merge duplicate books
 

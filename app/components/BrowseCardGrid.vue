@@ -7,10 +7,13 @@ defineProps<{
   page: BrowseCardPage;
   rows: BrowseCardRow[];
   artStyle: CardArtStyle;
+  /** Adds a button to each card that asks for its actions menu. */
+  showActions?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'card-contextmenu', event: MouseEvent, row: BrowseCardRow): void;
+  (e: 'card-actions', anchor: HTMLElement, row: BrowseCardRow): void;
   (e: 'card-keydown', event: KeyboardEvent, row: BrowseCardRow): void;
 }>();
 </script>
@@ -31,6 +34,20 @@ const emit = defineEmits<{
       :art-style="artStyle"
       @contextmenu="emit('card-contextmenu', $event, row)"
       @keydown="emit('card-keydown', $event, row)"
-    />
+    >
+      <template v-if="showActions" #action>
+        <button
+          type="button"
+          class="flex size-7 items-center justify-center rounded-md p-0 hover:bg-(--sub-color)/20"
+          aria-haspopup="menu"
+          :aria-label="`Actions for ${row.name}`"
+          @click="
+            emit('card-actions', $event.currentTarget as HTMLElement, row)
+          "
+        >
+          <Icon name="lucide:ellipsis" aria-hidden="true" />
+        </button>
+      </template>
+    </DashboardListTile>
   </div>
 </template>

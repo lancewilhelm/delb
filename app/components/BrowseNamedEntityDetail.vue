@@ -2,8 +2,10 @@
 import { useHead } from '~/composables/useHead';
 import { useBrowseEntityBooks } from '~/composables/useBrowseEntityBooks';
 import { $fetch } from '~/utils/apiFetch';
+import { navigateTo } from '~/utils/navigation';
 import { extractFetchErrorMessage } from '~/utils/responseError';
 import { ref } from 'vue';
+import BrowseEntityActions from '~/components/BrowseEntityActions.vue';
 import BrowseEntityDetailFrame from '~/components/BrowseEntityDetailFrame.vue';
 
 const props = defineProps<{ kind: 'author' | 'publisher' }>();
@@ -11,6 +13,7 @@ const kind = props.kind;
 const label = kind === 'author' ? 'Author' : 'Publisher';
 
 const entityName = ref(label);
+const loadedEntity = ref<{ id: string; name: string } | null>(null);
 const {
   entityId,
   endpoint,
@@ -18,7 +21,9 @@ const {
   bookCount,
   gridKey,
   effectiveBooksViewMode,
-} = useBrowseEntityBooks(kind, refreshHeaderName);
+} = useBrowseEntityBooks(kind, refreshHeaderName, () => {
+  loadedEntity.value = null;
+});
 
 if (kind === 'publisher') {
   useHead({ title: `${label} · ${label}` });
@@ -32,7 +37,9 @@ async function refreshHeaderName() {
       data?: Partial<Record<typeof kind, { id: string; name: string } | null>>;
     }>(endpoint.value, { query: { limit: 1 } });
 
-    const name = res?.data?.[kind]?.name;
+    const entity = res?.data?.[kind];
+    const name = entity?.name;
+    loadedEntity.value = entity?.id === entityId.value ? entity : null;
     if (name) {
       entityName.value = name;
     } else if (entityId.value.startsWith('name:')) {
@@ -47,6 +54,13 @@ async function refreshHeaderName() {
     errorMessage.value =
       extractFetchErrorMessage(err) ?? `Failed to load ${kind}`;
   }
+}
+
+function onEntityChanged(targetId?: string) {
+  if (targetId === entityId.value) {
+    gridKey.value++;
+    void refreshHeaderName();
+  } else void navigateTo(`/${kind}s/${encodeURIComponent(targetId ?? '')}`);
 }
 </script>
 
@@ -72,6 +86,12 @@ async function refreshHeaderName() {
           {{ bookCount }} book{{ bookCount === 1 ? '' : 's' }}
         </div>
       </div>
+      <BrowseEntityActions
+        v-if="loadedEntity"
+        :kind="kind"
+        :entity="loadedEntity"
+        @changed="onEntityChanged"
+      />
     </template>
   </BrowseEntityDetailFrame>
 </template>

@@ -191,24 +191,32 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	// Catalog entities & global search
 	mux.HandleFunc("GET /api/authors", reqSess(withKind(entityAuthors, s.handleListEntities)))
 	mux.HandleFunc("GET /api/authors/search", withKind(entityAuthors, s.handleAdminEntitySearch))
+	mux.HandleFunc("PATCH /api/authors/{id}", reqSess(withKind(entityAuthors, s.handleRenameEntity)))
+	mux.HandleFunc("POST /api/authors/{id}/merge", reqSess(withKind(entityAuthors, s.handleMergeCatalogTerm)))
 	mux.HandleFunc("GET /api/authors/{id}/books", reqSess(withKind(entityAuthors, s.handleListEntityBooks)))
 
 	mux.HandleFunc("GET /api/publishers", reqSess(withKind(entityPublishers, s.handleListEntities)))
 	mux.HandleFunc("GET /api/publishers/search", withKind(entityPublishers, s.handleAdminEntitySearch))
+	mux.HandleFunc("PATCH /api/publishers/{id}", reqSess(withKind(entityPublishers, s.handleRenameEntity)))
+	mux.HandleFunc("POST /api/publishers/{id}/merge", reqSess(withKind(entityPublishers, s.handleMergeCatalogTerm)))
 	mux.HandleFunc("GET /api/publishers/{id}/books", reqSess(withKind(entityPublishers, s.handleListEntityBooks)))
 
 	mux.HandleFunc("GET /api/series", reqSess(withKind(entitySeries, s.handleListEntities)))
 	mux.HandleFunc("GET /api/series/search", withKind(entitySeries, s.handleAdminEntitySearch))
+	mux.HandleFunc("PATCH /api/series/{id}", reqSess(withKind(entitySeries, s.handleRenameEntity)))
+	mux.HandleFunc("POST /api/series/{id}/merge", reqSess(withKind(entitySeries, s.handleMergeCatalogTerm)))
 	mux.HandleFunc("GET /api/series/{id}/books", reqSess(s.handleListSeriesBooks))
 
 	mux.HandleFunc("GET /api/tags", reqSess(withKind(entityTags, s.handleListEntities)))
 	mux.HandleFunc("GET /api/tags/search", withKind(entityTags, s.handleAdminEntitySearch))
+	mux.HandleFunc("PATCH /api/tags/{id}", reqSess(withKind(entityTags, s.handleRenameEntity)))
 	mux.HandleFunc("GET /api/tags/{id}/books", reqSess(withKind(entityTags, s.handleListEntityBooks)))
 	mux.HandleFunc("DELETE /api/tags/{id}", reqSess(withKind(entityTags, s.handleDeleteCatalogTerm)))
 	mux.HandleFunc("POST /api/tags/{id}/merge", reqSess(withKind(entityTags, s.handleMergeCatalogTerm)))
 
 	mux.HandleFunc("GET /api/genres", reqSess(withKind(entityGenres, s.handleListEntities)))
 	mux.HandleFunc("GET /api/genres/search", withKind(entityGenres, s.handleAdminEntitySearch))
+	mux.HandleFunc("PATCH /api/genres/{id}", reqSess(withKind(entityGenres, s.handleRenameEntity)))
 	mux.HandleFunc("GET /api/genres/{id}/books", reqSess(withKind(entityGenres, s.handleListEntityBooks)))
 	mux.HandleFunc("DELETE /api/genres/{id}", reqSess(withKind(entityGenres, s.handleDeleteCatalogTerm)))
 	mux.HandleFunc("POST /api/genres/{id}/merge", reqSess(withKind(entityGenres, s.handleMergeCatalogTerm)))

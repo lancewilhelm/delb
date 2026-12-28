@@ -4,6 +4,25 @@ import type { SpineBook } from './dashboardShelf';
 export type BrowseCardPage =
   'shelves' | 'authors' | 'series' | 'publishers' | 'genres' | 'tags';
 
+export type BrowseEntityKind =
+  'author' | 'series' | 'publisher' | 'genre' | 'tag';
+
+/** `relation` joins books to a name, as in “books by Maren Oldacre”. */
+export const BROWSE_ENTITY_KINDS: Record<
+  BrowseEntityKind,
+  {
+    label: string;
+    plural: Exclude<BrowseCardPage, 'shelves'>;
+    relation: string;
+  }
+> = {
+  author: { label: 'Author', plural: 'authors', relation: 'by' },
+  series: { label: 'Series', plural: 'series', relation: 'in' },
+  publisher: { label: 'Publisher', plural: 'publishers', relation: 'from' },
+  genre: { label: 'Genre', plural: 'genres', relation: 'in genre' },
+  tag: { label: 'Tag', plural: 'tags', relation: 'tagged' },
+};
+
 export type BrowseCardArtSettings = Record<BrowseCardPage, CardArtStyle>;
 
 export type BrowseCardRow = {
