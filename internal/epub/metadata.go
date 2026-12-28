@@ -391,11 +391,12 @@ func SetMetadata(input []byte, meta CatalogMetadata, opts MetadataMutationOption
 	// ISBN (preserve package unique-identifier)
 	updateISBNMetadata(doc, dcPrefix, meta.ISBN, removeAndTrack)
 
-	// Series metadata
-	updateSeriesMetadata(doc, meta.SeriesName, meta.SeriesIndex, removeAndTrack)
+	removeSeriesMetadata(doc, removeAndTrack)
 
 	// Remove any <meta refines="#id"> targeting removed elements (transitively).
+	// This comes before the new series, which can reuse the ID of the old one.
 	pruneDanglingRefines(doc.metadataElem, removedIDs)
+	addSeriesMetadata(doc, meta.SeriesName, meta.SeriesIndex)
 
 	// EPUB 3 dcterms:modified
 	if doc.version == 3 {
@@ -486,7 +487,7 @@ func updateISBNMetadata(doc *epubDocument, dcPrefix, rawISBN string, removeAndTr
 	el.SetText("urn:isbn:" + cleanISBN)
 }
 
-func updateSeriesMetadata(doc *epubDocument, seriesName string, seriesIndex *float64, removeAndTrack func(*etree.Element)) {
+func removeSeriesMetadata(doc *epubDocument, removeAndTrack func(*etree.Element)) {
 	metas := findAllByLocalName(doc.metadataElem, "meta")
 	for _, m := range metas {
 		nameAttr := strings.TrimSpace(m.SelectAttrValue("name", ""))
@@ -502,7 +503,9 @@ func updateSeriesMetadata(doc *epubDocument, seriesName string, seriesIndex *flo
 			}
 		}
 	}
+}
 
+func addSeriesMetadata(doc *epubDocument, seriesName string, seriesIndex *float64) {
 	name := strings.TrimSpace(seriesName)
 	if name == "" {
 		return
