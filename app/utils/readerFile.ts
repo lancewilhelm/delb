@@ -21,6 +21,13 @@ export function selectReaderFile<T extends ReaderFile>(
   return null;
 }
 
+/** The format that the reader opens for a book with these file formats. */
+export function selectReaderFormat(
+  formats: string[] | undefined,
+): ReaderFormat | null {
+  return READER_FORMATS.find((format) => formats?.includes(format)) ?? null;
+}
+
 /** Formats whose saved position is a page number. */
 type PagedFormat = 'pdf' | 'cbz';
 

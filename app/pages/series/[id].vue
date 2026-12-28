@@ -1,203 +1,198 @@
 <script setup lang="ts">
-import { useHead } from '~/composables/useHead';
-import { $fetch } from '~/utils/apiFetch';
-import { fetchErrorText } from '~/utils/responseError';
-import { navigateTo } from '~/utils/navigation';
-import { computed, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, ref, watch } from 'vue';
+import { RouterLink, useRoute } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
-import BookCover from '~/components/BookCover.vue';
 import AppViewBar from '~/components/AppViewBar.vue';
-import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
-import { buildBookCoverUrl } from '~/utils/covers';
-
-type Book = {
-  id: string;
-  title: string;
-  updatedAt?: string | number | Date;
-  authors?: { id: string; name: string }[];
-  series?: { id: string; name: string } | null;
-  seriesIndex?: number | null;
-  description?: string | null;
-  createdAt: string | number | Date;
-};
-
-type SeriesBooksResponse = {
-  data?: {
-    series?: { id: string; name: string } | null;
-    books?: Book[];
-  };
-};
+import BookCover from '~/components/BookCover.vue';
+import { useAuth } from '~/composables/useAuth';
+import { useHead } from '~/composables/useHead';
+import { useAddedBooksStore } from '~/stores/addedBooks';
+import { useUiStore } from '~/stores/ui';
+import { readingStatusDetails } from '~/utils/bookReadingStatus';
+import { buildSavedBookCoverUrl } from '~/utils/covers';
+import { fetchErrorText } from '~/utils/responseError';
+import {
+  fetchSeries,
+  gapLabel,
+  missingNumbersText,
+  seriesEntries,
+  type Series,
+  type SeriesBook,
+} from '~/utils/series';
 
 const route = useRoute();
+const uiStore = useUiStore();
+const addedBooks = useAddedBooksStore();
+const { canEditCatalog } = useAuth();
 
-const seriesParam = computed(() => String(route.params.id || '').trim());
-const seriesId = computed(() => decodeURIComponent(seriesParam.value));
-
+const seriesId = computed(() => String(route.params.id || '').trim());
 const loading = ref(false);
 const errorMessage = ref<string | null>(null);
+const data = ref<Series | null>(null);
 
-const seriesName = ref<string>('Series');
-const books = ref<Book[]>([]);
-// Sort books by seriesIndex
-const sortedBooks = computed(() => {
-  return [...books.value].sort(
-    (a, b) => (a.seriesIndex ?? 999) - (b.seriesIndex ?? 999),
-  );
+const entries = computed(() => seriesEntries(data.value?.books ?? []));
+const summary = computed(() => {
+  const count = data.value?.books.length ?? 0;
+  const missing = missingNumbersText(entries.value);
+  return `${count} ${count === 1 ? 'book' : 'books'}${missing && ` · ${missing}`}`;
 });
 
-const bookCount = computed(() => books.value.length);
-
-function deriveSeriesNameFromBooks(list: Book[], id: string) {
-  for (const b of list) {
-    if (b.series?.id === id && b.series?.name) return b.series.name;
-  }
-  return 'Series';
-}
-
-async function refresh() {
+let latestLoad = 0;
+async function load() {
   if (!seriesId.value) return;
-
+  const request = ++latestLoad;
   loading.value = true;
   errorMessage.value = null;
-
   try {
-    const res = await $fetch<SeriesBooksResponse>(
-      `/api/series/${encodeURIComponent(seriesId.value)}/books`,
-    );
-
-    const list = res?.data?.books ?? [];
-
-    // Endpoint already returns newest-first, but keep this deterministic in UI.
-    list.sort((a, b) => {
-      const aTime = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const bTime = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return bTime - aTime;
-    });
-
-    books.value = list;
-
-    // Prefer explicit series metadata returned by the API.
-    if (res?.data?.series?.name) {
-      seriesName.value = res.data.series.name;
-    } else {
-      seriesName.value = deriveSeriesNameFromBooks(list, seriesId.value);
-    }
-
-    useHead({
-      title: `${seriesName.value} · Series`,
-    });
+    const series = await fetchSeries(seriesId.value);
+    if (request !== latestLoad) return;
+    data.value = series;
+    useHead({ title: `${series.series.name} · Series` });
   } catch (err) {
+    if (request !== latestLoad) return;
+    data.value = null;
     errorMessage.value = fetchErrorText(err, 'Failed to load series');
   } finally {
-    loading.value = false;
+    if (request === latestLoad) loading.value = false;
   }
 }
 
-onMounted(refresh);
+function statusText(book: SeriesBook) {
+  const label = readingStatusDetails(book.status)?.label;
+  return label && book.progressPercent != null
+    ? `${label}, ${Math.round(book.progressPercent)}%`
+    : label;
+}
 
-watch(seriesId, refresh);
+function addMissing(number: number) {
+  if (!data.value) return;
+  const { id, name } = data.value.series;
+  uiStore.setAddBookModalVisible(true, {
+    seriesId: id,
+    seriesName: name,
+    number,
+  });
+}
+
+watch(
+  seriesId,
+  () => {
+    data.value = null;
+    void load();
+  },
+  { immediate: true },
+);
+watch(() => addedBooks.revision, load);
 </script>
 
 <template>
-  <div class="flex flex-col w-full h-full overflow-hidden">
+  <div class="flex h-full w-full flex-col overflow-hidden">
     <AppHeader class="w-full" />
 
     <AppViewBar />
 
-    <div class="w-full h-full p-4 overflow-auto">
-      <div class="flex items-center gap-2 mb-4 text-(--contrast-main-color)">
-        <Icon
+    <div class="h-full w-full overflow-auto p-4">
+      <div class="mb-5 flex items-start gap-2 text-(--contrast-main-color)">
+        <button
           v-tooltip="'Go back'"
-          name="lucide:arrow-left"
-          class="opacity-80 hover:opacity-100 cursor-pointer text-3xl"
+          type="button"
+          aria-label="Go back"
+          class="shrink-0 opacity-80 hover:opacity-100"
           @click="$router.back()"
-        />
-        <div v-if="books.length > 0" class="flex flex-col">
-          <div class="text-2xl sm:text-3xl font-serif truncate">
-            {{ seriesName }}
-          </div>
-          <div
-            class="text-sm sm:text-md opacity-70 italic text-(--contrast-sub-color)"
-          >
-            {{ bookCount }} book{{ bookCount === 1 ? '' : 's' }}
-          </div>
+        >
+          <Icon name="lucide:arrow-left" class="text-3xl" />
+        </button>
+        <div v-if="data" class="min-w-0">
+          <h1 class="font-serif text-2xl text-balance sm:text-3xl">
+            {{ data.series.name }}
+          </h1>
+          <p class="text-sm text-(--ui-muted)">{{ summary }}</p>
         </div>
       </div>
 
-      <div v-if="loading" class="text-sm opacity-80">Loading...</div>
+      <p v-if="loading && !data" role="status" class="text-sm opacity-80">
+        Loading…
+      </p>
 
-      <div
+      <p
         v-else-if="errorMessage"
-        class="text-sm [--contrast-status-color:var(--color-red-600)] contrast-status"
+        role="alert"
+        class="contrast-status text-sm [--contrast-status-color:var(--color-red-600)]"
       >
         {{ errorMessage }}
-      </div>
+      </p>
 
-      <div v-else-if="books.length === 0" class="text-sm opacity-80">
-        No books found for this series in the library.
-      </div>
-
-      <div v-else class="flex flex-col gap-4">
-        <div class="flex flex-col gap-3 flex-wrap">
-          <div
-            v-for="b in sortedBooks"
-            :key="b.id"
-            :book="b"
-            class="grid grid-cols-[30px_auto_4fr] gap-4"
+      <ol
+        v-else
+        class="m-0 grid list-none grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(168px,1fr))] p-0"
+      >
+        <li v-for="entry in entries" :key="entry.key" class="min-w-0">
+          <RouterLink
+            v-if="entry.kind === 'book'"
+            :to="`/books/${entry.book.id}`"
+            class="group block"
           >
-            <div
-              class="text-xl sm:text-2xl self-center text-(--contrast-sub-color)"
-            >
-              {{ b.seriesIndex }}
-            </div>
             <BookCover
-              :src="buildBookCoverUrl({ bookId: b.id, updatedAt: b.updatedAt })"
-              :alt="b.title"
-              :title="b.title"
-              class="cursor-pointer w-25! sm:w-40!"
-              @click="navigateTo(`/books/${b.id}`)"
+              :src="buildSavedBookCoverUrl(entry.book, 'thumb')"
+              alt=""
+              :title="entry.book.title"
+              :fill="false"
+              class="aspect-2/3 w-full"
             />
-            <div class="flex flex-col">
-              <!-- Title -->
-              <div
-                class="text-xl sm:text-3xl leading-tight font-serif hover:underline cursor-pointer"
-                @click="navigateTo(`/books/${b.id}`)"
+            <div class="mt-2 flex gap-2 text-sm">
+              <span
+                v-if="entry.book.seriesIndex != null"
+                class="shrink-0 text-(--ui-muted) tabular-nums"
               >
-                {{ b.title }}
-              </div>
-
-              <!-- Authors -->
-              <div class="text-md sm:text-lg font-light opacity-80 font-serif">
-                <span v-for="(a, index) in b.authors" :key="a.id">
-                  <span
-                    class="cursor-pointer hover:underline"
-                    @click="navigateTo(`/authors/${a.id}`)"
-                  >
-                    {{ a.name }}
-                  </span>
-                  <span v-if="b.authors && index < b.authors.length - 1"
-                    >,
-                  </span>
-                </span>
-              </div>
-
-              <!-- Description -->
-              <div
-                v-if="b.description"
-                class="min-w-0 font-light prose prose-sm max-w-none text-(--contrast-text-color) opacity-90"
-              >
-                <div class="relative">
-                  <div class="line-clamp-3">
-                    <!-- eslint-disable-next-line vue/no-v-html -->
-                    <div v-html="sanitizeDescriptionHtml(b.description)" />
-                  </div>
-                </div>
+                {{ entry.book.seriesIndex }}
+              </span>
+              <div class="min-w-0">
+                <p class="leading-snug group-hover:underline">
+                  {{ entry.book.title }}
+                </p>
+                <p
+                  v-if="statusText(entry.book)"
+                  class="mt-0.5 flex items-center gap-1 text-xs text-(--ui-muted)"
+                >
+                  <Icon
+                    :name="readingStatusDetails(entry.book.status)!.icon"
+                    aria-hidden="true"
+                  />
+                  {{ statusText(entry.book) }}
+                </p>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
+          </RouterLink>
+
+          <template v-else>
+            <div
+              class="flex aspect-2/3 w-full flex-col items-center justify-center gap-3 rounded-sm border border-dashed border-(--ui-muted)/60"
+            >
+              <span
+                class="font-serif text-3xl text-(--ui-muted) tabular-nums"
+                aria-hidden="true"
+              >
+                {{ gapLabel(entry.gap) }}
+              </span>
+              <button
+                v-if="canEditCatalog && entry.gap.first === entry.gap.last"
+                type="button"
+                class="ui-btn ui-btn--secondary ui-btn--sm"
+                :aria-label="`Add book ${entry.gap.first}`"
+                @click="addMissing(entry.gap.first)"
+              >
+                Add book
+              </button>
+            </div>
+            <p class="mt-2 flex gap-2 text-sm text-(--ui-muted)">
+              <span class="shrink-0 tabular-nums">{{
+                gapLabel(entry.gap)
+              }}</span>
+              Not in the library
+            </p>
+          </template>
+        </li>
+      </ol>
     </div>
   </div>
 </template>

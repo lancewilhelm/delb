@@ -15,9 +15,17 @@ Publishers, Genres, and Tags. On the narrowest screens, select the current
 view's name or **Browse** to open the menu. Select **Delb** in the header to
 return to the dashboard.
 
-Book grids and lists support title, page count, publication date, date-added, and date-finished sorting in either direction. Date finished uses your own finish dates; books without one come last. The separate series presentation has its own layout.
+Book grids and lists support title, page count, publication date, date-added, and date-finished sorting in either direction. Date finished uses your own finish dates; books without one come last.
 
 Delb keeps your place in a grid or list. When you go back from a book, you return to the same spot with the same title filter, and Delb then updates the books in case anything changed. Resizing the window or turning your phone keeps the same books in view. Opening the page from the navigation, reloading it, or changing the filters or sort order starts at the top.
+
+### See what a series is missing
+
+A series page shows its books in order, with your reading status under each one. When Delb has books on both sides of a missing number, a dashed space marks it, and the line under the series name lists the missing numbers. Four or more missing numbers in a row share one space.
+
+Delb looks only at the numbers of the books that you can see. It doesn't know how long a series is, so it never marks books after the last one that you have. Books without a number come last.
+
+Admins and Editors can select **Add book** in a space. The next book that you add from that window goes into the series with that number.
 
 ### Choose a card style
 

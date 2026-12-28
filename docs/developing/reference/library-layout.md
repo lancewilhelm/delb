@@ -12,7 +12,7 @@ Separate entries can represent the same title. Each reader has separate ratings,
 
 The navigation exposes Dashboard, Books, Shelves, To be read, Authors, Series, Publishers, Genres, and Tags. Within supported book listings, grid and list are separate book views with independent visible fields and ordering.
 
-Books, author, publisher, genre, and tag book listings use the shared grid and list field preferences. Series retains a separate presentation. The view-settings button sits beside the grid and list switch. Changes apply immediately through account settings, including the mobile profile when enabled.
+Books, author, publisher, genre, and tag book listings use the shared grid and list field preferences. Series has its own [presentation](#series-pages). The view-settings button sits beside the grid and list switch. Changes apply immediately through account settings, including the mobile profile when enabled.
 
 Grid cards keep selected values on one line and omit missing metadata. List cells wrap to at most three lines and use a dash for missing values. Covers remain fixed first. See [book view design record](../../archive/book-view-settings.md) and [the user guide](../../using/find-books.md).
 
@@ -87,3 +87,13 @@ Shared metadata changes affect the existing book for everyone who can see it. A 
 - [Books page](../../../app/pages/books/index.vue), [filter store](../../../app/stores/booksIndexFilters.ts), and [selection store](../../../app/stores/bookSelection.ts).
 - [Shared grid](../../../app/components/Books/BooksInfiniteGrid.vue), [list](../../../app/components/Books/BooksInfiniteList.vue), [view settings](../../../app/components/Books/BooksViewSettings.vue), [paging](../../../app/composables/useBookPaging.ts), and [scroll position](../../../app/components/Books/useBookViewViewport.ts).
 - [Core request flows](../core-workflows.md) for the backend connections.
+
+## Series pages
+
+[`GET /api/series/{id}/books`](../../../internal/books/catalog.go) returns every visible book of a series, ordered by number, title, and ID, with unnumbered books last. It has no paging, because a partial list would report false gaps. Each book has the shared list fields plus `progressPercent`, the reader's own latest progress, which is null unless their status is Reading.
+
+`seriesEntries` in [`series.ts`](../../../app/utils/series.ts) places the missing whole numbers between consecutive numbers. It uses no outside data, and nothing counts as missing before the first or after the last number. A decimal number such as 2.5 doesn't fill a whole number. A run of more than three missing numbers becomes one range.
+
+A book that [tag visibility](library-access.md) hides counts as missing, the same as a book that doesn't exist, so the page doesn't reveal that it exists.
+
+**Add book** in a gap opens the Add book window with `addBookSeriesSlot` set in the UI store. The first book that the window adds gets the series and number through `PUT /api/books/{id}`. A duplicate that the person resolves by keeping or replacing an existing entry leaves that entry's series alone. Manual entry carries both values to `/books/new` in the query.

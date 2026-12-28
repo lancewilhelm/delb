@@ -120,6 +120,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/journeys/cover-spines.mjs`        | Bookshelf spines drawn from dark, pale, and busy covers. Needs a fresh run.   |
 | `scripts/journeys/spine-punctuation.mjs`   | Curly quotes and Japanese on upright and stacked spines. Needs a fresh run.   |
 | `scripts/journeys/finish-book.mjs`         | The offer to finish and rate a book at its end. Needs a fresh run.            |
+| `scripts/journeys/series.mjs`              | Series gaps, adding into a gap, and the next book in a series. Fresh run.     |
 | `scripts/journeys/reader-sidebar.mjs`      | The sidebar moves the page without a bounce in both readers. Fresh run.       |
 | `scripts/journeys/top-padding.mjs`         | Extra top padding in the installed app and in a tab. Needs a fresh run.       |
 | `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.           |

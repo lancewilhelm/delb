@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import BookCover from '~/components/BookCover.vue';
 import { useDialogFocus } from '~/composables/useDialogFocus';
 import { $fetch } from '~/utils/apiFetch';
 import { invalidateBookDetail } from '~/utils/bookPreviewCache';
 import { clearDashboardCache } from '~/utils/dashboardCache';
+import { buildSavedBookCoverUrl } from '~/utils/covers';
+import { navigateTo } from '~/utils/navigation';
+import { selectReaderFormat } from '~/utils/readerFile';
 import { extractFetchErrorMessage } from '~/utils/responseError';
+import {
+  fetchSeriesOfBook,
+  nextInSeries,
+  nextInSeriesNote,
+  type NextInSeries,
+} from '~/utils/series';
 
 // Offers to finish and rate the book when the reader turns past its end.
 const props = defineProps<{
@@ -32,9 +42,30 @@ const hovered = ref<number | null>(null);
 const shown = computed(() => hovered.value ?? value.value ?? 0);
 const api = computed(() => `/api/books/${encodeURIComponent(props.bookId)}`);
 
+const next = ref<NextInSeries | null>(null);
+const nextFormat = computed(() => selectReaderFormat(next.value?.book.formats));
+
+/** The next book is an extra, so a failed lookup leaves the panel without it. */
+async function loadNext() {
+  try {
+    const series = await fetchSeriesOfBook(props.bookId);
+    if (series) next.value = nextInSeries(series, props.bookId);
+  } catch {
+    next.value = null;
+  }
+}
+
+function openNext() {
+  if (!next.value) return;
+  const page = `/books/${encodeURIComponent(next.value.book.id)}`;
+  // Replaces this reader, so that going back does not reopen the finished book.
+  void navigateTo(nextFormat.value ? `${page}/read` : page, { replace: true });
+}
+
 const open = ref(false);
 onMounted(() => {
   open.value = true;
+  void loadNext();
 });
 const { onKeydown } = useDialogFocus({
   open,
@@ -138,6 +169,24 @@ function rate(event: MouseEvent, star: number) {
       </div>
       <p v-if="error" role="alert" class="mt-3 text-sm">{{ error }}</p>
 
+      <div
+        v-if="done && next"
+        class="reader-finish-next mt-5 flex items-center gap-3 pt-5 text-left"
+      >
+        <BookCover
+          :src="buildSavedBookCoverUrl(next.book, 'thumb')"
+          alt=""
+          :title="next.book.title"
+          :fill="false"
+          class="aspect-2/3 w-14 shrink-0 text-[0.5rem]"
+        />
+        <div class="min-w-0 text-sm">
+          <p class="text-xs reader-muted">Next in {{ next.seriesName }}</p>
+          <p class="font-medium">{{ next.book.title }}</p>
+          <p class="text-xs reader-muted">{{ nextInSeriesNote(next) }}</p>
+        </div>
+      </div>
+
       <div class="mt-5 flex flex-wrap justify-center gap-2">
         <button
           v-if="!done"
@@ -149,9 +198,18 @@ function rate(event: MouseEvent, star: number) {
           {{ saving ? 'Saving…' : 'Mark as finished' }}
         </button>
         <button
-          v-else
+          v-if="done && next"
           type="button"
           class="reader-pill reader-pill--primary"
+          @click="openNext"
+        >
+          {{ nextFormat ? 'Read next' : 'Open next book' }}
+        </button>
+        <button
+          v-if="done"
+          type="button"
+          class="reader-pill"
+          :class="{ 'reader-pill--primary': !next }"
           @click="emit('leave')"
         >
           Back to book
