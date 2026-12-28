@@ -25,7 +25,7 @@ When the Add book dialog adds, replaces, or keeps a book, the dashboard reloads 
 
 The **Dashboard** control on book details writes the reader's private `dashboardHiddenBooks` preference. The preference applies to both device profiles. Overview lists, recent pages, and dashboard shelf art filter these IDs before limiting or sampling entries. Totals, facts, and year-in-reading summaries count all books the reader can see under their tag visibility rules. Books, search, the To be read queue, and personal Shelf pages retain the book.
 
-The author and series counts come from the books that the reader can see. A count of zero is left out. The year in reading counts the books that the reader finished in the current calendar year, in the server's timezone, and their total pages.
+The author and series counts come from the books that the reader can see. A count of zero is left out. The year in reading counts the times that the reader finished a book in the current calendar year, in the server's timezone, and the total pages. [Past reads](reading-status-progress.md#past-reads) count too.
 
 Each book in progress shows its cover, title, authors, when progress was last recorded, and its progress. The book opens its detail page. A **Read** button appears only when the book has an ebook file. When nothing is in progress, the Reading view shows the top three books of the To be read queue with their queue positions instead.
 

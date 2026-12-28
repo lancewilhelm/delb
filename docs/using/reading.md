@@ -252,7 +252,18 @@ Choosing Reading, Finished, or DNF fills in today's date for that status: the st
 
 To enter a date, type it or choose it from the calendar. Delb saves the date when you leave the field, press Enter, or pause after completing it. If you leave a date half typed, the field goes back to the saved date.
 
-Finished with a finish date creates a 100% progress entry on that date. DNF records a stop date without creating a progress entry. Returning to To be read clears the reading dates. Clearing status removes the status record.
+Finished with a finish date creates a 100% progress entry on that date. DNF records a stop date without creating a progress entry. Returning to To be read clears the reading dates. Clearing status removes the status record. For a book that you finished before, see [Read a book again](#read-a-book-again).
+
+### Read a book again
+
+To start a finished book again, change its status to **Reading**, or to **To be read** to queue it first. Delb moves the finished dates to **Past reads** under **My reading**, sets a new start date, and restarts your progress at 0%. Every read counts in your year on the dashboard. If you finished the book today, Delb treats the change as a correction and keeps no past read.
+
+Under **Past reads** you can also:
+
+- Select **Add** to record an earlier read, for example from before you used Delb. Both dates are optional, but only a read with a finish date counts in a year.
+- Select **Edit** or **Delete** beside a read to correct it.
+
+Your rating, review, notes, and quotes belong to the book, not to one read. Your saved place in the reader also stays, so go back to the beginning when you open the book. In **Books**, finish-date filters and sorting use only the latest read, and only while the book is marked **Finished**.
 
 To change status or run quick actions while browsing, right-click a book cover (or long-press on touch devices, or press `Shift+F10` from the keyboard). Choose a status under **Reading status** (or **No status** to clear it); a check marks your current choice. From the same menu you can add the book to Shelves, download its files, send it to Kindle, and (for editors and administrators) edit metadata or delete the book. This works in grid view, list view, and on dashboard reading cards, including books without ebook files. Exit bulk selection mode to use the book actions menu.
 

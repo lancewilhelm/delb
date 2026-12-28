@@ -40,6 +40,7 @@ import BooksBookPersonalShelves from '~/components/Books/BookPersonalShelves.vue
 import BooksBookNotes from '~/components/Books/BookNotes.vue';
 import BooksBookQuotes from '~/components/Books/BookQuotes.vue';
 import BookProgressLog from '~/components/Books/BookProgressLog.vue';
+import BookPastReads from '~/components/Books/BookPastReads.vue';
 import BooksBookProgressHistory from '~/components/Books/BookProgressHistory.vue';
 import BooksBookReviewEditor from '~/components/Books/BookReviewEditor.vue';
 import BooksBookShareMenu from '~/components/Books/BookShareMenu.vue';
@@ -1599,6 +1600,12 @@ const { copy } = useClipboard();
               </div>
             </div>
 
+            <BookPastReads
+              :key="`reads-${book.id}`"
+              :book-id="book.id"
+              :refresh-key="progressHistoryRevision"
+              @changed="refreshDashboardAndProgressHistory"
+            />
             <BooksBookPersonalShelves :key="book.id" :book-id="book.id" />
             <div v-if="book.userStatus === 'to_be_read'" class="queue">
               <label for="tbr-order" class="font-semibold"

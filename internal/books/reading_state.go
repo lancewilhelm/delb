@@ -391,6 +391,17 @@ func applyBookStatusChanges(
 			v := nowSec
 			dnfAt = &v
 		}
+		correction := false
+		if entering && oldStatus != nil && *oldStatus == "finished" && (st == "reading" || st == "to_be_read") {
+			kept, err := keepFinishedRead(ctx, tx, userID, bookID, old.startedAt, old.finishedAt, nowSec)
+			if err != nil {
+				return StatusTransitionResult{}, err
+			}
+			correction = !kept
+			if kept && !change.StartedAtSet {
+				startedAt = &nowSec
+			}
+		}
 		if st != "finished" {
 			finishedAt = nil
 		}
@@ -442,6 +453,16 @@ func applyBookStatusChanges(
 				updated_at = excluded.updated_at
 		`, userID, bookID, st, startedAt, finishedAt, dnfAt, nowSec); err != nil {
 			return StatusTransitionResult{}, err
+		}
+
+		if st == "reading" && entering && !correction {
+			if err := restartProgress(ctx, tx, userID, bookID, startedAt, nowSec); err != nil {
+				return StatusTransitionResult{}, err
+			}
+		} else if change.StartedAtSet && startedAt != nil {
+			if err := moveRestart(ctx, tx, userID, bookID, *startedAt); err != nil {
+				return StatusTransitionResult{}, err
+			}
 		}
 
 		stCopy := st

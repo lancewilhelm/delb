@@ -38,6 +38,7 @@ The pre-1.0 migration `0022_single_library`, now folded into the `0000_initial.s
 | Table                        | Scope and purpose                                                                      |
 | ---------------------------- | -------------------------------------------------------------------------------------- |
 | `user_book_status`           | One user/book status with start, finish, DNF dates, and optional To be read rank       |
+| `user_book_reads`            | Finished readings before the current one, each with optional start and finish dates    |
 | `user_book_reading_position` | One user/book location, progress, and reader-session sequence                          |
 | `user_book_preferences`      | User/book options, including reader-to-history progress sync                           |
 | `user_book_progress_log`     | Historical entries with source, percentage, optional page, and occurrence date         |

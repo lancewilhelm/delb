@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -297,7 +298,11 @@ func readFinishSummary(ctx context.Context, db *sql.DB, userID, bookID, timeZone
 }
 
 // Unfinished cards include every recent checkpoint, even outside the recorded dates.
+// A book that the reader started again shows only the progress since then.
 func activeProgressSeries(history []progressLogRow, summary *FinishSummary) FinishProgressSeries {
+	if i := slices.IndexFunc(history, func(row progressLogRow) bool { return row.source == restartSource }); i >= 0 {
+		history = history[:i]
+	}
 	if len(history) == 0 {
 		return FinishProgressSeries{Days: []FinishProgressDay{}}
 	}
@@ -318,23 +323,20 @@ func activeProgressSeries(history []progressLogRow, summary *FinishSummary) Fini
 	return buildFinishProgressSeries(start, end, logs, summary.Pages)
 }
 
-// yearFinishOrdinal counts the visible books that the reader finished in the
-// same calendar year up to and including this one. Books finished at the same
+// yearFinishOrdinal counts the times that the reader finished a visible book in
+// the same calendar year, up to and including this one. Books finished at the same
 // instant are ordered by ID so that every book gets a distinct position.
 func yearFinishOrdinal(ctx context.Context, db *sql.DB, userID, bookID string, finishedAt int64, year int) (int, error) {
 	var n int
 	err := db.QueryRowContext(ctx, `
 		SELECT COUNT(*)
-		FROM user_book_status ubs
-		INNER JOIN books b ON b.id = ubs.book_id
-		WHERE ubs.user_id = ?
-		  AND ubs.status = 'finished'
-		  AND ubs.finished_at IS NOT NULL
-		  AND CAST(strftime('%Y', ubs.finished_at, 'unixepoch', 'localtime') AS INTEGER) = ?
-		  AND (ubs.finished_at < ? OR (ubs.finished_at = ? AND ubs.book_id <= ?))
+		FROM `+finishedReadsSQL+` reads
+		WHERE reads.user_id = ?
+		  AND CAST(strftime('%Y', reads.finished_at, 'unixepoch', 'localtime') AS INTEGER) = ?
+		  AND (reads.finished_at < ? OR (reads.finished_at = ? AND reads.book_id <= ?))
 		  AND EXISTS (
 			SELECT 1 FROM visible_books vb
-			WHERE vb.book_id = b.id AND vb.user_id = ubs.user_id
+			WHERE vb.book_id = reads.book_id AND vb.user_id = reads.user_id
 		  )
 	`, userID, year, finishedAt, finishedAt, bookID).Scan(&n)
 	return n, err
@@ -345,6 +347,7 @@ func readFinishWindowLogs(ctx context.Context, db *sql.DB, userID, bookID, start
 		SELECT date(occurred_at, 'unixepoch', 'localtime') AS d, progress_percent
 		FROM user_book_progress_log
 		WHERE user_id = ? AND book_id = ?
+		  AND source NOT IN ('`+pastFinishSource+`', '`+restartSource+`')
 		  AND date(occurred_at, 'unixepoch', 'localtime') BETWEEN ? AND ?
 		ORDER BY occurred_at ASC, created_at ASC, id ASC
 	`, []any{userID, bookID, startDate, finishDate}, func(rows rowScanner) (finishLog, error) {
