@@ -127,6 +127,7 @@ function mountBookDetail(opts: {
     '~/components/Books/BookEditor.vue': stubModule('book-editor'),
     '~/components/AppHeader.vue': stubModule('app-header'),
     '~/components/BookCover.vue': stubModule('book-cover'),
+    '~/components/Books/BookPastReads.vue': stubModule('book-past-reads'),
     '~/components/Books/BookNotes.vue': stubModule('book-notes'),
     '~/components/Books/BookQuotes.vue': stubModule('book-quotes'),
     '~/components/Books/BookReviewEditor.vue': stubModule('book-review-editor'),

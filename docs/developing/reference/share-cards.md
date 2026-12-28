@@ -29,7 +29,7 @@ The card requests the summary once. It passes the browser’s IANA time zone in 
 | `progress.days`                   | One entry per calendar day from start to finish, described below                                                                   |
 | `progress.checkpointCount`        | The number of days in that range on which the reader logged progress                                                               |
 
-The ordinal counts books whose status is `finished` with a finish date in the same year, up to and including this one. Books finished at the same instant are ordered by ID. Books that the reader can no longer see are not counted.
+The ordinal counts finishes in the same year, up to and including this one. It includes [past reads](reading-status-progress.md#past-reads), so a book that was finished twice in a year counts twice. Books finished at the same instant are ordered by ID. Books that the reader can no longer see are not counted.
 
 ### Daily progress series
 

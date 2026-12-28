@@ -55,6 +55,8 @@ const (
 var kindleProgressSources = map[string]string{
 	"reader":          "Reader",
 	"status-finished": "Marked finished",
+	pastFinishSource:  "Marked finished",
+	restartSource:     "Started again",
 	"manual":          "Manually logged",
 }
 

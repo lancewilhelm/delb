@@ -165,8 +165,8 @@ func (s *Service) dashboardLibraryFacts(ctx context.Context, visClause string, v
 	return facts, err
 }
 
-// dashboardYearInReading counts the visible books that the reader finished in
-// the current calendar year and their total pages.
+// dashboardYearInReading counts the times that the reader finished a visible
+// book in the current calendar year, and the pages of those books.
 func (s *Service) dashboardYearInReading(ctx context.Context, userID, visClause string, visArgs []any, now time.Time) (dashboardYear, error) {
 	local := now.In(time.Local)
 	start := time.Date(local.Year(), time.January, 1, 0, 0, 0, 0, time.Local)
@@ -176,8 +176,8 @@ func (s *Service) dashboardYearInReading(ctx context.Context, userID, visClause 
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*), COALESCE(SUM(b.pages), 0)
 		FROM books b
-		JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
-		WHERE ubs.status = 'finished' AND ubs.finished_at >= ? AND ubs.finished_at < ?
+		JOIN `+finishedReadsSQL+` reads ON reads.book_id = b.id
+		WHERE reads.user_id = ? AND reads.finished_at >= ? AND reads.finished_at < ?
 			AND `+visClause, args...).Scan(&year.Finished, &year.Pages)
 	return year, err
 }

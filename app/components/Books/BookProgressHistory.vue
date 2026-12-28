@@ -55,6 +55,8 @@ const SOURCE_LABELS = new Map([
   ['kosync', 'KOReader'],
   ['reader', 'Reader'],
   ['status-finished', 'Marked finished'],
+  ['status-finished-before', 'Marked finished'],
+  ['status-started', 'Started again'],
   ['manual', 'Manually logged'],
 ]);
 let sequence = 0;
@@ -207,7 +209,8 @@ const rows = computed(() => {
   return history.map((entry, index) => {
     const previous = history[index + 1];
     let delta = 'started';
-    if (previous) {
+    if (entry.source === 'status-started') delta = '';
+    else if (previous) {
       delta =
         entry.pageNumber != null && previous.pageNumber != null
           ? signed(entry.pageNumber - previous.pageNumber)
@@ -225,7 +228,10 @@ const rows = computed(() => {
       entry,
       editing: action === 'edit',
       confirmingDelete: action === 'delete',
-      date: day(entry.occurredDate),
+      date: day(
+        entry.occurredDate,
+        !entry.occurredDate.startsWith(`${new Date().getFullYear()}-`),
+      ),
       where:
         entry.pageNumber != null
           ? `Page ${entry.pageNumber}`

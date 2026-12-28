@@ -22,7 +22,7 @@ Every date is optional. A reader can record no dates, some dates, or all dates.
 - Clearing any date (sending `null`) keeps the status.
 - Leaving `finished` clears `finishedAt`; leaving `dnf` clears `dnfAt`.
 - Switching to `to_be_read` clears `startedAt`, `finishedAt`, and `dnfAt`.
-- `startedAt` is kept as historical data when status changes away from reading.
+- `startedAt` is kept as historical data when status changes away from reading, except when a [past read](#past-reads) takes it.
 - Setting a date sets the matching status:
   - Setting `finishedAt` sets status to `finished`.
   - Setting `dnfAt` sets status to `dnf`.
@@ -38,6 +38,29 @@ Every date is optional. A reader can record no dates, some dates, or all dates.
   - The queue contains only books that the reader can see.
   - Newly added and re-added books append at the end.
   - A book hidden by a tag visibility rule leaves every queue response. Each renumbering gives visible books ranks 1 through N and moves hidden queued books after them in their previous order, so ranks never repeat. A book that becomes visible again rejoins at the end of the queue.
+
+## Past reads
+
+`user_book_status` holds the current or last reading of a book. `user_book_reads` holds the finished readings before it, with optional `started_at` and `finished_at`.
+
+Changing `finished` to `reading` or `to_be_read` moves both dates to a new past read. The next reading starts today unless the request includes `startedAt`. If the finish date is today, the change is a correction instead: Delb stores no past read, keeps the start date, and deletes the `status-finished` progress log. Changing `finished` to `dnf` or clearing the status also stores no past read. The Goodreads import writes statuses directly and stores none.
+
+Progress follows the reading:
+
+- The past read's 100% log changes its source to `status-finished-before`, so the next finish gets its own `status-finished` log. Editing the past read moves the log, and deleting the read deletes it.
+- Entering `reading` when the latest log is 100% or more adds a 0% log with the source `status-started`. It moves with `startedAt`, but never to before the last past read.
+- The chart of a book in progress uses only the logs after the last `status-started` log.
+
+The year in reading and a share card's "Book N of YYYY" count each past read with a finish date. Finish-date filters and sorting use only `user_book_status`.
+
+| Endpoint                                | Effect                                                                             |
+| --------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GET /api/books/{id}/reads`             | Lists the reader's past reads, newest first, with `startedDate` and `finishedDate` |
+| `POST /api/books/{id}/reads`            | Adds a past read. `startedAt` and `finishedAt` are optional                        |
+| `PUT /api/books/{id}/reads/{readId}`    | Replaces both dates                                                                |
+| `DELETE /api/books/{id}/reads/{readId}` | Removes the past read                                                              |
+
+Every endpoint requires current book visibility. Another reader's past read returns 404. A book merge moves past reads to the primary entry.
 
 ## TBR rationale and visibility
 
