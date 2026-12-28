@@ -50,7 +50,12 @@ A Shelf is a private selection of book entries from the library. Its owner can a
 
 ## Filters and search
 
-The Books page exposes a filter dropdown for title search, personal reading status, date added, finish date, file presence, and physical or audiobook copy marks. Dashboard status counts navigate to the corresponding Books filters.
+[LibraryFilters.vue](../../../app/components/Books/LibraryFilters.vue) is the Filters panel, and [LibraryFilterChips.vue](../../../app/components/Books/LibraryFilterChips.vue) is the row of active filters. Both work on the `BookFilters` object in [`bookFilters.ts`](../../../app/utils/bookFilters.ts), which the filter store keeps in local storage. The title belongs to the history entry instead. Dashboard status counts navigate to the corresponding Books filters.
+
+`bookFiltersQuery` turns the filters into the query of `GET /api/books`. `status`, `genres`, `tags`, `authors`, `series`, `lengths`, and `files` take comma-separated values, up to 200 each. A book matches any value of one parameter and must match every parameter. `none` selects books without a value. Genres, tags, authors, and series are IDs. [`book_filters.go`](../../../internal/books/book_filters.go) parses them and builds the SQL for every endpoint below.
+
+- `GET /api/books/facets` takes the same filters and returns `total` and `labels`, the names of the selected IDs that the reader can see. With `facet=<parameter>` it also returns `options` with counts. The counts apply every filter except the facet's own. `q` searches the names of a catalog facet, which returns up to 50 options. All counts cover only books that the reader can see and the reader's own statuses.
+- `GET /api/saved-filters` lists the reader's saved filters. `POST` saves a `name` and a `query`, and replaces the query when the reader already uses the name. `DELETE /api/saved-filters/{id}` removes one. A query can hold only filter parameters, so a Shelf or a sort order is refused. Merging a genre or tag replaces its ID in every saved query.
 
 The search window finds visible books and entities, including stored ISBNs, and does not inherit page filters. [Search window](global-search.md) names the relevant source files.
 

@@ -8,6 +8,8 @@ import { createPinia, defineStore } from 'pinia';
 import { createPersistedState } from 'pinia-plugin-persistedstate';
 import * as vue from 'vue';
 
+import * as bookFilters from '../app/utils/bookFilters.ts';
+
 const StubNull = { render: () => null };
 const heroes = [];
 const HeroStub = {
@@ -85,6 +87,7 @@ function evaluate(source, globals = {}, linkCapture = null) {
             'utf8',
           ),
         );
+      if (name === '~/utils/bookFilters') return bookFilters;
       if (name === '~/utils/dashboardArt') return dashboardArt;
       if (name === '~/utils/dashboardSummary') return dashboardSummary;
       if (name === '~/composables/useAuth') return { useAuth: globals.useAuth };
@@ -209,11 +212,12 @@ async function libraryCard(extraProps = {}) {
   const filters = useBooksIndexFiltersStore(pinia);
   const ui = useUiStore(pinia);
   filters.$patch({
-    addedStart: '2026-01-01',
-    addedEnd: '2026-11-04',
-    selectedStatuses: ['to_be_read'],
-    includeNoStatus: true,
-    filesFilter: 'none',
+    filters: {
+      addedStart: '2026-01-01',
+      status: ['to_be_read', 'none'],
+      genres: ['g1'],
+      files: ['none'],
+    },
   });
   ui.setBooksSortKey('pages');
   ui.setBooksSortDirection('desc');
@@ -254,11 +258,7 @@ test('Browse all books clears every persisted filter and preserves browsing pref
     false,
     'Browse all books clears filters',
   );
-  assert.equal(view.filters.addedStart, '');
-  assert.equal(view.filters.addedEnd, '');
-  assert.deepEqual(view.filters.selectedStatuses, []);
-  assert.equal(view.filters.includeNoStatus, false);
-  assert.equal(view.filters.filesFilter, 'any');
+  assert.deepEqual(view.filters.filters, bookFilters.emptyBookFilters());
   assert.equal(JSON.stringify(view.ui.$state), view.initialUi);
 
   view.filters.$persist();

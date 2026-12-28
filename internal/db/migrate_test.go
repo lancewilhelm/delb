@@ -81,8 +81,8 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate fresh: %v", err)
 	}
-	if res.Applied != 13 {
-		t.Fatalf("Applied = %d, want 13", res.Applied)
+	if res.Applied != 14 {
+		t.Fatalf("Applied = %d, want 14", res.Applied)
 	}
 	if res.BackupPath != "" {
 		t.Fatalf("expected no backup on fresh DB, got %q", res.BackupPath)
@@ -92,8 +92,8 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err := opened.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM "__drizzle_migrations"`).Scan(&count); err != nil {
 		t.Fatalf("count __drizzle_migrations: %v", err)
 	}
-	if count != 13 {
-		t.Fatalf("__drizzle_migrations count = %d, want 13", count)
+	if count != 14 {
+		t.Fatalf("__drizzle_migrations count = %d, want 14", count)
 	}
 
 	// Verify hash of the baseline matches sha256(0000_initial.sql).
@@ -278,8 +278,8 @@ func TestMigrateSkipsBaselineForDatabasesAtFinalPreBaselineMigration(t *testing.
 	if err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if res.Applied != 12 || res.BackupPath == "" {
-		t.Fatalf("got %+v, want 12 post-baseline migrations applied with backup", res)
+	if res.Applied != 13 || res.BackupPath == "" {
+		t.Fatalf("got %+v, want 13 post-baseline migrations applied with backup", res)
 	}
 }
 

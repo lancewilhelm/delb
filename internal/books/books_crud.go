@@ -454,34 +454,6 @@ func parseCopyFilterParam(raw, field string) (*int, error) {
 	return nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+field+" copy filter")
 }
 
-func parseStatusFilterParam(raw string) (statuses []string, includeNone bool, err error) {
-	v := strings.TrimSpace(raw)
-	if v == "" {
-		return nil, false, nil
-	}
-	seen := make(map[string]struct{})
-	for _, p := range strings.Split(v, ",") {
-		tok := strings.TrimSpace(p)
-		if tok == "" {
-			continue
-		}
-		if _, dup := seen[tok]; dup {
-			continue
-		}
-		seen[tok] = struct{}{}
-		if tok == "none" {
-			includeNone = true
-			continue
-		}
-		if isValidBookStatus(tok) {
-			statuses = append(statuses, tok)
-			continue
-		}
-		return nil, false, httpapi.NewError(http.StatusBadRequest, "Invalid status filter. Expected one of: "+strings.Join(userBookStatuses, ", ")+", none")
-	}
-	return statuses, includeNone, nil
-}
-
 // GET /api/books
 func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
@@ -497,140 +469,16 @@ func (s *Service) handleListBooks(w http.ResponseWriter, r *http.Request) {
 	sortDir := NormalizeSortDir(q.Get("sortDir"), sortKey)
 	cursor := DecodeCursor(q.Get("cursor"))
 
-	statuses, includeNone, err := parseStatusFilterParam(q.Get("status"))
+	filters, err := s.requestBookFilters(r, userID)
 	if err != nil {
-		httpapi.WriteHTTPError(w, err)
+		s.writeErrWithFallback(w, "GET /api/books filters failed", "Failed to fetch books", err)
 		return
-	}
-
-	filesFilter := strings.ToLower(strings.TrimSpace(q.Get("files")))
-	if filesFilter != "" && filesFilter != "has" && filesFilter != "none" {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid files filter. Expected one of: has, none")
-		return
-	}
-
-	physicalFilter, err := parseCopyFilterParam(q.Get("physical"), "physical")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-	audiobookFilter, err := parseCopyFilterParam(q.Get("audiobook"), "audiobook")
-	if err != nil {
-		httpapi.WriteHTTPError(w, err)
-		return
-	}
-
-	title := strings.TrimSpace(q.Get("title"))
-	search := strings.TrimSpace(q.Get("search"))
-	shelfID := q.Get("shelfId")
-	identNeedle := strings.ToUpper(nonAlnumRe.ReplaceAllString(search, ""))
-
-	addedStartSec := parseYMDLocalBounds(q.Get("addedStart"), false)
-	addedEndSec := parseYMDLocalBounds(q.Get("addedEnd"), true)
-	finishedStartSec := parseYMDLocalBounds(q.Get("finishedStart"), false)
-	finishedEndSec := parseYMDLocalBounds(q.Get("finishedEnd"), true)
-
-	if shelfID != "" {
-		var existing string
-		err := s.db.QueryRowContext(r.Context(), `
-			SELECT id FROM personal_shelves WHERE id = ? AND owner_id = ? LIMIT 1
-		`, shelfID, userID).Scan(&existing)
-		if errors.Is(err, sql.ErrNoRows) {
-			httpapi.WriteError(w, http.StatusNotFound, "Shelf not found")
-			return
-		}
-		if err != nil {
-			s.writeErrWithFallback(w, "GET /api/books shelf check failed", "Failed to fetch books", err)
-			return
-		}
 	}
 
 	ordering := BuildBookSort(sortKey, sortDir, cursor)
+	joins, args, where := filters.sql(userID, "", sortKey == SortDateFinished)
 
-	hasStatusFilter := includeNone || len(statuses) > 0
-	var joins strings.Builder
-	joins.WriteString(" INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ? ")
-	args := []any{userID}
-
-	if hasStatusFilter {
-		joins.WriteString(" LEFT JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ? ")
-		args = append(args, userID)
-	}
-	hasFinishedFilter := finishedStartSec != nil || finishedEndSec != nil
-	if sortKey == SortDateFinished || hasFinishedFilter {
-		joins.WriteString(FinishedJoinSQL)
-		args = append(args, userID)
-	}
-
-	var where []string
-	if physicalFilter != nil {
-		where = append(where, "b.has_physical_copy = ?")
-		args = append(args, *physicalFilter)
-	}
-	if audiobookFilter != nil {
-		where = append(where, "b.has_audiobook_copy = ?")
-		args = append(args, *audiobookFilter)
-	}
-	if title != "" {
-		where = append(where, "b.title GLOB ?")
-		args = append(args, TitleFilterGlob(title))
-	}
-	if shelfID != "" {
-		where = append(where, "EXISTS (SELECT 1 FROM personal_shelf_books psb WHERE psb.shelf_id = ? AND psb.book_id = b.id)")
-		args = append(args, shelfID)
-	}
-	if search != "" {
-		glob := TitleFilterGlob(search)
-		orParts := []string{
-			"b.title GLOB ?",
-			"EXISTS (SELECT 1 FROM book_authors ba INNER JOIN authors a ON a.id = ba.author_id WHERE ba.book_id = b.id AND a.name GLOB ?)",
-		}
-		args = append(args, glob, glob)
-		if identNeedle != "" {
-			orParts = append(orParts, "EXISTS (SELECT 1 FROM book_identifiers bi WHERE bi.book_id = b.id AND UPPER(REPLACE(REPLACE(bi.value, '-', ''), ' ', '')) LIKE ?)")
-			args = append(args, "%"+identNeedle+"%")
-		}
-		where = append(where, "("+strings.Join(orParts, " OR ")+")")
-	}
-	if addedStartSec != nil {
-		where = append(where, "CAST(b.created_at AS INTEGER) >= ?")
-		args = append(args, *addedStartSec)
-	}
-	if addedEndSec != nil {
-		where = append(where, "CAST(b.created_at AS INTEGER) <= ?")
-		args = append(args, *addedEndSec)
-	}
-	// A finish-date range matches only finished books with a date in range.
-	if finishedStartSec != nil {
-		where = append(where, "fin.finished_at >= ?")
-		args = append(args, *finishedStartSec)
-	}
-	if finishedEndSec != nil {
-		where = append(where, "fin.finished_at <= ?")
-		args = append(args, *finishedEndSec)
-	}
-	if filesFilter == "has" {
-		where = append(where, "EXISTS (SELECT 1 FROM book_files bf WHERE bf.book_id = b.id)")
-	} else if filesFilter == "none" {
-		where = append(where, "NOT EXISTS (SELECT 1 FROM book_files bf WHERE bf.book_id = b.id)")
-	}
-	if hasStatusFilter {
-		if includeNone && len(statuses) > 0 {
-			where = append(where, "(ubs.status IN ("+sqlutil.Placeholders(len(statuses))+") OR ubs.status IS NULL)")
-			for _, st := range statuses {
-				args = append(args, st)
-			}
-		} else if includeNone {
-			where = append(where, "ubs.status IS NULL")
-		} else {
-			where = append(where, "ubs.status IN ("+sqlutil.Placeholders(len(statuses))+")")
-			for _, st := range statuses {
-				args = append(args, st)
-			}
-		}
-	}
-
-	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, idsOnly, joins.String(), where, args)
+	page, nextCursor, err := s.queryBookPage(r.Context(), userID, sortKey, ordering, limit, idsOnly, joins, where, args)
 	if err != nil {
 		s.writeErrWithFallback(w, "GET /api/books query failed", "Failed to fetch books", err)
 		return

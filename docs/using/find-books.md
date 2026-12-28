@@ -63,9 +63,27 @@ Type **>** in the empty window, or press **Command+Shift+P** or **Ctrl+Shift+P**
 
 Open **Filters** and enter text in **Filter by title** to narrow the current Books view as you type. The title filter works with the other filters in both grid and list views. Clear the text to restore those results. While the title filter is active, select books individually for bulk actions.
 
-Open the Books filter controls to narrow by reading status, date added, finish date, file presence, or physical and audiobook copy marks. The finish-date range shows your finished books with a finish date in that range, such as everything you finished in 2024. Status filters use your personal status, including **No status**. Copy filters use shared marks; **Not marked** does not mean no copy exists. The dashboard's status links and tiles also open filtered Books views.
+The panel has a section for each filter: **Status**, **Genre**, **Tag**, **Author**, **Series**, **Length**, **File**, **Added**, **Finished**, and **Copies**. Open a section to see its options. The number beside an option is how many books it would show together with your other filters.
 
-Select **Browse all books** on the dashboard to clear status, date-added, finish-date, file-presence, and copy filters. Your sort order, grid or list choice, and view settings stay the same.
+- Options in one section widen the results: **Science Fiction** and **Fantasy** together show books in either genre.
+- Different sections narrow them: add **To be read** under **Status** to see only the unread ones.
+- Each section can also find books without a value, such as **No status**, **Not in a series**, or **Unknown length**.
+- Genres, tags, authors, and series list the 50 options with the most books. Use the search box in the section to find the rest.
+- **Finished** shows your finished books with a finish date in the range, such as everything you finished in 2024.
+- **Copies** uses marks that everyone shares. **Not marked** does not mean that no copy exists.
+
+A row above the books shows how many books match and every filter that is set. Select the **X** on a filter to remove it, or **Clear** to remove them all. The dashboard's status links and tiles also open filtered Books views.
+
+Select **Browse all books** on the dashboard to clear every filter except the title. Your sort order, grid or list choice, and view settings stay the same.
+
+### Save filters
+
+1. Set the filters that you want to keep, and select **Save filters** in the panel.
+2. Enter a name and select **Save**. If you already use the name, the new filters replace the old ones.
+
+Your saved filters appear at the top of the panel, and only you can see them. Select one to replace the current filters with it. A saved filter keeps the title text too, but not the sort order. To delete one, select its trash button twice. You can save up to 50.
+
+When an administrator merges two genres or tags, your saved filters follow the merge. If a saved genre, tag, author, or series no longer exists or is hidden from you, the filter shows **Unavailable** for it.
 
 Clear applied filters when a book seems to be missing. Empty results can mean that no books match, or that an administrator hid the book from your account with [tag visibility rules](library-access.md#tag-visibility-rules).
 

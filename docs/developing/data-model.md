@@ -45,6 +45,7 @@ The pre-1.0 migration `0022_single_library`, now folded into the `0000_initial.s
 | `book_notes`                 | Private notes per reader/book; a book can have several                                 |
 | `book_quotes`                | Private saved quotes and highlights per reader/book, each with an optional location    |
 | `book_bookmarks`             | Private bookmarks per reader/book                                                      |
+| `saved_book_filters`         | Private named filters for the Books view, stored as a query string                     |
 | `personal_shelves`           | Lightweight private named book lists owned by a reader (`personal_shelf_books`)        |
 
 Visual bookshelf arrangements for the library (`scope_kind = 'library'`, `scope_id = 'main'`) and personal shelves (`scope_kind = 'personal'`) are stored on demand in one unified `bookshelf_layouts` table (`scope_kind`, `scope_id`, `revision`, `layout`), and decorative images live in `shelf_picture_assets` keyed by the same scope. Physical spine dimensions (`book_shelf_dimensions`) stay shared on the book entry.
