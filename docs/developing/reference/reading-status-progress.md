@@ -111,9 +111,19 @@ Progress logs live in `user_book_progress_log` to support charting and history.
   Both require current book visibility and entry ownership. The saved reader
   position, sync preference, and reading status persist.
 - `DELETE /api/books/{id}/progress` clears the signed-in reader's logs and
-  the percentage from their saved reader position in one transaction. The
+  the percentage from their saved reader position in one transaction, along
+  with the book's [reading days](#reading-days). The
   endpoint requires book visibility and retains the saved location, sync
   preference, and status. Future saves can record progress again when sync is enabled.
+
+### Reading days
+
+The dashboard's [Year view](dashboard.md#year-view) shows the days on which the reader read. A day comes from either source:
+
+- A progress log on that date. The 0% entry that marks a restart does not count. A finish by itself counts as a day with an unknown amount.
+- A row in `user_reading_days`. The reader adds one when it saves a new location for a book that already had one, whether or not progress sync is on. Opening a book for the first time does not count. The row keeps the first and last percentage of the day.
+
+Pages come from the percentage read and the book's page count. When both sources have the same book and day, the larger amount counts. Reading days are private to the reader and follow book visibility. A book merge moves them to the primary entry; when both entries have the same day, the primary's row stays.
 
 ## Date fields
 

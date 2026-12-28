@@ -17,6 +17,7 @@ import {
 } from '~/utils/appearanceContrast';
 import {
   defaultDashboardSettings,
+  isReadingGoal,
   normalizeDashboardSettings,
   type DashboardSettings,
 } from '~/utils/dashboardArt';
@@ -205,6 +206,8 @@ export interface MobileSettingsConfig {
 export interface UserSettings extends BaseUserSettings {
   /** Dashboard-only book exclusions shared across device profiles. */
   dashboardHiddenBooks: Record<string, true>;
+  /** Optional number of books to finish, by calendar year. */
+  readingGoals: Record<string, number>;
   kindleEmail: string;
   mobile: MobileSettingsConfig;
 }
@@ -292,6 +295,7 @@ function getDefaultSettings(): UserSettings {
   return {
     ...base,
     dashboardHiddenBooks: {},
+    readingGoals: {},
     kindleEmail: '',
     mobile: {
       enabled: false,
@@ -536,6 +540,11 @@ function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
         hidden === true ? [[id, true] as const] : [],
       ),
     ),
+    readingGoals: Object.fromEntries(
+      Object.entries(
+        isPlainObject(merged.readingGoals) ? merged.readingGoals : {},
+      ).filter(([year, goal]) => /^\d{4}$/.test(year) && isReadingGoal(goal)),
+    ) as Record<string, number>,
     mobile: {
       enabled: !!mobileBase.enabled,
       settings: normalizeProfileSettings(mobileSettings),
@@ -544,7 +553,8 @@ function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
 }
 
 function getBaseSettings(settings: UserSettings): BaseUserSettings {
-  const { dashboardHiddenBooks, kindleEmail, mobile, ...base } = settings;
+  const { dashboardHiddenBooks, readingGoals, kindleEmail, mobile, ...base } =
+    settings;
   return base;
 }
 
@@ -804,6 +814,18 @@ export const useUserSettingsStore = defineStore(
       }
     }
 
+    /** Sets the goal for a year, or removes it with `null`. */
+    function setReadingGoal(year: number, goal: number | null) {
+      const { [String(year)]: _, ...rest } = settings.value.readingGoals;
+      return edit(
+        {
+          ...settings.value,
+          readingGoals: goal === null ? rest : { ...rest, [year]: goal },
+        },
+        { immediate: true },
+      );
+    }
+
     async function saveKindleEmail(email: string) {
       editBase ??= cloneValue(settings.value);
       settings.value = { ...settings.value, kindleEmail: email };
@@ -943,6 +965,7 @@ export const useUserSettingsStore = defineStore(
       dashboardHiddenBooksSaving,
       setDashboardBookHidden,
       saveKindleEmail,
+      setReadingGoal,
       settingRef,
       mobileSettingRef,
       setMobileEnabled,

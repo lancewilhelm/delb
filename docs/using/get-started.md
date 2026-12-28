@@ -34,10 +34,11 @@ Select **Delb** in the header from any page to open the dashboard. It describes 
 
 Press **Tab** to reach **Search and commands** and **Settings** in the header. Press **Enter** to open the focused control.
 
-The **Library | Reading** toggle at the top chooses which view leads. The two views fade into each other in browsers that support the transition, and switch immediately with reduced motion enabled. Delb remembers your choice, so the dashboard opens the way you left it.
+The **Library | Reading | Year** toggle at the top chooses which view leads. The views fade into each other in browsers that support the transition, and switch immediately with reduced motion enabled. Delb remembers your choice, so the dashboard opens the way you left it.
 
 - **Library** shows how many books, authors, and series you can see, along with art made from your books. Select **Browse all books** to open every book with filters cleared. **Recently added** below shows the newest books.
 - **Reading** shows the books you're reading, with authors, when you last recorded progress, and how far along you are. Select a book to open it. Books with an ebook file also have a **Read** button. The hero also counts the books and pages you finished this year and the size of your To be read queue. **Up next** below shows the top of your queue. Right-click or long-press a cover to change its reading status.
+- **Year** shows the books you finished this year as a shelf, with your pages, your days in a row, and a calendar of the days you read. Select a spine to open its book. Use the year buttons to look back at earlier years. A goal is optional: select **Set a goal** and enter a number of books to see open places on the shelf. A book that you read twice counts twice.
 
 Below that, **Your reading** has a card for Reading, To be read, and Finished. To be read opens your ranked queue; the others open the Books view filtered to that status. Find DNF and No status books with the Books view's status filter. **Your shelves** shows your first three shelves and a **New shelf** card; select **Show all … shelves** to see the rest.
 

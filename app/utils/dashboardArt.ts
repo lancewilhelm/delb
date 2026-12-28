@@ -97,8 +97,16 @@ export function wallDriftPxPerSecond(level: number): number {
 }
 
 /** Which view leads the dashboard. */
-const DASHBOARD_VIEWS = ['library', 'reading'] as const;
+const DASHBOARD_VIEWS = ['library', 'reading', 'year'] as const;
 export type DashboardView = (typeof DASHBOARD_VIEWS)[number];
+export const DASHBOARD_VIEW_OPTIONS: {
+  value: DashboardView;
+  label: string;
+}[] = [
+  { value: 'library', label: 'Library' },
+  { value: 'reading', label: 'Reading' },
+  { value: 'year', label: 'Year' },
+];
 export const DEFAULT_READING_BACKDROP_OPACITY = 18;
 
 export type DashboardSettings = {
@@ -409,3 +417,14 @@ export const STATUS_LABELS: Record<DashboardListKey, string> = {
   dnf: 'DNF',
   none: 'No status',
 };
+
+/** A yearly reading goal counts whole books. */
+export const MAX_READING_GOAL = 999;
+
+export function isReadingGoal(value: unknown): value is number {
+  return (
+    Number.isInteger(value) &&
+    (value as number) >= 1 &&
+    (value as number) <= MAX_READING_GOAL
+  );
+}

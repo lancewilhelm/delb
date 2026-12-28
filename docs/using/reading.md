@@ -384,11 +384,13 @@ A manual entry records reading history. With Progress sync disabled, it does not
 
 To connect the reader with your progress, turn on **Update progress from Delb’s reader** under **My reading**. It starts off. With the switch off, Delb saves your place in the EPUB or PDF and shows only logged progress on the book page and dashboard. With the switch on, Delb also updates progress from the reader.
 
+Delb also notes the days on which you read in its reader, even with the switch off. Only you can see them, in the dashboard's **Year** view. Progress that you log counts as reading on its date.
+
 In **My reading**, select the pencil beside a progress entry to change its date, page, or percentage. Delb keeps the original timestamp when you leave the date as it is. Select the trash icon to remove an entry. In either case, select the checkmark in that row to apply the change or the X to cancel. These actions keep your saved location and reading status. If sync is on, progress can still reflect your saved reader position.
 
 The bar under the author shows your latest progress. Delb hides it when the book is marked **Finished** and keeps your progress history under **My reading**.
 
-To remove the bar for a book with another status, open **My reading** and select **Clear progress** beside **Progress history**. Confirm to delete your progress history for the book. Your reading status and saved location stay available. If sync is on, the reader can record new progress the next time it saves your place.
+To remove the bar for a book with another status, open **My reading** and select **Clear progress** beside **Progress history**. Confirm to delete your progress history for the book, along with the days that you read it. Your reading status and saved location stay available. If sync is on, the reader can record new progress the next time it saves your place.
 
 If another reader opens the shared book, their saved position and history are independent of yours. If saving fails, keep the page open long enough to inspect the error before assuming another device has the new position.
 

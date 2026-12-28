@@ -84,6 +84,22 @@ test('dashboard exclusions apply across device profiles and can be removed', asy
   );
 });
 
+test('reading goals belong to a year, apply across device profiles, and can be removed', async () => {
+  const { store, mobile } = createStore();
+  await store.setReadingGoal(2025, 10);
+  store.setMobileEnabled(true);
+  mobile.value = true;
+  await store.setReadingGoal(2026, 12);
+  await store.setReadingGoal(2025, null);
+  assert.deepEqual(Object.entries(store.settings.readingGoals), [['2026', 12]]);
+  assert.equal(Object.hasOwn(store.activeSettings, 'readingGoals'), false);
+
+  const saved = JSON.parse(JSON.stringify(store.settings));
+  Object.assign(saved.readingGoals, { 2027: 0, 2028: '5', soon: 5 });
+  store.applyRemoteSettings(saved);
+  assert.deepEqual(Object.entries(store.settings.readingGoals), [['2026', 12]]);
+});
+
 test('legacy settings remain uninitialized until a palette is saved', () => {
   const { store } = createStore();
   assert.equal(store.activeSettings.customTheme, undefined);

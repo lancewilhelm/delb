@@ -22,6 +22,7 @@ import {
   AUTO_LIBRARY_PILE,
   AUTO_LIBRARY_PILE_NARROW,
   pileCoverHeight,
+  DASHBOARD_VIEW_OPTIONS,
   type DashboardView,
   type LibraryArtStyle,
   type PileRegion,
@@ -88,10 +89,6 @@ const emit = defineEmits<{
   (e: 'deleted', bookId: string): void;
 }>();
 
-const views: { value: DashboardView; label: string }[] = [
-  { value: 'library', label: 'Library' },
-  { value: 'reading', label: 'Reading' },
-];
 const artOptions = [
   { value: 'pile', label: 'Pile' },
   { value: 'wall', label: 'Wall' },
@@ -302,7 +299,7 @@ function count(value: number | null) {
       <SegmentedOptions
         label="Dashboard view"
         :selected="view"
-        :options="views"
+        :options="DASHBOARD_VIEW_OPTIONS"
         @select="emit('set-view', $event)"
       />
 
