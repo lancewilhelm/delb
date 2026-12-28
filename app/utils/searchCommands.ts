@@ -789,6 +789,12 @@ export function createSearchCommands(sources: SearchCommandSources) {
         'health checks files scan',
       ],
       ['Import from Calibre', 'library#import-calibre', 'lucide:book-up', ''],
+      [
+        'Similar names',
+        'names',
+        'lucide:combine',
+        'merge duplicate authors series publishers',
+      ],
       ['Dropbox', 'dropbox', 'lucide:inbox', 'ingestion folder'],
       [
         'Metadata providers',

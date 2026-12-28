@@ -12,7 +12,7 @@ defineProps<{
   <RouterLink
     :to="path"
     :class="[
-      'flex items-center gap-1 cursor-pointer hover:opacity-80 settings-tab-bar-item',
+      'flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-80 settings-tab-bar-item',
       isActiveTab ? 'text-(--contrast-main-color) underline' : 'text-(--contrast-text-color)',
     ]"
   >

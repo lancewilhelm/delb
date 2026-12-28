@@ -101,6 +101,23 @@ Delb then updates the metadata inside the book files in the background, as it do
 
 Genres and tags can also be deleted. Every book needs an author, so Delb offers no **Delete** for authors, series, and publishers.
 
+### Review similar names
+
+Delb can find most of these for you. Open **Settings → Admin → Similar names**. Each group has two or more names that look like the same author, series, or publisher.
+
+1. Select the name to keep. Delb first selects the one with the most books.
+2. Select **Merge**. The other names' books move to it, with the same effects as a merge from the actions menu.
+
+If the names belong to different people or things, select **Not the same**. Delb does not suggest them together again. In a group of three or more, select the **×** beside one name to take only that name out. You can still merge names that you took out from the actions menu.
+
+Delb ignores capitals, accents, punctuation, and the difference between `&` and “and”. It also matches:
+
+- Authors in either order, with initials, or without middle names: `Oldacre, Maren`, `M. Oldacre`, and `Maren Oldacre`.
+- Series with or without a leading “The” or a final “Series”.
+- Publishers with or without endings such as “Books”, “Press”, or “Ltd”.
+
+It does not find misspelled names, genres, or tags.
+
 ## Merge duplicate books
 
 Editors, Admins, and Owners can merge entries for the same book.

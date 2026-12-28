@@ -214,6 +214,9 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/tags/{id}", reqSess(withKind(entityTags, s.handleDeleteCatalogTerm)))
 	mux.HandleFunc("POST /api/tags/{id}/merge", reqSess(withKind(entityTags, s.handleMergeCatalogTerm)))
 
+	mux.HandleFunc("GET /api/settings/admin/similar-names", reqSess(s.handleListSimilarNames))
+	mux.HandleFunc("POST /api/settings/admin/similar-names/dismiss", reqSess(s.handleDismissSimilarNames))
+
 	mux.HandleFunc("GET /api/genres", reqSess(withKind(entityGenres, s.handleListEntities)))
 	mux.HandleFunc("GET /api/genres/search", withKind(entityGenres, s.handleAdminEntitySearch))
 	mux.HandleFunc("PATCH /api/genres/{id}", reqSess(withKind(entityGenres, s.handleRenameEntity)))

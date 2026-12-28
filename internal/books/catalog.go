@@ -726,6 +726,9 @@ func mutateCatalogTerm(ctx context.Context, db *sql.DB, userID string, kind enti
 		if err := moveSavedFilters(ctx, tx, sourceID, targetID); err != nil {
 			return nil, err
 		}
+		if err := moveDismissedNames(ctx, tx, kind, sourceID, targetID); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.link != "" {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+cfg.link+` WHERE `+cfg.column+` = ?`, sourceID); err != nil {
