@@ -501,3 +501,27 @@ func TestSetMetadataPassesEPUBCheckIfAvailable(t *testing.T) {
 			beforeAlice.Checker, afterAlice.Checker, afterAlice.Messages)
 	}
 }
+
+// A second write replaces the series that the first one added, under the same
+// ID, and its number must survive the cleanup of the old one.
+func TestSetMetadataKeepsTheSeriesNumberOnEveryWrite(t *testing.T) {
+	data := makeValidEPUB3(t)
+	for _, author := range []string{"First Spelling", "Second Spelling", "Third Spelling"} {
+		meta := CatalogMetadata{
+			Title: "Synthetic Tide", Authors: []string{author}, Language: "en",
+			SeriesName: "Example Cycle", SeriesIndex: float64Ptr(3),
+		}
+		res, err := SetMetadata(data, meta, MetadataMutationOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = res.Data
+		got, err := InspectMetadata(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.SeriesName != "Example Cycle" || got.SeriesIndex == nil || *got.SeriesIndex != 3 {
+			t.Fatalf("%s: series = %q %v, want Example Cycle 3", author, got.SeriesName, got.SeriesIndex)
+		}
+	}
+}
