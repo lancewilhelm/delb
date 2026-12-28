@@ -173,14 +173,44 @@ useDropZone(dropZoneRef, {
   },
 });
 
-/** Reports an uploaded file; the server returns the book it created. */
-function notifyUploaded(
+/**
+ * Puts the first new book in the series number that opened the dialog. Returns
+ * false when the book was added but its series could not be saved.
+ */
+async function fillSeriesSlot(
+  book: { id: string; title: string },
+  action: AddedBookAction,
+): Promise<boolean> {
+  const slot = uiStore.addBookSeriesSlot;
+  if (!slot || action !== 'added') return true;
+  uiStore.clearAddBookSeriesSlot();
+  try {
+    await $fetch(`/api/books/${encodeURIComponent(book.id)}`, {
+      method: 'PUT',
+      body: { seriesId: slot.seriesId, seriesIndex: slot.number },
+    });
+    return true;
+  } catch {
+    successMessage.value = null;
+    errorMessage.value = `Added “${book.title}”, but could not make it number ${slot.number} in ${slot.seriesName}. Edit the book to set its series.`;
+    return false;
+  }
+}
+
+/**
+ * Reports an uploaded file; the server returns the book it created. Returns
+ * false when the dialog must stay open to show an error.
+ */
+async function notifyUploaded(
   book: { id: string; title: string } | undefined,
   file: File,
   action: AddedBookAction = 'added',
-) {
-  if (!book?.id) return;
-  addedBooks.notify({ id: book.id, title: book.title || file.name }, action);
+): Promise<boolean> {
+  if (!book?.id) return true;
+  const added = { id: book.id, title: book.title || file.name };
+  const placed = await fillSeriesSlot(added, action);
+  addedBooks.notify(added, action);
+  return placed;
 }
 
 async function uploadBooks() {
@@ -234,7 +264,7 @@ async function uploadBooks() {
       }
 
       files.value = files.value.filter((f) => f !== file);
-      notifyUploaded(r?.book, file);
+      if (!(await notifyUploaded(r?.book, file))) return;
     }
 
     close();
@@ -389,11 +419,12 @@ async function uploadReviewedFile(action: 'add' | 'replace') {
     files.value = files.value.filter((f) => f !== file);
     clearDuplicateReview();
 
-    notifyUploaded(
+    const placed = await notifyUploaded(
       results[0]?.book,
       file,
       replaceBookId === undefined ? 'added' : 'replaced',
     );
+    if (!placed) return;
 
     continueQueue = files.value.length > 0;
 
@@ -434,11 +465,13 @@ function cancelDuplicate() {
 }
 
 // -------------------- Metadata flow --------------------
-function finishMetadataAdd(
+async function finishMetadataAdd(
   book: { id: string; title: string },
   action: AddedBookAction = 'added',
 ) {
+  const placed = await fillSeriesSlot(book, action);
   addedBooks.notify(book, action);
+  if (!placed) return;
 
   if (keepOpen.value) {
     query.value = '';
@@ -511,7 +544,7 @@ async function resolveMetadataDuplicate(
     clearDuplicateReview();
     pendingMetadataImport.value = null;
 
-    finishMetadataAdd(
+    await finishMetadataAdd(
       { id: bookId, title },
       action === 'use_existing'
         ? 'kept'
@@ -557,7 +590,7 @@ async function importFromMetadata(
 
     successMessage.value = title ? `Added “${title}”.` : messages.addedUntitled;
 
-    finishMetadataAdd({ id: bookId, title });
+    await finishMetadataAdd({ id: bookId, title });
   } catch (err) {
     const dup = extractPossibleDuplicatePayload(err);
     if (dup) {
@@ -637,8 +670,13 @@ function handleMetadataSearchSelect(
 }
 
 function startManualEntry() {
+  const slot = uiStore.addBookSeriesSlot;
   close();
-  navigateTo('/books/new');
+  navigateTo(
+    slot
+      ? `/books/new?series=${encodeURIComponent(slot.seriesName)}&number=${slot.number}`
+      : '/books/new',
+  );
 }
 </script>
 
@@ -651,6 +689,11 @@ function startManualEntry() {
           <div class="text-sm opacity-80">
             {{ MODES[mode].subtitle }}
           </div>
+          <p v-if="uiStore.addBookSeriesSlot" class="mt-2 text-sm">
+            The next book you add becomes number
+            {{ uiStore.addBookSeriesSlot.number }} in
+            {{ uiStore.addBookSeriesSlot.seriesName }}.
+          </p>
         </div>
 
         <Icon

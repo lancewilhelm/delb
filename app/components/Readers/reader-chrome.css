@@ -175,6 +175,9 @@
     0 0 0 1px var(--reader-line),
     0 12px 36px rgb(0 0 0 / 0.24);
 }
+.reader-finish-next {
+  border-top: 1px solid var(--reader-line);
+}
 .reader-card-action {
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;

@@ -3,7 +3,6 @@ package books
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math"
@@ -452,52 +451,27 @@ func (s *Service) handleListEntityBooks(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-type seriesBooksCursor struct {
-	CreatedAt string `json:"createdAt"`
-	ID        string `json:"id"`
+// seriesBookJSON adds the reader's own latest progress to a listed book. Only
+// a book that they are reading has one.
+type seriesBookJSON struct {
+	enrichedBookListItemJSON
+	ProgressPercent *float64 `json:"progressPercent"`
 }
 
-func decodeSeriesCursor(raw string) (*seriesBooksCursor, int64) {
-	if strings.TrimSpace(raw) == "" {
-		return nil, 0
-	}
-	b, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(raw))
-	if err != nil {
-		b, err = base64.URLEncoding.DecodeString(strings.TrimSpace(raw))
-		if err != nil {
-			return nil, 0
-		}
-	}
-	var c seriesBooksCursor
-	if err := json.Unmarshal(b, &c); err != nil {
-		return nil, 0
-	}
-	c.CreatedAt = strings.TrimSpace(c.CreatedAt)
-	c.ID = strings.TrimSpace(c.ID)
-	if c.CreatedAt == "" || c.ID == "" {
-		return nil, 0
-	}
-	sec, ok := parseISOToUnixSec(c.CreatedAt)
-	if !ok {
-		return nil, 0
-	}
-	return &c, sec
-}
-
-// GET /api/series/{id}/books
+// GET /api/series/{id}/books returns every book of the series that the reader
+// can see, in series order. It is not paged: the page and the reader both look
+// for missing numbers, and a partial list would report false ones.
 func (s *Service) handleListSeriesBooks(w http.ResponseWriter, r *http.Request) {
-	userID := httpapi.SessionFromContext(r.Context()).User.ID
+	ctx := r.Context()
+	userID := httpapi.SessionFromContext(ctx).User.ID
 	seriesID := r.PathValue("id")
 	if seriesID == "" {
 		httpapi.WriteError(w, http.StatusBadRequest, "Missing series id")
 		return
 	}
-	q := r.URL.Query()
-	limit := clampIntQuery(q.Get("limit"), 1, 200, 48)
-	cursor, cursorSec := decodeSeriesCursor(q.Get("cursor"))
 
 	var seriesMeta namedRef
-	err := s.db.QueryRowContext(r.Context(), `
+	err := s.db.QueryRowContext(ctx, `
 		SELECT id, name FROM series WHERE id = ? AND `+visibleEntitySQL(entitySeries)+` LIMIT 1
 	`, seriesID, userID).Scan(&seriesMeta.ID, &seriesMeta.Name)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -509,69 +483,46 @@ func (s *Service) handleListSeriesBooks(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	args := make([]any, 0, 6)
-	args = append(args, seriesID, userID)
-	where := []string{
-		"b.series_id = ?",
-		library.VisibleBookFilter("b"),
-	}
-	if cursor != nil {
-		where = append(where, "(b.created_at < ? OR (b.created_at = ? AND b.id < ?))")
-		args = append(args, cursorSec, cursorSec, cursor.ID)
-	}
-	args = append(args, limit+1)
-
-	found, err := queryList(r.Context(), s.db, `
-		SELECT `+bookSelectColumns+`
-		FROM books b
-		WHERE `+strings.Join(where, " AND ")+`
-		ORDER BY b.created_at DESC, b.id DESC
-		LIMIT ?
-	`, args, scanBookRow)
+	books, err := s.listSeriesBooks(ctx, userID, seriesID)
 	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/series/{id}/books query failed", "Failed to fetch series books", err)
+		s.writeErrWithFallback(w, "GET /api/series/{id}/books failed", "Failed to fetch series books", err)
 		return
 	}
-
-	if len(found) == 0 {
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"data":    map[string]any{"series": seriesMeta, "books": []any{}, "nextCursor": nil},
-		})
-		return
-	}
-
-	hasMore := len(found) > limit
-	page := found
-	if hasMore {
-		page = found[:limit]
-	}
-
-	withRel, err := attachBookListRelations(r.Context(), s.db, page)
-	if err != nil {
-		s.writeErrWithFallback(w, "GET /api/series/{id}/books relations failed", "Failed to fetch series books", err)
-		return
-	}
-
-	var nextCursor *string
-	if hasMore && len(page) > 0 {
-		last := page[len(page)-1]
-		b, _ := json.Marshal(seriesBooksCursor{
-			CreatedAt: formatUnixSecISO(last.CreatedAt),
-			ID:        last.ID,
-		})
-		enc := base64.RawURLEncoding.EncodeToString(b)
-		nextCursor = &enc
-	}
-
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data": map[string]any{
-			"series":     seriesMeta,
-			"books":      withRel,
-			"nextCursor": nextCursor,
-		},
+		"data":    map[string]any{"series": seriesMeta, "books": books},
 	})
+}
+
+func (s *Service) listSeriesBooks(ctx context.Context, userID, seriesID string) ([]seriesBookJSON, error) {
+	rows, err := queryList(ctx, s.db, `
+		SELECT `+bookSelectColumns+`
+		FROM books b
+		WHERE b.series_id = ? AND `+library.VisibleBookFilter("b")+`
+		ORDER BY b.series_index IS NULL, b.series_index, b.title, b.id
+	`, []any{seriesID, userID}, scanBookRow)
+	if err != nil {
+		return nil, err
+	}
+	enriched, err := enrichBookViewPage(ctx, s.db, rows, userID)
+	if err != nil {
+		return nil, err
+	}
+	books := make([]seriesBookJSON, len(enriched))
+	for i, book := range enriched {
+		books[i].enrichedBookListItemJSON = book
+		if book.Status == nil || *book.Status != "reading" {
+			continue
+		}
+		state, err := loadReadingProgress(ctx, s.db, userID, book.ID, 1)
+		if err != nil {
+			return nil, err
+		}
+		if state.latest != nil {
+			books[i].ProgressPercent = &state.latest.ProgressPercent
+		}
+	}
+	return books, nil
 }
 
 // DELETE /api/tags/{id}, /api/genres/{id}

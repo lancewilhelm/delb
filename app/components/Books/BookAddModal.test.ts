@@ -30,6 +30,7 @@ function stubComponent(tag: string, opts: { slotWhenOpen?: boolean } = {}) {
 }
 
 type FetchCall = { url: string; opts: { method?: string; body?: unknown } };
+type SeriesSlot = { seriesId: string; seriesName: string; number: number };
 type Responder = (call: FetchCall) => unknown;
 
 function mountModal() {
@@ -41,8 +42,13 @@ function mountModal() {
 
   const uiStore = vue.reactive({
     addBookModalVisible: false,
-    setAddBookModalVisible(open: boolean) {
+    addBookSeriesSlot: null as SeriesSlot | null,
+    setAddBookModalVisible(open: boolean, slot: SeriesSlot | null = null) {
+      uiStore.addBookSeriesSlot = open ? slot : null;
       uiStore.addBookModalVisible = open;
+    },
+    clearAddBookSeriesSlot() {
+      uiStore.addBookSeriesSlot = null;
     },
   });
 
@@ -421,6 +427,60 @@ test('manual entry closes the modal and opens the blank editor', async (t) => {
   await view.click('Start manual entry');
   assert.equal(view.uiStore.addBookModalVisible, false);
   assert.deepEqual(view.navigations, ['/books/new']);
+});
+
+const SLOT = { seriesId: 's1', seriesName: 'Example & Co', number: 3 };
+
+async function openForSlot(t: test.TestContext) {
+  const view = await openModal(t);
+  view.uiStore.setAddBookModalVisible(false);
+  await settle();
+  view.uiStore.setAddBookModalVisible(true, SLOT);
+  await settle();
+  return view;
+}
+
+const uploaded = (id: string) => () => ({
+  success: true,
+  data: { results: [{ success: true, book: { id, title: `Title ${id}` } }] },
+});
+
+test('only the first added book fills the missing series number', async (t) => {
+  const view = await openForSlot(t);
+  view.responders.push(uploaded('b1'), () => ({}), uploaded('b2'));
+  await view.pickFiles([new File(['x'], 'a.epub'), new File(['x'], 'b.epub')]);
+  await view.click('Upload');
+  assert.deepEqual(
+    view.fetchCalls.map((c) => c.url),
+    ['/api/books/upload', '/api/books/b1', '/api/books/upload'],
+  );
+  assert.deepEqual(view.fetchCalls[1]!.opts, {
+    method: 'PUT',
+    body: { seriesId: 's1', seriesIndex: 3 },
+  });
+  assert.equal(view.notified.length, 2);
+  assert.equal(view.uiStore.addBookModalVisible, false);
+});
+
+test('a book whose series cannot be saved is still reported as added', async (t) => {
+  const view = await openForSlot(t);
+  view.responders.push(uploaded('b1'), () => {
+    throw apiError(500, 'Nope');
+  });
+  await view.pickFiles([new File(['x'], 'a.epub')]);
+  await view.click('Upload');
+  assert.equal(view.notified.length, 1);
+  assert.equal(view.uiStore.addBookModalVisible, true);
+  assert.match(view.errorText() ?? '', /could not make it number 3/);
+});
+
+test('manual entry carries the series and number to the editor', async (t) => {
+  const view = await openForSlot(t);
+  await view.click('Manual entry');
+  await view.click('Start manual entry');
+  assert.deepEqual(view.navigations, [
+    '/books/new?series=Example%20%26%20Co&number=3',
+  ]);
 });
 
 test('upload accepts files by ebook extension only', async (t) => {

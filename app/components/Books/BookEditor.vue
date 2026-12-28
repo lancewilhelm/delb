@@ -68,6 +68,8 @@ const props = withDefaults(
     mode?: 'edit' | 'create';
     bookId?: string | null;
     inline?: boolean;
+    /** The series that a new book starts with. */
+    newBookSeries?: { name: string; index: number | null };
   }>(),
   {
     mode: 'edit',
@@ -173,7 +175,7 @@ function makeEmptyBook(): Book {
     tags: [],
     genres: [],
     publisher: null,
-    series: null,
+    series: props.newBookSeries ? { id: '', ...props.newBookSeries } : null,
     identifiers: [],
   };
 }
@@ -1313,10 +1315,13 @@ function editorShortcut(event: KeyboardEvent) {
     backToBook();
   }
 }
+// A new book fills the form before the first render. The series fields sit in a
+// deferred Teleport, which would show the values from that render.
+if (isCreateMode.value) loadBook();
 onMounted(() => {
   window.addEventListener('keydown', editorShortcut);
   window.addEventListener('beforeunload', unloadWarning);
-  loadBook();
+  if (!isCreateMode.value) loadBook();
 });
 
 onBeforeUnmount(() => {

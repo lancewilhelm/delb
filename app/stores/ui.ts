@@ -7,6 +7,13 @@ export type SortDirection = 'asc' | 'desc';
 export type BooksViewMode = 'grid' | 'list';
 export type SearchWindowMode = 'closed' | 'all' | 'commands';
 
+/** The missing number of a series that the next added book fills. */
+export type AddBookSeriesSlot = {
+  seriesId: string;
+  seriesName: string;
+  number: number;
+};
+
 export const useUiStore = defineStore(
   'ui',
   () => {
@@ -63,8 +70,16 @@ export const useUiStore = defineStore(
      * This replaces the separate upload + add-by-metadata modals.
      */
     const addBookModalVisible = ref(false);
-    function setAddBookModalVisible(visible: boolean) {
+    const addBookSeriesSlot = ref<AddBookSeriesSlot | null>(null);
+    function setAddBookModalVisible(
+      visible: boolean,
+      slot: AddBookSeriesSlot | null = null,
+    ) {
+      addBookSeriesSlot.value = visible ? slot : null;
       addBookModalVisible.value = visible;
+    }
+    function clearAddBookSeriesSlot() {
+      addBookSeriesSlot.value = null;
     }
 
     function $reset() {
@@ -74,7 +89,7 @@ export const useUiStore = defineStore(
       booksSortDirection.value = 'desc';
       booksViewMode.value = 'grid';
       bookshelfActive.value = false;
-      addBookModalVisible.value = false;
+      setAddBookModalVisible(false);
     }
 
     return {
@@ -93,12 +108,14 @@ export const useUiStore = defineStore(
 
       // Unified add-book modal state (use this everywhere going forward)
       addBookModalVisible,
+      addBookSeriesSlot,
+      clearAddBookSeriesSlot,
       setAddBookModalVisible,
 
       $reset,
     };
   },
   {
-    persist: { omit: ['searchWindow'] },
+    persist: { omit: ['searchWindow', 'addBookSeriesSlot'] },
   },
 );

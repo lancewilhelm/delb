@@ -28,7 +28,7 @@ Double-click a word, or press and hold it on a touch screen, to see its definiti
 
 Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted. The highlight goes away when you turn the page or close search.
 
-When you turn past the end of the book, Delb offers to mark it as finished and then to rate it. If notes, an index, or similar pages follow the text, the offer comes before them, and **Continue to the notes** opens them. Delb never changes the status on its own, and it asks once each time that you open the book. Books that are already finished, and [temporary links](#share-a-temporary-link), have no offer.
+When you turn past the end of the book, Delb offers to mark it as finished and then to rate it. If notes, an index, or similar pages follow the text, the offer comes before them, and **Continue to the notes** opens them. If the book has a number in a series, the finished message also shows the next book that you can see, and tells you when numbers between the two are not in the library. Select **Read next** to open it. Delb never changes the status on its own, and it asks once each time that you open the book. Books that are already finished, and [temporary links](#share-a-temporary-link), have no offer.
 
 Links inside the book work as they do in other readers. A footnote link opens the note in a card over the page. Select **Go to note** to open the page that it is on, or press Escape to close the card. If a note has pictures or tables, or Delb does not recognize it as a note, the link opens its page instead. Links to websites open in a new browser tab.
 
@@ -114,7 +114,7 @@ Use the plus and minus buttons in the header to zoom, and select the zoom percen
 
 PDFs open in Scroll layout until you choose Pages. The layout choice for PDFs is separate from the one for EPUBs.
 
-Turning past the last page offers to mark the book as finished, as in the EPUB reader.
+Turning past the last page offers to mark the book as finished and shows the next book in its series, as in the EPUB reader.
 
 The PDF reader saves your page for your account and restores it when you return. Progress sync uses the displayed page divided by the PDF's actual page count; when enabled, the latest logged percentage can also select the opening page. Replacing the file starts at page 1 unless progress sync supplies a position. A book has one saved position, so switching between EPUB and PDF replaces that position.
 
