@@ -108,7 +108,9 @@ See [book view design record](../../archive/book-view-settings.md), [system arch
 
 ## Dashboard
 
-`dashboard.view` is `library` or `reading` and defaults to `library`. The **Library | Reading** toggle at the top of the dashboard sets it, so the dashboard opens on the reader's last choice. Unknown values fall back to `library`. Older settings may still hold `dashboard.showStatusBar`; normalization drops it, because the dashboard no longer has a status bar.
+`dashboard.view` is `library`, `reading`, or `year` and defaults to `library`. The **Library | Reading | Year** toggle at the top of the dashboard sets it, so the dashboard opens on the reader's last choice. Unknown values fall back to `library`. Older settings may still hold `dashboard.showStatusBar`; normalization drops it, because the dashboard no longer has a status bar.
+
+`readingGoals` maps a four-digit year to the number of books the reader wants to finish in it, from 1 to 999. It is empty by default, sits outside the device profiles, and applies to both. **Set a goal** in the dashboard's [Year view](dashboard.md#year-view) writes it. Normalization drops other keys and values.
 
 `dashboard.libraryArt` is `pile`, `wall`, or `shelf` and defaults to `pile`. **Library art** in **Appearance → Dashboard**, or the **⋯** menu in the dashboard's Library view, sets it. Unknown values fall back to `pile`.
 

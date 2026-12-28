@@ -19,6 +19,8 @@ erDiagram
     books ||--o{ user_book_status : has
     users ||--o{ user_book_reading_position : saves
     books ||--o{ user_book_reading_position : has
+    users ||--o{ user_reading_days : reads
+    books ||--o{ user_reading_days : has
 ```
 
 `books` holds shared metadata, including title, description, publication fields, page count, publisher, series, cover pointer, and optional creator/import provenance. Its author, genre, tag, identifier, and file records are separate tables.
@@ -42,6 +44,7 @@ The pre-1.0 migration `0022_single_library`, now folded into the `0000_initial.s
 | `user_book_reading_position` | One user/book location, progress, and reader-session sequence                          |
 | `user_book_preferences`      | User/book options, including reader-to-history progress sync                           |
 | `user_book_progress_log`     | Historical entries with source, percentage, optional page, and occurrence date         |
+| `user_reading_days`          | One user/book/day row with the first and last percentage read in Delb that day         |
 | `book_ratings`               | One user/book rating on the integer half-star scale, 1 through 10                      |
 | `user_book_rationale`        | One private plain-text TBR rationale per reader/book, retained independently of status |
 | `user_book_reviews`          | One private review per reader/book, with a spoiler flag                                |

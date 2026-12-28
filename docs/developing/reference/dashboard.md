@@ -4,7 +4,7 @@ The dashboard describes the books in the library that the authenticated reader c
 
 ## Layout
 
-A **Library | Reading** toggle at the top of the dashboard chooses which view leads. The choice is saved as `dashboard.view` in the active device profile, so the dashboard opens on the reader's last choice. New accounts start on Library.
+A **Library | Reading | Year** toggle at the top of the dashboard chooses which view leads. The choice is saved as `dashboard.view` in the active device profile, so the dashboard opens on the reader's last choice. New accounts start on Library.
 
 The toggle uses the same option buttons as Appearance. In the shared header, **Search and commands** is a keyboard-operable button, and Settings is a link.
 
@@ -14,6 +14,8 @@ The toggle uses the same option buttons as Appearance. In the shared header, **S
 | Below the hero | **Recently added**: the eight newest books with the day each was added                                   | **Up next**: the top five books of the ranked To be read queue                                                                          |
 | Your reading   | Reading, To be read, and Finished cards                                                                  | To be read and Finished cards; the hero already shows the books in progress                                                             |
 | Your shelves   | The first three personal shelves, then **New shelf**; **Show all … shelves** appears when there are more | The same                                                                                                                                |
+
+The Year view replaces the hero and the section below it (see [Year view](#year-view)). **Your reading** and **Your shelves** follow as in the Library view.
 
 The hero has no card or border. Its text sits on the page background, and the art fades out at its edges. On narrow screens the text comes first and the art or the books in progress follow below it; the Reading view hides the dimmed art there.
 
@@ -30,6 +32,16 @@ The author and series counts come from the books that the reader can see. A coun
 Each book in progress shows its cover, title, authors, when progress was last recorded, and its progress. The book opens its detail page. A **Read** button appears only when the book has an ebook file. When nothing is in progress, the Reading view shows the top three books of the To be read queue with their queue positions instead.
 
 DNF and No status have no cards on the dashboard; the Books view filters by every status. The **Delb** link in the header always opens the dashboard. **Browse all books** clears the persisted Books filters before navigating; the status cards keep them. All counts, including To be read, describe the books that the reader can see.
+
+### Year view
+
+The Year view loads `GET /api/dashboard/year` when it opens and when the reader chooses another year. It has three parts:
+
+- **Count and facts:** the finishes and pages of the year, the days in a row, and the usual number of days for a book. A fact without data is left out. Buttons step between the first year with reading data and the current year.
+- **Shelf:** the finished books as spines, oldest finish first. Each spine opens its book. A book finished twice stands there twice. The layout uses as few shelves as fit the space, and shrinks the spines down to 55% before it grows taller. Books hidden from the dashboard have no spine but still count.
+- **Days you read:** one square per day, in weeks from Sunday, through today. Three shades mark a day with fewer than 20 pages or an unknown amount, 20 pages or more, and 50 pages or more.
+
+A goal is optional and belongs to one year. **Set a goal** saves it in the private `readingGoals` setting. With a goal, the count reads "of 12 books" and numbered open places fill the rest of the last shelf. They never add a shelf, so a large goal shows only some of them. Without a goal, the view shows no target and no open places. Only the current year's goal can be changed; earlier years keep theirs.
 
 ### Library art
 
@@ -102,6 +114,20 @@ Book ID resolves equal sort values. The API converts the stored finish date into
 Unauthenticated requests return 401. An account whose tag visibility rules hide every book gets zero counts, zero facts, and empty lists. Responses use `Cache-Control: private, no-store`.
 
 `GET /api/dashboard/recent?offset=&spines=` pages through the same newest-first books after the overview's first 45, for a drifting wall or a Shelf. `spines=1` lists only books with spine artwork, from offset 0, for **Spine art only**. Each page holds up to 45 books, and a null `nextOffset` ends the list. An invalid offset, or a `spines` value other than `0` or `1`, returns 400.
+
+`GET /api/dashboard/year?year=` describes one calendar year in the server's timezone. `year` defaults to the current year. A year that is not a valid number, or that is in the future, returns 400. The response data holds:
+
+| Field         | Value                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `year`        | The year described                                                                                                                                        |
+| `firstYear`   | The earliest year with a finish or a reading day                                                                                                          |
+| `today`       | The server's date                                                                                                                                         |
+| `finished`    | Finishes in the year, with past reads                                                                                                                     |
+| `pages`       | Total pages of those books                                                                                                                                |
+| `streak`      | Days in a row up to today or yesterday; for an earlier year, its longest run                                                                              |
+| `typicalDays` | Median days from start to finish, or null with fewer than three finishes that have both dates                                                             |
+| `books`       | One entry per finish, oldest first, with the fields that a spine needs and `finishedDate`                                                                 |
+| `days`        | Each reading day with its `date` and approximate `pages`, or null when the amount is unknown. See [Reading days](reading-status-progress.md#reading-days) |
 
 The overview's `previewCounts` describes the books eligible for dashboard lists and samples. The original `counts` describes the books the reader can access.
 

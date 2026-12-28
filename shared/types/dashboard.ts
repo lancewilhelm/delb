@@ -78,3 +78,37 @@ export type DashboardOverview = {
 
 /** Piles the overview samples: the All books card and each status list. */
 export type DashboardPileKey = 'all' | DashboardListKey;
+
+/** One finish on the Year view's shelf. */
+export type ReadingYearBook = {
+  id: string;
+  title: string;
+  authorNames: string[];
+  coverImagePath: string | null;
+  updatedAt: string;
+  spineRevision: string | null;
+  pages: number | null;
+  shelfWidth: number | null;
+  shelfHeight: number | null;
+  finishedDate: string;
+};
+
+/** A day on which the reader read. `pages` is null when no amount is known. */
+export type ReadingDay = { date: string; pages: number | null };
+
+/** `GET /api/dashboard/year` response data. */
+export type ReadingYear = {
+  year: number;
+  /** The earliest year with a finish or a reading day. */
+  firstYear: number;
+  /** Today on the server, which decides the dates. */
+  today: string;
+  finished: number;
+  pages: number;
+  /** The run up to today, or an earlier year's longest run. */
+  streak: number;
+  typicalDays: number | null;
+  /** Oldest finish first. A book finished twice appears twice. */
+  books: ReadingYearBook[];
+  days: ReadingDay[];
+};

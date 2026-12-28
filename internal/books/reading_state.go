@@ -1199,6 +1199,14 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 	}
 
 	now := time.Now().UTC().Unix()
+	var previousLocation sql.NullString
+	var previousProgress sql.NullFloat64
+	if err := tx.QueryRowContext(ctx, `
+		SELECT location, progress FROM user_book_reading_position WHERE user_id = ? AND book_id = ?
+	`, userID, bookID).Scan(&previousLocation, &previousProgress); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position previous failed", "Failed to update reading position", err)
+		return
+	}
 	var retLoc sql.NullString
 	var retProg sql.NullFloat64
 	err = tx.QueryRowContext(ctx, `
@@ -1247,6 +1255,14 @@ func (s *Service) handlePutReadingPosition(w http.ResponseWriter, r *http.Reques
 			  ) - ?), 1.0) >= 1.0
 		`, uuid.NewString(), *progress, location, now, now, userID, bookID, *progress); err != nil {
 			s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position progress insert failed", "Failed to update reading position", err)
+			return
+		}
+	}
+
+	// The first save only opens the book. A stale save is not a move.
+	if err == nil && previousLocation.Valid && previousLocation.String != location {
+		if err := recordReadingDay(ctx, tx, userID, bookID, now, previousProgress, progress); err != nil {
+			s.writeErrWithFallback(w, "PUT /api/books/{id}/reading-position day failed", "Failed to update reading position", err)
 			return
 		}
 	}
@@ -1405,6 +1421,12 @@ func (s *Service) handleDeleteProgress(w http.ResponseWriter, r *http.Request) {
 		DELETE FROM user_book_progress_log WHERE user_id = ? AND book_id = ?
 	`, userID, bookID); err != nil {
 		s.writeErr(w, "DELETE /api/books/{id}/progress history delete failed", err)
+		return
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM user_reading_days WHERE user_id = ? AND book_id = ?
+	`, userID, bookID); err != nil {
+		s.writeErr(w, "DELETE /api/books/{id}/progress days delete failed", err)
 		return
 	}
 	if _, err := tx.ExecContext(ctx, `

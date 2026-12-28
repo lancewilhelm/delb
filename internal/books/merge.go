@@ -255,7 +255,7 @@ func mergeReadingRecords(ctx context.Context, tx *sql.Tx, primary, secondary str
 	for _, table := range []string{
 		"user_book_status", "book_ratings", "user_book_reviews", "user_book_reading_position",
 		"user_book_preferences", "user_book_rationale", "personal_shelf_books",
-		"book_notes", "book_quotes", "book_bookmarks", "user_book_progress_log", "user_book_reads", "book_share_links", "kosync_progress",
+		"book_notes", "book_quotes", "book_bookmarks", "user_book_progress_log", "user_book_reads", "user_reading_days", "book_share_links", "kosync_progress",
 	} {
 		query := `UPDATE ` + table + ` AS secondary SET book_id = ?1 WHERE book_id = ?2`
 		switch table {
@@ -268,6 +268,10 @@ func mergeReadingRecords(ctx context.Context, tx *sql.Tx, primary, secondary str
 			}
 			query += ` AND NOT EXISTS (SELECT 1 FROM ` + table + ` AS kept
 				WHERE kept.book_id = ?1 AND kept.` + ownerKey + ` = secondary.` + ownerKey + `)`
+		}
+		if table == "user_reading_days" {
+			// A day on which the reader read both entries keeps the primary's row.
+			query = `UPDATE OR IGNORE user_reading_days SET book_id = ?1 WHERE book_id = ?2`
 		}
 		result, err := tx.ExecContext(ctx, query, primary, secondary)
 		if err != nil {

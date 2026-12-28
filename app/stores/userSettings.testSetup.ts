@@ -20,6 +20,7 @@ import {
 } from '../utils/themePreference';
 import {
   defaultDashboardSettings,
+  isReadingGoal,
   normalizeDashboardSettings,
 } from '../utils/dashboardArt';
 import { normalizeBrowseCardArt } from '../utils/browseCards';
@@ -61,6 +62,7 @@ export function createUserSettingsTestStore(globals: Record<string, unknown>) {
     normalizeFavoriteThemes,
     normalizeThemePreference,
     defaultDashboardSettings,
+    isReadingGoal,
     normalizeDashboardSettings,
     normalizeBrowseCardArt,
     NAVIGATION_LAYOUTS,

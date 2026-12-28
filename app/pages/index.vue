@@ -20,6 +20,7 @@ import AppHeader from '~/components/AppHeader.vue';
 import AppViewBar from '~/components/AppViewBar.vue';
 import DashboardCover from '~/components/Dashboard/DashboardCover.vue';
 import DashboardHero from '~/components/Dashboard/DashboardHero.vue';
+import DashboardYear from '~/components/Dashboard/DashboardYear.vue';
 import DashboardListTile from '~/components/Dashboard/DashboardListTile.vue';
 import { primeBookPreviews } from '~/utils/bookPreviewCache';
 import type { BookStatusChange } from '~/utils/bookReadingStatus';
@@ -510,7 +511,13 @@ onBeforeUnmount(() => {
       <main class="dashboard" :aria-busy="loading">
         <h1 class="sr-only">Dashboard</h1>
 
+        <DashboardYear
+          v-if="view === 'year'"
+          :hidden-books="hiddenBooks"
+          @set-view="setView"
+        />
         <DashboardHero
+          v-else
           :view="view"
           :counts="overview?.counts ?? null"
           :preview-total="previewCounts?.total"
