@@ -29,6 +29,7 @@ Preconditions:
 - **Duplicate.** Upload `ordinary.epub` a second time. Its row offers **Review**, then **Same book, replace file**, **Different book**, and **Skip**.
 - **Manual.** Click `byText('button', 'Manual')`, fill the title and author, and click `byText('button', 'Add book')`.
 - **Scan.** Add a book with an ISBN first, then scan that ISBN. Send each digit and a final `\r` as key events, as a handheld scanner does.
+- **Camera.** Only phones show **Start camera**. `camera-scan.mjs` plays generated barcodes as the camera. It cannot show how iOS handles permission, focus, or a paused app.
 - **Proof.** `add-books.mjs` does all of this on a desktop and a phone. `register-and-upload.mjs` checks the stored file.
 
 ## Gotchas

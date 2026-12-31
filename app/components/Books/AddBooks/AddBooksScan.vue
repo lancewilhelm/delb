@@ -2,6 +2,7 @@
 import { useEventListener } from '@vueuse/core';
 import { ref } from 'vue';
 import AddBookRow from './AddBookRow.vue';
+import AddBooksCamera from './AddBooksCamera.vue';
 import { useIsMobileDevice } from '~/composables/useIsMobileDevice';
 import { useAddBooksStore } from '~/stores/addBooks';
 import type { AddBookRow as Row } from '~/utils/addBookRows';
@@ -47,6 +48,7 @@ function continueIn(tab: 'search' | 'manual', row: Row) {
 
 <template>
   <div class="flex flex-col gap-3 min-h-0">
+    <AddBooksCamera v-if="isMobile" :active="active" @scan="store.scan" />
     <form class="shrink-0 relative" @submit.prevent="submit">
       <Icon
         name="lucide:scan-barcode"

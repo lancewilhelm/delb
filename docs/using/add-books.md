@@ -44,7 +44,7 @@ This creates a catalog entry, not a downloadable ebook. A downloaded cover does 
 ## Scan physical books
 
 1. Select **Scan**.
-2. Scan the barcode on the back of the book with a handheld scanner that sends Enter, or type the ISBN and press Enter.
+2. On a phone, select **Start camera**, allow the camera, and point it at the barcode on the back of the book. You can also use a handheld scanner that sends Enter, or type the ISBN and press Enter.
 3. Scan the next book. You do not need to wait for the first one.
 
 Every scanned book is recorded as a physical copy:
@@ -53,6 +53,8 @@ Every scanned book is recorded as a physical copy:
 - If the library does not have it, Delb adds it from the default metadata provider.
 - If the library has a book that might be the same, select **Review** to decide.
 - If the provider does not have the ISBN, select **Review**, then **Search by title** or **Enter details**.
+
+The camera needs Delb to be open over HTTPS. It works in the browser and in the installed app. The picture stays on your phone; only the ISBN goes to your Delb server. If the barcode is not an ISBN, look for one that starts with 978 or 979. Some paperbacks have it inside the front cover. The camera turns off when you leave the tab or the app. If the picture stops, select **Start camera** again.
 
 A number on the **Scan** tab counts the scans that need you. They stay in this browser after you close the window or reload the page, until you resolve or remove them. Signing out clears them.
 
