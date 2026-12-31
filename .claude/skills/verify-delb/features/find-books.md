@@ -7,7 +7,7 @@ Readers browse the shared library in the Books view, search across books, author
 - `find-search`: the search window finds books by title, author, or ISBN, previews them, opens pages, and changes settings. The journey `search-window.mjs` covers it.
 - `find-filter`: the Books view's filters, including status and date ranges (`Added on or after`, `Finished on or before`), narrow the list.
 - `find-sort`: sort keys and directions reorder the list, across pagination.
-- `find-view`: **List View** and grid view show the same books.
+- `find-view`: **Details View**, **List View**, and **Grid View** show the same books. The journey `tbr-views.mjs` covers Details, and the queue's own views.
 - `find-visibility`: a book that is hidden by a tag visibility rule does not appear in search or Books for that account.
 
 ## How to get to it (user POV)

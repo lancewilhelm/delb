@@ -200,11 +200,6 @@ function mountLibrary(opts: {
 type Library = ReturnType<typeof mountLibrary>;
 
 // Stubs receive attrs as written in the template, so read either spelling.
-function prop(node: VueTestNode, name: string) {
-  const kebab = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-  return node.props[name] ?? node.props[kebab];
-}
-
 const panelFilters = (view: Library) =>
   view.one((n) => n.type === 'library-filters').props
     .filters as bookFilters.BookFilters;
@@ -263,8 +258,15 @@ test('library shows persisted filters and the persisted list view after mount', 
     assert.equal(view.find((n) => n.type === 'sort-dropdown').length, 1);
 
     const toggle = view.one((n) => n.type === 'view-toggle');
-    assert.equal(prop(toggle, 'showBookshelf'), true);
-    assert.equal(toggle.props.bookshelf, false);
+    assert.equal(toggle.props.mode, 'list');
+    assert.equal(list.props.details, undefined);
+
+    // Details is the same paged list with larger rows.
+    (toggle.props.onSelect as (view: string) => void)('details');
+    await vue.nextTick();
+    assert.equal(view.one((n) => n.type === 'books-list').props.details, true);
+    (toggle.props.onSelect as (view: string) => void)('list');
+    await vue.nextTick();
 
     // A grid or list load error has no page-level message.
     const before = view.text();
@@ -320,8 +322,7 @@ test('opening the library in bookshelf mode shows the bookshelf and leaves selec
     assert.equal(view.find((n) => n.type === 'books-grid').length, 0);
     assert.equal(view.find((n) => n.type === 'sort-dropdown').length, 0);
     const toggle = view.one((n) => n.type === 'view-toggle');
-    assert.equal(prop(toggle, 'showBookshelf'), true);
-    assert.equal(toggle.props.bookshelf, true);
+    assert.equal(toggle.props.mode, 'bookshelf');
     assert.equal(
       view.find((n) => n.type === 'button' && n.props['aria-label'] === 'Done')
         .length,

@@ -1690,83 +1690,57 @@ func (s *Service) handleGetTbr(w http.ResponseWriter, r *http.Request) {
 	userID := httpapi.SessionFromContext(r.Context()).User.ID
 
 	type tbrBook struct {
-		ID                string     `json:"id"`
-		Title             string     `json:"title"`
-		Description       *string    `json:"description"`
-		CoverThumbnailURL *string    `json:"coverThumbnailUrl"`
-		Rank              int64      `json:"rank"`
-		Rationale         string     `json:"rationale"`
-		Authors           []namedRef `json:"authors"`
+		enrichedBookListItemJSON
+		CoverThumbnailURL *string `json:"coverThumbnailUrl"`
+		Rank              int64   `json:"rank"`
+		Rationale         string  `json:"rationale"`
 	}
 
-	byID := make(map[string]*tbrBook)
-	order := make([]string, 0)
-	err := queryEach(r.Context(), s.db, `
-		SELECT b.id, b.title, b.description, b.cover_image_path, b.updated_at,
-		       ubs.tbr_rank, ubr.text, a.id, a.name
+	type place struct {
+		rank      int64
+		rationale string
+	}
+	var places []place
+	rows, err := queryList(r.Context(), s.db, `
+		SELECT ubs.tbr_rank, COALESCE(ubr.text, ''), `+bookSelectColumns+`
 		FROM books b
 		INNER JOIN user_book_status ubs ON ubs.book_id = b.id AND ubs.user_id = ?
 		LEFT JOIN user_book_rationale ubr ON ubr.book_id = b.id AND ubr.user_id = ?
-		LEFT JOIN book_authors ba ON ba.book_id = b.id
-		LEFT JOIN authors a ON a.id = ba.author_id
 		WHERE ubs.status = 'to_be_read'
 		  AND ubs.tbr_rank IS NOT NULL
 		  AND EXISTS (
 			SELECT 1 FROM visible_books vb
 			WHERE vb.book_id = b.id AND vb.user_id = ?
 		  )
-		ORDER BY ubs.tbr_rank ASC, ba.position ASC, a.id ASC
-	`, []any{userID, userID, userID}, func(rows rowScanner) error {
-		var (
-			id        string
-			title     string
-			desc      sql.NullString
-			cover     sql.NullString
-			updatedAt int64
-			rank      sql.NullInt64
-			rationale sql.NullString
-			authorID  sql.NullString
-			authorNm  sql.NullString
-		)
-		if err := rows.Scan(&id, &title, &desc, &cover, &updatedAt, &rank, &rationale, &authorID, &authorNm); err != nil {
-			return err
-		}
-		if !rank.Valid {
-			return nil
-		}
-		book, exists := byID[id]
-		if !exists {
-			var coverURL *string
-			if cover.Valid && cover.String != "" {
-				ms := updatedAt * 1000
-				u := storage.BuildBookCoverURL(id, &ms, "thumb")
-				coverURL = &u
-			}
-			book = &tbrBook{
-				ID:                id,
-				Title:             title,
-				Description:       sqlutil.NullStringPtr(desc),
-				CoverThumbnailURL: coverURL,
-				Rank:              rank.Int64,
-				Rationale:         rationale.String,
-				Authors:           make([]namedRef, 0),
-			}
-			byID[id] = book
-			order = append(order, id)
-		}
-		if authorID.Valid && authorID.String != "" && authorNm.Valid && authorNm.String != "" {
-			book.Authors = append(book.Authors, namedRef{ID: authorID.String, Name: authorNm.String})
-		}
-		return nil
+		ORDER BY ubs.tbr_rank ASC, b.id ASC
+	`, []any{userID, userID, userID}, func(rows rowScanner) (bookRow, error) {
+		var p place
+		book, err := scanBookRow(prefixedRow{prefixedRow{rows, &p.rank}, &p.rationale})
+		places = append(places, p)
+		return book, err
 	})
 	if err != nil {
 		s.writeErr(w, "GET /api/tbr query failed", err)
 		return
 	}
+	books, err := enrichBookViewPage(r.Context(), s.db, rows, userID)
+	if err != nil {
+		s.writeErr(w, "GET /api/tbr book details failed", err)
+		return
+	}
 
-	queue := make([]tbrBook, len(order))
-	for i, id := range order {
-		queue[i] = *byID[id]
+	queue := make([]tbrBook, len(books))
+	for i, book := range books {
+		queue[i] = tbrBook{
+			enrichedBookListItemJSON: book,
+			Rank:                     places[i].rank,
+			Rationale:                places[i].rationale,
+		}
+		if rows[i].CoverImagePath.Valid && rows[i].CoverImagePath.String != "" {
+			ms := rows[i].UpdatedAt * 1000
+			url := storage.BuildBookCoverURL(book.ID, &ms, "thumb")
+			queue[i].CoverThumbnailURL = &url
+		}
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{

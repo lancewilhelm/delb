@@ -30,7 +30,11 @@ const emit = defineEmits<{
       <div class="flex items-center justify-between gap-2">
         <ViewSelectorDropdown />
         <div class="flex items-center gap-3">
-          <BooksSortDropdown /><BooksViewToggle />
+          <BooksSortDropdown /><BooksViewToggle
+            :views="['details', 'grid', 'list']"
+            :mode="mode"
+            @select="uiStore.setBooksViewMode"
+          />
         </div>
       </div>
     </div>
@@ -62,6 +66,7 @@ const emit = defineEmits<{
       <component
         :is="mode === 'grid' ? BooksInfiniteGrid : BooksInfiniteList"
         :key="`${scopeKey}-${mode}`"
+        :details="mode === 'details' || undefined"
         :endpoint="endpoint"
         :sort="uiStore.booksSortKey"
         :sort-dir="uiStore.booksSortDirection"

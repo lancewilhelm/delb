@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBookGridLayout } from '~/composables/useBookGridLayout';
 import { useBookPaging } from '~/composables/useBookPaging';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useUserSettingsStore } from '~/stores/userSettings';
@@ -36,34 +37,16 @@ const debugLog = createDebugLog('BooksInfiniteGrid', props);
 // Height is derived from 2:3 aspect ratio using the configured cover width.
 const userSettingsStore = useUserSettingsStore();
 
-const bookGridGapPx = computed<number>(() => {
-  const raw = userSettingsStore.activeSettings.bookGrid?.gap;
-  return Number.isFinite(raw) ? Math.max(0, Math.trunc(raw)) : 12;
-});
-
-const gridCoverWidthPresetPx = computed<number>(() => {
-  const raw = userSettingsStore.activeSettings.bookGrid?.coverWidthPresetPx;
-  return Number.isFinite(raw) ? Math.max(80, Math.trunc(raw)) : 172;
-});
+const {
+  gapPx: bookGridGapPx,
+  coverWidthPx: gridCoverWidthPresetPx,
+  gridStyle,
+} = useBookGridLayout();
 
 const bookCardHeightPx = computed<number>(() => {
   // 2:3 aspect ratio => height = width * (3/2)
   const w = gridCoverWidthPresetPx.value;
   return Math.max(1, Math.trunc(w * (3 / 2)));
-});
-
-const gridStyle = computed<Record<string, string>>(() => {
-  const w = gridCoverWidthPresetPx.value;
-  const cols = userSettingsStore.activeSettings.bookGrid?.dynamicCoverSizing
-    ? `repeat(auto-fill, minmax(${w}px, 1fr))`
-    : `repeat(auto-fill, ${w}px)`;
-
-  return {
-    display: 'grid',
-    gridTemplateColumns: cols,
-    gap: `${bookGridGapPx.value}px`,
-    alignItems: 'start',
-  };
 });
 
 const {

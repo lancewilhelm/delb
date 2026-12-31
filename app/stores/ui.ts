@@ -4,7 +4,10 @@ import { defineStore } from 'pinia';
 export type BooksSortKey =
   'dateAdded' | 'alphabetical' | 'publishedDate' | 'pages' | 'dateFinished';
 export type SortDirection = 'asc' | 'desc';
-export type BooksViewMode = 'grid' | 'list';
+export type BooksViewMode = 'details' | 'grid' | 'list';
+export type TbrViewMode = BooksViewMode | 'pile';
+/** Every view that a page of books can offer. */
+export type BookPageView = TbrViewMode | 'bookshelf';
 export type SearchWindowMode = 'closed' | 'all' | 'commands';
 
 /** The missing number of a series that the next added book fills. */
@@ -34,6 +37,10 @@ export const useUiStore = defineStore(
     const booksSortDirection = ref<SortDirection>('desc');
     const booksViewMode = ref<BooksViewMode>('grid');
     const bookshelfActive = ref(false);
+    /** To be read keeps its own view, apart from the other book pages. */
+    const tbrViewMode = ref<TbrViewMode>('details');
+    /** Whether the grid and list on To be read show each book's rationale. */
+    const tbrRationaleVisible = ref(true);
 
     function setBooksSortKey(key: BooksSortKey) {
       booksSortKey.value = key;
@@ -97,6 +104,8 @@ export const useUiStore = defineStore(
       booksSortDirection.value = 'desc';
       booksViewMode.value = 'grid';
       bookshelfActive.value = false;
+      tbrViewMode.value = 'details';
+      tbrRationaleVisible.value = true;
       setAddBookModalVisible(false);
     }
 
@@ -113,6 +122,8 @@ export const useUiStore = defineStore(
       setBooksViewMode,
       bookshelfActive,
       setBookshelfActive,
+      tbrViewMode,
+      tbrRationaleVisible,
 
       // Unified add-book modal state (use this everywhere going forward)
       addBookModalVisible,

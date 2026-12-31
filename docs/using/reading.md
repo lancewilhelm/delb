@@ -362,9 +362,18 @@ To bring reviews and notes from Goodreads, see [import from Goodreads](import-go
 ## Order your To be read queue
 
 1. Select **To be read** in the view menu, or select the dashboard's **To be read** tile.
-2. Drag a book's handle with a mouse or touch, or use its up and down arrows.
+2. Drag a book's handle with a mouse or touch, or use its up and down arrows. For a longer move, select the book's rank and enter a position.
 3. Click **Add rationale** or an existing rationale to edit it on the page.
 4. Select **Save** to keep the note or **Cancel** to discard the edit.
+
+Use the view switch at the top of the page to change how the queue looks. Every view keeps the books in rank order.
+
+- **Details** shows each cover, description, and full rationale. It is the first view that you see.
+- **Grid** shows covers with the rank and rationale underneath. Select a rank to move the book.
+- **List** shows one row for each book, with columns for the rank and rationale.
+- **Pile** stacks the books' spines with the next book on top. Select a spine to see the book and its rationale. A long pile shows 100 books at a time.
+
+Grid and List shorten a long rationale to three lines, and use the same fields as your other [grids and lists](find-books.md#change-the-grid-or-list). To hide the rationale in both, open the view settings and clear **Show rationale**. Your browser remembers the queue's view separately from the view in **Books**.
 
 Your private queue includes every queued book that you can see. Rank 1 is the book you most want to read. A book that an administrator later hides from you leaves the queue. If it becomes visible again, it returns at the end of the queue.
 
