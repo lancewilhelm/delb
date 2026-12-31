@@ -514,21 +514,23 @@ func (s *Service) handleMetadataCover(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(imgBytes)
 }
 
+type googleIdentifier struct {
+	Type       string `json:"type"`
+	Identifier string `json:"identifier"`
+}
+
 type googleVolumeInfo struct {
-	Title               string   `json:"title,omitempty"`
-	Authors             []string `json:"authors,omitempty"`
-	Publisher           string   `json:"publisher,omitempty"`
-	PublishedDate       string   `json:"publishedDate,omitempty"`
-	Description         string   `json:"description,omitempty"`
-	IndustryIdentifiers []struct {
-		Type       string `json:"type"`
-		Identifier string `json:"identifier"`
-	} `json:"industryIdentifiers,omitempty"`
-	PageCount   *float64 `json:"pageCount,omitempty"`
-	Categories  []string `json:"categories,omitempty"`
-	Series      string   `json:"series,omitempty"`
-	SeriesIndex *float64 `json:"seriesIndex,omitempty"`
-	ImageLinks  *struct {
+	Title               string             `json:"title,omitempty"`
+	Authors             []string           `json:"authors,omitempty"`
+	Publisher           string             `json:"publisher,omitempty"`
+	PublishedDate       string             `json:"publishedDate,omitempty"`
+	Description         string             `json:"description,omitempty"`
+	IndustryIdentifiers []googleIdentifier `json:"industryIdentifiers,omitempty"`
+	PageCount           *float64           `json:"pageCount,omitempty"`
+	Categories          []string           `json:"categories,omitempty"`
+	Series              string             `json:"series,omitempty"`
+	SeriesIndex         *float64           `json:"seriesIndex,omitempty"`
+	ImageLinks          *struct {
 		Thumbnail      string `json:"thumbnail,omitempty"`
 		SmallThumbnail string `json:"smallThumbnail,omitempty"`
 	} `json:"imageLinks,omitempty"`
@@ -543,59 +545,14 @@ type googleBookItem struct {
 func (s *Service) fetchTopMetadataItem(ctx context.Context, query string) (string, *googleBookItem, error) {
 	provider := s.getDefaultMetadataProvider(ctx)
 	if provider == "hardcover" {
-		token, err := s.getHardcoverToken(ctx)
+		docs, err := s.searchHardcoverDocuments(ctx, query)
 		if err != nil {
 			return provider, nil, err
 		}
-		if token == "" {
-			return provider, nil, httpapi.NewError(http.StatusPreconditionFailed, "Hardcover token is not configured. Set it in Admin Settings → Metadata.")
-		}
-		parsed, err := s.queryHardcoverRaw(ctx, token, query, "delb/HardcoverMetadataProxy")
-		if err != nil {
-			var httpErr *httpapi.HTTPError
-			if errors.As(err, &httpErr) {
-				return provider, nil, httpErr
-			}
-			return provider, nil, httpapi.NewError(http.StatusBadGateway, "Failed to fetch metadata from Hardcover.")
-		}
-		var topDoc map[string]any
-		if hits := hardcoverHits(parsed); len(hits) > 0 {
-			topDoc = hardcoverHitDocument(hits[0])
-		}
-		if topDoc == nil {
+		if len(docs) == 0 || docs[0] == nil {
 			return provider, nil, httpapi.NewError(http.StatusNotFound, "No results found.")
 		}
-		fields := readHardcoverFields(topDoc)
-		item := &googleBookItem{
-			ID: fields.id,
-			VolumeInfo: googleVolumeInfo{
-				Title:         strings.TrimSpace(fields.title),
-				Authors:       toStringSlice(topDoc["author_names"]),
-				PublishedDate: strings.TrimSpace(fields.releaseDate),
-				Description:   strings.TrimSpace(fields.description),
-				Categories:    toStringSlice(topDoc["genres"]),
-				PageCount:     fields.pages,
-				SeriesIndex:   fields.seriesIndex,
-			},
-		}
-		if fields.series != nil {
-			item.VolumeInfo.Series = strings.TrimSpace(*fields.series)
-		}
-		if identifier := identStripDashRe.ReplaceAllString(strings.TrimSpace(fields.id), ""); identifier != "" {
-			item.VolumeInfo.IndustryIdentifiers = []struct {
-				Type       string `json:"type"`
-				Identifier string `json:"identifier"`
-			}{{Type: "HARDCOVER", Identifier: identifier}}
-		}
-		if fields.cover != nil {
-			if cover := strings.TrimSpace(*fields.cover); cover != "" {
-				item.VolumeInfo.ImageLinks = &struct {
-					Thumbnail      string `json:"thumbnail,omitempty"`
-					SmallThumbnail string `json:"smallThumbnail,omitempty"`
-				}{Thumbnail: cover}
-			}
-		}
-		return provider, item, nil
+		return provider, hardcoverItem(docs[0]), nil
 	}
 
 	body, err := s.fetchGoogleBooksVolumes(ctx, query, 1)
@@ -616,6 +573,38 @@ func (s *Service) fetchTopMetadataItem(ctx context.Context, query string) (strin
 		return provider, nil, httpapi.NewError(http.StatusNotFound, "No results found.")
 	}
 	return provider, &gbResp.Items[0], nil
+}
+
+// hardcoverItem maps a Hardcover search document to the shape that imports use.
+func hardcoverItem(doc map[string]any) *googleBookItem {
+	fields := readHardcoverFields(doc)
+	item := &googleBookItem{
+		ID: fields.id,
+		VolumeInfo: googleVolumeInfo{
+			Title:         strings.TrimSpace(fields.title),
+			Authors:       toStringSlice(doc["author_names"]),
+			PublishedDate: strings.TrimSpace(fields.releaseDate),
+			Description:   strings.TrimSpace(fields.description),
+			Categories:    toStringSlice(doc["genres"]),
+			PageCount:     fields.pages,
+			SeriesIndex:   fields.seriesIndex,
+		},
+	}
+	if fields.series != nil {
+		item.VolumeInfo.Series = strings.TrimSpace(*fields.series)
+	}
+	if identifier := identStripDashRe.ReplaceAllString(strings.TrimSpace(fields.id), ""); identifier != "" {
+		item.VolumeInfo.IndustryIdentifiers = []googleIdentifier{{Type: "HARDCOVER", Identifier: identifier}}
+	}
+	if fields.cover != nil {
+		if cover := strings.TrimSpace(*fields.cover); cover != "" {
+			item.VolumeInfo.ImageLinks = &struct {
+				Thumbnail      string `json:"thumbnail,omitempty"`
+				SmallThumbnail string `json:"smallThumbnail,omitempty"`
+			}{Thumbnail: cover}
+		}
+	}
+	return item
 }
 
 func normalizeProviderIdentifierType(raw string) string {
