@@ -579,14 +579,15 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bookID := r.PathValue("id")
+	failure := generationFailure{w: w, r: r, logger: s.logger, bookID: bookID, userID: swu.User.ID, start: time.Now()}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate editor check failed", err)
+		failure.write("editor check", err)
 		return
 	}
 
 	parts, err := books.ReadBoundedMultipart(r, maxSpineGenBodyBytes)
 	if err != nil {
-		httpapi.WriteHTTPError(w, err)
+		failure.write("read form", err)
 		return
 	}
 
@@ -616,21 +617,21 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 	err = json.Unmarshal([]byte(seriesRefsRaw), &rawSeriesRefs)
 	selectedSeriesSpines, ok := ParseSelectedSeriesSpines(rawSeriesRefs)
 	if err != nil || !ok {
-		httpapi.WriteError(w, http.StatusBadRequest, "Invalid series references.")
+		failure.write("read form", httpapi.NewError(http.StatusBadRequest, "Invalid series references."))
 		return
 	}
 	if hasPrevious && len(selectedSeriesSpines) >= MaxSeriesSpineReferences {
-		httpapi.WriteError(w, http.StatusBadRequest, "Choose at most 14 series spines when updating a preview.")
+		failure.write("read form", httpapi.NewError(http.StatusBadRequest, "Choose at most 14 series spines when updating a preview."))
 		return
 	}
 	if len(utf16.Encode([]rune(prompt))) > maxPromptInstructionChars {
-		httpapi.WriteError(w, http.StatusBadRequest, "Keep instructions under 2,000 characters.")
+		failure.write("read form", httpapi.NewError(http.StatusBadRequest, "Keep instructions under 2,000 characters."))
 		return
 	}
 
 	coverAbs, err := books.ResolveBookCoverSourcePath(r.Context(), s.db, s.libraryDir, swu.User.ID, bookID)
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate cover lookup failed", err)
+		failure.write("cover lookup", err)
 		return
 	}
 
@@ -640,7 +641,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		normCover, err = NormalizeReferenceImage(coverBytes)
 	}
 	if err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "The cover or preview must be a static image under 10 MB and 24 megapixels.")
+		failure.write("read cover", withCause(http.StatusBadRequest, "The book's cover could not be used. It must be a static image under 10 MB and 24 megapixels.", err))
 		return
 	}
 	coverSum := sha256.Sum256(coverBytes)
@@ -648,7 +649,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 	if hasPrevious {
 		normPrev, perr := NormalizeReferenceImage(previous)
 		if perr != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "The cover or preview must be a static image under 10 MB and 24 megapixels.")
+			failure.write("read previous spine", withCause(http.StatusBadRequest, "The current spine could not be used as a reference. It must be a static image under 10 MB and 24 megapixels.", perr))
 			return
 		}
 		images = append(images, normPrev)
@@ -666,7 +667,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		FROM books WHERE id = ? LIMIT 1
 	`, bookID).Scan(&bookTitle, &authorsJSON)
 	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.WriteError(w, http.StatusNotFound, "Book not found.")
+		failure.write("book query", httpapi.NewError(http.StatusNotFound, "Book not found."))
 		return
 	}
 	var authorNames []string
@@ -674,19 +675,19 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		err = json.Unmarshal([]byte(authorsJSON), &authorNames)
 	}
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate book query failed", err)
+		failure.write("book query", err)
 		return
 	}
 
 	template, err := readSpineGenerationPromptTemplate(r.Context(), s.db)
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate prompt read failed", err)
+		failure.write("prompt read", err)
 		return
 	}
 
 	seriesSpines, err := FindSeriesSpines(r.Context(), s.db, swu.User.ID, bookID, selectedSeriesSpines)
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate series spines failed", err)
+		failure.write("series spines", err)
 		return
 	}
 	for _, sp := range seriesSpines {
@@ -695,7 +696,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 			normSpine, err = NormalizeReferenceImage(normSpine)
 		}
 		if err != nil {
-			httpapi.WriteError(w, http.StatusBadRequest, "A selected series spine could not be used. Reload the references and try again.")
+			failure.write("read series spine", withCause(http.StatusBadRequest, "A selected series spine could not be used. Reload the references and try again.", err))
 			return
 		}
 		images = append(images, normSpine)
@@ -703,24 +704,24 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 
 	conn, err := s.codex.GetConnection(r.Context())
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate get connection failed", err)
+		failure.write("get connection", err)
 		return
 	}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate pre-call editor check failed", err)
+		failure.write("pre-call editor check", err)
 		return
 	}
 	currentConn, err := s.codex.IsCurrentConnection(r.Context(), conn.Generation)
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate current connection check failed", err)
+		failure.write("current connection check", err)
 		return
 	}
 	if !currentConn {
-		httpapi.WriteError(w, http.StatusConflict, "ChatGPT connection changed. Try again.")
+		failure.write("current connection check", httpapi.NewError(http.StatusConflict, "ChatGPT connection changed. Try again."))
 		return
 	}
 	if _, err := FindSeriesSpines(r.Context(), s.db, swu.User.ID, bookID, selectedSeriesSpines); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate pre-call series check failed", err)
+		failure.write("pre-call series check", err)
 		return
 	}
 
@@ -752,12 +753,11 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		"images":     reqImages,
 	})
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate marshal payload failed", err)
+		failure.write("marshal payload", err)
 		return
 	}
 
-	failureMsg := "ChatGPT could not generate the spine. Your account may not support this experimental feature, or the service may be unavailable."
-	callCtx, cancel := context.WithTimeout(r.Context(), 300*time.Second)
+	callCtx, cancel := context.WithTimeout(r.Context(), spineGenerationTimeout)
 	defer cancel()
 
 	providerReq, err := http.NewRequestWithContext(
@@ -767,7 +767,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		bytes.NewReader(payloadBytes),
 	)
 	if err != nil {
-		httpapi.WriteError(w, http.StatusBadGateway, failureMsg)
+		failure.write("build provider request", err)
 		return
 	}
 	providerReq.Header.Set("Content-Type", "application/json")
@@ -789,40 +789,22 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 
 	providerResp, err := s.codex.client.Do(providerReq)
 	if err != nil {
-		s.logger.ErrorContext(r.Context(), "spine generation provider request failed",
-			"bookId", bookID,
-			"userId", swu.User.ID,
-			"durationMs", time.Since(genStart).Milliseconds(),
-			"error", err,
-		)
-		httpapi.WriteError(w, http.StatusBadGateway, failureMsg)
+		failure.write("provider request", providerTransportError(r.Context().Err(), err))
 		return
 	}
 	respBody, readErr := io.ReadAll(io.LimitReader(providerResp.Body, maxProviderResponseBytes+1))
 	_ = providerResp.Body.Close()
 
 	if providerResp.StatusCode < 200 || providerResp.StatusCode >= 300 {
-		s.logger.WarnContext(r.Context(), "spine generation provider returned non-2xx",
-			"bookId", bookID,
-			"userId", swu.User.ID,
-			"providerStatus", providerResp.StatusCode,
-			"durationMs", time.Since(genStart).Milliseconds(),
-		)
-		if providerResp.StatusCode == http.StatusUnauthorized || providerResp.StatusCode == http.StatusForbidden {
-			failureMsg = "ChatGPT rejected this request. Ask an administrator to reconnect or check whether the account supports Codex image generation."
-		} else if providerResp.StatusCode == http.StatusTooManyRequests {
-			failureMsg = "ChatGPT reached a usage limit. Try again later."
-		}
-		httpapi.WriteError(w, http.StatusBadGateway, failureMsg)
+		failure.write("provider response", providerStatusError(providerResp.StatusCode, providerResp.Header.Get("Content-Type"), respBody))
 		return
 	}
-	if readErr != nil || int64(len(respBody)) > maxProviderResponseBytes {
-		s.logger.ErrorContext(r.Context(), "spine generation provider response unreadable or oversized",
-			"bookId", bookID,
-			"durationMs", time.Since(genStart).Milliseconds(),
-			"error", readErr,
-		)
-		httpapi.WriteError(w, http.StatusBadGateway, failureMsg)
+	if readErr != nil {
+		failure.write("read provider response", providerTransportError(r.Context().Err(), readErr))
+		return
+	}
+	if int64(len(respBody)) > maxProviderResponseBytes {
+		failure.write("read provider response", providerFailure("ChatGPT returned an image that is too large. Try again.", nil))
 		return
 	}
 
@@ -831,59 +813,60 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 			B64JSON *string `json:"b64_json"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(respBody, &parsed); err != nil ||
-		len(parsed.Data) == 0 ||
-		parsed.Data[0].B64JSON == nil ||
-		!strictBase64Re.MatchString(*parsed.Data[0].B64JSON) {
-		httpapi.WriteError(w, http.StatusBadGateway, failureMsg)
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		failure.write("parse provider response", providerFailure(unusableProviderImageMsg, err))
+		return
+	}
+	if len(parsed.Data) == 0 || parsed.Data[0].B64JSON == nil || !strictBase64Re.MatchString(*parsed.Data[0].B64JSON) {
+		failure.write("parse provider response", providerFailure(unusableProviderImageMsg, errors.New("no base64 image in the response")))
 		return
 	}
 	generatedBytes, err := base64.StdEncoding.DecodeString(*parsed.Data[0].B64JSON)
 	if err != nil {
-		httpapi.WriteError(w, http.StatusBadGateway, failureMsg)
+		failure.write("decode provider image", providerFailure(unusableProviderImageMsg, err))
 		return
 	}
 	if _, _, err := RenderSpine(generatedBytes, DefaultSpineEdits()); err != nil {
-		httpapi.WriteError(w, http.StatusBadGateway, failureMsg)
+		failure.write("render provider image", providerFailure(unusableProviderImageMsg, err))
 		return
 	}
 
 	// Post-generation re-verification: session, editor role, connection, series refs, cover hash.
 	latest, err := s.auth.Authenticate(nil, r)
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate post-auth failed", err)
+		failure.write("post-auth", err)
 		return
 	}
 	if latest == nil || latest.Session.ID != swu.Session.ID {
-		httpapi.WriteError(w, http.StatusUnauthorized, "Your session expired.")
+		failure.write("post-auth", httpapi.NewError(http.StatusUnauthorized, "Your session expired."))
 		return
 	}
 	if err := library.AssertBookEditor(r.Context(), s.db, swu.User.ID, bookID); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate post-editor check failed", err)
+		failure.write("post-editor check", err)
 		return
 	}
 	stillCurrent, err := s.codex.IsCurrentConnection(r.Context(), conn.Generation)
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate post-connection check failed", err)
+		failure.write("post-connection check", err)
 		return
 	}
 	if !stillCurrent {
-		httpapi.WriteError(w, http.StatusConflict, "ChatGPT connection changed. The preview was discarded.")
+		failure.write("post-connection check", httpapi.NewError(http.StatusConflict, "ChatGPT connection changed. The preview was discarded."))
 		return
 	}
 	if _, err := FindSeriesSpines(r.Context(), s.db, swu.User.ID, bookID, selectedSeriesSpines); err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate post-series check failed", err)
+		failure.write("post-series check", err)
 		return
 	}
 
 	curCoverAbs, err := books.ResolveBookCoverSourcePath(r.Context(), s.db, s.libraryDir, swu.User.ID, bookID)
 	if err != nil {
-		s.writeErr(w, "POST /api/books/{id}/spine-generate post-cover lookup failed", err)
+		failure.write("post-cover lookup", err)
 		return
 	}
 	curCoverBytes, err := storage.ReadRegularFile(curCoverAbs, SpineMaxBytes)
 	if err != nil || sha256.Sum256(curCoverBytes) != coverSum {
-		httpapi.WriteError(w, http.StatusConflict, "The cover changed while generating. Generate again using the new cover.")
+		failure.write("post-cover check", withCause(http.StatusConflict, "The cover changed while generating. Generate again using the new cover.", err))
 		return
 	}
 
