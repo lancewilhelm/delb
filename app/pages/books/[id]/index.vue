@@ -488,13 +488,12 @@ const safeDescriptionHtml = computed(() => {
 
 const spineFailed = ref(false);
 const spineRatio = ref(1 / 3);
-watch(
-  () => [book.value?.id, book.value?.spineRevision],
-  () => {
-    spineFailed.value = false;
-    spineRatio.value = 1 / 3;
-  },
-);
+// Separate getters, so replacing the preview with the full details keeps the
+// measured ratio: the image URL is unchanged and does not load again.
+watch([() => book.value?.id, () => book.value?.spineRevision], () => {
+  spineFailed.value = false;
+  spineRatio.value = 1 / 3;
+});
 function onSpineLoaded(event: Event) {
   if (
     event.target instanceof HTMLImageElement &&
