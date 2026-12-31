@@ -56,8 +56,19 @@ export const useAddedBooksStore = defineStore('addedBooks', () => {
   } = useTimedToast<AddedBooksToast>();
   let nextId = 1;
 
-  function notify(book: AddedBook, action: AddedBookAction = 'added') {
+  /** Reloads the pages that list new books, without a toast. */
+  function refresh() {
     revision.value++;
+  }
+
+  /** Reloads the pages after a book's change was undone. */
+  function forget(bookId: string) {
+    if (toast.value?.book.id === bookId) dismissToast();
+    refresh();
+  }
+
+  function notify(book: AddedBook, action: AddedBookAction = 'added') {
+    refresh();
     const current = toast.value;
     // A batch of uploads updates one toast instead of replacing it per file.
     if (current && action === 'added' && current.action === 'added') {
@@ -75,6 +86,8 @@ export const useAddedBooksStore = defineStore('addedBooks', () => {
   return {
     revision,
     toast,
+    refresh,
+    forget,
     notify,
     dismissToast,
     holdToast,

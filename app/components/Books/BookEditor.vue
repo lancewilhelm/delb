@@ -68,8 +68,14 @@ const props = withDefaults(
     mode?: 'edit' | 'create';
     bookId?: string | null;
     inline?: boolean;
-    /** The series that a new book starts with. */
-    newBookSeries?: { name: string; index: number | null };
+    /** The details that a new book starts with. */
+    newBook?: {
+      title: string;
+      authors: string[];
+      series: { name: string; index: number | null } | null;
+      isbn: string;
+      hasPhysicalCopy: boolean;
+    };
   }>(),
   {
     mode: 'edit',
@@ -165,18 +171,20 @@ const successMessage = ref<string | null>(null);
 function makeEmptyBook(): Book {
   return {
     id: '',
-    title: '',
+    title: props.newBook?.title ?? '',
     coverImagePath: null,
     description: '',
     published: '',
     language: '',
     pages: null,
-    authors: [],
+    authors: (props.newBook?.authors ?? []).map((name) => ({ id: '', name })),
     tags: [],
     genres: [],
     publisher: null,
-    series: props.newBookSeries ? { id: '', ...props.newBookSeries } : null,
-    identifiers: [],
+    series: props.newBook?.series ? { id: '', ...props.newBook.series } : null,
+    identifiers: props.newBook?.isbn
+      ? [{ type: 'isbn', value: props.newBook.isbn }]
+      : [],
   };
 }
 
@@ -796,7 +804,10 @@ async function createBookFields(payload: BookPayload): Promise<boolean> {
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      hasPhysicalCopy: props.newBook?.hasPhysicalCopy ?? false,
+    }),
   });
 
   if (!res.ok) {

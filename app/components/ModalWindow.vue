@@ -6,6 +6,8 @@ type Props = {
   open: boolean;
   widthFull?: boolean;
   padded?: boolean;
+  /** A tall window of a fixed size: edge to edge on phones, 760px wide above. */
+  sheet?: boolean;
   role?: 'dialog' | 'alertdialog';
   ariaLabel?: string;
   ariaLabelledby?: string;
@@ -16,6 +18,7 @@ type Props = {
 const props = withDefaults(defineProps<Props>(), {
   widthFull: false,
   padded: true,
+  sheet: false,
   role: 'dialog',
   ariaLabel: undefined,
   ariaLabelledby: undefined,
@@ -54,7 +57,8 @@ function onBackdropClick() {
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed top-0 left-0 w-full h-full bg-(--ui-scrim) flex items-center justify-center z-150"
+      class="fixed top-0 left-0 w-full h-full bg-(--ui-scrim) flex justify-center z-150"
+      :class="sheet ? 'items-end sm:items-center' : 'items-center'"
       @pointerdown="onBackdropPointerDown"
       @click="onBackdropClick"
     >
@@ -66,8 +70,14 @@ function onBackdropClick() {
         :aria-label="ariaLabel"
         :aria-labelledby="ariaLabelledby"
         :aria-describedby="ariaDescribedby"
-        class="ui-sheet m-4 md:max-w-[80%] lg:max-w-[60%] overflow-hidden focus:outline-none"
-        :class="[widthFull ? 'w-full' : '', padded ? 'p-4' : '']"
+        class="ui-sheet overflow-hidden focus:outline-none"
+        :class="[
+          sheet
+            ? 'w-full h-[calc(100dvh-var(--top-inset)-0.5rem)] rounded-b-none rounded-t-2xl sm:m-6 sm:w-190 sm:h-[min(47rem,calc(100dvh-3rem))] sm:rounded-xl'
+            : 'm-4 md:max-w-[80%] lg:max-w-[60%]',
+          widthFull ? 'w-full' : '',
+          padded ? 'p-4' : '',
+        ]"
         @keydown="onKeydown"
         @click.stop
       >

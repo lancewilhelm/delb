@@ -31,7 +31,7 @@ Each feature file starts with an H1 title and a paragraph about the user-visible
 ## Features
 
 - [Accounts](./accounts.md): registration, owner bootstrap, sign-in, and sign-out. The journey `register-and-upload.mjs` covers `acct-register`.
-- [Add books](./add-books.md): upload of ebook files, manual entry, metadata lookup, and duplicate review. The journey `register-and-upload.mjs` covers `add-upload`.
+- [Add books](./add-books.md): uploads with Undo, metadata search, ISBN scans, manual entry, and duplicate review. The journey `add-books.mjs` covers all but the metadata search.
 - [Reading status](./reading-status.md): status from the details page and from cover context menus, with dates and filtered views.
 - [Read an EPUB](./read-epub.md): the EPUB reader, page turns, the table of contents, search, links, settings, focus mode, and saved position.
 - [Read a PDF](./read-pdf.md): the PDF reader, the outline, search with a text layer, layouts, themes, saved page, and conversion of MOBI and AZW3 from the reader.

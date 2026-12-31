@@ -1,6 +1,6 @@
 // Journey: a reader uploads two comics, reads one with spreads, a wide page,
 // width fit, and scrolling, reads a manga from right to left, returns to the
-// saved page, and finishes. Adds a CB7 in the Add book dialog. Repeats the main steps at phone size and through a
+// saved page, and finishes. Adds a CB7 in the Add books window. Repeats the main steps at phone size and through a
 // temporary link.
 //
 //   scripts/drive.sh <run-name> read-comic.mjs
@@ -262,19 +262,12 @@ await journey('read-comic', { width: 1280, height: 860 }, async (ui) => {
   await ui.navigate('/books');
   await ui.until(byLabel('Add book'), 'Add book');
   await ui.click(byLabel('Add book'));
-  await ui.until(byText('span', 'Upload files'), 'the Add book dialog');
-  await ui.click(byText('span', 'Upload files'));
+  await ui.until(byText('h2', 'Add books'), 'the Add books window');
   await ui.setFiles(`document.querySelector('input[type="file"]')`, [
     path.join(worktree, 'internal/comic/testdata/lzma2.cb7'),
   ]);
-  await ui.until(
-    `document.body.innerText.includes('lzma2.cb7')`,
-    'the CB7 in the list',
-  );
+  await ui.until(byLabel('Undo The Paper Comet'), 'the CB7 is added');
   await proof('11-add-cb7');
-  await ui.click(
-    `[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='Upload')`,
-  );
   const added = () => ui.api('/api/books?search=comet');
   let found;
   for (let i = 0; i < 50 && !found; i++) {

@@ -16,7 +16,7 @@ Run the commands in `.claude/skills/verify-delb/scripts/` from inside the Delb c
 
 - Never point these helpers at a real library or at the user's own running Delb. The launcher works only in a fresh worktree, and `review/setup-demo.mjs` refuses `.env` files, non-empty `data/`, `library/`, or `dropbox/` folders, and an existing database.
 - Use invented names and `@example.invalid` emails. Never put real books, accounts, or keys in evidence.
-- Chrome runs with a temporary profile and a dead proxy, so the page cannot reach the internet. Metadata providers (Google Books, Hardcover) cannot be verified live here.
+- Chrome runs with a temporary profile and a dead proxy, so the page cannot reach the internet. The Go server still can: a metadata search or a scan of an unknown ISBN sends a real request to Google Books. Do not trigger one in a journey.
 
 ## Launch
 
@@ -113,6 +113,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/cleanup.sh <name>`                | Stop the run's processes and remove its worktree. Keep the evidence.          |
 | `scripts/cdp.mjs`                          | The driver library that journeys import.                                      |
 | `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects.          |
+| `scripts/journeys/add-books.mjs`           | The Add books window: Undo, duplicates, scans, manual entry. Fresh run.       |
 | `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run.       |
 | `scripts/journeys/highlights.mjs`          | Highlights, notes, and bookmarks in both readers. Needs a fresh run.          |
 | `scripts/journeys/catalog-names.mjs`       | Rename and merge authors, series, and publishers. Needs a fresh run.          |

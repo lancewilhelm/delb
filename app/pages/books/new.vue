@@ -7,15 +7,27 @@ useHead({
   title: 'New Book',
 });
 
-// A series page links here with the number that it is missing.
-const { series, number } = useRoute().query;
-const index = typeof number === 'string' ? Number.parseFloat(number) : NaN;
-const newBookSeries =
-  typeof series === 'string' && series.trim()
-    ? { name: series.trim(), index: Number.isNaN(index) ? null : index }
-    : undefined;
+// The Add books window links here with the details typed so far.
+const query = useRoute().query;
+const text = (key: string) => {
+  const value = query[key];
+  return typeof value === 'string' ? value.trim() : '';
+};
+const number = Number.parseFloat(text('number'));
+const newBook = {
+  title: text('title'),
+  authors: text('author')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean),
+  series: text('series')
+    ? { name: text('series'), index: Number.isNaN(number) ? null : number }
+    : null,
+  isbn: text('isbn'),
+  hasPhysicalCopy: text('physical') === '1',
+};
 </script>
 
 <template>
-  <BookEditor mode="create" :new-book-series="newBookSeries" />
+  <BookEditor mode="create" :new-book="newBook" />
 </template>

@@ -150,6 +150,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	// Metadata search & import (note: GET /api/books/metadata/search matches Nitro without auth check)
 	mux.HandleFunc("GET /api/books/metadata/search", s.handleMetadataSearch)
 	mux.HandleFunc("GET /api/books/metadata/hardcover/search", reqSess(s.handleHardcoverSearch))
+	mux.HandleFunc("POST /api/books/metadata/matches", reqSess(s.handleMetadataMatches))
 	mux.HandleFunc("GET /api/books/metadata/cover", reqSess(s.handleMetadataCover))
 	mux.HandleFunc("POST /api/books/metadata-import/create", reqSess(s.handleMetadataImportCreate))
 	mux.HandleFunc("POST /api/books/scan", reqSess(s.handleScanBook))

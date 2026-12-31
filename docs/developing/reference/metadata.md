@@ -1,6 +1,6 @@
 # Metadata providers and imports
 
-Delb searches Google Books and Hardcover through server endpoints. The Add book dialog imports complete records; the book editor can apply selected fields. See [Add books](../../using/add-books.md) for user steps.
+Delb searches Google Books and Hardcover through server endpoints. The Add books window imports complete records; the book editor can apply selected fields. See [Add books](../../using/add-books.md) for user steps.
 
 The book details route opens the shared editor in place with `?edit=1`. Existing links to `/books/:id/edit` redirect there. Metadata saves send only changed fields. Editing keeps the existing cover and spine storage workflows and unsaved-change guard. Reading data uses its own endpoints.
 
@@ -51,6 +51,10 @@ Metadata-only creation does not download an ebook. Canonical directory/cover wor
 
 The handler checks the library first, so a known ISBN works while the provider is unavailable. It then asks the default provider and skips records that list only other ISBNs. To resolve a review, send `provider` and `item` to `POST /api/books/metadata-import/create` with `hasPhysicalCopy: true` and a `duplicateAction`. Provider errors keep their own status, so a client can retry.
 
+## Match search results
+
+`POST /api/books/metadata/matches` takes `{ "items": [volumeInfo, ...] }`, with at most 100 provider records. It returns `matches`, a list in the same order with the visible book that each record describes, or `null`. It uses the same rule as an automatic scan mark, and it changes nothing. It requires the Editor or Admin role. The Search tab uses it to show which results are already in the library.
+
 ## Duplicate decisions
 
 Uploads, imports, and scans look for candidates with a matching identifier, or with a similar title and author. A title that differs only by a subtitle after a colon counts as similar. Two titles with different subtitles do not.
@@ -62,7 +66,7 @@ Uploads, imports, and scans look for candidates with a matching identifier, or w
 | Replace selected | An Editor or Admin replaces the selected existing record's metadata |
 | Add new entry    | Create a separate catalog entry                                     |
 
-A replacement preserves the book ID and associated personal reading identity. Updating shared metadata affects everyone who can see the record. The Add book dialog presents the candidate review and action-specific feedback.
+A replacement preserves the book ID and associated personal reading identity. Updating shared metadata affects everyone who can see the record. The Add books window offers replacement only for uploads. The editor's metadata search changes the details of an existing entry.
 
 ## Field mapping
 
@@ -89,7 +93,7 @@ Cover storage and ebook embedding are separate operations. A stored cover can be
 
 ## Sources and evidence
 
-- [Search modal](../../../app/components/BookMetadataSearchModal.vue), [Add book dialog](../../../app/components/Books/BookAddModal.vue), and [editor](../../../app/components/Books/BookEditor.vue).
+- [Search modal](../../../app/components/BookMetadataSearchModal.vue), [Add books window](../../../app/components/Books/BookAddModal.vue), and [editor](../../../app/components/Books/BookEditor.vue).
 - [Metadata creation](../../../internal/books/books_metadata.go) and [metadata proxy endpoints](../../../internal/books/books_metadata.go).
 - [Hardcover secret handling](../../../internal/settings/handlers.go).
 - [Core request flows](../core-workflows.md#add-a-book) and [verification record](../documentation-status.md).

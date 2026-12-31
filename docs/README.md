@@ -7,7 +7,7 @@ Delb manages a shared book library, access controls, ebook files, and each reade
 Browse the [user guide index](using/README.md) or start with a task below.
 
 1. [Create an account and find your library](using/get-started.md).
-2. [Add books](using/add-books.md) by uploading files, searching metadata, or entering details manually.
+2. [Add books](using/add-books.md) by uploading files, searching metadata, scanning ISBNs, or entering details manually.
 3. [Browse and find books](using/find-books.md).
 4. [Share the library and control access](using/library-access.md).
 5. [Read books and track progress](using/reading.md).

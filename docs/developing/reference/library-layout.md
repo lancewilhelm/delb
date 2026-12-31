@@ -82,7 +82,7 @@ data.
 
 ## Add and edit books
 
-The header Add book dialog offers Upload files, By metadata, and Manual entry. The dialog is available to Editors and Admins, and every new book goes into the library. Uploads and metadata imports create records through different backend paths. Manual entry opens a blank editor and creates the record when the user selects Create.
+The header button opens the Add books window with the Upload, Search, Scan, and Manual tabs. It is available to Editors and Admins, and every new book goes into the library. Each tab uses its own [backend path](../core-workflows.md#add-a-book). **More fields** in the Manual tab opens the blank editor, which creates the record when the user selects Create.
 
 Shared metadata changes affect the existing book for everyone who can see it. A separate personal rating uses `book_ratings.rating`, with integers 1 through 10 representing half-star steps from 0.5 to 5 stars. Rating reads and writes select the current user.
 
@@ -101,4 +101,4 @@ Shared metadata changes affect the existing book for everyone who can see it. A 
 
 A book that [tag visibility](library-access.md) hides counts as missing, the same as a book that doesn't exist, so the page doesn't reveal that it exists.
 
-**Add book** in a gap opens the Add book window with `addBookSeriesSlot` set in the UI store. The first book that the window adds gets the series and number through `PUT /api/books/{id}`. A duplicate that the person resolves by keeping or replacing an existing entry leaves that entry's series alone. Manual entry carries both values to `/books/new` in the query.
+**Add book** in a gap opens the Add book window with `addBookSeriesSlot` set in the UI store. The first book that the window adds gets the series and number through `PUT /api/books/{id}`. A duplicate that the person resolves by keeping or replacing an existing entry leaves that entry's series alone. The Manual tab starts with both values, and **More fields** carries them to `/books/new` in the query.

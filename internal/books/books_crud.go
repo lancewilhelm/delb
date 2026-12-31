@@ -822,6 +822,13 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 	}
 	tagsOpt, genresOpt := f.tags, f.genres
 	_, idents := parseIdentifiersString(f.identifiers)
+	var hasPhysicalCopy bool
+	if raw, ok := body["hasPhysicalCopy"]; ok {
+		if json.Unmarshal(raw, &hasPhysicalCopy) != nil || string(raw) == "null" {
+			httpapi.WriteError(w, http.StatusBadRequest, `Invalid "hasPhysicalCopy" in request body`)
+			return
+		}
+	}
 
 	now := time.Now().UTC().Unix()
 	bookID := uuid.NewString()
@@ -861,12 +868,12 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 		INSERT INTO books (
 			id, added_by_user_id, added_at,
 			title, sort_title, description, published, published_at,
-			language, pages, publisher_id, series_id, series_index,
+			language, pages, has_physical_copy, publisher_id, series_id, series_index,
 			created_by_user_id, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, bookID, userID, now,
 		title, MakeTitleSortKey(title), f.description.value, f.published.value, publishedAt,
-		f.language.value, f.pages.value, publisherID, seriesID, f.seriesIndex.value,
+		f.language.value, f.pages.value, hasPhysicalCopy, publisherID, seriesID, f.seriesIndex.value,
 		userID, now, now); err != nil {
 		s.writeErr(w, "POST /api/books insert failed", err)
 		return

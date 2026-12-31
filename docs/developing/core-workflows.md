@@ -12,23 +12,26 @@ The client then fetches the new session and pulls account and global settings be
 
 ## Add a book
 
-The [Add book modal](../../app/components/Books/BookAddModal.vue) is available to Editors and Admins and dispatches one of three paths.
+The [Add book modal](../../app/components/Books/BookAddModal.vue) is available to Editors and Admins and has four tabs.
 
-| Path     | Request                                                                     | Database and file effects                                                                                        |
-| -------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Upload   | `POST /api/books/upload`, multipart files                                   | Extract metadata, review duplicates, coordinate stored-file creation/replacement, write book/file/author records |
-| Metadata | `POST /api/books/metadata-import/create`, selected provider record or query | Resolve shared entities, create book metadata, optionally store a cover; no ebook download                       |
-| Manual   | `POST /api/books` from the blank editor                                     | Validate title/authors, resolve shared entities, and write book records without an ebook file                    |
+| Path   | Request                                                            | Database and file effects                                                                                        |
+| ------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Upload | `POST /api/books/upload`, multipart files                          | Extract metadata, review duplicates, coordinate stored-file creation/replacement, write book/file/author records |
+| Search | `POST /api/books/metadata-import/create`, selected provider record | Resolve shared entities, create book metadata, optionally store a cover; no ebook download                       |
+| Scan   | `POST /api/books/scan`, one ISBN                                   | Mark a known book as a physical copy, or create an entry from the default provider                               |
+| Manual | `POST /api/books` from the Manual tab or the blank editor          | Validate title/authors, resolve shared entities, and write book records without an ebook file                    |
 
 Each creation handler requires the Editor or Admin role, and the final database write rechecks it. Every new book goes into the library.
 
-After each upload or metadata import succeeds, the dialog reports the book to the [added books store](../../app/stores/addedBooks.ts). The store increases a revision number that the dashboard and the Books page watch in order to reload their lists, and it sets the notice that [BooksAddedToast.vue](../../app/components/Books/BooksAddedToast.vue) shows from `app.vue`. Manual entry opens the blank editor instead and does not use the store.
+The [add books store](../../app/stores/addBooks.ts) runs the uploads and the scans, each one at a time, so that a later book can find an earlier one as its duplicate. The store lives outside the window, so the work continues after the window closes. It saves the scans in the browser, and `resume` restarts lookups that a reload stopped. Undo sends `DELETE /api/books/{id}` for a new book, or removes the physical mark through `POST /api/books/bulk/copies`.
+
+After each book succeeds, the store reports it to the [added books store](../../app/stores/addedBooks.ts). That store increases a revision number that the dashboard and the Books page watch in order to reload their lists, and, if the window is closed, it sets the notice that [BooksAddedToast.vue](../../app/components/Books/BooksAddedToast.vue) shows from `app.vue`. The blank editor does not use these stores.
 
 ### Upload coordination
 
 ```mermaid
 sequenceDiagram
-    participant UI as Add book dialog
+    participant UI as Add books window
     participant API as Upload handler
     participant FS as Library and journal
     participant DB as SQLite
