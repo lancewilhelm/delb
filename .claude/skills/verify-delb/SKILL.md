@@ -65,7 +65,7 @@ Run it first whenever anything looks wrong. It is read-only. It checks the workt
 | `pass(label, detail?)`                          | Records a passed check in `results.json`.                                                               |
 | `q(sel)`, `byText(sel, text)`, `byLabel(label)` | Build element expressions. `byText` matches visible elements by exact trimmed text.                     |
 
-Wrap the body in `journey(name, options, async (ui) => { ... })`. It always closes Chrome, and it records a failure with a screenshot. Pass `{ width: 390, height: 844, mobile: true }` for phone width. Add `app: true` to run as an installed app (`display-mode: standalone`). Copy `scripts/journeys/register-and-upload.mjs` as a template.
+Wrap the body in `journey(name, options, async (ui) => { ... })`. It always closes Chrome, and it records a failure with a screenshot. Pass `{ width: 390, height: 844, mobile: true }` for phone width. Add `app: true` to run as an installed app (`display-mode: standalone`), or `camera: '/path/to/video.y4m'` to play a video as the camera. Copy `scripts/journeys/register-and-upload.mjs` as a template.
 
 Prefer stable handles, in this order: `aria-label` (`Add book`, `Read book`, `Your status`, `Next page`, `Table of contents`, `Search and commands`, `List View`), roles (`[role=menuitemradio]`, `[role=alert]`, `[role=status]`), visible button text through `byText`, and form `placeholder`s (the login and register forms have only placeholders). Avoid coordinates, `nth-child`, and Tailwind classes.
 
@@ -114,6 +114,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/cdp.mjs`                          | The driver library that journeys import.                                      |
 | `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects.          |
 | `scripts/journeys/add-books.mjs`           | The Add books window: Undo, duplicates, scans, manual entry. Fresh run.       |
+| `scripts/journeys/camera-scan.mjs`         | The phone camera reads ISBN barcodes from a generated video. Fresh run.       |
 | `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run.       |
 | `scripts/journeys/highlights.mjs`          | Highlights, notes, and bookmarks in both readers. Needs a fresh run.          |
 | `scripts/journeys/catalog-names.mjs`       | Rename and merge authors, series, and publishers. Needs a fresh run.          |

@@ -47,6 +47,7 @@ function mount(name: string, props: Record<string, unknown> = {}) {
       useEventListener: (_: unknown, _name: string, listener: never) =>
         keys.push(listener),
     },
+    './AddBooksCamera.vue': { __esModule: true, default: () => null },
     './AddBookRow.vue': { __esModule: true, default: row },
     '~/components/ui/UiCheckbox.vue': {
       __esModule: true,

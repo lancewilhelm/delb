@@ -27,6 +27,8 @@ The [add books store](../../app/stores/addBooks.ts) runs the uploads and the sca
 
 After each book succeeds, the store reports it to the [added books store](../../app/stores/addedBooks.ts). That store increases a revision number that the dashboard and the Books page watch in order to reload their lists, and, if the window is closed, it sets the notice that [BooksAddedToast.vue](../../app/components/Books/BooksAddedToast.vue) shows from `app.vue`. The blank editor does not use these stores.
 
+On phones, the Scan tab reads barcodes with [useBarcodeCamera](../../app/composables/useBarcodeCamera.ts). Safari has no barcode API, so the app loads `zxing-wasm` on first use from its own assets, never from a CDN. A barcode counts once until it is out of view for 1.5 seconds. The camera stops with the tab or the page, and a picture that freezes returns to **Start camera**, because iOS can freeze it without an error.
+
 ### Upload coordination
 
 ```mermaid

@@ -38,7 +38,7 @@ function preflight() {
 
 export async function open(
   journey,
-  { width = 1280, height = 900, mobile = false, app = false } = {},
+  { width = 1280, height = 900, mobile = false, app = false, camera = '' } = {},
 ) {
   preflight();
   assert.equal(
@@ -72,6 +72,14 @@ export async function open(
       '--disable-background-networking',
       // Blocks every non-loopback request from the page.
       '--proxy-server=http://127.0.0.1:1',
+      // A Y4M file that plays in a loop as the camera, without a permission prompt.
+      ...(camera
+        ? [
+            '--use-fake-ui-for-media-stream',
+            '--use-fake-device-for-media-stream',
+            `--use-file-for-fake-video-capture=${camera}`,
+          ]
+        : []),
       // An app window reports `display-mode: standalone`, as an installed app does.
       app ? `--app=${base}/` : 'about:blank',
     ],
