@@ -34,6 +34,7 @@ function mountBookDetail(opts: {
   spineRevision: string | null;
   canEdit?: boolean;
   book?: Record<string, unknown>;
+  detailsReady?: Promise<void>;
 }) {
   const source = readFileSync(
     new URL('./[id]/index.vue', import.meta.url),
@@ -111,7 +112,10 @@ function mountBookDetail(opts: {
     '~/utils/navigation': { navigateTo: () => {} },
     '~/utils/covers': covers,
     '~/utils/bookPreviewCache': {
-      fetchBookDetail: async () => bookFixture,
+      fetchBookDetail: async () => {
+        await opts.detailsReady;
+        return { ...bookFixture };
+      },
       getBookPreview: () => bookFixture,
       invalidateBookDetail: () => {},
     },
@@ -271,6 +275,41 @@ test('book detail page gates spine artwork and image request on coverStyle.showD
     globalThis.document = previousDocument;
     globalThis.fetch = previousFetch;
   }
+});
+
+test('book detail keeps the spine proportions when the full details replace the preview', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {} }));
+  class FakeImage {
+    naturalWidth = 120;
+    naturalHeight = 960;
+  }
+  const previousImage = globalThis.HTMLImageElement;
+  globalThis.HTMLImageElement = FakeImage as unknown as typeof HTMLImageElement;
+  let showDetails = () => {};
+  const view = mountBookDetail({
+    showDetailSpine: true,
+    spineRevision: 'rev-1',
+    detailsReady: new Promise((resolve) => (showDetails = resolve)),
+  });
+  t.after(() => {
+    view.app.unmount();
+    globalThis.HTMLImageElement = previousImage;
+  });
+  const ratio = () =>
+    view.findAll((n) => n.props.class === 'jacket')[0]?.props.style;
+
+  await settle();
+  const [image] = view.findAll(
+    (n) => n.type === 'img' && String(n.props.src).includes('/spine?v=rev-1'),
+  );
+  assert.ok(image);
+  (image.props.onLoad as (event: unknown) => void)({ target: new FakeImage() });
+  await settle();
+  assert.deepEqual(ratio(), { '--spine-ratio': 0.125 });
+
+  showDetails();
+  await settle();
+  assert.deepEqual(ratio(), { '--spine-ratio': 0.125 });
 });
 
 test('book detail page falls back to standalone cover when book has no spineRevision', async () => {
