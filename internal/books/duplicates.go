@@ -31,6 +31,8 @@ type DuplicateCandidateBook struct {
 	UpdatedAt      *string           `json:"updatedAt"`
 	AuthorNames    []string          `json:"authorNames"`
 	Identifiers    []IdentifierInput `json:"identifiers"`
+	// HasPhysicalCopy lets a review tell whether marking the book changes it.
+	HasPhysicalCopy bool `json:"hasPhysicalCopy"`
 }
 
 type DuplicateCandidate struct {
@@ -69,6 +71,15 @@ func FuzzyTokens(input string) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+// mainTitle returns the title without a subtitle that follows a colon.
+func mainTitle(title string) string {
+	main, _, found := strings.Cut(title, ":")
+	if !found || len(FuzzyTokens(main)) == 0 {
+		return title
+	}
+	return strings.TrimSpace(main)
 }
 
 func FuzzySeedToken(titleTokens []string) string {
@@ -137,7 +148,7 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 	}
 
 	if err := queryEach(ctx, db, `
-		SELECT id, title, cover_image_path, updated_at
+		SELECT id, title, cover_image_path, updated_at, has_physical_copy
 		FROM books
 		WHERE id IN (`+ph+`)
 	`, args, func(rows rowScanner) error {
@@ -145,8 +156,9 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 			id, title string
 			cover     sql.NullString
 			updatedAt sql.NullInt64
+			physical  bool
 		)
-		if err := rows.Scan(&id, &title, &cover, &updatedAt); err != nil {
+		if err := rows.Scan(&id, &title, &cover, &updatedAt, &physical); err != nil {
 			return err
 		}
 		out[id] = DuplicateCandidateBook{
@@ -156,6 +168,8 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 			UpdatedAt:      formatNullUnixSecISO(updatedAt),
 			AuthorNames:    make([]string, 0),
 			Identifiers:    make([]IdentifierInput, 0),
+
+			HasPhysicalCopy: physical,
 		}
 		return nil
 	}); err != nil {
@@ -314,6 +328,14 @@ func FindPossibleDuplicates(ctx context.Context, db *sql.DB, userID, title, auth
 		ct := FuzzyTokens(b.Title)
 		ca := FuzzyTokens(strings.Join(b.AuthorNames, " "))
 		sc := FuzzyTitleAuthorScore(titleTokens, authorTokens, ct, ca)
+		// One edition often has a subtitle that the other lacks. Two different
+		// subtitles stay apart, because a series can share the main title.
+		if main := mainTitle(titleNorm); main != titleNorm {
+			sc = max(sc, FuzzyTitleAuthorScore(FuzzyTokens(main), authorTokens, ct, ca))
+		}
+		if main := mainTitle(b.Title); main != b.Title {
+			sc = max(sc, FuzzyTitleAuthorScore(titleTokens, authorTokens, FuzzyTokens(main), ca))
+		}
 		if sc >= FuzzyDuplicateThreshold {
 			scored = append(scored, DuplicateCandidate{
 				MatchType: "fuzzy",

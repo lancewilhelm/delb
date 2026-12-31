@@ -37,7 +37,23 @@ The editor's metadata modal returns the selected fields to [BookEditor](../../..
 
 Metadata-only creation does not download an ebook. Canonical directory/cover work can occur without a `book_files` entry. Some filesystem and remote-cover steps are best-effort after database work, so a catalog entry can exist without a fetched cover.
 
+## Scan an ISBN
+
+`POST /api/books/scan` takes `{ "isbn": "..." }` and records that the library has a physical copy of that book. It requires the Editor or Admin role. It accepts an ISBN-10 or an ISBN-13 with a valid check digit, and it drops the price digits that some scanners append. Any other input returns `400`.
+
+| Outcome     | Meaning                                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `already`   | A visible book already has the mark. Nothing changed.                                                                                       |
+| `marked`    | A visible book has the same ISBN, or it is the only candidate and has the same title and first author. It is now marked as a physical copy. |
+| `added`     | The library had no candidate, so the scan created a catalog entry with the scanned ISBN and the mark.                                       |
+| `review`    | A candidate might be the same book. Nothing changed. The response has `provider`, `item`, and `candidates`.                                 |
+| `not_found` | The default provider has no record of this ISBN.                                                                                            |
+
+The handler checks the library first, so a known ISBN works while the provider is unavailable. It then asks the default provider and skips records that list only other ISBNs. To resolve a review, send `provider` and `item` to `POST /api/books/metadata-import/create` with `hasPhysicalCopy: true` and a `duplicateAction`. Provider errors keep their own status, so a client can retry.
+
 ## Duplicate decisions
+
+Uploads, imports, and scans look for candidates with a matching identifier, or with a similar title and author. A title that differs only by a subtitle after a colon counts as similar. Two titles with different subtitles do not.
 
 | Action           | Result                                                              |
 | ---------------- | ------------------------------------------------------------------- |

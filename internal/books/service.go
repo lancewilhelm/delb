@@ -152,6 +152,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/books/metadata/hardcover/search", reqSess(s.handleHardcoverSearch))
 	mux.HandleFunc("GET /api/books/metadata/cover", reqSess(s.handleMetadataCover))
 	mux.HandleFunc("POST /api/books/metadata-import/create", reqSess(s.handleMetadataImportCreate))
+	mux.HandleFunc("POST /api/books/scan", reqSess(s.handleScanBook))
 
 	// Reading state, progress, TBR & Dashboard
 	mux.HandleFunc("POST /api/books/{id}/rating", reqSess(s.handlePostRating))
