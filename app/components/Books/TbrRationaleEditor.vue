@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { $fetch } from '~/utils/apiFetch';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-const props = defineProps<{ bookId: string; rationale?: string }>();
+const props = defineProps<{
+  bookId: string;
+  rationale?: string;
+  /** Shorten a long note to three lines until it is edited. */
+  clamp?: boolean;
+}>();
 const emit = defineEmits<{ saved: [value: string] }>();
 const saved = ref(props.rationale ?? '');
 const draft = ref('');
@@ -126,9 +131,10 @@ onBeforeUnmount(() => controller?.abort());
       :aria-label="saved ? 'Edit your TBR rationale' : 'Add rationale'"
       @click="edit"
     >
-      <span :class="saved ? '' : 'opacity-60 italic'">{{
-        saved || 'Add rationale'
-      }}</span>
+      <span
+        :class="[saved ? '' : 'opacity-60 italic', clamp ? 'line-clamp-3' : '']"
+        >{{ saved || 'Add rationale' }}</span
+      >
       <Icon name="lucide:pencil" class="shrink-0 ml-2 opacity-50" />
     </button>
     <p v-if="error" role="alert" class="text-(--contrast-error-color) mt-2">

@@ -66,7 +66,7 @@ Every endpoint requires current book visibility. Another reader's past read retu
 
 `user_book_rationale` stores one private plain-text rationale per user and book, independently of `user_book_status`. Clearing status retains the rationale. Reads and writes require current book visibility and use the authenticated user's identity.
 
-The dedicated TBR page loads the full ranked queue. Its inline editor and book details use the same rationale endpoints. On the dashboard, all counts, including **To be read**, describe the books that the reader can see.
+The dedicated TBR page loads the full ranked queue. `GET /api/tbr` returns the same book fields as `GET /api/books`, plus `rank` and `rationale`. The page shows the queue as details, a grid, a list, or a pile. Its inline editor and book details use the same rationale endpoints. On the dashboard, all counts, including **To be read**, describe the books that the reader can see.
 
 The status transition service handles numeric moves and single/bulk status changes transactionally. The pre-1.0 migration `0022_single_library` removed the earlier access-change triggers, which compacted ranks when collection membership changed; tag visibility rules change through ordinary queries instead.
 
@@ -132,7 +132,7 @@ The Started, Finished, and DNF fields on the book details page use `UiDateInput`
 ## UI/UX entry points
 
 - Book detail page: edit status and dates, log manual progress, toggle sync.
-- To be read page: reorder with mouse/touch handles or row arrows, and edit private rationale inline.
+- To be read page: reorder with mouse/touch handles or row arrows in the details and list views, or select a rank in any view to enter a position. Edit private rationale inline.
 
 ## Implementation references
 

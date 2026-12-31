@@ -14,6 +14,7 @@ import {
   type BookFieldPreference,
   type BookViewBook,
 } from '~/utils/bookFields';
+import { BOOK_LIST_PADDING, bookListCoverSize } from '~/utils/bookListLayout';
 defineOptions({ name: 'BooksListRow' });
 
 const props = withDefaults(
@@ -40,9 +41,6 @@ const emit = defineEmits<{
   (e: 'measure', bookId: string, height: number): void;
 }>();
 
-const rowPaddingY = 6;
-const rowPaddingX = 10;
-
 const safeRowHeightPx = computed(() => {
   const raw = Number(props.rowHeightPx);
   if (!Number.isFinite(raw)) return 72;
@@ -52,21 +50,13 @@ const safeRowHeightPx = computed(() => {
 const rowStyle = computed<Record<string, string>>(() => ({
   minHeight: `${safeRowHeightPx.value}px`,
   minWidth: props.layoutMinWidth ? `${props.layoutMinWidth}px` : 'auto',
-  padding: `${rowPaddingY}px ${rowPaddingX}px`,
+  padding: `${BOOK_LIST_PADDING.y}px ${BOOK_LIST_PADDING.x}px`,
 }));
 
-const coverHeightPx = computed(() =>
-  Math.max(24, safeRowHeightPx.value - rowPaddingY * 2),
-);
-
-const coverWidthPx = computed(() =>
-  Math.max(16, Math.round(coverHeightPx.value * (2 / 3))),
-);
-
-const coverStyle = computed<Record<string, string>>(() => ({
-  width: `${coverWidthPx.value}px`,
-  height: `${coverHeightPx.value}px`,
-}));
+const coverStyle = computed<Record<string, string>>(() => {
+  const { width, height } = bookListCoverSize(safeRowHeightPx.value);
+  return { width: `${width}px`, height: `${height}px` };
+});
 
 const rowRef = ref<HTMLElement | null>(null);
 useResizeObserver(rowRef, () => {
@@ -121,6 +111,7 @@ const contextMenuHandlers = useLongPressContextMenu({
     @keydown="contextMenuHandlers.onKeydown"
   >
     <div class="flex items-center gap-4 w-full min-w-0">
+      <slot name="lead" />
       <div class="shrink-0 relative" :style="coverStyle">
         <BookCover
           :src="coverSrc"
@@ -165,6 +156,7 @@ const contextMenuHandlers = useLongPressContextMenu({
           @open="onOpenBook"
         />
       </div>
+      <slot name="trail" />
 
       <BookActionsMenu
         v-if="actionsEnabled"

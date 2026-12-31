@@ -3,9 +3,11 @@ import { useBookPaging } from '~/composables/useBookPaging';
 import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { computed, reactive, ref, watch } from 'vue';
+import BookDetailsRow from '~/components/Books/BookDetailsRow.vue';
+import BooksListHeader from '~/components/Books/BooksListHeader.vue';
 import BooksListRow from '~/components/Books/BooksListRow.vue';
-import { bookColumnStyle, bookFieldDefinition } from '~/utils/bookFields';
 import {
+  bookListMinWidth,
   bookListOffsets,
   bookListRowAt,
   bookListWindow,
@@ -20,10 +22,19 @@ import BookViewResults from './BookViewResults.vue';
 import { useBookViewViewport } from './useBookViewViewport';
 defineOptions({ name: 'BooksInfiniteList' });
 
-const props = withDefaults(defineProps<InfiniteBookViewProps>(), {
-  ...infiniteBookViewDefaults,
-  bufferRows: 4,
-});
+const props = withDefaults(
+  defineProps<
+    InfiniteBookViewProps & {
+      /** Large rows with a cover and description, in place of columns. */
+      details?: boolean;
+    }
+  >(),
+  {
+    ...infiniteBookViewDefaults,
+    bufferRows: 4,
+    details: false,
+  },
+);
 
 const emit = defineEmits<{
   /** A book's status changed or it was deleted, so other counts are stale. */
@@ -44,9 +55,6 @@ const listRowHeightPx = computed<number>(() => {
 
 const listRowGapPx = 0;
 
-const rowPaddingY = 6;
-const rowPaddingX = 10;
-const listColumnGapPx = 16;
 const visibleFields = computed(() =>
   userSettingsStore.activeSettings.bookList.fields.filter(
     (field) => field.visible,
@@ -57,34 +65,12 @@ function measureRow(id: string, height: number) {
   measuredRowHeights.set(id, height);
 }
 
-const headerCoverHeightPx = computed(() =>
-  Math.max(24, listRowHeightPx.value - rowPaddingY * 2),
+const listContentMinWidthPx = computed(() =>
+  bookListMinWidth(
+    userSettingsStore.activeSettings.bookList.fields,
+    listRowHeightPx.value,
+  ),
 );
-
-const headerCoverWidthPx = computed(() =>
-  Math.max(16, Math.round(headerCoverHeightPx.value * (2 / 3))),
-);
-
-const headerPaddingStyle = computed<Record<string, string>>(() => ({
-  padding: `${rowPaddingY}px ${rowPaddingX}px`,
-}));
-
-const headerCoverStyle = computed<Record<string, string>>(() => ({
-  width: `${headerCoverWidthPx.value}px`,
-}));
-
-const listContentMinWidthPx = computed(() => {
-  const columnsTotal = visibleFields.value.reduce(
-    (sum, field) => sum + bookFieldDefinition(field.id).width,
-    0,
-  );
-  const gapTotal = listColumnGapPx * visibleFields.value.length;
-  return headerCoverWidthPx.value + columnsTotal + gapTotal + rowPaddingX * 2;
-});
-
-const listRowLayoutStyle = computed<Record<string, string>>(() => ({
-  minWidth: `${listContentMinWidthPx.value}px`,
-}));
 
 const {
   scrollContainerRef,
@@ -99,6 +85,15 @@ const {
   trackLayout,
 } = useBookViewViewport(() => maybeLoadMoreNearBottom());
 const sentinelRef = ref<HTMLElement | null>(null);
+
+/** A row's height until it is measured. */
+const estimatedRowHeightPx = computed(() => {
+  if (props.details) return containerSize.value.width < 640 ? 161 : 281;
+  return Math.max(
+    listRowHeightPx.value + 1,
+    visibleFields.value.length ? 85 : 0,
+  );
+});
 
 const measurementGeneration = ref(0);
 watch(
@@ -151,7 +146,9 @@ watch(
 
 const limit = computed(() => {
   const h = containerSize.value.height;
-  const row = listRowHeightPx.value;
+  const row = props.details
+    ? estimatedRowHeightPx.value
+    : listRowHeightPx.value;
   const gap = listRowGapPx;
   if (!h || !row) return 48;
 
@@ -167,7 +164,7 @@ const rowOffsets = computed(() =>
   bookListOffsets(
     books.value.map((book) => book.id),
     measuredRowHeights,
-    Math.max(listRowHeightPx.value + 1, visibleFields.value.length ? 85 : 0),
+    estimatedRowHeightPx.value,
   ),
 );
 const listMetrics = computed(() =>
@@ -217,7 +214,7 @@ trackLayout({
     class="flex-1 overflow-auto overflow-x-auto [overflow-anchor:none]"
     @scroll="onScroll"
   >
-    <div ref="contentRef" class="pb-4">
+    <div ref="contentRef" class="pb-4" :class="details ? 'px-4' : ''">
       <BookViewResults
         :has-loaded-books="books.length > 0"
         :loading="loading"
@@ -243,38 +240,30 @@ trackLayout({
           </div>
         </template>
 
-        <div
-          class="sticky top-0 z-10 bg-(--bg-color) border-b border-(--contrast-border-color)/50"
-          :style="listRowLayoutStyle"
-        >
-          <div
-            class="flex items-center gap-4 w-full bg-(--bg-color)"
-            :style="headerPaddingStyle"
-          >
-            <div
-              class="shrink-0 text-xs uppercase tracking-wide opacity-70"
-              :style="headerCoverStyle"
-            />
-            <div
-              v-for="field in visibleFields"
-              :key="field.id"
-              class="text-xs uppercase tracking-wide opacity-70"
-              :style="bookColumnStyle(field.id)"
-            >
-              {{ bookFieldDefinition(field.id).label }}
-            </div>
-          </div>
-        </div>
+        <BooksListHeader
+          v-if="!details"
+          class="sticky top-0 z-10"
+          :fields="userSettingsStore.activeSettings.bookList.fields"
+          :row-height-px="listRowHeightPx"
+          :layout-min-width="listContentMinWidthPx"
+        />
 
         <div class="relative w-full" :style="listSpacerStyle">
           <div class="w-full" :style="listOffsetStyle">
-            <BooksListRow
+            <component
+              :is="details ? BookDetailsRow : BooksListRow"
               v-for="b in visibleBooks"
               :key="`${measurementGeneration}-${b.id}`"
               :book="b"
-              :row-height-px="listRowHeightPx"
-              :fields="userSettingsStore.activeSettings.bookList.fields"
-              :layout-min-width="listContentMinWidthPx"
+              v-bind="
+                details
+                  ? {}
+                  : {
+                      rowHeightPx: listRowHeightPx,
+                      fields: userSettingsStore.activeSettings.bookList.fields,
+                      layoutMinWidth: listContentMinWidthPx,
+                    }
+              "
               :selectable="props.selectionEnabled && selectionStore.selectMode"
               :selected="selectionStore.isSelected(b.id)"
               @toggle-select="onBookToggleSelect"

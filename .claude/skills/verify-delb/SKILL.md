@@ -131,6 +131,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/journeys/book-filters.mjs`        | Combined filters, counts, chips, and private saved filters. Fresh run.        |
 | `scripts/journeys/reader-sidebar.mjs`      | The sidebar moves the page without a bounce in both readers. Fresh run.       |
 | `scripts/journeys/top-padding.mjs`         | Extra top padding in the installed app and in a tab. Needs a fresh run.       |
+| `scripts/journeys/tbr-views.mjs`           | The TBR queue as details, grid, list, and pile, and Details in Books.         |
 | `scripts/journeys/read-epub.mjs`           | The EPUB reader on a desktop window and a phone. Needs a fresh run.           |
 
 Overrides: `DELB_VERIFY_ROOT` (worktree parent), `DELB_VERIFY_EVIDENCE` (evidence parent), `DELB_VERIFY_PORT`, and `CHROME_BIN` (default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).

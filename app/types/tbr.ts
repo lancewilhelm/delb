@@ -1,9 +1,3 @@
-export type TbrBook = {
-  id: string;
-  title: string;
-  description: string | null;
-  coverThumbnailUrl: string | null;
-  rank: number;
-  rationale: string;
-  authors: { id: string; name: string }[];
-};
+import type { BookViewBook } from '~/utils/bookFields';
+
+export type TbrBook = BookViewBook & { rank: number; rationale: string };

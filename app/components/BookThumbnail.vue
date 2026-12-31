@@ -152,17 +152,20 @@ const visibleFields = computed(() =>
         </button>
       </div>
 
-      <div v-if="visibleFields.length" class="flex flex-col min-w-0">
-        <BooksMetadataField
-          v-for="field in visibleFields"
-          :key="field.id"
-          :book="book"
-          :field="field.id"
-          mode="grid"
-          :measurement="measureMetadata"
-          :selectable="selectable"
-          @open="onOpenBook"
-        />
+      <div v-if="visibleFields.length || $slots.lead" class="flex gap-2">
+        <slot name="lead" />
+        <div class="flex flex-1 flex-col min-w-0">
+          <BooksMetadataField
+            v-for="field in visibleFields"
+            :key="field.id"
+            :book="book"
+            :field="field.id"
+            mode="grid"
+            :measurement="measureMetadata"
+            :selectable="selectable"
+            @open="onOpenBook"
+          />
+        </div>
       </div>
     </div>
   </div>

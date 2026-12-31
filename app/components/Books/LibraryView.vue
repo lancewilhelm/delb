@@ -25,7 +25,7 @@ import { useBookSelectionStore } from '~/stores/bookSelection';
 import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
 import { useAuth } from '~/composables/useAuth';
 import { useAddedBooksStore } from '~/stores/addedBooks';
-import { useUiStore } from '~/stores/ui';
+import { useUiStore, type BooksViewMode } from '~/stores/ui';
 import { clearDashboardCache } from '~/utils/dashboardCache';
 import { historyEntryState } from '~/utils/historyEntryState';
 import { $fetch } from '~/utils/apiFetch';
@@ -526,7 +526,8 @@ const bookshelfView = ref<{
 } | null>(null);
 // Books from the Add book dialog belong in the list right away.
 watch(() => addedBooks.revision, refreshBooksGrid);
-async function setBookshelfActive(active: boolean, nextMode?: 'grid' | 'list') {
+async function selectView(view: BooksViewMode | 'bookshelf') {
+  const active = view === 'bookshelf';
   if (
     !active &&
     uiStore.bookshelfActive &&
@@ -534,7 +535,7 @@ async function setBookshelfActive(active: boolean, nextMode?: 'grid' | 'list') {
     !(await bookshelfView.value.canLeave())
   )
     return;
-  if (nextMode) uiStore.setBooksViewMode(nextMode);
+  if (!active) uiStore.setBooksViewMode(view);
   uiStore.setBookshelfActive(active);
 }
 async function canLeave(): Promise<boolean> {
@@ -581,9 +582,11 @@ onBeforeUnmount(() => {
               class="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 whitespace-nowrap"
             >
               <BooksViewToggle
-                :show-bookshelf="true"
-                :bookshelf="uiStore.bookshelfActive"
-                @bookshelf="setBookshelfActive"
+                :views="['details', 'grid', 'list', 'bookshelf']"
+                :mode="
+                  uiStore.bookshelfActive ? 'bookshelf' : uiStore.booksViewMode
+                "
+                @select="selectView"
               />
 
               <span
@@ -1139,6 +1142,7 @@ onBeforeUnmount(() => {
                   : BooksInfiniteList
               "
               :key="`${uiStore.booksViewMode}-${booksGridKey}-${booksSortKey}-${booksSortDir}`"
+              :details="uiStore.booksViewMode === 'details' || undefined"
               :sort="booksSortKey"
               :sort-dir="booksSortDir"
               :endpoint="booksEndpoint"

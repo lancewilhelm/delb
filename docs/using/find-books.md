@@ -267,13 +267,23 @@ Open a Shelf and select **Add books**. Search by title, author, or ISBN, or brow
 
 On a book's detail page, open **My reading**. Under **Shelves**, each of your personal Shelves appears as a button, and the Shelves that contain the book show a check mark. Select a Shelf to add or remove the book. **New shelf** creates a Shelf with the book on it, and **Manage** opens your Shelves.
 
-Use the view controls to switch between a grid, a list, and a visual bookshelf. New books are placed after the existing books in the visual view. Select **Edit shelves** to arrange them. Positions and orientations belong to the Shelf. A book's spine size and artwork belong to the book and are shared wherever it appears. Only Editors and Admins can change its size.
+Use the view controls to switch between details, a grid, a list, and a visual bookshelf. New books are placed after the existing books in the visual view. Select **Edit shelves** to arrange them. Positions and orientations belong to the Shelf. A book's spine size and artwork belong to the book and are shared wherever it appears. Only Editors and Admins can change its size.
 
 Select **Remove books** to remove entries from a Shelf. The books remain in the library. If a book is hidden from your account, it is hidden from your Shelves and its placement is remembered. When access returns, Delb restores the position if it fits; otherwise it places the book in the next available space.
 
+## Change the view
+
+Use the view switch on **Books**, a Shelf, or an author, publisher, genre, or tag page. These pages share one choice:
+
+- **Details** shows a large cover with the title, authors, and the start of the description.
+- **Grid** shows covers with the fields that you choose.
+- **List** shows one row for each book, with a column for each field.
+
+[To be read](reading.md#order-your-to-be-read-queue) has the same three views and a **Pile**, and it remembers its own choice.
+
 ## Change the grid or list
 
-1. Use the grid/list switch in the book view.
+1. Select **Grid View** or **List View**.
 2. Open the adjacent view-settings button.
 3. Choose the fields to show and change their order.
 

@@ -1,37 +1,19 @@
-<script setup lang="ts">
-import { useUiStore } from '~/stores/ui';
-import { storeToRefs } from 'pinia';
-import { computed, onMounted, ref } from 'vue';
+<script setup lang="ts" generic="V extends BookPageView">
+import type { BookPageView } from '~/stores/ui';
 import BooksViewSettings from '~/components/Books/BooksViewSettings.vue';
 defineOptions({ name: 'BooksViewToggle' });
 
-const props = withDefaults(
-  defineProps<{ showBookshelf?: boolean; bookshelf?: boolean }>(),
-  { showBookshelf: false, bookshelf: false },
-);
-const emit = defineEmits<{
-  bookshelf: [value: boolean, nextMode?: 'grid' | 'list'];
-}>();
-const uiStore = useUiStore();
-const { booksViewMode } = storeToRefs(uiStore);
-const hydrated = ref(false);
+const VIEWS = {
+  details: { label: 'Details View', icon: 'lucide:layout-list' },
+  grid: { label: 'Grid View', icon: 'lucide:layout-grid' },
+  list: { label: 'List View', icon: 'lucide:list' },
+  bookshelf: { label: 'Bookshelf View', icon: 'lucide:library-big' },
+  pile: { label: 'Pile View', icon: 'lucide:layers' },
+} satisfies Record<BookPageView, { label: string; icon: string }>;
 
-onMounted(() => {
-  hydrated.value = true;
-});
-
-const effectiveMode = computed(() =>
-  hydrated.value ? booksViewMode.value : 'grid',
-);
-
-function setMode(mode: 'grid' | 'list') {
-  if (props.bookshelf) {
-    emit('bookshelf', false, mode);
-    return;
-  }
-  if (booksViewMode.value === mode) return;
-  uiStore.setBooksViewMode(mode);
-}
+/** The views that a page offers, and the one that it shows. */
+defineProps<{ views: readonly V[]; mode: V }>();
+const emit = defineEmits<{ select: [view: V] }>();
 </script>
 
 <template>
@@ -41,52 +23,22 @@ function setMode(mode: 'grid' | 'list') {
     aria-label="Books view mode"
   >
     <button
-      v-tooltip="'Grid View'"
-      aria-label="Grid View"
+      v-for="view in views"
+      :key="view"
+      v-tooltip="VIEWS[view].label"
+      :aria-label="VIEWS[view].label"
       type="button"
       class="flex items-center gap-1 px-2 py-1 rounded text-sm transition text-(--contrast-main-color)"
       :class="
-        effectiveMode === 'grid' && !bookshelf
-          ? 'bg-(--sub-color)/25'
-          : 'opacity-70 hover:opacity-100'
+        mode === view ? 'bg-(--sub-color)/25' : 'opacity-70 hover:opacity-100'
       "
-      :aria-pressed="effectiveMode === 'grid' && !bookshelf ? 'true' : 'false'"
-      @click="setMode('grid')"
+      :aria-pressed="mode === view"
+      @click="mode !== view && emit('select', view)"
     >
-      <Icon name="lucide:layout-grid" class="text-base" />
-      <!-- <span class="hidden sm:inline">Grid</span> -->
+      <Icon :name="VIEWS[view].icon" class="text-base" />
     </button>
-
-    <button
-      v-tooltip="'List View'"
-      aria-label="List View"
-      type="button"
-      class="flex items-center gap-1 px-2 py-1 rounded text-sm transition text-(--contrast-main-color)"
-      :class="
-        effectiveMode === 'list' && !bookshelf
-          ? 'bg-(--sub-color)/25'
-          : 'opacity-70 hover:opacity-100'
-      "
-      :aria-pressed="effectiveMode === 'list' && !bookshelf ? 'true' : 'false'"
-      @click="setMode('list')"
-    >
-      <Icon name="lucide:list" class="text-base" />
-      <!-- <span class="hidden sm:inline">List</span> -->
-    </button>
-    <button
-      v-if="showBookshelf"
-      v-tooltip="'Bookshelf View'"
-      aria-label="Bookshelf View"
-      type="button"
-      class="flex items-center gap-1 px-2 py-1 rounded text-sm transition text-(--contrast-main-color)"
-      :class="
-        bookshelf ? 'bg-(--sub-color)/25' : 'opacity-70 hover:opacity-100'
-      "
-      :aria-pressed="bookshelf"
-      @click="emit('bookshelf', true)"
-    >
-      <Icon name="lucide:library-big" class="text-base" />
-    </button>
-    <BooksViewSettings v-if="!bookshelf" :mode="effectiveMode" />
+    <BooksViewSettings v-if="mode === 'grid' || mode === 'list'" :mode="mode">
+      <slot name="settings" />
+    </BooksViewSettings>
   </div>
 </template>

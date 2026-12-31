@@ -1,21 +1,66 @@
 <script setup lang="ts">
-import { useHead } from '~/composables/useHead';
-import { $fetch } from '~/utils/apiFetch';
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppHeader from '~/components/AppHeader.vue';
-import BookCover from '~/components/BookCover.vue';
+import BookThumbnail from '~/components/BookThumbnail.vue';
+import BookDetailsRow from '~/components/Books/BookDetailsRow.vue';
+import BooksListHeader from '~/components/Books/BooksListHeader.vue';
+import BooksListRow from '~/components/Books/BooksListRow.vue';
+import BooksViewToggle from '~/components/Books/BooksViewToggle.vue';
+import TbrPile from '~/components/Books/TbrPile.vue';
+import TbrRankControls from '~/components/Books/TbrRankControls.vue';
+import TbrRankDialog from '~/components/Books/TbrRankDialog.vue';
 import BooksTbrRationaleEditor from '~/components/Books/TbrRationaleEditor.vue';
-import AppViewBar from '~/components/AppViewBar.vue';
-import type { TbrBook } from '~/types/tbr';
-import { primeBookPreviews } from '~/utils/bookPreviewCache';
-import { sanitizeDescriptionHtml } from '~/utils/descriptionHtml';
+import ViewSelectorDropdown from '~/components/ViewSelectorDropdown.vue';
+import { useBookGridLayout } from '~/composables/useBookGridLayout';
+import { useHead } from '~/composables/useHead';
+import { useTbrQueue } from '~/composables/useTbrQueue';
+import { useUiStore } from '~/stores/ui';
+import { useUserSettingsStore } from '~/stores/userSettings';
+import { bookListMinWidth } from '~/utils/bookListLayout';
+import type { BookStatusChange } from '~/utils/bookReadingStatus';
 useHead({ title: 'To be read' });
-const books = ref<TbrBook[]>([]);
-const loading = ref(true);
-const busy = ref(false);
-const error = ref('');
-const announcement = ref('');
+
+const uiStore = useUiStore();
+const userSettings = useUserSettingsStore();
+const {
+  books,
+  loading,
+  busy,
+  error,
+  announcement,
+  load,
+  move,
+  removed,
+  rationaleSaved,
+} = useTbrQueue();
+const { gridStyle } = useBookGridLayout();
+
+const locked = computed(() => busy.value || !!error.value);
+const editingRankId = ref<string | null>(null);
+const editingRank = computed(() =>
+  books.value.find((book) => book.id === editingRankId.value),
+);
+
+function onStatusChange(change: BookStatusChange) {
+  if (change.status !== 'to_be_read') void removed(change.bookId);
+}
+
+const LIST_RANK_WIDTH = 96;
+const LIST_RATIONALE_WIDTH = 300;
+const listSettings = computed(() => userSettings.activeSettings.bookList);
+const listMinWidth = computed(() =>
+  bookListMinWidth(listSettings.value.fields, listSettings.value.rowHeightPx, [
+    LIST_RANK_WIDTH,
+    ...(uiStore.tbrRationaleVisible ? [LIST_RATIONALE_WIDTH] : []),
+  ]),
+);
+const rationaleColumn = {
+  flex: `2 0 ${LIST_RATIONALE_WIDTH}px`,
+  width: `${LIST_RATIONALE_WIDTH}px`,
+  minWidth: '0',
+};
+
 const scroller = ref<HTMLElement | null>(null);
 type Drag = {
   bookId: string;
@@ -27,78 +72,6 @@ type Drag = {
 };
 const drag = shallowRef<Drag | null>(null);
 let frame = 0;
-let controller: AbortController | null = null;
-let rationaleSequence = 0;
-const rationaleSaves = new Map<string, { value: string; sequence: number }>();
-
-function rationaleSaved(bookId: string, value: string) {
-  rationaleSaves.set(bookId, { value, sequence: ++rationaleSequence });
-  const book = books.value.find((item) => item.id === bookId);
-  if (book) book.rationale = value;
-}
-
-async function refresh() {
-  const startedAt = rationaleSequence;
-  controller = new AbortController();
-  const response = await $fetch<{ data: { books: TbrBook[]; count: number } }>(
-    '/api/tbr',
-    { signal: controller.signal },
-  );
-  books.value = response.data.books.map((book) => {
-    const saved = rationaleSaves.get(book.id);
-    // A rationale can save while this queue request is in flight.
-    return saved && saved.sequence > startedAt
-      ? { ...book, rationale: saved.value }
-      : book;
-  });
-  primeBookPreviews(
-    books.value.map((book) => ({
-      ...book,
-      status: 'to_be_read' as const,
-    })),
-  );
-}
-
-async function load() {
-  loading.value = true;
-  error.value = '';
-  try {
-    await refresh();
-  } catch {
-    if (!controller?.signal.aborted)
-      error.value = 'Could not load your TBR queue. Try again.';
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function move(bookId: string, rank: number) {
-  if (busy.value) return;
-  const book = books.value.find((item) => item.id === bookId);
-  if (!book || rank < 1 || rank > books.value.length || book.rank === rank)
-    return;
-  busy.value = true;
-  error.value = '';
-  let saved = false;
-  controller = new AbortController();
-  try {
-    await $fetch(`/api/books/${encodeURIComponent(bookId)}/status`, {
-      method: 'POST',
-      body: { tbrRank: rank },
-      signal: controller.signal,
-    });
-    saved = true;
-    await refresh();
-    announcement.value = `${book.title} moved to position ${books.value.find((item) => item.id === bookId)?.rank ?? rank}.`;
-  } catch {
-    if (!controller?.signal.aborted)
-      error.value = saved
-        ? 'Order saved, but the queue could not refresh. Reload the queue to continue.'
-        : 'Could not save the order. Your previous order is kept. Reload the queue and try again.';
-  } finally {
-    busy.value = false;
-  }
-}
 
 function cancelDrag() {
   const previous = drag.value;
@@ -180,19 +153,51 @@ function drop(event: PointerEvent) {
   void move(current.bookId, rank);
 }
 
-onMounted(() => {
-  void load();
-});
-onBeforeUnmount(() => {
-  controller?.abort();
-  cancelDrag();
-});
+function dragHandlers(bookId: string) {
+  return {
+    pointerdown: (event: PointerEvent) => startDrag(event, bookId),
+    pointermove: pointerMove,
+    pointerup: drop,
+    pointercancel: cancelDrag,
+    lostpointercapture: cancelDrag,
+  };
+}
+
+function dropTargetClass(bookId: string) {
+  return drag.value?.targetId === bookId && drag.value.bookId !== bookId
+    ? 'outline-2 outline-(--contrast-main-border-color) rounded-sm'
+    : '';
+}
+
+onMounted(load);
+onBeforeUnmount(cancelDrag);
 </script>
 
 <template>
   <div class="flex flex-col w-full h-full overflow-hidden">
     <AppHeader class="w-full" />
-    <AppViewBar />
+    <div class="px-2 shrink-0 border-b border-(--contrast-border-color)">
+      <div class="flex items-center justify-between gap-2">
+        <ViewSelectorDropdown />
+        <BooksViewToggle
+          class="ml-auto"
+          :views="['details', 'grid', 'list', 'pile']"
+          :mode="uiStore.tbrViewMode"
+          @select="uiStore.tbrViewMode = $event"
+        >
+          <template #settings>
+            <label class="flex items-center gap-2 pb-3 text-sm cursor-pointer">
+              <input
+                v-model="uiStore.tbrRationaleVisible"
+                type="checkbox"
+                class="accent-(--main-color)"
+              />
+              Show rationale
+            </label>
+          </template>
+        </BooksViewToggle>
+      </div>
+    </div>
     <main
       ref="scroller"
       class="w-full flex-1 min-h-0 p-4 overflow-auto"
@@ -232,101 +237,160 @@ onBeforeUnmount(() => {
           >Browse books</RouterLink
         >
       </div>
-      <ol class="flex flex-col gap-5 list-none p-0" aria-label="Your TBR queue">
-        <li
-          v-for="(book, index) in books"
-          :key="book.id"
-          :data-tbr-book="book.id"
-          class="grid grid-cols-[2rem_5rem_minmax(0,1fr)] sm:grid-cols-[3rem_10rem_minmax(0,1fr)] gap-3 sm:gap-4 pb-5 border-b border-(--contrast-border-color)/20 rounded-sm"
-          :class="
-            drag?.targetId === book.id && drag.bookId !== book.id
-              ? 'outline-2 outline-(--contrast-main-border-color)'
-              : ''
-          "
+      <template v-if="books.length">
+        <ol
+          v-if="uiStore.tbrViewMode === 'details'"
+          class="flex flex-col list-none p-0"
+          aria-label="Your TBR queue"
         >
-          <div
-            class="flex flex-col items-center gap-1 row-span-2 text-(--contrast-sub-color)"
+          <li
+            v-for="book in books"
+            :key="book.id"
+            :data-tbr-book="book.id"
+            :class="dropTargetClass(book.id)"
           >
-            <span
-              class="text-xl sm:text-2xl mb-1"
-              :aria-label="`Rank ${book.rank}`"
-              >{{ book.rank }}</span
+            <BookDetailsRow
+              :book="book"
+              @status-change="onStatusChange"
+              @deleted="removed"
             >
-            <button
-              type="button"
-              class="touch-none cursor-grab active:cursor-grabbing hover:bg-transparent active:bg-transparent p-1"
-              :disabled="busy || !!error"
-              :aria-label="`Reorder ${book.title}`"
-              @pointerdown="startDrag($event, book.id)"
-              @pointermove="pointerMove"
-              @pointerup="drop"
-              @pointercancel="cancelDrag"
-              @lostpointercapture="cancelDrag"
-              @keydown.up.prevent="move(book.id, book.rank - 1)"
-              @keydown.down.prevent="move(book.id, book.rank + 1)"
+              <template #lead
+                ><TbrRankControls
+                  class="w-8 flex-col self-start sm:w-12"
+                  :book="book"
+                  :count="books.length"
+                  :disabled="locked"
+                  :handle="dragHandlers(book.id)"
+                  @move="move(book.id, $event)"
+                  @edit="editingRankId = book.id"
+              /></template>
+              <BooksTbrRationaleEditor
+                :book-id="book.id"
+                :rationale="book.rationale"
+                @saved="rationaleSaved(book.id, $event)"
+              />
+            </BookDetailsRow>
+          </li>
+        </ol>
+        <ol
+          v-else-if="uiStore.tbrViewMode === 'grid'"
+          class="list-none p-0"
+          :style="gridStyle"
+          aria-label="Your TBR queue"
+        >
+          <li v-for="book in books" :key="book.id" class="min-w-0">
+            <BookThumbnail
+              :book="book"
+              :fields="userSettings.activeSettings.bookGrid.fields"
+              lock-aspect-ratio
+              @status-change="onStatusChange"
+              @deleted="removed"
             >
-              <Icon name="lucide:grip-vertical" />
-            </button>
-            <button
-              type="button"
-              class="p-1 disabled:opacity-25"
-              :disabled="busy || !!error || index === 0"
-              :aria-label="`Move ${book.title} up`"
-              @click="move(book.id, book.rank - 1)"
+              <template #lead
+                ><TbrRankControls
+                  class="self-start"
+                  :book="book"
+                  :count="books.length"
+                  :disabled="locked"
+                  @move="move(book.id, $event)"
+                  @edit="editingRankId = book.id"
+              /></template>
+            </BookThumbnail>
+            <div v-if="uiStore.tbrRationaleVisible" class="mt-1">
+              <BooksTbrRationaleEditor
+                :book-id="book.id"
+                clamp
+                :rationale="book.rationale"
+                @saved="rationaleSaved(book.id, $event)"
+              />
+            </div>
+          </li>
+        </ol>
+        <div
+          v-else-if="uiStore.tbrViewMode === 'list'"
+          class="-mx-4 overflow-x-auto"
+        >
+          <BooksListHeader
+            :fields="listSettings.fields"
+            :row-height-px="listSettings.rowHeightPx"
+            :layout-min-width="listMinWidth"
+          >
+            <template #lead>
+              <div class="shrink-0" :style="{ width: `${LIST_RANK_WIDTH}px` }">
+                Rank
+              </div>
+            </template>
+            <template v-if="uiStore.tbrRationaleVisible" #trail>
+              <div :style="rationaleColumn">Rationale</div>
+            </template>
+          </BooksListHeader>
+          <ol class="list-none p-0" aria-label="Your TBR queue">
+            <li
+              v-for="book in books"
+              :key="book.id"
+              :data-tbr-book="book.id"
+              :class="dropTargetClass(book.id)"
+              :style="{ minWidth: `${listMinWidth}px` }"
             >
-              <Icon name="lucide:chevron-up" />
-            </button>
-            <button
-              type="button"
-              class="p-1 disabled:opacity-25"
-              :disabled="busy || !!error || index === books.length - 1"
-              :aria-label="`Move ${book.title} down`"
-              @click="move(book.id, book.rank + 1)"
-            >
-              <Icon name="lucide:chevron-down" />
-            </button>
-          </div>
-          <RouterLink :to="`/books/${book.id}`" class="self-start"
-            ><BookCover
-              :src="book.coverThumbnailUrl ?? undefined"
-              :alt="book.title"
-              :title="book.title"
-              class="w-full!"
-          /></RouterLink>
-          <div class="min-w-0 flex flex-col gap-1">
-            <RouterLink
-              :to="`/books/${book.id}`"
-              class="text-xl sm:text-3xl leading-tight font-serif hover:underline wrap-anywhere"
-              >{{ book.title }}</RouterLink
-            >
-            <div class="font-serif opacity-80">
-              <template
-                v-for="(author, authorIndex) in book.authors"
-                :key="author.id"
-                ><span v-if="authorIndex">, </span
-                ><RouterLink
-                  :to="`/authors/${author.id}`"
-                  class="hover:underline"
-                  >{{ author.name }}</RouterLink
-                ></template
+              <BooksListRow
+                :book="book"
+                :fields="listSettings.fields"
+                :row-height-px="listSettings.rowHeightPx"
+                :layout-min-width="listMinWidth"
+                @status-change="onStatusChange"
+                @deleted="removed"
               >
-            </div>
-            <div
-              v-if="book.description"
-              class="line-clamp-3 text-sm font-light opacity-90 prose prose-sm max-w-none text-(--contrast-text-color)"
-            >
-              <!-- eslint-disable-next-line vue/no-v-html -->
-              <div v-html="sanitizeDescriptionHtml(book.description)" />
-            </div>
-          </div>
-          <BooksTbrRationaleEditor
-            class="col-start-2 col-span-2"
-            :book-id="book.id"
-            :rationale="book.rationale"
-            @saved="rationaleSaved(book.id, $event)"
-          />
-        </li>
-      </ol>
+                <template #lead>
+                  <div
+                    class="shrink-0"
+                    :style="{ width: `${LIST_RANK_WIDTH}px` }"
+                    @pointerdown.stop
+                  >
+                    <TbrRankControls
+                      :book="book"
+                      :count="books.length"
+                      :disabled="locked"
+                      :handle="dragHandlers(book.id)"
+                      @move="move(book.id, $event)"
+                      @edit="editingRankId = book.id"
+                    />
+                  </div>
+                </template>
+                <template v-if="uiStore.tbrRationaleVisible" #trail>
+                  <div
+                    :style="rationaleColumn"
+                    @pointerdown.stop
+                    @contextmenu.stop
+                    @keydown.stop
+                  >
+                    <BooksTbrRationaleEditor
+                      :book-id="book.id"
+                      clamp
+                      :rationale="book.rationale"
+                      @saved="rationaleSaved(book.id, $event)"
+                    />
+                  </div>
+                </template>
+              </BooksListRow>
+            </li>
+          </ol>
+        </div>
+        <TbrPile
+          v-else
+          :books="books"
+          :disabled="locked"
+          @edit="editingRankId = $event"
+          @rationale-saved="rationaleSaved"
+        />
+      </template>
+      <TbrRankDialog
+        v-if="editingRank"
+        :key="editingRank.id"
+        :book="editingRank"
+        :count="books.length"
+        @move="move(editingRank.id, $event)"
+        @close="editingRankId = null"
+      />
       <p role="status" aria-live="polite" class="sr-only">{{ announcement }}</p>
     </main>
   </div>
