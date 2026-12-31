@@ -255,6 +255,8 @@ The **Covers per author**, **series**, **publisher**, and **tag or genre** setti
 
 To generate a spine, an administrator must first connect a ChatGPT account under **Settings → Admin → Spine generation**. All book editors use that shared connection. The book must have a saved cover. In **Edit spine**, select **Generate preview**. Delb sends the saved cover and your instructions to OpenAI. To change the result, add instructions and select **Update preview**. Adjust the crop, select **Done**, and save the book to share the result. Generation is experimental and depends on the connected account's access to the Codex image service. The image dimensions may differ from the requested shape. An administrator can edit the shared prompt template under **Settings → Admin → Spine generation**. Changes apply to future previews and updates.
 
+If a preview fails, the message in the editor says what went wrong, such as a usage limit, a rejected connection, or a request that took too long. An administrator can find the failed step and the underlying reason under **Settings → Admin → Logs**. Search for `spine generation failed`.
+
 When the saved book belongs to a series, Delb shows the other series spines that you can access. Scroll across the spines and select the ones to send to OpenAI as visual references. You can select up to 15 for a new preview, or 14 when updating one because the existing preview also counts as an image. Refresh the list if the series artwork has changed.
 
 ## Make a personal Shelf

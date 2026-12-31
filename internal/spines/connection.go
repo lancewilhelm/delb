@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -447,7 +448,7 @@ func (m *CodexManager) GetConnection(ctx context.Context) (*ActiveConnection, er
 		if errors.As(err, &httpErr) {
 			return nil, httpErr
 		}
-		return nil, httpapi.NewError(http.StatusUnauthorized, "ChatGPT connection could not be read. Reconnect to continue.")
+		return nil, withCause(http.StatusUnauthorized, "ChatGPT connection could not be read. Reconnect to continue.", err)
 	}
 
 	if tokens.ExpiresAt > time.Now().UTC().UnixMilli()+120_000 {
@@ -473,16 +474,19 @@ func (m *CodexManager) GetConnection(ctx context.Context) (*ActiveConnection, er
 	form.Set("client_id", codexClientID)
 
 	status, body, err := m.providerPost(ctx, m.authBaseURL+"/oauth/token", []byte(form.Encode()), "application/x-www-form-urlencoded")
-	if err != nil || status < 200 || status >= 300 {
-		return nil, renewErr
+	if err != nil {
+		return nil, causedBy(renewErr, err)
+	}
+	if status < 200 || status >= 300 {
+		return nil, causedBy(renewErr, fmt.Errorf("token refresh returned status %d", status))
 	}
 	refreshed, err := parseOAuthTokens(body, tokens.RefreshToken)
 	if err != nil {
-		return nil, renewErr
+		return nil, causedBy(renewErr, err)
 	}
 	encrypted, err := m.encryptTokens(refreshed)
 	if err != nil {
-		return nil, renewErr
+		return nil, causedBy(renewErr, err)
 	}
 	updRes, err := m.db.ExecContext(ctx, `
 		UPDATE shared_codex_image_connection
@@ -490,10 +494,10 @@ func (m *CodexManager) GetConnection(ctx context.Context) (*ActiveConnection, er
 		WHERE id = ? AND generation = ? AND state = 'refreshing'
 	`, encrypted, codexSharedID, generation)
 	if err != nil {
-		return nil, renewErr
+		return nil, causedBy(renewErr, err)
 	}
 	if n, _ := updRes.RowsAffected(); n == 0 {
-		return nil, renewErr
+		return nil, causedBy(renewErr, errors.New("connection changed during the token refresh"))
 	}
 
 	return &ActiveConnection{AccessToken: refreshed.AccessToken, Generation: generation}, nil

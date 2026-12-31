@@ -171,6 +171,21 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 	var refreshCount atomic.Int32
 	var imageCallCount atomic.Int32
 	var firstImagePrompt atomic.Value
+	providerFailures := []struct {
+		prompt  string
+		status  int
+		body    string
+		message string
+		logged  string
+	}{
+		{"FAIL_LIMIT", 429, "", "usage limit", "provider status 429"},
+		{"FAIL_AUTH", 401, `{"detail":"Synthetic expired login"}`, "reconnect", "Synthetic expired login"},
+		{"FAIL_SAFETY", 400, `{"error":{"code":"moderation_blocked","message":"Synthetic safety reason"}}`, "safety system", "Synthetic safety reason"},
+		{"FAIL_REQUEST", 400, `{"error":{"type":"invalid_request_error","message":"Synthetic bad size"}}`, "HTTP 400", "Synthetic bad size"},
+		{"FAIL_SERVER", 500, "<html>", "HTTP 500", "provider status 500"},
+		{"FAIL_EMPTY", 200, `{"data":[]}`, "without a usable image", "no base64 image"},
+		{"FAIL_JSON", 200, "<html>", "without a usable image", "invalid character"},
+	}
 	genPNG := testfixture.SolidPNG(t, 180, 100, color.RGBA{R: 103, G: 62, B: 138, A: 255})
 
 	fakeProvider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -205,9 +220,12 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&reqBody)
 			imageCallCount.Add(1)
 			firstImagePrompt.CompareAndSwap(nil, reqBody.Prompt)
-			if strings.Contains(reqBody.Prompt, "FAIL_429") {
-				w.WriteHeader(http.StatusTooManyRequests)
-				return
+			for _, failure := range providerFailures {
+				if strings.Contains(reqBody.Prompt, failure.prompt) {
+					w.WriteHeader(failure.status)
+					_, _ = io.WriteString(w, failure.body)
+					return
+				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"data": []map[string]string{
@@ -221,6 +239,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 	defer fakeProvider.Close()
 
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var spineLog syncBuffer
 	secret := "spines-test-secret-0123456789abcdef0123456789"
 	libDir := filepath.Join(tmp, "library")
 	authSvc := auth.NewService(auth.ServiceOptions{DB: opened.DB, Secret: secret, Logger: discard})
@@ -232,7 +251,7 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 		LibraryDir:   libDir,
 		CodexAuthURL: fakeProvider.URL,
 		CodexAPIURL:  fakeProvider.URL,
-		Logger:       discard,
+		Logger:       slog.New(slog.NewJSONHandler(&spineLog, nil)),
 	})
 
 	srv := httptest.NewServer(httpapi.NewHandler(httpapi.RouterOptions{
@@ -537,20 +556,34 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 		t.Fatalf("spine-generate prompt is missing the ordered authors: %q", p)
 	}
 
-	// Provider 429 -> 502 with usage limit message
-	var failBuf bytes.Buffer
-	mw2 := multipart.NewWriter(&failBuf)
-	_ = mw2.WriteField("prompt", "FAIL_429")
-	_ = mw2.Close()
-	req2, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/books/"+bookID+"/spine-generate", &failBuf)
-	req2.Header.Set("Origin", srv.URL)
-	req2.Header.Set("Cookie", ownerCookie)
-	req2.Header.Set("Content-Type", mw2.FormDataContentType())
-	failResp, _ := http.DefaultClient.Do(req2)
-	failBody, _ := io.ReadAll(failResp.Body)
-	failResp.Body.Close()
-	if failResp.StatusCode != 502 || !strings.Contains(string(failBody), "usage limit") {
-		t.Fatalf("429 provider -> %d %s", failResp.StatusCode, string(failBody))
+	// Each provider failure reaches the reader as a specific message and the log
+	// with the provider's own reason, which the reader does not see.
+	for _, failure := range providerFailures {
+		spineLog.Reset()
+		var form bytes.Buffer
+		mw := multipart.NewWriter(&form)
+		_ = mw.WriteField("prompt", failure.prompt)
+		_ = mw.Close()
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/books/"+bookID+"/spine-generate", &form)
+		req.Header.Set("Origin", srv.URL)
+		req.Header.Set("Cookie", ownerCookie)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", failure.prompt, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), failure.message) {
+			t.Errorf("%s -> %d %s, want 503 with %q", failure.prompt, resp.StatusCode, body, failure.message)
+		}
+		if strings.Contains(string(body), "Synthetic") {
+			t.Errorf("%s: the response repeats the provider's words: %s", failure.prompt, body)
+		}
+		logged := spineLog.String()
+		if !strings.Contains(logged, `"msg":"spine generation failed"`) || !strings.Contains(logged, failure.logged) {
+			t.Errorf("%s: log = %s, want %q", failure.prompt, logged, failure.logged)
+		}
 	}
 
 	// Disconnect
@@ -558,4 +591,46 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(raw), `"connected":false`) {
 		t.Fatalf("DELETE chatgpt-image = %d %s", resp.StatusCode, string(raw))
 	}
+
+	// A failure on Delb's side is logged with its reason too.
+	spineLog.Reset()
+	var form bytes.Buffer
+	mw = multipart.NewWriter(&form)
+	_ = mw.WriteField("prompt", "")
+	_ = mw.Close()
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/api/books/"+bookID+"/spine-generate", &form)
+	req.Header.Set("Origin", srv.URL)
+	req.Header.Set("Cookie", ownerCookie)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	disconnected, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("generate while disconnected: %v", err)
+	}
+	disconnected.Body.Close()
+	if disconnected.StatusCode != http.StatusUnauthorized || !strings.Contains(spineLog.String(), `"step":"get connection"`) {
+		t.Fatalf("generate while disconnected -> %d, log %s", disconnected.StatusCode, spineLog.String())
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *syncBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
 }
