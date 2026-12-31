@@ -440,3 +440,167 @@ test('a reload restarts stopped lookups and drops finished scans', async (t) => 
     [['x', 'notFound']],
   );
 });
+
+const wishFor = (id: string, extra = {}) => ({
+  id,
+  rank: 2,
+  form: 'any',
+  thisEdition: false,
+  title: 'B',
+  authors: ['Tess Arden'],
+  isbn: '111',
+  note: 'Blue cover',
+  provider: 'googleBooks',
+  item: { id: 'v', volumeInfo: { title: 'B' } },
+  bookId: null,
+  owned: null,
+  ...extra,
+});
+const found = (extra = {}) => ({
+  body: {
+    data: {
+      outcome: 'new',
+      isbn: '111',
+      provider: 'googleBooks',
+      item: { id: 'v', volumeInfo: { title: 'B', authors: ['Tess Arden'] } },
+      ...extra,
+    },
+  },
+});
+const isCheck = (url: string) => url.startsWith('/api/wishlist/check');
+
+test('a check saves nothing until a choice, and buying takes the wish off', async (t) => {
+  const { store, calls } = setup(t, ({ url, method, body }) => {
+    if (isCheck(url)) return found();
+    if (url === '/api/wishlist')
+      return {
+        body: { data: { created: true, wish: wishFor('w', body as object) } },
+      };
+    if (method === 'PUT')
+      return { body: { data: { wish: wishFor('w', body as object) } } };
+    if (url === '/api/books/metadata-import/create')
+      return { body: { data: { book: { id: 'b', title: 'B' } } } };
+    return {};
+  });
+  store.checking = true;
+  store.scan('111');
+  await settle();
+  const row = store.scans[0]!;
+  assert.equal(row.status, 'checked');
+  assert.equal(calls.length, 1);
+
+  await store.want(row, 'any', false);
+  assert.equal(row.status, 'wished');
+  await store.changeWish(row, { form: 'print', thisEdition: true });
+  assert.equal(statusText(row), 'On your wishlist · Print · This edition');
+  await store.undo(row);
+  assert.deepEqual([row.status, row.wish], ['checked', undefined]);
+
+  await store.want(row, 'print', false);
+  row.status = 'checked';
+  calls.length = 0;
+  await store.buy(row);
+  assert.equal(row.status, 'added');
+  assert.deepEqual(
+    calls.map(({ url, method }) => [method, url]),
+    [
+      ['POST', '/api/books/metadata-import/create'],
+      ['DELETE', '/api/wishlist/w'],
+    ],
+  );
+  calls.length = 0;
+  await store.undo(row);
+  assert.deepEqual(
+    calls.map(({ url, method }) => [method, url]),
+    [
+      ['DELETE', '/api/books/b'],
+      ['POST', '/api/wishlist'],
+    ],
+  );
+  assert.deepEqual([row.status, row.wish?.form], ['checked', 'print']);
+});
+
+test('buying marks an ebook as owned in print, and adds another edition', async (t) => {
+  let owned = {};
+  const { store, calls } = setup(t, ({ url }) => {
+    if (isCheck(url)) return found({ outcome: 'owned', owned });
+    if (url === '/api/books/metadata-import/create')
+      return { body: { data: { book: { id: 'new', title: 'B' } } } };
+    return {};
+  });
+  store.checking = true;
+  owned = { book: book('b', 'B'), hasPrint: false, hasEbook: true };
+  store.scan('111');
+  await settle();
+  await store.buy(store.scans[0]!);
+  assert.equal(store.scans[0]!.status, 'marked');
+  assert.equal(calls.at(-1)!.url, '/api/books/bulk/copies');
+
+  owned = { book: book('b', 'B', true), hasPrint: true, otherEdition: true };
+  store.scan('222');
+  await settle();
+  await store.buy(store.scans[0]!);
+  assert.equal(store.scans[0]!.status, 'added');
+  assert.equal(
+    (calls.at(-1)!.body as { duplicateAction: string }).duplicateAction,
+    'add_new',
+  );
+});
+
+test('a check that might match asks first, then answers', async (t) => {
+  const { store, calls } = setup(t, () =>
+    found({ outcome: 'maybe', candidates: [{ book: book('b', 'B', true) }] }),
+  );
+  store.checking = true;
+  store.scan('111');
+  await settle();
+  const row = store.scans[0]!;
+  assert.equal(row.status, 'review');
+  assert.equal(store.scansToReview, 1);
+  await store.decide(row, row.candidates![0]!.book);
+  assert.equal(row.status, 'checked');
+  assert.equal(row.check?.owned?.hasPrint, true);
+  assert.equal(calls.length, 1, 'the answer changes nothing');
+});
+
+test('scans without signal wait in order, then finish what was asked', async (t) => {
+  let signal = false;
+  const { store, calls } = setup(t, ({ url, body }) => {
+    if (!signal) throw new TypeError('Failed to fetch');
+    if (isCheck(url)) return found({ isbn: url.split('=')[1] });
+    if (url === '/api/wishlist')
+      return {
+        body: { data: { created: true, wish: wishFor('w', body as object) } },
+      };
+    const { isbn } = body as { isbn: string };
+    return {
+      body: { data: { outcome: 'added', isbn, book: book(isbn, isbn, true) } },
+    };
+  });
+  t.after(() => store.$reset());
+  store.checking = true;
+  store.scan('111');
+  await settle();
+  store.scan('222');
+  store.checking = false;
+  store.scan('333');
+  await settle();
+  assert.deepEqual(
+    store.scans.map((row) => row.status),
+    ['offline', 'offline', 'offline'],
+  );
+  assert.equal(store.scansOffline, 3);
+  await store.want(store.scans[2]!, 'any', false);
+  store.clearFinished();
+  assert.equal(store.scans.length, 3, 'closing the window keeps them');
+
+  signal = true;
+  calls.length = 0;
+  await store.runScans();
+  assert.deepEqual(
+    store.scans.map((row) => row.status),
+    ['added', 'checked', 'wished'],
+  );
+  assert.equal(calls.filter(({ url }) => url === '/api/wishlist').length, 1);
+  assert.equal(store.offline, false);
+});

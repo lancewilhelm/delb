@@ -114,11 +114,17 @@ func (s *Service) handleBulkCopies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	takenWishes := []wish{}
+	if strings.TrimSpace(string(body["physical"])) == "true" {
+		takenWishes = s.takeWishes(r.Context(), userID, formPrint, "", ids...)
+	}
+
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data": map[string]int{
-			"updated": updated,
-			"skipped": len(ids) - updated,
+		"data": map[string]any{
+			"updated":     updated,
+			"skipped":     len(ids) - updated,
+			"takenWishes": takenWishes,
 		},
 	})
 }

@@ -156,7 +156,7 @@ watch(drawerOpen, (open) => {
       </button>
     </div>
   </template>
-  <BookAddModal v-if="canEditCatalog" />
+  <BookAddModal />
 
   <!-- Mobile: Search button at bottom right of screen -->
   <button

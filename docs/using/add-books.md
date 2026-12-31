@@ -37,22 +37,26 @@ This tab needs outbound access to an enabled metadata provider. Google Books use
 
 Select **I have a physical copy** first if you own the book on paper. The choice applies to every book that you add until you close the window.
 
+Select the bookmark button beside a result to put it on [your wishlist](wishlist.md) instead. Select it again to take it off.
+
 A result that is already in your library says so. It offers **View**, or **Mark physical** if you selected **I have a physical copy** and the book has no mark yet.
 
 This creates a catalog entry, not a downloadable ebook. A downloaded cover does not count as an ebook file. Delb imports the selected record as a whole. The editor's metadata search supports selecting individual fields.
 
 ## Scan physical books
 
-1. Select **Scan**.
+1. Select **Scan**, then **Add to library**. The other choice, **Do we have it?**, [checks a book](wishlist.md#check-a-book-in-a-shop) without adding it. Delb remembers your last choice.
 2. On a phone, select **Start camera**, allow the camera, and point it at the barcode on the back of the book. You can also use a handheld scanner that sends Enter, or type the ISBN and press Enter.
-3. Scan the next book. You do not need to wait for the first one.
+3. Scan the next book. You do not need to wait for the first one. The newest scan is at the top with its details.
 
 Every scanned book is recorded as a physical copy:
 
 - If the library has the book, Delb marks it. This also works when the metadata provider is unavailable.
 - If the library does not have it, Delb adds it from the default metadata provider.
-- If the library has a book that might be the same, select **Review** to decide.
-- If the provider does not have the ISBN, select **Review**, then **Search by title** or **Enter details**.
+- If the library has a book that might be the same, choose **Same book** or **Different book**. Select **Review** first if the scan is further down the list.
+- If the provider does not have the ISBN, select **Search by title** or **Enter details**.
+- If the book is on your wishlist, Delb takes it off. **Undo** puts it back.
+- If there is no signal, Delb saves the ISBN and adds the book when you are back online.
 
 The camera needs Delb to be open over HTTPS. It works in the browser and in the installed app. The picture stays on your phone; only the ISBN goes to your Delb server. If the barcode is not an ISBN, look for one that starts with 978 or 979. Some paperbacks have it inside the front cover. The camera turns off when you leave the tab or the app. If the picture stops, select **Start camera** again.
 

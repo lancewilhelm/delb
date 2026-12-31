@@ -176,6 +176,8 @@ func (s *Service) handleUploadBooks(w http.ResponseWriter, r *http.Request) {
 		Error    string `json:"error,omitempty"`
 		Code     string `json:"code,omitempty"`
 		Details  any    `json:"details,omitempty"`
+		// TakenWishes left the reader's wishlist because of this file.
+		TakenWishes []wish `json:"takenWishes,omitempty"`
 	}
 
 	results := make([]uploadResult, 0, len(fileParts))
@@ -206,11 +208,11 @@ func (s *Service) handleUploadBooks(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		uploaded = append(uploaded, bookRes)
-		results = append(results, uploadResult{
-			Success:  true,
-			Book:     bookRes,
-			Filename: fp.Filename,
-		})
+		res := uploadResult{Success: true, Book: bookRes, Filename: fp.Filename}
+		if id, ok := bookRes["id"].(string); ok {
+			res.TakenWishes = s.takeWishes(r.Context(), user.ID, formEbook, "", id)
+		}
+		results = append(results, res)
 	}
 
 	s.logger.InfoContext(r.Context(), "book upload batch completed",

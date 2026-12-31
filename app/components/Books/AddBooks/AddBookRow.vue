@@ -7,12 +7,12 @@ import {
   canUndo,
   isPending,
   needsAttention,
+  rowCover,
   statusText,
   type AddBookRow,
   type AddBookStatus,
 } from '~/utils/addBookRows';
-import { googleThumbnail } from '~/utils/bookMetadata';
-import { buildSavedBookCoverUrl } from '~/utils/covers';
+import { scanVerdict } from '~/utils/scanVerdict';
 
 /** One book in an Add books list: its cover, what happened, and what to do. */
 const props = defineProps<{ row: AddBookRow; reviewing?: boolean }>();
@@ -49,18 +49,22 @@ const ICONS: Record<AddBookStatus, string> = {
   review: 'lucide:copy',
   notFound: 'lucide:search-x',
   failed: 'lucide:circle-alert',
+  checked: 'lucide:check',
+  wished: 'lucide:bookmark-plus',
+  offline: 'lucide:cloud-off',
 };
-const icon = computed(() => ICONS[props.row.status]);
-const spinning = computed(
-  () => isPending(props.row) && props.row.status !== 'waiting',
+const icon = computed(() =>
+  props.row.status === 'checked'
+    ? scanVerdict(props.row).icon
+    : ICONS[props.row.status],
 );
-const cover = computed(() => {
-  if (props.row.book) return buildSavedBookCoverUrl(props.row.book, 'thumb');
-  const item = props.row.record?.item;
-  return item ? googleThumbnail(item) || null : null;
-});
+const spinning = computed(
+  () =>
+    isPending(props.row) && !['waiting', 'offline'].includes(props.row.status),
+);
+const cover = computed(() => rowCover(props.row));
 const tone = computed(() => {
-  if (['added', 'marked', 'replaced'].includes(props.row.status))
+  if (['added', 'marked', 'replaced', 'wished'].includes(props.row.status))
     return 'text-(--contrast-main-color)';
   if (props.row.status === 'review')
     return '[--contrast-status-color:var(--color-amber-700)] dark:[--contrast-status-color:var(--color-amber-400)] contrast-status';
@@ -133,6 +137,15 @@ const tone = computed(() => {
           Undo
         </button>
         <button
+          v-else-if="row.status === 'checked'"
+          type="button"
+          class="ui-btn ui-btn--quiet max-sm:min-h-11"
+          :aria-label="`Show ${row.title}`"
+          @click="emit('review')"
+        >
+          Show
+        </button>
+        <button
           v-else-if="row.status === 'review' || row.status === 'notFound'"
           type="button"
           class="ui-btn ui-btn--secondary max-sm:min-h-11"
@@ -142,7 +155,7 @@ const tone = computed(() => {
           Review
         </button>
         <template
-          v-else-if="row.status === 'failed' || row.status === 'waiting'"
+          v-else-if="['failed', 'waiting', 'offline'].includes(row.status)"
         >
           <button
             v-if="row.canRetry && row.status === 'failed'"

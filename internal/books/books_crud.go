@@ -906,6 +906,10 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 		"userId", userID,
 	)
 
+	var takenWishes []wish
+	if hasPhysicalCopy {
+		takenWishes = s.takeWishes(r.Context(), userID, formPrint, "", bookID)
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
@@ -913,6 +917,7 @@ func (s *Service) handleCreateBook(w http.ResponseWriter, r *http.Request) {
 				"id":    bookID,
 				"title": title,
 			},
+			"takenWishes": takenWishes,
 		},
 	})
 }

@@ -10,7 +10,7 @@ Separate entries can represent the same title. Each reader has separate ratings,
 
 ## Navigation and book views
 
-The navigation exposes Dashboard, Books, Shelves, To be read, Authors, Series, Publishers, Genres, Tags, and Highlights. Within supported book listings, grid and list are separate book views with independent visible fields and ordering.
+The navigation exposes Dashboard, Books, Shelves, To be read, Wishlist, Authors, Series, Publishers, Genres, Tags, and Highlights. Within supported book listings, grid and list are separate book views with independent visible fields and ordering.
 
 Books, author, publisher, genre, and tag book listings use the shared grid and list field preferences. Series has its own [presentation](#series-pages). The view-settings button sits beside the grid and list switch. Changes apply immediately through account settings, including the mobile profile when enabled.
 
@@ -20,10 +20,10 @@ Grid/list components virtualize rendered items while the server paginates record
 
 ### Responsive navigation
 
-The **Delb** wordmark opens the dashboard. The toolbar shows all nine library
+The **Delb** wordmark opens the dashboard. The toolbar shows all ten library
 tabs when they fit. At smaller widths, it shows as many as fit, and **More**
-holds the rest. Books, Shelves, and To be read always stay visible. When that
-row cannot fit, a single dropdown contains the nine tabs. Its button
+holds the rest. Books, Shelves, To be read, and Wishlist always stay visible. When that
+row cannot fit, a single dropdown contains the ten tabs. Its button
 shows the current view or **Browse** when no tab is active.
 
 ### Library bookshelf

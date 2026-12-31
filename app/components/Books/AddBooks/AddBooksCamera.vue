@@ -32,7 +32,7 @@ const hint = computed(() => {
 
 <template>
   <div
-    class="relative shrink-0 h-46 rounded-lg overflow-hidden"
+    class="relative shrink-0 h-37.5 rounded-lg overflow-hidden"
     :class="state === 'off' ? 'bg-(--ui-well)' : 'bg-black'"
   >
     <video
@@ -64,7 +64,7 @@ const hint = computed(() => {
     </div>
     <template v-else>
       <div
-        class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3/5 h-24 rounded-xl border-3 shadow-[0_0_0_999px_#0006] transition-colors"
+        class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3/5 h-22 -mt-2 rounded-xl border-3 shadow-[0_0_0_999px_#0006] transition-colors"
         :class="hit ? 'border-green-400' : 'border-white'"
         aria-hidden="true"
       />
