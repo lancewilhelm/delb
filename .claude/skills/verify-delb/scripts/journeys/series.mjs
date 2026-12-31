@@ -134,7 +134,7 @@ await journey('series', { width: 1280, height: 860 }, async (ui) => {
   assert.match(places[5], /6 Saltglass To be read$/);
   ui.pass('covers and gaps stand in series order with the reading status');
 
-  // The missing number goes along to manual entry and to the new book.
+  // The missing number goes along to manual entry and the full editor.
   await ui.click(byLabel('Add book 3'));
   await ui.until(
     body(`The next book you add becomes number 3 in ${SERIES}.`),
@@ -142,8 +142,8 @@ await journey('series', { width: 1280, height: 860 }, async (ui) => {
   );
   await delay(300);
   await ui.proof('02-add-into-gap');
-  await ui.click(byText('button', 'Manual entry'));
-  await ui.click(byText('button', 'Start manual entry'));
+  await ui.click(byText('button', 'Manual'));
+  await ui.click(byText('button', 'More fields'));
   await ui.until(
     `[...document.querySelectorAll('input')].some(i=>i.value===${JSON.stringify(SERIES)})&&[...document.querySelectorAll('input')].some(i=>i.value==='3')`,
     'the editor starts with the series and the number',
@@ -158,13 +158,13 @@ await journey('series', { width: 1280, height: 860 }, async (ui) => {
   await ui.setFiles(`document.querySelector('input[type=file]')`, [
     path.join(worktree, 'review/demo/ordinary.epub'),
   ]);
-  await ui.click(byText('button', 'Upload'));
   await ui.until(
-    `${body('5 books · 3 is missing')}||${byText('button', 'Upload anyway')}`,
+    `${body('5 books · 3 is missing')}||${byText('button', 'Review')}`,
     'the upload ends',
   );
-  if (await ui.evaluate(`Boolean(${byText('button', 'Upload anyway')})`)) {
-    await ui.click(byText('button', 'Upload anyway'));
+  if (await ui.evaluate(`Boolean(${byText('button', 'Review')})`)) {
+    await ui.click(byText('button', 'Review'));
+    await ui.click(byText('button', 'Different book'));
   }
   await ui.until(body('5 books · 3 is missing'), 'the page reloads itself');
   await delay(400);

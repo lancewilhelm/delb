@@ -2,13 +2,16 @@
 
 Sign in before adding a book. Adding books requires the Editor or Admin [server role](library-access.md#server-roles). Readers do not see **Add book**.
 
-Open **Add book** in the header. The dialog has **Upload files**, **By metadata**, and **Manual entry** modes. Every new book goes into the shared library.
+Open **Add book** in the header. The **Add books** window has four tabs: **Upload**, **Search**, **Scan**, and **Manual**. Every new book goes into the shared library. The window stays open until you select **Done**, so you can add several books.
+
+Each tab lists what it did with each book. **Undo** beside a book deletes the entry that you just added, with its file. If Delb only marked an existing book as a physical copy, **Undo** removes that mark and keeps the book. A replaced file has no **Undo**. The lists clear when you close the window, but anything that still needs you stays.
 
 ## Upload ebook files
 
-1. Select **Upload files**.
-2. Drop files into the upload area, or browse for EPUB, PDF, MOBI, AZW3, CBZ, CBR, CB7, or CBT files.
-3. Select **Upload**.
+1. Select **Upload**.
+2. Drop files into the upload area, or select it to choose EPUB, PDF, MOBI, AZW3, CBZ, CBR, CB7, or CBT files.
+
+The files upload right away, one after another. You can close the window while they upload. A file that fails stays in the list with the reason, and the others continue. Reloading or closing Delb stops uploads that have not finished.
 
 Delb extracts embedded metadata and covers from EPUB, MOBI, AZW3, and comic uploads, and it stores all uploaded files in its managed library. Review the imported details after upload.
 
@@ -18,40 +21,60 @@ A comic is a CBZ, CBR, CB7, or CBT file: a ZIP, RAR, 7z, or tar archive with one
 
 A file can be up to 100 MiB. If you saved a list of file extensions for the Dropbox folder before Delb supported these comics, add `.cbz`, `.cbr`, `.cb7`, and `.cbt` to it under **Settings → Admin → Dropbox**.
 
-Uploads run sequentially in the dialog. The dialog closes after the last file. If a file fails, the dialog stays open with the error and keeps that file and the files after it.
-
 ## After you add a book
 
-A notice at the bottom of the screen confirms each book that you add from any page, such as "Added _Title_". Select **Open book** in the notice to open the new book. When you upload several files, the notice counts them instead, such as "Added 3 books". The notice also reports a replaced entry or an existing entry that you chose to keep after a duplicate review. It closes after a few seconds and stays open while the pointer or focus is on it.
+If a book finishes after you close the window, a notice at the bottom of the screen confirms it, such as "Added _Title_". Select **Open book** in the notice to open the new book. When several books finish, the notice counts them instead, such as "Added 3 books". It closes after a few seconds and stays open while the pointer or focus is on it.
 
 The dashboard's **Recently added** row and Library art show the new book right away, and so does the Books page. Other pages keep what they show until you open them again.
 
-## Add a book from metadata
+## Search for a book
 
-This mode needs outbound access to an enabled metadata provider. Google Books uses a public API and supports an optional administrator-configured API key to avoid shared quota limits. Hardcover requires an administrator-configured token.
+This tab needs outbound access to an enabled metadata provider. Google Books uses a public API and supports an optional administrator-configured API key to avoid shared quota limits. Hardcover requires an administrator-configured token. When Hardcover is available, you can choose which providers to search.
 
-1. Select **By metadata**.
-2. Enter an ISBN, title, or author query.
-3. Select **Add top result** to accept the best match, or **Search results** to choose a result.
-4. Review the imported book details.
+1. Select **Search**.
+2. Enter a title, author, or ISBN, and select **Search**.
+3. Select **Add** beside the right book.
 
-This creates a catalog entry, not a downloadable ebook. A downloaded cover does not count as an ebook file. The Add book flow imports the selected record as a whole. The editor's metadata search supports selecting individual fields.
+Select **I have a physical copy** first if you own the book on paper. The choice applies to every book that you add until you close the window.
 
-To scan physical books, select **Mark as a physical copy** and **Keep open and refocus after each add**. Scan an ISBN with a barcode scanner that sends Enter, or type it and press Enter. Delb adds the top result and keeps the physical-copy option selected for the next book. The option resets when you close the dialog. It also applies when you choose a search result or resolve a duplicate; leaving it unchecked does not remove a mark from an existing book.
+A result that is already in your library says so. It offers **View**, or **Mark physical** if you selected **I have a physical copy** and the book has no mark yet.
+
+This creates a catalog entry, not a downloadable ebook. A downloaded cover does not count as an ebook file. Delb imports the selected record as a whole. The editor's metadata search supports selecting individual fields.
+
+## Scan physical books
+
+1. Select **Scan**.
+2. Scan the barcode on the back of the book with a handheld scanner that sends Enter, or type the ISBN and press Enter.
+3. Scan the next book. You do not need to wait for the first one.
+
+Every scanned book is recorded as a physical copy:
+
+- If the library has the book, Delb marks it. This also works when the metadata provider is unavailable.
+- If the library does not have it, Delb adds it from the default metadata provider.
+- If the library has a book that might be the same, select **Review** to decide.
+- If the provider does not have the ISBN, select **Review**, then **Search by title** or **Enter details**.
+
+A number on the **Scan** tab counts the scans that need you. They stay in this browser after you close the window or reload the page, until you resolve or remove them. Signing out clears them.
 
 ## Enter a book manually
 
-1. Select **Manual entry**.
-2. Open the blank editor.
-3. Enter at least a title and an author.
-4. Select **Create**.
+1. Select **Manual**.
+2. Enter at least a title and an author. Separate several authors with commas.
+3. Select **Add book**.
 
-The entry is created when you select Create. The dialog describes this as saving, but the blank editor's button is labeled Create. Leaving the blank editor before submission does not create a book. A manual entry can represent a physical book without an ebook file.
+The form clears for the next book. Select **More fields** to continue in the full editor with what you typed. That editor creates the book when you select **Create**. A manual entry can represent a physical book without an ebook file.
 
 ## Resolve a possible duplicate
 
-Review the matches that you can see before creating an independent entry. You can use the existing entry, replace it, create an independent entry, or cancel. Independent entries may represent the same title. Administrative health checks report possible duplicates without merging or deleting them.
+When a book might already be in the library, its row shows **Review**. Compare it with the matches that you can see, and choose one:
 
-If your role changes to Reader while the dialog is open, Delb rejects the request. For storage errors after an interrupted operation, use the [storage recovery guide](../hosting/storage-recovery.md).
+- **Same book** keeps the existing entry. For a physical book, Delb also marks it.
+- **Same book, replace file** appears for uploads. It replaces the existing entry's file and details with the upload.
+- **Different book** adds a separate entry.
+- **Skip** adds nothing.
+
+Administrative health checks report possible duplicates without merging or deleting them.
+
+If your role changes to Reader while the window is open, Delb rejects the request. For storage errors after an interrupted operation, use the [storage recovery guide](../hosting/storage-recovery.md).
 
 Continue with [finding books](find-books.md). See [ingestion request flows](../developing/core-workflows.md#add-a-book) and the [metadata reference](../developing/reference/metadata.md) for backend behavior.

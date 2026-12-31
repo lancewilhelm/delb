@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUiStore } from '~/stores/ui';
+import { useAddBooksStore } from '~/stores/addBooks';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import { clearBookPreviewCache } from '~/utils/bookPreviewCache';
@@ -34,6 +35,7 @@ const PERSISTED_USER_STORES = [
   'delb.globalSettings',
   'delb.ui',
   'delb.booksIndexFilters',
+  'delb.addBooks',
 ];
 
 const sessionState = ref<Session | null>(null);
@@ -51,6 +53,7 @@ function clearUserStoresAndStorage(clearAuthUserId: boolean) {
   globalSettingsStore.$reset();
   uiStore.$reset();
   useBooksIndexFiltersStore().clearAll();
+  useAddBooksStore().$reset();
   clearBookPreviewCache();
   clearDashboardCache();
   clearHistoryEntryStates();

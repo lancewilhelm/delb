@@ -21,15 +21,10 @@ const (
 	scanNotFound = "not_found"
 )
 
-type scanBook struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-}
-
 type scanResult struct {
-	Outcome string    `json:"outcome"`
-	ISBN    string    `json:"isbn"`
-	Book    *scanBook `json:"book,omitempty"`
+	Outcome string                  `json:"outcome"`
+	ISBN    string                  `json:"isbn"`
+	Book    *DuplicateCandidateBook `json:"book,omitempty"`
 	// Provider, Item, and Candidates are set for a review. The client sends the
 	// item back to /api/books/metadata-import/create with the reader's decision.
 	Provider   string               `json:"provider,omitempty"`
@@ -120,6 +115,14 @@ func (s *Service) handleScanBook(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "POST /api/books/scan failed", err)
 		return
 	}
+	if result.Book != nil {
+		// The change is saved, so a failed read only costs the cover.
+		if loaded, err := loadBooksForCandidates(ctx, s.db, []string{result.Book.ID}); err == nil {
+			if book, ok := loaded[result.Book.ID]; ok {
+				result.Book = &book
+			}
+		}
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": result})
 }
 
@@ -153,7 +156,7 @@ func (s *Service) scanBook(ctx context.Context, userID, isbn string) (scanResult
 	}
 	// Print and ebook editions rarely share an ISBN, so an identical title and
 	// author is the usual sign that the library has this book.
-	if len(candidates) == 1 && sameTitleAndAuthor(candidates[0].Book, entry) {
+	if len(candidates) == 1 && sameTitleAndAuthor(candidates[0].Book, entry.Title, entry.Authors) {
 		return s.markScannedBook(ctx, userID, isbn, candidates[0].Book)
 	}
 	if len(candidates) > 0 {
@@ -164,17 +167,17 @@ func (s *Service) scanBook(ctx context.Context, userID, isbn string) (scanResult
 	if err != nil {
 		return scanResult{}, err
 	}
-	return scanResult{Outcome: scanAdded, ISBN: isbn, Book: &scanBook{ID: bookID, Title: entry.Title}}, nil
+	return scanResult{Outcome: scanAdded, ISBN: isbn, Book: &DuplicateCandidateBook{ID: bookID, Title: entry.Title, HasPhysicalCopy: true}}, nil
 }
 
 // sameTitleAndAuthor compares whole titles, because the fuzzy tokens drop the
 // single digits that tell volumes apart.
-func sameTitleAndAuthor(book DuplicateCandidateBook, entry catalogEntryInput) bool {
-	if len(book.AuthorNames) == 0 || len(entry.Authors) == 0 {
+func sameTitleAndAuthor(book DuplicateCandidateBook, title string, authors []string) bool {
+	if len(book.AuthorNames) == 0 || len(authors) == 0 {
 		return false
 	}
 	fold := func(v string) string { return strings.ToLower(normalizeSpaces(v)) }
-	return fold(book.Title) == fold(entry.Title) && fold(book.AuthorNames[0]) == fold(entry.Authors[0])
+	return fold(book.Title) == fold(title) && fold(book.AuthorNames[0]) == fold(authors[0])
 }
 
 // findBookByISBN returns the visible book with this ISBN, or nil. When several
@@ -199,7 +202,7 @@ func (s *Service) findBookByISBN(ctx context.Context, userID, isbn string) (*Dup
 }
 
 func (s *Service) markScannedBook(ctx context.Context, userID, isbn string, book DuplicateCandidateBook) (scanResult, error) {
-	result := scanResult{Outcome: scanAlready, ISBN: isbn, Book: &scanBook{ID: book.ID, Title: book.Title}}
+	result := scanResult{Outcome: scanAlready, ISBN: isbn, Book: &book}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return result, err
@@ -216,6 +219,53 @@ func (s *Service) markScannedBook(ctx context.Context, userID, isbn string, book
 		result.Outcome = scanMarked
 	}
 	return result, tx.Commit()
+}
+
+// maxMatchItems covers both providers' result lists.
+const maxMatchItems = 100
+
+// POST /api/books/metadata/matches
+//
+// Reports which provider records describe a book that the library already has.
+// The response lists a book or null for each item, in order. Similar titles are
+// left out, because adding one of those opens a review.
+func (s *Service) handleMetadataMatches(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID := httpapi.SessionFromContext(ctx).User.ID
+	var body struct {
+		Items []googleVolumeInfo `json:"items"`
+	}
+	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, false); err != nil {
+		httpapi.WriteHTTPError(w, err)
+		return
+	}
+	if len(body.Items) > maxMatchItems {
+		httpapi.WriteError(w, http.StatusBadRequest, "Too many items")
+		return
+	}
+	if err := library.RequireCatalogEditor(ctx, s.db, userID); err != nil {
+		s.writeErr(w, "POST /api/books/metadata/matches auth failed", err)
+		return
+	}
+	matches := make([]*DuplicateCandidateBook, len(body.Items))
+	for i, vi := range body.Items {
+		var identifiers []IdentifierInput
+		for _, id := range vi.IndustryIdentifiers {
+			identifiers = append(identifiers, IdentifierInput{Type: normalizeProviderIdentifierType(id.Type), Value: id.Identifier})
+		}
+		candidates, err := FindPossibleDuplicates(ctx, s.db, userID, vi.Title, strings.Join(vi.Authors, ", "), identifiers, 8)
+		if err != nil {
+			s.writeErr(w, "POST /api/books/metadata/matches failed", err)
+			return
+		}
+		for _, c := range candidates {
+			if c.MatchType == "identifier" || sameTitleAndAuthor(c.Book, vi.Title, vi.Authors) {
+				matches[i] = &c.Book
+				break
+			}
+		}
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"matches": matches}})
 }
 
 // lookupISBN asks the default provider for the edition with this ISBN. It

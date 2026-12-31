@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -231,4 +232,58 @@ func TestScanWithHardcoverChecksTheISBN(t *testing.T) {
 		t.Fatalf("added %v", got)
 	}
 	env.wantOutcome("9780306406157", "already")
+}
+
+func TestMetadataMatchesReportOnlyBooksTheLibraryHas(t *testing.T) {
+	env, _ := newScanEnv(t)
+	byISBN := env.addBook("Lanterns at Low Tide", "Oren Pike", "isbn13:9780306406157")
+	byTitle := env.addBook("Glass Harbor Light", "Tess Arden", "")
+	item := func(title, author, isbn string) map[string]any {
+		return map[string]any{
+			"title": title, "authors": []string{author},
+			"industryIdentifiers": []map[string]string{{"type": "ISBN_13", "identifier": isbn}},
+		}
+	}
+	code, raw, out := env.doJSON(http.MethodPost, "/api/books/metadata/matches", map[string]any{"items": []any{
+		item("Another Title", "Someone", "9780306406157"),
+		item("Glass Harbor Light", "Tess Arden", "9780000000019"),
+		item("Glass Harbor Light: A Novel", "Tess Arden", "9780000000026"),
+		item("Unrelated", "Someone", "9780000000033"),
+	}})
+	if code != http.StatusOK {
+		t.Fatalf("matches = %d (%s)", code, raw)
+	}
+	var got []any
+	for _, m := range out["data"].(map[string]any)["matches"].([]any) {
+		if book, ok := m.(map[string]any); ok {
+			got = append(got, book["id"])
+		} else {
+			got = append(got, nil)
+		}
+	}
+	if want := []any{byISBN, byTitle, nil, nil}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("matches = %v, want %v", got, want)
+	}
+
+	if _, err := env.opened.DB.Exec(`UPDATE users SET role = 'reader'`); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw, _ := env.doJSON(http.MethodPost, "/api/books/metadata/matches", map[string]any{"items": []any{}}); code != http.StatusForbidden {
+		t.Fatalf("reader matches = %d (%s), want 403", code, raw)
+	}
+}
+
+func TestManualEntryCanBeAPhysicalCopy(t *testing.T) {
+	env, _ := newScanEnv(t)
+	body := map[string]any{"title": "Letters from the Weir", "authors": []string{"Hana Brook"}, "hasPhysicalCopy": true}
+	if code, raw, _ := env.doJSON(http.MethodPost, "/api/books", body); code != http.StatusOK {
+		t.Fatalf("create = %d (%s)", code, raw)
+	}
+	if env.count(`SELECT count(*) FROM books WHERE has_physical_copy = 1`) != 1 {
+		t.Fatal("the entry is not marked as a physical copy")
+	}
+	body["hasPhysicalCopy"] = "yes"
+	if code, raw, _ := env.doJSON(http.MethodPost, "/api/books", body); code != http.StatusBadRequest {
+		t.Fatalf("invalid flag = %d (%s), want 400", code, raw)
+	}
 }

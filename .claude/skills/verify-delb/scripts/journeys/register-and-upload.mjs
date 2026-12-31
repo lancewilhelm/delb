@@ -1,5 +1,5 @@
 // Journey: a first visitor registers through the UI, becomes the system owner,
-// uploads the synthetic EPUB through Add book > Upload files, and finds it in
+// uploads the synthetic EPUB through the Add books window, and finds it in
 // Books and on its details page. Side effects are checked through the API
 // with the browser's session and on disk in the run's managed library.
 //
@@ -57,21 +57,18 @@ await journey('register-and-upload', {}, async (ui) => {
   });
 
   await ui.click(byLabel('Add book'));
-  await ui.until(byText('span', 'Upload files'), 'Add book dialog');
-  await ui.click(byText('span', 'Upload files'));
+  await ui.until(byText('h2', 'Add books'), 'Add books window');
+  await ui.proof('03-add-books');
   await ui.setFiles(q('input[type="file"]'), [epubPath]);
   await ui.until(
-    byText('div', 'ordinary.epub'),
-    'ordinary.epub listed under Pending uploads',
-  );
-  await ui.proof('03-pending-upload');
-  await ui.click(byText('button', 'Upload'));
-  await ui.until(
-    `!${byText('span', 'Upload files')}`,
-    'dialog closes after a successful upload',
+    byLabel(`Undo ${title}`),
+    'the EPUB is added without another step',
     20000,
   );
-  ui.pass('Add book > Upload files accepts the EPUB and closes the dialog');
+  await ui.proof('04-uploaded');
+  await ui.click(byText('button', 'Done'));
+  await ui.until(`!${byText('h2', 'Add books')}`, 'Done closes the window');
+  ui.pass('the Add books window uploads the EPUB as soon as it is chosen');
 
   // Side effects: the stored book, its file bytes, and the managed library on disk.
   const list = await ui.api('/api/books');
