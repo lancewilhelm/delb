@@ -39,6 +39,7 @@ defineProps<{ mode: BookViewMode }>();
           <Icon name="lucide:x" />
         </button>
       </div>
+      <slot />
       <BooksViewFieldsSettings :key="mode" :mode="mode" />
     </template>
   </UiPopover>
