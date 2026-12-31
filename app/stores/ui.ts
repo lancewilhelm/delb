@@ -84,6 +84,14 @@ export const useUiStore = defineStore(
     ) {
       addBookSeriesSlot.value = visible ? slot : null;
       addBookModalVisible.value = visible;
+      addBookTab.value = 'upload';
+    }
+    /** The tab that the Add books window opens on. */
+    const addBookTab = ref<'upload' | 'scan'>('upload');
+    /** Opens the Add books window on its Scan tab. */
+    function openScanner() {
+      setAddBookModalVisible(true);
+      addBookTab.value = 'scan';
     }
     function clearAddBookSeriesSlot() {
       addBookSeriesSlot.value = null;
@@ -120,6 +128,8 @@ export const useUiStore = defineStore(
       // Unified add-book modal state (use this everywhere going forward)
       addBookModalVisible,
       addBookSeriesSlot,
+      addBookTab,
+      openScanner,
       clearAddBookSeriesSlot,
       setAddBookModalVisible,
 

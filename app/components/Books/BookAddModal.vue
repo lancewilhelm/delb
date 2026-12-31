@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core';
 import { computed, nextTick, ref, watch } from 'vue';
 import AddBooksManual from './AddBooks/AddBooksManual.vue';
 import AddBooksScan from './AddBooks/AddBooksScan.vue';
 import AddBooksSearch from './AddBooks/AddBooksSearch.vue';
 import AddBooksUpload from './AddBooks/AddBooksUpload.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
+import { useAuth } from '~/composables/useAuth';
 import { useAddBooksStore } from '~/stores/addBooks';
 import { useUiStore } from '~/stores/ui';
 
@@ -12,6 +14,8 @@ defineOptions({ name: 'BookAddModal' });
 
 const uiStore = useUiStore();
 const store = useAddBooksStore();
+// Readers cannot add books, so they get only the scanner, and only its checks.
+const { canEditCatalog } = useAuth();
 
 const TABS = [
   { key: 'upload', label: 'Upload', icon: 'lucide:upload' },
@@ -47,6 +51,8 @@ const summary = computed(() => {
     );
   if (toReview.value[tab.value])
     counts.push(`${toReview.value[tab.value]} to review`);
+  if (tab.value === 'scan' && store.scansOffline)
+    counts.push(`${store.scansOffline} waiting for signal`);
   return counts.join(' · ');
 });
 
@@ -68,13 +74,16 @@ watch(
       store.clearFinished();
       return;
     }
-    tab.value = 'upload';
+    tab.value = canEditCatalog.value ? uiStore.addBookTab : 'scan';
+    if (!canEditCatalog.value) store.checking = true;
     await nextTick();
     manual.value?.reset();
+    if (tab.value === 'scan') scan.value?.focus();
   },
   { immediate: true },
 );
 store.resume();
+useEventListener(window, 'online', () => void store.runScans());
 
 async function continueScan(next: 'search' | 'manual', isbn: string) {
   if (next === 'search') search.value?.startPhysical();
@@ -96,7 +105,9 @@ async function continueScan(next: 'search' | 'manual', isbn: string) {
       class="flex flex-col gap-3 sm:gap-3.5 h-full px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-4"
     >
       <div class="flex items-center justify-between -mr-2.5">
-        <h2 id="add-books-title" class="text-xl font-semibold">Add books</h2>
+        <h2 id="add-books-title" class="text-xl font-semibold">
+          {{ canEditCatalog ? 'Add books' : 'Scan books' }}
+        </h2>
         <button
           type="button"
           aria-label="Close"
@@ -108,6 +119,7 @@ async function continueScan(next: 'search' | 'manual', isbn: string) {
       </div>
 
       <div
+        v-if="canEditCatalog"
         class="grid grid-cols-4 gap-1.5 sm:gap-2"
         role="group"
         aria-label="How to add books"
@@ -143,8 +155,13 @@ async function continueScan(next: 'search' | 'manual', isbn: string) {
       </p>
 
       <!-- Hidden tabs stay mounted, so a search or a half-typed form is kept. -->
-      <AddBooksUpload v-show="tab === 'upload'" class="flex-1" />
+      <AddBooksUpload
+        v-if="canEditCatalog"
+        v-show="tab === 'upload'"
+        class="flex-1"
+      />
       <AddBooksSearch
+        v-if="canEditCatalog"
         v-show="tab === 'search'"
         ref="search"
         class="flex-1"
@@ -155,9 +172,11 @@ async function continueScan(next: 'search' | 'manual', isbn: string) {
         ref="scan"
         class="flex-1"
         :active="tab === 'scan'"
+        :can-edit="canEditCatalog"
         @continue-in="continueScan"
       />
       <AddBooksManual
+        v-if="canEditCatalog"
         v-show="tab === 'manual'"
         ref="manual"
         class="flex-1"

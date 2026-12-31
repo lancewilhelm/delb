@@ -30,6 +30,8 @@ type scanResult struct {
 	Provider   string               `json:"provider,omitempty"`
 	Item       *googleBookItem      `json:"item,omitempty"`
 	Candidates []DuplicateCandidate `json:"candidates,omitempty"`
+	// TakenWishes left the reader's wishlist because of this scan.
+	TakenWishes []wish `json:"takenWishes,omitempty"`
 }
 
 // parseISBN returns the ISBN-13 for a scanned or typed ISBN, or false when the
@@ -121,6 +123,9 @@ func (s *Service) handleScanBook(w http.ResponseWriter, r *http.Request) {
 			if book, ok := loaded[result.Book.ID]; ok {
 				result.Book = &book
 			}
+		}
+		if result.Outcome != scanAlready {
+			result.TakenWishes = s.takeWishes(ctx, userID, formPrint, isbn, result.Book.ID)
 		}
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": result})

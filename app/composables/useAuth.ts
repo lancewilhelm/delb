@@ -3,6 +3,7 @@ import { useBooksIndexFiltersStore } from '~/stores/booksIndexFilters';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useUiStore } from '~/stores/ui';
 import { useAddBooksStore } from '~/stores/addBooks';
+import { useWishlistStore } from '~/stores/wishlist';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import { clearBookPreviewCache } from '~/utils/bookPreviewCache';
@@ -54,6 +55,7 @@ function clearUserStoresAndStorage(clearAuthUserId: boolean) {
   uiStore.$reset();
   useBooksIndexFiltersStore().clearAll();
   useAddBooksStore().$reset();
+  useWishlistStore().$reset();
   clearBookPreviewCache();
   clearDashboardCache();
   clearHistoryEntryStates();

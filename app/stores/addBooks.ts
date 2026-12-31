@@ -3,6 +3,8 @@ import { v4 as uuid } from 'uuid';
 import { computed, markRaw, reactive, ref } from 'vue';
 import { useAddedBooksStore, type AddedBookAction } from '~/stores/addedBooks';
 import { useUiStore } from '~/stores/ui';
+import { useWishlistStore } from '~/stores/wishlist';
+import type { CheckResult, Wish, WishForm } from '~/types/wishlist';
 import {
   isBookFile,
   isDone,
@@ -19,8 +21,12 @@ import {
   isConflictError,
 } from '~/utils/responseError';
 import { uploadForm } from '~/utils/uploadForm';
+import { ownershipOf } from '~/utils/wishes';
 
 type SavedBook = { id: string; title: string; coverImagePath?: string | null };
+type SavedBookResponse = {
+  data: { book: SavedBook; takenWishes?: Wish[] | null };
+};
 
 type UploadResponse = {
   data?: {
@@ -30,6 +36,7 @@ type UploadResponse = {
       error?: string;
       code?: string;
       details?: { candidates?: DuplicateCandidate[] };
+      takenWishes?: Wish[];
     }>;
   };
 };
@@ -42,6 +49,19 @@ export type ManualBook = {
   isbn: string;
   physical: boolean;
 };
+
+/** A lookup that takes longer than this counts as having no signal. */
+const LOOKUP_TIMEOUT_MS = 25_000;
+const OFFLINE_RETRY_MS = 10_000;
+
+/** Whether a request got no answer at all, rather than an error. */
+function isOffline(error: unknown) {
+  const { name, statusCode } = (error ?? {}) as {
+    name?: string;
+    statusCode?: number;
+  };
+  return name === 'FetchError' && !statusCode;
+}
 
 function newRow(
   row: Pick<AddBookRow, 'title' | 'status'> & Partial<AddBookRow>,
@@ -59,6 +79,7 @@ export const useAddBooksStore = defineStore(
   () => {
     const uiStore = useUiStore();
     const addedBooks = useAddedBooksStore();
+    const wishlist = useWishlistStore();
 
     // Newest first, the order in which the window lists them.
     const uploads = ref<AddBookRow[]>([]);
@@ -73,8 +94,22 @@ export const useAddBooksStore = defineStore(
       () => scans.value.filter(needsAttention).length,
     );
 
+    /** Whether a scan asks "Do we have it?" instead of adding the book. */
+    const checking = ref(false);
+    /** The last lookup got no answer. */
+    const offline = ref(false);
+    const scansOffline = computed(
+      () => scans.value.filter((row) => row.status === 'offline').length,
+    );
+
     /** The scan that Search or Manual is filling in, after no book was found. */
     const resolvingScan = ref<string | null>(null);
+    function resolveScan(row?: AddBookRow) {
+      if (!resolvingScan.value) return;
+      const scan = scans.value.find((s) => s.id === resolvingScan.value);
+      if (scan && scan.id !== row?.id) remove(scan);
+      resolvingScan.value = null;
+    }
 
     function remove(row: AddBookRow) {
       for (const list of lists)
@@ -100,7 +135,10 @@ export const useAddBooksStore = defineStore(
       row: AddBookRow,
       book: SavedBook,
       status: 'added' | 'marked' | 'already' | 'replaced' | 'kept',
+      takenWishes?: Wish[] | null,
     ) {
+      row.takenWishes = takenWishes ?? undefined;
+      row.buying = undefined;
       row.book = {
         authorNames: [],
         hasPhysicalCopy: row.physical,
@@ -110,17 +148,15 @@ export const useAddBooksStore = defineStore(
       row.title = book.title || row.title;
       row.note = undefined;
       row.candidates = undefined;
-      row.record = undefined;
+      // Undo returns a checked scan to its answer, which needs the record.
+      if (!row.checking) row.record = undefined;
       row.file = undefined;
       if (status === 'added') {
         await fillSeriesSlot(row, book.id);
-        if (resolvingScan.value) {
-          const scan = scans.value.find((s) => s.id === resolvingScan.value);
-          if (scan && scan.id !== row.id) remove(scan);
-          resolvingScan.value = null;
-        }
+        resolveScan(row);
       }
       row.status = status;
+      wishlist.refresh();
       if (status === 'already') return;
       const actions = {
         added: 'added',
@@ -199,6 +235,7 @@ export const useAddBooksStore = defineStore(
             row,
             result.book,
             decision?.replaceBookId ? 'replaced' : 'added',
+            result.takenWishes,
           );
         } else if (result?.code === 'possible_duplicate') {
           row.candidates = result.details?.candidates ?? [];
@@ -213,6 +250,7 @@ export const useAddBooksStore = defineStore(
 
     // -------------------- Scans --------------------
     let scanning = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
     /** Queues an ISBN and returns at once, so the next scan never waits. */
     function scan(isbn: string) {
@@ -225,7 +263,8 @@ export const useAddBooksStore = defineStore(
           title: `ISBN ${value}`,
           isbn: value,
           physical: true,
-          status: 'waiting',
+          checking: checking.value,
+          status: offline.value ? 'offline' : 'waiting',
         }),
       );
       void runScans();
@@ -236,20 +275,78 @@ export const useAddBooksStore = defineStore(
       scanning = true;
       try {
         let row;
-        while ((row = scans.value.findLast((r) => r.status === 'waiting')))
-          await lookUp(row);
+        while (
+          (row = scans.value.findLast(
+            (r) => r.status === 'waiting' || r.status === 'offline',
+          )) &&
+          (await lookUp(row))
+        );
       } finally {
         scanning = false;
       }
+      // The browser's own online event misses a weak signal.
+      clearTimeout(retryTimer);
+      if (scansOffline.value)
+        retryTimer = setTimeout(() => void runScans(), OFFLINE_RETRY_MS);
     }
 
-    async function lookUp(row: AddBookRow) {
-      row.status = 'looking';
+    function goOffline() {
+      offline.value = true;
+      for (const row of scans.value)
+        if (row.status === 'waiting' || row.status === 'looking')
+          row.status = 'offline';
+    }
+
+    function goOnline() {
+      if (!offline.value) return;
+      offline.value = false;
+      for (const row of scans.value)
+        if (row.status === 'offline') row.status = 'waiting';
+    }
+
+    /** Shows what a check found. Nothing is saved, except a wish made offline. */
+    async function showCheck(row: AddBookRow, data: CheckResult) {
+      row.check = data;
+      row.wish = data.wish;
+      row.title =
+        data.item?.volumeInfo.title ||
+        data.owned?.book.title ||
+        `ISBN ${data.isbn}`;
+      if (data.item && data.provider)
+        row.record = { provider: data.provider, item: data.item };
+      row.candidates = data.candidates;
+      const wantLater = row.wantLater;
+      row.wantLater = undefined;
+      if (data.outcome === 'not_found') row.status = 'notFound';
+      else if (data.outcome === 'maybe') row.status = 'review';
+      else {
+        row.status = 'checked';
+        if (wantLater && data.outcome === 'new' && !row.wish)
+          await want(row, 'any', false);
+      }
+    }
+
+    /** Looks up one scan. Returns false when there is no signal. */
+    async function lookUp(row: AddBookRow): Promise<boolean> {
+      // A probe while offline leaves the row as it is.
+      if (!offline.value) row.status = 'looking';
       try {
+        if (row.checking) {
+          const { data } = await $fetch<{ data: CheckResult }>(
+            '/api/wishlist/check',
+            { query: { isbn: row.isbn }, timeout: LOOKUP_TIMEOUT_MS },
+          );
+          goOnline();
+          row.isbn = data.isbn;
+          await showCheck(row, data);
+          return true;
+        }
         const { data } = await $fetch<{ data: ScanResult }>('/api/books/scan', {
           method: 'POST',
           body: { isbn: row.isbn },
+          timeout: LOOKUP_TIMEOUT_MS,
         });
+        goOnline();
         row.isbn = data.isbn;
         if (data.outcome === 'not_found') {
           row.title = `ISBN ${data.isbn}`;
@@ -261,12 +358,18 @@ export const useAddBooksStore = defineStore(
             row.record = { provider: data.provider, item: data.item };
           row.status = 'review';
         } else if (data.book) {
-          await finish(row, data.book, data.outcome);
+          await finish(row, data.book, data.outcome, data.takenWishes);
         }
       } catch (error) {
+        if (isOffline(error)) {
+          goOffline();
+          return false;
+        }
+        goOnline();
         const status = (error as { statusCode?: number } | null)?.statusCode;
         fail(row, error, status !== 400);
       }
+      return true;
     }
 
     // A reload stops lookups. Their rows are saved, so they start again here.
@@ -276,9 +379,12 @@ export const useAddBooksStore = defineStore(
       if (resumed) return;
       resumed = true;
       scans.value = scans.value.filter((row) => !isDone(row));
-      for (const row of scans.value)
+      for (const row of scans.value) {
+        row.busy = undefined;
+        row.buying = undefined;
         if (row.status === 'looking' || row.status === 'adding')
           row.status = row.candidates ? 'review' : 'waiting';
+      }
       void runScans();
     }
 
@@ -294,7 +400,7 @@ export const useAddBooksStore = defineStore(
         decision && decision !== 'different' ? decision.existing : null;
       row.status = 'adding';
       try {
-        const response = await $fetch<{ data: { book: SavedBook } }>(
+        const { data } = await $fetch<SavedBookResponse>(
           '/api/books/metadata-import/create',
           {
             method: 'POST',
@@ -312,7 +418,8 @@ export const useAddBooksStore = defineStore(
             },
           },
         );
-        if (!existing) return await finish(row, response.data.book, 'added');
+        if (!existing)
+          return await finish(row, data.book, 'added', data.takenWishes);
         await finish(
           row,
           existing,
@@ -321,6 +428,7 @@ export const useAddBooksStore = defineStore(
             : existing.hasPhysicalCopy
               ? 'already'
               : 'marked',
+          data.takenWishes,
         );
       } catch (error) {
         const candidates = isConflictError(error)
@@ -340,18 +448,19 @@ export const useAddBooksStore = defineStore(
     }
 
     async function setPhysicalCopy(bookId: string, physical: boolean) {
-      await $fetch('/api/books/bulk/copies', {
-        method: 'POST',
-        body: { bookIds: [bookId], physical },
-      });
+      const { data } = await $fetch<{ data?: { takenWishes?: Wish[] } }>(
+        '/api/books/bulk/copies',
+        { method: 'POST', body: { bookIds: [bookId], physical } },
+      );
+      return data?.takenWishes;
     }
 
     /** Marks a book that a search result matched. */
     async function markExisting(row: AddBookRow, book: LibraryMatch) {
       row.status = 'adding';
       try {
-        await setPhysicalCopy(book.id, true);
-        await finish(row, book, 'marked');
+        const takenWishes = await setPhysicalCopy(book.id, true);
+        await finish(row, book, 'marked', takenWishes);
       } catch (error) {
         fail(row, error);
       }
@@ -365,21 +474,18 @@ export const useAddBooksStore = defineStore(
         physical: book.physical,
       });
       try {
-        const response = await $fetch<{ data: { book: SavedBook } }>(
-          '/api/books',
-          {
-            method: 'POST',
-            body: {
-              title: book.title,
-              authors: book.authors,
-              seriesName: book.series || null,
-              seriesIndex: book.seriesIndex,
-              identifiers: book.isbn ? `isbn:${book.isbn}` : null,
-              hasPhysicalCopy: book.physical,
-            },
+        const { data } = await $fetch<SavedBookResponse>('/api/books', {
+          method: 'POST',
+          body: {
+            title: book.title,
+            authors: book.authors,
+            seriesName: book.series || null,
+            seriesIndex: book.seriesIndex,
+            identifiers: book.isbn ? `isbn:${book.isbn}` : null,
+            hasPhysicalCopy: book.physical,
           },
-        );
-        await finish(row, response.data.book, 'added');
+        });
+        await finish(row, data.book, 'added', data.takenWishes);
         manual.value.unshift(row);
         return null;
       } catch (error) {
@@ -387,18 +493,145 @@ export const useAddBooksStore = defineStore(
       }
     }
 
+    // -------------------- Wishes and buying --------------------
+
+    /** Runs one change to a row, and shows the reason when it fails. */
+    async function change(row: AddBookRow, run: () => Promise<void>) {
+      if (row.busy) return;
+      row.busy = true;
+      row.note = undefined;
+      try {
+        await run();
+      } catch (error) {
+        row.note = isOffline(error)
+          ? 'No signal. Try again.'
+          : (extractFetchErrorMessage(error) ?? 'Something went wrong');
+      } finally {
+        row.busy = false;
+      }
+    }
+
+    async function want(row: AddBookRow, form: WishForm, thisEdition: boolean) {
+      if (row.status === 'offline') {
+        row.wantLater = !row.wantLater;
+        return;
+      }
+      await change(row, async () => {
+        const { wish, created } = await wishlist.add({
+          form,
+          thisEdition,
+          isbn: row.isbn,
+          ...row.record,
+          bookId: row.check?.owned?.book.id,
+        });
+        row.wish = wish;
+        if (created) row.status = 'wished';
+      });
+    }
+
+    async function changeWish(
+      row: AddBookRow,
+      choice: { form: WishForm; thisEdition: boolean },
+    ) {
+      const wish = row.wish;
+      if (!wish) return;
+      await change(row, async () => {
+        row.wish = { ...wish, ...choice };
+        try {
+          row.wish = await wishlist.update(wish.id, choice);
+        } catch (error) {
+          row.wish = wish;
+          throw error;
+        }
+      });
+    }
+
+    async function removeWish(row: AddBookRow) {
+      const wish = row.wish;
+      if (!wish) return;
+      await change(row, async () => {
+        await wishlist.remove(wish.id);
+        row.wish = undefined;
+        row.status = 'checked';
+      });
+    }
+
+    /** Adds a print copy of a checked book, and takes it off the wishlist. */
+    async function buy(row: AddBookRow) {
+      const owned = row.check?.owned;
+      row.buying = true;
+      row.physical = true;
+      if (owned && !owned.hasPrint) await markExisting(row, owned.book);
+      // Delb records only whether a print copy exists, so another edition
+      // becomes its own entry.
+      else if (row.record)
+        await importRecord(
+          row,
+          owned || row.check?.outcome === 'maybe' ? 'different' : undefined,
+        );
+      else await createFromWish(row);
+      if (!row.book || (row.status !== 'added' && row.status !== 'marked'))
+        return;
+      const wish = row.wish;
+      if (!wish) return;
+      if (!row.takenWishes?.some(({ id }) => id === wish.id)) {
+        try {
+          await wishlist.remove(wish.id);
+          row.takenWishes = [...(row.takenWishes ?? []), wish];
+        } catch {
+          row.note = 'It is still on your wishlist. Remove it there.';
+        }
+      }
+      row.wish = undefined;
+    }
+
+    /** Creates a wished book whose provider record was never known. */
+    async function createFromWish(row: AddBookRow) {
+      row.status = 'adding';
+      try {
+        const { data } = await $fetch<SavedBookResponse>('/api/books', {
+          method: 'POST',
+          body: {
+            title: row.wish?.title ?? row.title,
+            authors: row.wish?.authors.length
+              ? row.wish.authors
+              : ['Unknown Author'],
+            identifiers: row.isbn ? `isbn:${row.isbn}` : null,
+            hasPhysicalCopy: true,
+          },
+        });
+        await finish(row, data.book, 'added', data.takenWishes);
+      } catch (error) {
+        fail(row, error);
+      }
+    }
+
     // -------------------- Decisions --------------------
 
     /** Answers a review: the chosen library book, or a different book. */
     async function decide(row: AddBookRow, existing: LibraryMatch | null) {
-      if (row.file)
+      if (row.checking && row.check) {
+        row.check = {
+          ...row.check,
+          outcome: existing ? 'owned' : 'maybe',
+          owned: existing ? ownershipOf(existing) : undefined,
+        };
+        row.candidates = undefined;
+        row.status = 'checked';
+        if (row.buying && !row.check.owned?.hasPrint) await buy(row);
+        else row.buying = undefined;
+      } else if (row.file)
         await sendFile(row, existing ? { replaceBookId: existing.id } : {});
       else await importRecord(row, existing ? { existing } : 'different');
     }
 
     function retry(row: AddBookRow) {
       row.note = undefined;
-      if (row.record) {
+      if (row.buying) {
+        void buy(row);
+        return;
+      }
+      if (row.record && !row.checking) {
         void importRecord(row);
         return;
       }
@@ -409,6 +642,10 @@ export const useAddBooksStore = defineStore(
 
     /** Takes back what a row did. Returns whether it worked. */
     async function undo(row: AddBookRow): Promise<boolean> {
+      if (row.status === 'wished') {
+        await removeWish(row);
+        return !row.wish;
+      }
       if (!row.book || row.busy) return false;
       row.busy = true;
       try {
@@ -417,8 +654,23 @@ export const useAddBooksStore = defineStore(
           await $fetch(`/api/books/${encodeURIComponent(row.book.id)}`, {
             method: 'DELETE',
           });
-        remove(row);
         addedBooks.forget(row.book.id);
+        const taken = row.takenWishes ?? [];
+        row.takenWishes = undefined;
+        const restored: Wish[] = [];
+        for (const wish of taken) {
+          try {
+            restored.push(await wishlist.restore(wish));
+          } catch {
+            row.note = 'The book could not go back on your wishlist.';
+          }
+        }
+        wishlist.refresh();
+        if (row.checking) {
+          row.book = undefined;
+          row.wish = restored[0];
+          row.status = 'checked';
+        } else remove(row);
         return true;
       } catch (error) {
         row.note = `Could not undo: ${extractFetchErrorMessage(error) ?? 'try again'}`;
@@ -438,6 +690,9 @@ export const useAddBooksStore = defineStore(
     function $reset() {
       for (const list of lists) list.value = [];
       resolvingScan.value = null;
+      checking.value = false;
+      offline.value = false;
+      clearTimeout(retryTimer);
     }
 
     return {
@@ -446,12 +701,21 @@ export const useAddBooksStore = defineStore(
       manual,
       uploadsToReview,
       scansToReview,
+      checking,
+      offline,
+      scansOffline,
       resolvingScan,
+      resolveScan,
       addFiles,
       scan,
+      runScans,
       resume,
       importRecord,
       markExisting,
+      want,
+      changeWish,
+      removeWish,
+      buy,
       addManually,
       decide,
       retry,
@@ -461,5 +725,5 @@ export const useAddBooksStore = defineStore(
       $reset,
     };
   },
-  { persist: { pick: ['scans'] } },
+  { persist: { pick: ['scans', 'checking'] } },
 );

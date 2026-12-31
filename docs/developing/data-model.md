@@ -37,22 +37,23 @@ The pre-1.0 migration `0022_single_library`, now folded into the `0000_initial.s
 
 ## Records scoped to a reader
 
-| Table                        | Scope and purpose                                                                      |
-| ---------------------------- | -------------------------------------------------------------------------------------- |
-| `user_book_status`           | One user/book status with start, finish, DNF dates, and optional To be read rank       |
-| `user_book_reads`            | Finished readings before the current one, each with optional start and finish dates    |
-| `user_book_reading_position` | One user/book location, progress, and reader-session sequence                          |
-| `user_book_preferences`      | User/book options, including reader-to-history progress sync                           |
-| `user_book_progress_log`     | Historical entries with source, percentage, optional page, and occurrence date         |
-| `user_reading_days`          | One user/book/day row with the first and last percentage read in Delb that day         |
-| `book_ratings`               | One user/book rating on the integer half-star scale, 1 through 10                      |
-| `user_book_rationale`        | One private plain-text TBR rationale per reader/book, retained independently of status |
-| `user_book_reviews`          | One private review per reader/book, with a spoiler flag                                |
-| `book_notes`                 | Private notes per reader/book; a book can have several                                 |
-| `book_quotes`                | Private saved quotes and highlights per reader/book, each with an optional location    |
-| `book_bookmarks`             | Private bookmarks per reader/book                                                      |
-| `saved_book_filters`         | Private named filters for the Books view, stored as a query string                     |
-| `personal_shelves`           | Lightweight private named book lists owned by a reader (`personal_shelf_books`)        |
+| Table                        | Scope and purpose                                                                       |
+| ---------------------------- | --------------------------------------------------------------------------------------- |
+| `user_book_status`           | One user/book status with start, finish, DNF dates, and optional To be read rank        |
+| `user_book_reads`            | Finished readings before the current one, each with optional start and finish dates     |
+| `user_book_reading_position` | One user/book location, progress, and reader-session sequence                           |
+| `user_book_preferences`      | User/book options, including reader-to-history progress sync                            |
+| `user_book_progress_log`     | Historical entries with source, percentage, optional page, and occurrence date          |
+| `user_reading_days`          | One user/book/day row with the first and last percentage read in Delb that day          |
+| `book_ratings`               | One user/book rating on the integer half-star scale, 1 through 10                       |
+| `user_book_rationale`        | One private plain-text TBR rationale per reader/book, retained independently of status  |
+| `user_book_reviews`          | One private review per reader/book, with a spoiler flag                                 |
+| `book_notes`                 | Private notes per reader/book; a book can have several                                  |
+| `book_quotes`                | Private saved quotes and highlights per reader/book, each with an optional location     |
+| `book_bookmarks`             | Private bookmarks per reader/book                                                       |
+| `saved_book_filters`         | Private named filters for the Books view, stored as a query string                      |
+| `wishlist_items`             | Private ordered wishes. Each describes the book itself, because the library may lack it |
+| `personal_shelves`           | Lightweight private named book lists owned by a reader (`personal_shelf_books`)         |
 
 Visual bookshelf arrangements for the library (`scope_kind = 'library'`, `scope_id = 'main'`) and personal shelves (`scope_kind = 'personal'`) are stored on demand in one unified `bookshelf_layouts` table (`scope_kind`, `scope_id`, `revision`, `layout`), and decorative images live in `shelf_picture_assets` keyed by the same scope. Physical spine dimensions (`book_shelf_dimensions`) stay shared on the book entry.
 

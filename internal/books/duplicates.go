@@ -33,6 +33,7 @@ type DuplicateCandidateBook struct {
 	Identifiers    []IdentifierInput `json:"identifiers"`
 	// HasPhysicalCopy lets a review tell whether marking the book changes it.
 	HasPhysicalCopy bool `json:"hasPhysicalCopy"`
+	HasEbook        bool `json:"hasEbook"`
 }
 
 type DuplicateCandidate struct {
@@ -148,7 +149,8 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 	}
 
 	if err := queryEach(ctx, db, `
-		SELECT id, title, cover_image_path, updated_at, has_physical_copy
+		SELECT id, title, cover_image_path, updated_at, has_physical_copy,
+			EXISTS (SELECT 1 FROM book_files bf WHERE bf.book_id = books.id)
 		FROM books
 		WHERE id IN (`+ph+`)
 	`, args, func(rows rowScanner) error {
@@ -157,8 +159,9 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 			cover     sql.NullString
 			updatedAt sql.NullInt64
 			physical  bool
+			ebook     bool
 		)
-		if err := rows.Scan(&id, &title, &cover, &updatedAt, &physical); err != nil {
+		if err := rows.Scan(&id, &title, &cover, &updatedAt, &physical, &ebook); err != nil {
 			return err
 		}
 		out[id] = DuplicateCandidateBook{
@@ -170,6 +173,7 @@ func loadBooksForCandidates(ctx context.Context, db *sql.DB, bookIDs []string) (
 			Identifiers:    make([]IdentifierInput, 0),
 
 			HasPhysicalCopy: physical,
+			HasEbook:        ebook,
 		}
 		return nil
 	}); err != nil {

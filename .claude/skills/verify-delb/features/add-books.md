@@ -7,9 +7,11 @@ Owners, Admins, and Editors add books to the shared library from the **Add books
 - `add-upload`: files upload as soon as they are chosen, and **Undo** deletes the new book.
 - `add-search`: Search finds provider records and adds the chosen one.
 - `add-scan`: Scan marks a known book as a physical copy, or adds an unknown one.
+- `add-check`: **Do we have it?** on the Scan tab answers without saving. The newest scan is a card, and earlier ones are rows.
+- `add-wishlist`: **Want it** saves to the reader's private wishlist, at `/wishlist`.
 - `add-manual`: Manual adds a book in the window. **More fields** opens the full editor.
 - `add-duplicate`: a book that resembles an existing one waits for **Review**.
-- `add-role`: Readers do not see **Add book**, and the API rejects their requests.
+- `add-role`: Readers do not see **Add book**. Their Wishlist opens the scanner with checks only, and the API rejects their requests.
 
 ## How to get to it (user POV)
 
@@ -30,6 +32,7 @@ Preconditions:
 - **Manual.** Click `byText('button', 'Manual')`, fill the title and author, and click `byText('button', 'Add book')`.
 - **Scan.** Add a book with an ISBN first, then scan that ISBN. Send each digit and a final `\r` as key events, as a handheld scanner does.
 - **Camera.** Only phones show **Start camera**. `camera-scan.mjs` plays generated barcodes as the camera. It cannot show how iOS handles permission, focus, or a paused app.
+- **Wishlist.** `wishlist.mjs` checks known ISBNs, drops the network with `Network.emulateNetworkConditions`, and signs in a Reader.
 - **Proof.** `add-books.mjs` does all of this on a desktop and a phone. `register-and-upload.mjs` checks the stored file.
 
 ## Gotchas

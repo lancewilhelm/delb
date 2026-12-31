@@ -96,6 +96,12 @@ A book's position in a reader's TBR queue, starting at 1 for the book they most 
 **TBR rationale**:
 A reader's optional, private note explaining a book's place in their TBR queue. The note remains associated with the reader and book after the book leaves the queue.
 
+**Wishlist**:
+A reader's private, ordered list of books to get. Unlike the TBR queue, it holds books that the library does not have, or has only in another form or edition.
+
+**Wish**:
+One book on a Wishlist, with the wanted form (either, print, or ebook) and, for print, whether only one edition will do.
+
 **Dashboard view**:
 The part of the dashboard that leads: the Library view, which describes the library as a whole, or the Reading view, which shows the reader's books in progress and what is next. Each reader's last choice is remembered.
 

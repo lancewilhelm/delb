@@ -1,6 +1,6 @@
 # Library access, server roles, and tag visibility rules
 
-Delb has one shared library that the server owns. Server roles decide who can change the catalog. Per-user tag visibility rules decide which books an account can see. Reading data (status, dates, ratings, progress, reviews, notes, quotes, the TBR queue, and Shelves) belongs only to the reader. The accepted design is [ADR 0005](../../adr/0005-single-library-roles-and-tag-visibility.md). See the [user guide](../../using/library-access.md) for procedures.
+Delb has one shared library that the server owns. Server roles decide who can change the catalog. Per-user tag visibility rules decide which books an account can see. Reading data (status, dates, ratings, progress, reviews, notes, quotes, the TBR queue, the Wishlist, and Shelves) belongs only to the reader. The accepted design is [ADR 0005](../../adr/0005-single-library-roles-and-tag-visibility.md). See the [user guide](../../using/library-access.md) for procedures.
 
 ## Server roles
 
@@ -40,6 +40,7 @@ Rule integrity:
 - `user_tag_rules.tag_id` uses `ON DELETE RESTRICT`. `DELETE /api/tags/{id}` returns 409 while a rule uses the tag, and the cleanup that removes unused tags skips tags that rules use. This prevents a deleted allow tag from silently widening an account's view to the whole library.
 - `POST /api/tags/{id}/merge` moves rules to the destination tag. When an account has both modes after the merge, `block` wins.
 - Rules on `owner` and `admin` accounts are refused with 409. A demoted Admin's old rules, if any, start applying again.
+- Wishes are stored per reader and are open to every role. A check or a wish never reveals a hidden book: Delb answers as if the library did not have it.
 - TBR ranks are stored per reader. Hidden books are left out of every TBR response. Each renumbering ranks the visible queue first and moves hidden queued books after it, so a book that becomes visible again rejoins at the end.
 
 ## Library bookshelf

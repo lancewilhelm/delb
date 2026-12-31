@@ -817,6 +817,19 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
+	takeWishes := func(bookID string) []wish {
+		if !hasPhysicalCopy {
+			return nil
+		}
+		isbn := ""
+		for _, ident := range industryIdentifiers {
+			if parsed, ok := parseISBN(ident.Value); ok && ident.Type == "isbn13" {
+				isbn = parsed
+			}
+		}
+		return s.takeWishes(r.Context(), userID, formPrint, isbn, bookID)
+	}
+
 	validateExistingDest := func(tx *sql.Tx, bookID string) error {
 		return library.AssertBookEditor(r.Context(), tx, userID, bookID)
 	}
@@ -847,7 +860,7 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 		}
 		var existingTitle string
 		_ = s.db.QueryRowContext(r.Context(), `SELECT title FROM books WHERE id = ? LIMIT 1`, selectedExistingBookID).Scan(&existingTitle)
-		writeMetadataImportResult(w, selectedExistingBookID, existingTitle, provider, query, "use_existing")
+		writeMetadataImportResult(w, selectedExistingBookID, existingTitle, provider, query, "use_existing", takeWishes(selectedExistingBookID))
 		return
 	}
 
@@ -942,7 +955,7 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 			s.writeErr(w, "metadata-import replace_existing failed", err)
 			return
 		}
-		writeMetadataImportResult(w, selectedExistingBookID, title, provider, query, "replace_existing")
+		writeMetadataImportResult(w, selectedExistingBookID, title, provider, query, "replace_existing", takeWishes(selectedExistingBookID))
 		return
 	}
 
@@ -968,14 +981,15 @@ func (s *Service) handleMetadataImportCreate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	writeMetadataImportResult(w, bookID, title, provider, query, "")
+	writeMetadataImportResult(w, bookID, title, provider, query, "", takeWishes(bookID))
 }
 
-func writeMetadataImportResult(w http.ResponseWriter, bookID, title, provider, query, resolution string) {
+func writeMetadataImportResult(w http.ResponseWriter, bookID, title, provider, query, resolution string, takenWishes []wish) {
 	data := map[string]any{
-		"book":     map[string]any{"id": bookID, "title": title},
-		"provider": provider,
-		"query":    query,
+		"takenWishes": takenWishes,
+		"book":        map[string]any{"id": bookID, "title": title},
+		"provider":    provider,
+		"query":       query,
 	}
 	if resolution != "" {
 		data["duplicateResolution"] = resolution

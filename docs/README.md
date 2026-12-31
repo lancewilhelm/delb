@@ -49,6 +49,7 @@ Browse the [feature reference index](developing/reference/README.md) or [UI comp
 | Navigation and layout behavior                 | [UI layout](developing/reference/library-layout.md)                                                                                  |
 | Search                                         | [Search window](developing/reference/global-search.md)                                                                               |
 | External metadata and covers                   | [Metadata providers and imports](developing/reference/metadata.md)                                                                   |
+| Wishlist and ISBN checks                       | [Wishlist](developing/reference/wishlist.md)                                                                                         |
 | Goodreads import                               | [Import from Goodreads](using/import-goodreads.md), [import rules](developing/reference/reading-status-progress.md#goodreads-import) |
 | Calibre migration                              | [Calibre import](hosting/calibre-import.md), [Calibre's schema](developing/reference/calibre-schema.md)                              |
 | Library integrity checks                       | [Health checks](hosting/health-checks.md)                                                                                            |

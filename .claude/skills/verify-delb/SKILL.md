@@ -114,6 +114,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/cdp.mjs`                          | The driver library that journeys import.                                      |
 | `scripts/journeys/register-and-upload.mjs` | A proven journey: owner registration, EPUB upload, and side effects.          |
 | `scripts/journeys/add-books.mjs`           | The Add books window: Undo, duplicates, scans, manual entry. Fresh run.       |
+| `scripts/journeys/wishlist.mjs`            | Do we have it?, scans without signal, the wishlist, and a Reader. Fresh run.  |
 | `scripts/journeys/camera-scan.mjs`         | The phone camera reads ISBN barcodes from a generated video. Fresh run.       |
 | `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run.       |
 | `scripts/journeys/highlights.mjs`          | Highlights, notes, and bookmarks in both readers. Needs a fresh run.          |

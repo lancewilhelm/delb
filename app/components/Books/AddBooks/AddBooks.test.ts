@@ -17,6 +17,8 @@ function mount(name: string, props: Record<string, unknown> = {}) {
   const store = vue.reactive({
     scans: [] as Row[],
     manual: [] as Row[],
+    checking: false,
+    scansOffline: 0,
     resolvingScan: null as string | null,
     scan: (isbn: string) => calls.push(['scan', isbn]),
     remove: (row: Row) => calls.push(['remove', row.id]),
@@ -28,18 +30,24 @@ function mount(name: string, props: Record<string, unknown> = {}) {
   const uiStore = vue.reactive({
     addBookSeriesSlot: null as { seriesName: string; number: number } | null,
   });
-  // Shows the review slot, as the real row does while it is reviewed.
   const row = vue.defineComponent({
-    props: ['row', 'reviewing'],
+    props: ['row'],
     emits: ['review'],
     setup:
-      (rowProps, { slots, emit }) =>
+      (rowProps, { emit }) =>
       () =>
-        vue.h(
-          'li',
-          { review: () => emit('review') },
-          rowProps.reviewing ? slots.review?.() : [],
-        ),
+        vue.h('li', { row: rowProps.row.id, open: () => emit('review') }),
+  });
+  const card = vue.defineComponent({
+    props: ['row', 'canEdit'],
+    emits: ['continueIn'],
+    setup:
+      (cardProps, { emit }) =>
+      () =>
+        vue.h('card', {
+          row: cardProps.row.id,
+          continueIn: (tab: string) => emit('continueIn', tab),
+        }),
   });
   const modules: Record<string, unknown> = {
     vue: { ...vue, vModelText: {}, vShow: {} },
@@ -49,6 +57,7 @@ function mount(name: string, props: Record<string, unknown> = {}) {
     },
     './AddBooksCamera.vue': { __esModule: true, default: () => null },
     './AddBookRow.vue': { __esModule: true, default: row },
+    './ScanCard.vue': { __esModule: true, default: card },
     '~/components/ui/UiCheckbox.vue': {
       __esModule: true,
       default: (_: unknown, { attrs }: vue.SetupContext) =>
@@ -78,6 +87,7 @@ function mount(name: string, props: Record<string, unknown> = {}) {
   let focused: string | null = null;
   const host = createVueTestHost({
     nodeProps: () => ({
+      querySelector: () => null,
       focus(this: VueTestNode) {
         focused = this.type;
       },
@@ -141,15 +151,18 @@ function mount(name: string, props: Record<string, unknown> = {}) {
       (button.props.onClick as () => void)();
       await vue.nextTick();
     },
-    async review() {
-      (find('li', () => true).props.review as () => void)();
-      await vue.nextTick();
-    },
+    card: () => find('card', () => true).props,
+    rows: () => host.all().filter((node) => node.type === 'li'),
+    buttons: () =>
+      host
+        .all()
+        .filter((node) => node.type === 'button')
+        .map((node) => textOf(node).trim()),
   };
 }
 
 test('scanning clears the field for the next book', async () => {
-  const ui = mount('./AddBooksScan.vue', { active: true });
+  const ui = mount('./AddBooksScan.vue', { active: true, canEdit: true });
   for (const isbn of ['9780000000019', '9780000000026']) {
     ui.type(0, isbn);
     await ui.submit();
@@ -165,11 +178,11 @@ test('scanning clears the field for the next book', async () => {
 
 test('a digit typed elsewhere returns to the ISBN field, only on the Scan tab', () => {
   const key = (extra = {}) => ({ key: '9', target: {}, ...extra });
-  const hidden = mount('./AddBooksScan.vue', { active: false });
+  const hidden = mount('./AddBooksScan.vue', { active: false, canEdit: true });
   hidden.keys[0]!(key());
   assert.equal(hidden.focused(), null);
 
-  const ui = mount('./AddBooksScan.vue', { active: true });
+  const ui = mount('./AddBooksScan.vue', { active: true, canEdit: true });
   ui.keys[0]!(key({ key: 'Enter' }));
   ui.keys[0]!(key({ ctrlKey: true }));
   assert.equal(ui.focused(), null);
@@ -178,20 +191,45 @@ test('a digit typed elsewhere returns to the ISBN field, only on the Scan tab', 
 });
 
 test('an ISBN that no provider has continues in Search or Manual', async () => {
-  const ui = mount('./AddBooksScan.vue', { active: true });
+  const ui = mount('./AddBooksScan.vue', { active: true, canEdit: true });
   ui.store.scans = [
     { id: 'r', title: 'ISBN 123', isbn: '123', status: 'notFound' },
   ];
   await vue.nextTick();
-  await ui.review();
-  await ui.press('Enter details');
-  await ui.review();
-  await ui.press('Search by title');
+  const continueIn = ui.card().continueIn as (tab: string) => void;
+  continueIn('manual');
+  continueIn('search');
   assert.equal(ui.store.resolvingScan, 'r');
   assert.deepEqual(ui.emitted, [
     ['manual', '123'],
     ['search', '123'],
   ]);
+});
+
+test('the newest scan is the card until an earlier one is opened', async () => {
+  const ui = mount('./AddBooksScan.vue', { active: true, canEdit: true });
+  const scan = (id: string) => ({ id, title: id, status: 'checked' });
+  ui.store.scans = [scan('b'), scan('a')];
+  await vue.nextTick();
+  assert.equal(ui.card().row, 'b');
+  (ui.rows()[0]!.props.open as () => void)();
+  await vue.nextTick();
+  assert.equal(ui.card().row, 'a');
+  assert.equal(ui.rows()[0]!.props.row, 'b');
+  ui.store.scans.unshift(scan('c'));
+  await vue.nextTick();
+  await vue.nextTick();
+  assert.equal(ui.card().row, 'c');
+});
+
+test('only editors can switch a scan to Add to library', async () => {
+  const editor = mount('./AddBooksScan.vue', { active: true, canEdit: true });
+  await editor.press('Do we have it?');
+  assert.equal(editor.store.checking, true);
+  await editor.press('Add to library');
+  assert.equal(editor.store.checking, false);
+  const reader = mount('./AddBooksScan.vue', { active: true, canEdit: false });
+  assert.deepEqual(reader.buttons(), []);
 });
 
 test('manual entry checks the form, then clears it for the next book', async () => {

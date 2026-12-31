@@ -19,6 +19,7 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
   { label: 'Books', to: '/books', icon: 'lucide:book' },
   { label: 'Shelves', to: '/shelves', icon: 'lucide:library' },
   { label: 'To be read', to: '/to-be-read', icon: 'lucide:list-ordered' },
+  { label: 'Wishlist', to: '/wishlist', icon: 'lucide:bookmark' },
 ];
 
 export const CATALOG_NAV_ITEMS: NavItem[] = [

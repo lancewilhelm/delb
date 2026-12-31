@@ -196,6 +196,12 @@ const routes: RouteRecordRaw[] = [
     meta: userOnly,
   },
   {
+    path: '/wishlist',
+    name: 'wishlist',
+    component: () => import('~/pages/wishlist.vue'),
+    meta: userOnly,
+  },
+  {
     path: '/highlights',
     name: 'highlights',
     component: () => import('~/pages/highlights.vue'),

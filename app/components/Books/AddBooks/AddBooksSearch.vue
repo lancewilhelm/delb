@@ -5,6 +5,9 @@ import AddBookRow from './AddBookRow.vue';
 import BookCover from '~/components/BookCover.vue';
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { useMetadataProviders } from '~/composables/useMetadataProviders';
+import { useWishlistStore } from '~/stores/wishlist';
+import type { Wish } from '~/types/wishlist';
+import { extractFetchErrorMessage } from '~/utils/responseError';
 import { useAddBooksStore } from '~/stores/addBooks';
 import type { AddBookRow as Row, LibraryMatch } from '~/utils/addBookRows';
 import { $fetch } from '~/utils/apiFetch';
@@ -19,11 +22,15 @@ type Result = {
   row: Row;
   /** Whether the row reports an import instead of offering one. */
   started: boolean;
+  /** The reader's wish for this book, once they made one here. */
+  wish: Wish | null;
+  wishing: boolean;
 };
 
 const emit = defineEmits<{ close: [] }>();
 
 const store = useAddBooksStore();
+const wishlist = useWishlistStore();
 const providers = useMetadataProviders();
 const input = ref<HTMLInputElement | null>(null);
 const query = ref('');
@@ -51,6 +58,8 @@ function toResult(result: MetadataResult): Result[] {
         .join(' · '),
       owned: null,
       started: false,
+      wish: null,
+      wishing: false,
       row: {
         id: `${result.source}:${result.id}`,
         title: info.title || 'Untitled',
@@ -113,6 +122,32 @@ async function add(result: Result) {
   result.started = true;
   if (result.owned) await store.markExisting(result.row, result.owned);
   else await store.importRecord(result.row);
+}
+
+/** Puts a result on the reader's wishlist, or takes it off again. */
+async function toggleWish(result: Result) {
+  if (result.wishing) return;
+  result.wishing = true;
+  error.value = '';
+  try {
+    if (result.wish) {
+      await wishlist.remove(result.wish.id);
+      result.wish = null;
+    } else {
+      const { wish } = await wishlist.add({
+        form: result.owned ? 'print' : 'any',
+        ...result.row.record,
+        bookId: result.owned?.id,
+      });
+      result.wish = wish;
+      store.resolveScan();
+    }
+  } catch (failure) {
+    error.value =
+      extractFetchErrorMessage(failure) ?? 'Could not change your wishlist.';
+  } finally {
+    result.wishing = false;
+  }
 }
 
 // These rows belong to this tab, so an undone one goes back to its result.
@@ -251,7 +286,31 @@ defineExpose({ focus, reset, startPhysical, results });
                   : 'In your library'
               }}
             </div>
+            <div
+              v-if="result.wish"
+              class="text-[0.8125rem] text-(--contrast-main-color)"
+              role="status"
+            >
+              On your wishlist
+            </div>
           </div>
+          <button
+            v-if="!result.owned?.hasPhysicalCopy"
+            v-tooltip="result.wish ? 'Remove from your wishlist' : 'Want it'"
+            type="button"
+            class="ui-btn ui-btn--quiet max-sm:min-h-11 max-sm:min-w-11"
+            :aria-label="`Want ${result.row.title}`"
+            :aria-pressed="!!result.wish"
+            :disabled="result.wishing"
+            @click="toggleWish(result)"
+          >
+            <Icon
+              :name="
+                result.wish ? 'lucide:bookmark-check' : 'lucide:bookmark-plus'
+              "
+              class="text-lg"
+            />
+          </button>
           <RouterLink
             v-if="result.owned && (!physical || result.owned.hasPhysicalCopy)"
             :to="`/books/${encodeURIComponent(result.owned.id)}`"

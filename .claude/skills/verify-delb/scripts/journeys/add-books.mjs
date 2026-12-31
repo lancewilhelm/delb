@@ -120,7 +120,7 @@ async function run(ui) {
   await ui.proof('05-scan-marked');
   await ui.evaluate(`${byLabel('Undo The Paper Orchard')}.focus()`);
   await scan(isbn);
-  await ui.until(shows('Already marked as physical'), 'the second scan');
+  await ui.until(shows('Already in the library'), 'the second scan');
   await ui.click(byLabel('Undo The Paper Orchard'));
   await ui.until(`!${byLabel('Undo The Paper Orchard')}`, 'the mark undone');
   assert.equal(await copy(), false);
