@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -19,6 +20,8 @@ import (
 	"github.com/lancewilhelm/delb/internal/db/sqlutil"
 	"github.com/lancewilhelm/delb/internal/httpapi"
 	"github.com/lancewilhelm/delb/internal/storage"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 type healthStatus string
@@ -149,9 +152,15 @@ func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
 		MaxDirsToStat       json.RawMessage `json:"maxDirsToStat"`
 		MaxBooksForFuzzy    json.RawMessage `json:"maxBooksForFuzzy"`
 		MaxFuzzyComparisons json.RawMessage `json:"maxFuzzyComparisons"`
+		Cursor              healthCursor    `json:"cursor"`
 	}
 	if err := httpapi.DecodeJSON(r, &body, httpapi.DefaultMaxBodyBytes, true); err != nil {
 		httpapi.WriteHTTPError(w, err)
+		return
+	}
+
+	if !body.Cursor.valid() {
+		httpapi.WriteError(w, http.StatusBadRequest, "Invalid health check cursor")
 		return
 	}
 
@@ -164,10 +173,13 @@ func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sampleLimit := normalizeIntParam(body.SampleLimit, 20, 0, 100)
-	maxFilesToStat := normalizeIntParam(body.MaxFilesToStat, 5000, 0, 50_000)
-	maxDirsToStat := normalizeIntParam(body.MaxDirsToStat, 5000, 0, 50_000)
-	maxBooksForFuzzy := normalizeIntParam(body.MaxBooksForFuzzy, 3000, 0, 20_000)
-	maxFuzzyComparisons := normalizeIntParam(body.MaxFuzzyComparisons, 150_000, 0, 2_000_000)
+	limits := deepHealthLimits{
+		sample:           sampleLimit,
+		files:            normalizeIntParam(body.MaxFilesToStat, 5000, 0, 50_000),
+		dirs:             normalizeIntParam(body.MaxDirsToStat, 5000, 0, 50_000),
+		fuzzyBooks:       normalizeIntParam(body.MaxBooksForFuzzy, 3000, 0, 20_000),
+		fuzzyComparisons: normalizeIntParam(body.MaxFuzzyComparisons, 150_000, 0, 2_000_000),
+	}
 
 	startTime := time.Now().UTC()
 	startedAt := startTime.Format(iso8601Millis)
@@ -284,13 +296,18 @@ func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	results = append(results, conversionCheck)
 
+	// nextCursor stays nil, and encodes as null, when nothing is left to check.
+	var nextCursor healthCursor
 	if mode == "deep" {
-		deepChecks, err := s.runDeepHealthChecks(ctx, sampleLimit, maxFilesToStat, maxDirsToStat, maxBooksForFuzzy, maxFuzzyComparisons)
+		deepChecks, reached, err := s.runDeepHealthChecks(ctx, body.Cursor, limits)
 		if err != nil {
 			s.writeErr(w, "POST /api/settings/admin/health deep checks failed", err)
 			return
 		}
 		results = append(results, deepChecks...)
+		if reached.incomplete() {
+			nextCursor = reached
+		}
 	}
 
 	finishedAt := time.Now().UTC().Format(iso8601Millis)
@@ -314,487 +331,527 @@ func (s *Service) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
 			"finishedAt": finishedAt,
 			"overall":    overall,
 			"results":    results,
+			"incomplete": nextCursor != nil,
+			"nextCursor": nextCursor,
 		},
 	})
 }
 
-func (s *Service) runDeepHealthChecks(
-	ctx context.Context,
-	sampleLimit, maxFilesToStat, maxDirsToStat, maxBooksForFuzzy, maxFuzzyComparisons int,
-) ([]healthCheckResult, error) {
-	out := make([]healthCheckResult, 0, 4)
+// healthCheckCursor records how far one deep check has read. Positions are keys
+// rather than row offsets, so a row deleted between passes cannot make the next
+// pass skip another row.
+type healthCheckCursor struct {
+	// After is the last book ID, file ID, or folder inspected.
+	After   string `json:"after,omitempty"`
+	Checked int    `json:"checked"`
+	// Found and Unreadable count findings from every pass so far.
+	Found      int  `json:"found"`
+	Unreadable int  `json:"unreadable,omitempty"`
+	Done       bool `json:"done"`
+	// PendingBook and PendingPeer are set when the comparison limit stopped the
+	// fuzzy scan partway through a book. PendingPeer is the last book compared
+	// with PendingBook.
+	PendingBook string `json:"pendingBook,omitempty"`
+	PendingPeer string `json:"pendingPeer,omitempty"`
+}
 
-	// 4.5) Possible duplicates (fuzzy title/author)
-	{
-		type bookRow struct {
-			id              string
-			title           string
-			coverImagePath  *string
-			createdAt       string
-			createdByUserID *string
-		}
-		var bookRows []bookRow
-		if maxBooksForFuzzy > 0 {
-			rows, err := s.db.QueryContext(ctx, `
-				SELECT id, title, cover_image_path, created_at, created_by_user_id
-				FROM books
-				ORDER BY id
-				LIMIT ?
-			`, maxBooksForFuzzy)
-			if err != nil {
-				return nil, err
-			}
-			for rows.Next() {
-				var (
-					id, title  string
-					cover      sql.NullString
-					createdSec int64
-					createdBy  sql.NullString
-				)
-				if err := rows.Scan(&id, &title, &cover, &createdSec, &createdBy); err != nil {
-					_ = rows.Close()
-					return nil, err
-				}
-				bookRows = append(bookRows, bookRow{
-					id:              id,
-					title:           title,
-					coverImagePath:  sqlutil.NullStringPtr(cover),
-					createdAt:       time.Unix(createdSec, 0).UTC().Format(iso8601Millis),
-					createdByUserID: sqlutil.NullStringPtr(createdBy),
-				})
-			}
-			_ = rows.Close()
-		}
+// healthCursor maps a deep check ID to its position.
+type healthCursor map[string]healthCheckCursor
 
-		authorNamesByBookID := make(map[string][]string, len(bookRows))
-		for chunk := range slices.Chunk(bookRows, 400) {
-			args := make([]any, 0, len(chunk))
-			for _, b := range chunk {
-				args = append(args, b.id)
-			}
-			aRows, err := s.db.QueryContext(ctx, `
-				SELECT ba.book_id, a.name
-				FROM book_authors ba
-				INNER JOIN authors a ON a.id = ba.author_id
-				WHERE ba.book_id IN (`+sqlutil.Placeholders(len(args))+`)
-				ORDER BY COALESCE(ba.position, 999) ASC, a.name ASC
-			`, args...)
-			if err != nil {
-				return nil, err
-			}
-			for aRows.Next() {
-				var bid, name string
-				if err := aRows.Scan(&bid, &name); err != nil {
-					_ = aRows.Close()
-					return nil, err
-				}
-				authorNamesByBookID[bid] = append(authorNamesByBookID[bid], name)
-			}
-			_ = aRows.Close()
+func (c healthCursor) valid() bool {
+	for _, cur := range c {
+		if cur.Checked < 0 || cur.Found < 0 || cur.Unreadable < 0 {
+			return false
 		}
+	}
+	return true
+}
 
-		type sig struct {
-			bookRow
-			authorNames  []string
-			titleTokens  []string
-			authorTokens []string
-			seed         string
+func (c healthCursor) incomplete() bool {
+	for _, cur := range c {
+		if !cur.Done {
+			return true
 		}
-		seedOrder := make([]string, 0)
-		bySeed := make(map[string][]sig)
-		for _, b := range bookRows {
-			aNames := authorNamesByBookID[b.id]
-			if aNames == nil {
-				aNames = []string{}
-			}
-			tt := books.FuzzyTokens(b.title)
-			at := books.FuzzyTokens(strings.Join(aNames, " "))
-			seed := books.FuzzySeedToken(tt)
-			if seed == "" {
-				continue
-			}
-			if _, exists := bySeed[seed]; !exists {
-				seedOrder = append(seedOrder, seed)
-			}
-			bySeed[seed] = append(bySeed[seed], sig{
-				bookRow:      b,
-				authorNames:  aNames,
-				titleTokens:  tt,
-				authorTokens: at,
-				seed:         seed,
-			})
-		}
+	}
+	return false
+}
 
-		comparisons := 0
-		foundPairs := 0
-		samplePairs := make([]map[string]any, 0)
-		seenPairKey := make(map[string]struct{})
-		sampleIDSet := make(map[string]struct{})
-		pairSide := func(b sig) map[string]any {
-			return map[string]any{
-				"id":             b.id,
-				"title":          b.title,
-				"authorNames":    b.authorNames,
-				"coverImagePath": b.coverImagePath,
-				"createdAt":      b.createdAt,
-				"ownerUserId":    b.createdByUserID,
-			}
-		}
+type deepHealthLimits struct {
+	sample, files, dirs, fuzzyBooks, fuzzyComparisons int
+}
 
-		for _, seed := range seedOrder {
-			if comparisons >= maxFuzzyComparisons {
-				break
+// finishDeepCheck marks cur done when nothing remains and adds the progress to
+// the check. unit and none complete the sentence "Checked 5 of 9 <unit>; <none>
+// so far."
+func finishDeepCheck(check *healthCheckResult, cur *healthCheckCursor, remaining int, unit, none string) {
+	cur.Done = remaining == 0
+	total := cur.Checked + remaining
+	check.Meta["checked"] = cur.Checked
+	check.Meta["total"] = total
+	check.Meta["incomplete"] = !cur.Done
+	if cur.Done {
+		return
+	}
+	progress := message.NewPrinter(language.English).Sprintf("Checked %d of %d %s", cur.Checked, total, unit)
+	if check.Status == healthOK {
+		check.Status = healthWarn
+		check.Message = fmt.Sprintf("%s; %s so far. Continue scan to check the rest.", progress, none)
+	} else {
+		check.Message = fmt.Sprintf("%s so far. %s. Continue scan to check the rest.", check.Message, progress)
+	}
+}
+
+// runDeepHealthChecks resumes each check from cursor and returns the position
+// that each one reached. Counts are cumulative; samples cover this pass only.
+func (s *Service) runDeepHealthChecks(ctx context.Context, cursor healthCursor, limits deepHealthLimits) ([]healthCheckResult, healthCursor, error) {
+	checks := []struct {
+		id  string
+		run func(context.Context, *healthCheckCursor, deepHealthLimits) (healthCheckResult, error)
+	}{
+		{"duplicates.fuzzy-title-author", s.checkFuzzyDuplicates},
+		{"book-files.missing-on-disk", s.checkBookFilesOnDisk},
+		{"covers.cover-image-path-missing-on-disk", s.checkCoversOnDisk},
+		{"covers.missing-thumb-when-cover-exists", s.checkThumbnails},
+		// Keep this check ID for clients that use it to show the sync action.
+		{"epub.metadata-out-of-sync", s.checkBookFileMetadataSync},
+	}
+	out := make([]healthCheckResult, 0, len(checks))
+	next := make(healthCursor, len(checks))
+	for _, c := range checks {
+		if c.id == "epub.metadata-out-of-sync" && s.books == nil {
+			continue
+		}
+		cur := cursor[c.id]
+		check, err := c.run(ctx, &cur, limits)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", c.id, err)
+		}
+		check.ID = c.id
+		out = append(out, check)
+		next[c.id] = cur
+	}
+	return out, next, nil
+}
+
+// checkFuzzyDuplicates compares each book with the books before it in ID order,
+// so a resumed pass still compares new books with those from earlier passes.
+func (s *Service) checkFuzzyDuplicates(ctx context.Context, cur *healthCheckCursor, limits deepHealthLimits) (healthCheckResult, error) {
+	type sig struct {
+		id              string
+		title           string
+		coverImagePath  *string
+		createdAt       string
+		createdByUserID *string
+		authorNames     []string
+		titleTokens     []string
+		authorTokens    []string
+	}
+	fail := func(err error) (healthCheckResult, error) { return healthCheckResult{}, err }
+
+	var bookRows []sig
+	if !cur.Done && limits.fuzzyBooks > 0 {
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT id, title, cover_image_path, created_at, created_by_user_id
+			FROM books
+			WHERE id <= ?1 OR id IN (SELECT id FROM books WHERE id > ?1 ORDER BY id LIMIT ?2)
+			ORDER BY id
+		`, cur.After, limits.fuzzyBooks)
+		if err != nil {
+			return fail(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				b          sig
+				cover      sql.NullString
+				createdSec int64
+				createdBy  sql.NullString
+			)
+			if err := rows.Scan(&b.id, &b.title, &cover, &createdSec, &createdBy); err != nil {
+				return fail(err)
 			}
-			bucket := bySeed[seed]
-			if len(bucket) < 2 {
-				continue
+			b.coverImagePath = sqlutil.NullStringPtr(cover)
+			b.createdAt = time.Unix(createdSec, 0).UTC().Format(iso8601Millis)
+			b.createdByUserID = sqlutil.NullStringPtr(createdBy)
+			bookRows = append(bookRows, b)
+		}
+		if err := rows.Err(); err != nil {
+			return fail(err)
+		}
+	}
+
+	authorNamesByBookID := make(map[string][]string, len(bookRows))
+	for chunk := range slices.Chunk(bookRows, 400) {
+		args := make([]any, 0, len(chunk))
+		for _, b := range chunk {
+			args = append(args, b.id)
+		}
+		aRows, err := s.db.QueryContext(ctx, `
+			SELECT ba.book_id, a.name
+			FROM book_authors ba
+			INNER JOIN authors a ON a.id = ba.author_id
+			WHERE ba.book_id IN (`+sqlutil.Placeholders(len(args))+`)
+			ORDER BY COALESCE(ba.position, 999) ASC, a.name ASC
+		`, args...)
+		if err != nil {
+			return fail(err)
+		}
+		for aRows.Next() {
+			var bid, name string
+			if err := aRows.Scan(&bid, &name); err != nil {
+				_ = aRows.Close()
+				return fail(err)
 			}
-			for i := 0; i < len(bucket); i++ {
-				if comparisons >= maxFuzzyComparisons {
-					break
-				}
-				a := bucket[i]
-				for j := i + 1; j < len(bucket); j++ {
-					if comparisons >= maxFuzzyComparisons {
-						break
+			authorNamesByBookID[bid] = append(authorNamesByBookID[bid], name)
+		}
+		_ = aRows.Close()
+		if err := aRows.Err(); err != nil {
+			return fail(err)
+		}
+	}
+
+	comparisons := 0
+	samplePairs := make([]map[string]any, 0)
+	sampleIDSet := make(map[string]struct{})
+	pairSide := func(b sig) map[string]any {
+		return map[string]any{
+			"id":             b.id,
+			"title":          b.title,
+			"authorNames":    b.authorNames,
+			"coverImagePath": b.coverImagePath,
+			"createdAt":      b.createdAt,
+			"ownerUserId":    b.createdByUserID,
+		}
+	}
+
+	bySeed := make(map[string][]sig)
+scan:
+	for _, b := range bookRows {
+		b.authorNames = authorNamesByBookID[b.id]
+		if b.authorNames == nil {
+			b.authorNames = []string{}
+		}
+		b.titleTokens = books.FuzzyTokens(b.title)
+		b.authorTokens = books.FuzzyTokens(strings.Join(b.authorNames, " "))
+		seed := books.FuzzySeedToken(b.titleTokens)
+
+		if b.id > cur.After {
+			if seed != "" {
+				for _, a := range bySeed[seed] {
+					if b.id == cur.PendingBook && a.id <= cur.PendingPeer {
+						continue
 					}
-					b := bucket[j]
+					if comparisons >= limits.fuzzyComparisons {
+						break scan
+					}
 					comparisons++
+					cur.PendingBook, cur.PendingPeer = b.id, a.id
 					score := books.FuzzyTitleAuthorScore(a.titleTokens, a.authorTokens, b.titleTokens, b.authorTokens)
 					if score < books.FuzzyDuplicateThreshold {
 						continue
 					}
-					first, second := a, b
-					if b.id < a.id {
-						first, second = b, a
-					}
-					key := first.id + "|" + second.id
-					if _, seen := seenPairKey[key]; seen {
-						continue
-					}
-					seenPairKey[key] = struct{}{}
-					foundPairs++
-					if len(samplePairs) < sampleLimit {
-						sampleIDSet[first.id] = struct{}{}
-						sampleIDSet[second.id] = struct{}{}
+					cur.Found++
+					if len(samplePairs) < limits.sample {
+						sampleIDSet[a.id] = struct{}{}
+						sampleIDSet[b.id] = struct{}{}
 						samplePairs = append(samplePairs, map[string]any{
 							"score":   score,
-							"bookIds": []string{first.id, second.id},
-							"a":       pairSide(first),
-							"b":       pairSide(second),
+							"bookIds": []string{a.id, b.id},
+							"a":       pairSide(a),
+							"b":       pairSide(b),
 						})
 					}
 				}
 			}
+			cur.After = b.id
+			cur.Checked++
+			cur.PendingBook, cur.PendingPeer = "", ""
 		}
-
-		if len(sampleIDSet) > 0 {
-			args := make([]any, 0, len(sampleIDSet))
-			for id := range sampleIDSet {
-				args = append(args, id)
-			}
-			ph := sqlutil.Placeholders(len(args))
-
-			ownerByBookID := make(map[string]map[string]any)
-			oRows, err := s.db.QueryContext(ctx, `
-				SELECT b.id, b.created_by_user_id, u.name, u.email
-				FROM books b
-				LEFT JOIN users u ON u.id = b.created_by_user_id
-				WHERE b.id IN (`+ph+`)
-			`, args...)
-			if err != nil {
-				return nil, err
-			}
-			for oRows.Next() {
-				var bid string
-				var uid, uname, uemail sql.NullString
-				if err := oRows.Scan(&bid, &uid, &uname, &uemail); err != nil {
-					_ = oRows.Close()
-					return nil, err
-				}
-				ownerByBookID[bid] = map[string]any{
-					"userId": sqlutil.NullStringPtr(uid),
-					"name":   sqlutil.NullStringPtr(uname),
-					"email":  sqlutil.NullStringPtr(uemail),
-				}
-			}
-			_ = oRows.Close()
-
-			for _, p := range samplePairs {
-				for _, side := range []string{"a", "b"} {
-					m := p[side].(map[string]any)
-					// A book with no owner row gets a nil map, which encodes as null.
-					m["owner"] = ownerByBookID[m["id"].(string)]
-				}
-			}
+		if seed != "" {
+			bySeed[seed] = append(bySeed[seed], b)
 		}
-
-		var totalBooks int
-		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM books`).Scan(&totalBooks); err != nil {
-			return nil, err
-		}
-		incomplete := len(bookRows) < totalBooks || comparisons >= maxFuzzyComparisons
-		check := healthCheckResult{
-			ID:      "duplicates.fuzzy-title-author",
-			Name:    "Possible duplicates (fuzzy title/author)",
-			Status:  healthOK,
-			Message: "No fuzzy title/author duplicates found",
-			Meta: map[string]any{
-				"scannedBooks":        len(bookRows),
-				"totalBooks":          totalBooks,
-				"incomplete":          incomplete,
-				"comparisons":         comparisons,
-				"threshold":           books.FuzzyDuplicateThreshold,
-				"maxBooksForFuzzy":    maxBooksForFuzzy,
-				"maxFuzzyComparisons": maxFuzzyComparisons,
-			},
-			Sample: samplePairs,
-		}
-		if foundPairs > 0 || incomplete {
-			check.Status = healthWarn
-		}
-		if foundPairs > 0 {
-			suffix := ""
-			if incomplete {
-				suffix = " (incomplete scan)"
-			}
-			check.Message = fmt.Sprintf("%d possible duplicate pair(s) found by fuzzy match%s", foundPairs, suffix)
-			check.HowToFix = "Compare each pair before merging. Keep separate entries for editions you want to track independently."
-		} else if incomplete {
-			check.Message = "No matches in the inspected subset. The fuzzy scan is incomplete."
-		}
-		out = append(out, check)
 	}
 
-	// 5) Book file pointers exist on disk
-	{
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT id, book_id, format, relative_path FROM book_files LIMIT ?
-		`, maxFilesToStat)
+	if len(sampleIDSet) > 0 {
+		args := make([]any, 0, len(sampleIDSet))
+		for id := range sampleIDSet {
+			args = append(args, id)
+		}
+		ownerByBookID := make(map[string]map[string]any)
+		oRows, err := s.db.QueryContext(ctx, `
+			SELECT b.id, b.created_by_user_id, u.name, u.email
+			FROM books b
+			LEFT JOIN users u ON u.id = b.created_by_user_id
+			WHERE b.id IN (`+sqlutil.Placeholders(len(args))+`)
+		`, args...)
 		if err != nil {
-			return nil, err
+			return fail(err)
 		}
-		checked := 0
-		missing := 0
-		sampleMissing := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, bookID, format, rel string
-			if err := rows.Scan(&id, &bookID, &format, &rel); err != nil {
-				_ = rows.Close()
-				return nil, err
+		defer oRows.Close()
+		for oRows.Next() {
+			var bid string
+			var uid, uname, uemail sql.NullString
+			if err := oRows.Scan(&bid, &uid, &uname, &uemail); err != nil {
+				return fail(err)
 			}
-			checked++
-			if gone, reason := s.missingFromLibrary(rel); gone {
-				missing++
-				if len(sampleMissing) < sampleLimit {
-					sampleMissing = append(sampleMissing, withReason(map[string]any{
-						"id":           id,
-						"bookId":       bookID,
-						"relativePath": rel,
-					}, reason))
-				}
+			ownerByBookID[bid] = map[string]any{
+				"userId": sqlutil.NullStringPtr(uid),
+				"name":   sqlutil.NullStringPtr(uname),
+				"email":  sqlutil.NullStringPtr(uemail),
 			}
 		}
-		_ = rows.Close()
+		if err := oRows.Err(); err != nil {
+			return fail(err)
+		}
 
-		check := healthCheckResult{
-			ID:      "book-files.missing-on-disk",
-			Name:    "Book files missing on disk",
-			Status:  healthOK,
-			Message: "All checked book file pointers exist on disk",
-			Meta:    map[string]any{"checked": checked, "missing": missing, "maxFilesToStat": maxFilesToStat},
-			Sample:  sampleMissing,
+		for _, p := range samplePairs {
+			for _, side := range []string{"a", "b"} {
+				m := p[side].(map[string]any)
+				// A book with no owner row gets a nil map, which encodes as null.
+				m["owner"] = ownerByBookID[m["id"].(string)]
+			}
 		}
-		if missing > 0 {
-			check.Status = healthError
-			check.Message = fmt.Sprintf("%d book file pointer(s) do not exist on disk", missing)
-			check.HowToFix = "Restore missing files under library/, update the stored relative path, or remove the broken book_files row."
-		}
-		out = append(out, check)
 	}
 
-	// 6) cover_image_path exists on disk (when set)
-	{
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT id, cover_image_path
-			FROM books
-			WHERE cover_image_path IS NOT NULL AND TRIM(cover_image_path) <> ''
-			LIMIT ?
-		`, maxFilesToStat)
+	remaining, err := s.countRemaining(ctx, cur, `SELECT COUNT(*) FROM books WHERE id > ?`)
+	if err != nil {
+		return fail(err)
+	}
+	check := healthCheckResult{
+		Name:    "Possible duplicates (fuzzy title/author)",
+		Status:  healthOK,
+		Message: "No fuzzy title/author duplicates found",
+		Meta: map[string]any{
+			"scannedBooks":        cur.Checked,
+			"totalBooks":          cur.Checked + remaining,
+			"comparisons":         comparisons,
+			"threshold":           books.FuzzyDuplicateThreshold,
+			"maxBooksForFuzzy":    limits.fuzzyBooks,
+			"maxFuzzyComparisons": limits.fuzzyComparisons,
+		},
+		Sample: samplePairs,
+	}
+	if cur.Found > 0 {
+		check.Status = healthWarn
+		check.Message = fmt.Sprintf("%d possible duplicate pair(s) found by fuzzy match", cur.Found)
+		check.HowToFix = "Compare each pair before merging. Keep separate entries for editions you want to track independently."
+	}
+	finishDeepCheck(&check, cur, remaining, "books", "no fuzzy duplicates found")
+	return check, nil
+}
+
+// countRemaining runs a count of the rows after cur. A check that an earlier
+// pass finished has none.
+func (s *Service) countRemaining(ctx context.Context, cur *healthCheckCursor, query string) (int, error) {
+	if cur.Done {
+		return 0, nil
+	}
+	var n int
+	err := s.db.QueryRowContext(ctx, query, cur.After).Scan(&n)
+	return n, err
+}
+
+// scanMissingPaths checks the library paths that from selects. from is a FROM
+// and WHERE clause that the keyset condition on id extends.
+func (s *Service) scanMissingPaths(
+	ctx context.Context,
+	cur *healthCheckCursor,
+	columns, from string,
+	limits deepHealthLimits,
+	describe func(id, bookID, rel string) map[string]any,
+) (sample []map[string]any, remaining int, err error) {
+	sample = make([]map[string]any, 0)
+	if cur.Done {
+		return sample, 0, nil
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+columns+` `+from+` AND id > ? ORDER BY id LIMIT ?`, cur.After, limits.files)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, bookID, rel string
+		if err := rows.Scan(&id, &bookID, &rel); err != nil {
+			return nil, 0, err
+		}
+		cur.After = id
+		cur.Checked++
+		if gone, reason := s.missingFromLibrary(rel); gone {
+			cur.Found++
+			if len(sample) < limits.sample {
+				sample = append(sample, withReason(describe(id, bookID, rel), reason))
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	remaining, err = s.countRemaining(ctx, cur, `SELECT COUNT(*) `+from+` AND id > ?`)
+	return sample, remaining, err
+}
+
+func (s *Service) checkBookFilesOnDisk(ctx context.Context, cur *healthCheckCursor, limits deepHealthLimits) (healthCheckResult, error) {
+	sample, remaining, err := s.scanMissingPaths(ctx, cur,
+		`id, book_id, relative_path`, `FROM book_files WHERE TRUE`, limits,
+		func(id, bookID, rel string) map[string]any {
+			return map[string]any{"id": id, "bookId": bookID, "relativePath": rel}
+		})
+	if err != nil {
+		return healthCheckResult{}, err
+	}
+	check := healthCheckResult{
+		Name:    "Book files missing on disk",
+		Status:  healthOK,
+		Message: "All checked book file pointers exist on disk",
+		Meta:    map[string]any{"missing": cur.Found, "maxFilesToStat": limits.files},
+		Sample:  sample,
+	}
+	if cur.Found > 0 {
+		check.Status = healthError
+		check.Message = fmt.Sprintf("%d book file pointer(s) do not exist on disk", cur.Found)
+		check.HowToFix = "Restore missing files under library/, update the stored relative path, or remove the broken book_files row."
+	}
+	finishDeepCheck(&check, cur, remaining, "book files", "no missing files found")
+	return check, nil
+}
+
+func (s *Service) checkCoversOnDisk(ctx context.Context, cur *healthCheckCursor, limits deepHealthLimits) (healthCheckResult, error) {
+	sample, remaining, err := s.scanMissingPaths(ctx, cur,
+		`id, id, cover_image_path`,
+		`FROM books WHERE cover_image_path IS NOT NULL AND TRIM(cover_image_path) <> ''`, limits,
+		func(_, bookID, rel string) map[string]any {
+			return map[string]any{"bookId": bookID, "coverImagePath": rel}
+		})
+	if err != nil {
+		return healthCheckResult{}, err
+	}
+	check := healthCheckResult{
+		Name:    "Cover image path missing on disk",
+		Status:  healthOK,
+		Message: "All checked cover_image_path files exist on disk",
+		Meta:    map[string]any{"missing": cur.Found, "maxFilesToStat": limits.files},
+		Sample:  sample,
+	}
+	if cur.Found > 0 {
+		check.Status = healthWarn
+		check.Message = fmt.Sprintf("%d book(s) have cover_image_path set but the file is missing", cur.Found)
+		check.HowToFix = "Regenerate the thumbnail/cover file for the book, or clear cover_image_path if no cover should be shown."
+	}
+	finishDeepCheck(&check, cur, remaining, "cover paths", "no missing covers found")
+	return check, nil
+}
+
+// referencedBookDirs returns every folder that a book file or cover path names,
+// in sorted order.
+func (s *Service) referencedBookDirs(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT relative_path FROM book_files
+		UNION
+		SELECT cover_image_path FROM books WHERE cover_image_path IS NOT NULL
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	dirSet := make(map[string]struct{})
+	for rows.Next() {
+		var rel string
+		if err := rows.Scan(&rel); err != nil {
+			return nil, err
+		}
+		if d := dirnamePosix(strings.TrimSpace(rel)); d != "" {
+			dirSet[d] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(dirSet)), rows.Err()
+}
+
+// coverWithoutThumb reports whether the library folder holds a cover but no
+// thumb.webp.
+func (s *Service) coverWithoutThumb(dirRelPosix string) bool {
+	probeAbs, err := storage.ResolveUnderLibrary(s.libraryDir, dirRelPosix+"/x")
+	if err != nil {
+		return false
+	}
+	dirAbs := filepath.Dir(probeAbs)
+	if !existsDir(dirAbs) || existsFile(filepath.Join(dirAbs, "thumb.webp")) {
+		return false
+	}
+	return slices.ContainsFunc(healthCoverCandidates, func(name string) bool {
+		return existsFile(filepath.Join(dirAbs, name))
+	})
+}
+
+func (s *Service) checkThumbnails(ctx context.Context, cur *healthCheckCursor, limits deepHealthLimits) (healthCheckResult, error) {
+	sample := make([]map[string]any, 0)
+	remaining := 0
+	if !cur.Done {
+		dirs, err := s.referencedBookDirs(ctx)
 		if err != nil {
-			return nil, err
+			return healthCheckResult{}, err
 		}
-		checked := 0
-		missing := 0
-		sampleMissing := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, cover string
-			if err := rows.Scan(&id, &cover); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			checked++
-			if gone, reason := s.missingFromLibrary(cover); gone {
-				missing++
-				if len(sampleMissing) < sampleLimit {
-					sampleMissing = append(sampleMissing, withReason(map[string]any{
-						"bookId":         id,
-						"coverImagePath": cover,
-					}, reason))
-				}
-			}
+		start, found := slices.BinarySearch(dirs, cur.After)
+		if found {
+			start++
 		}
-		_ = rows.Close()
-
-		check := healthCheckResult{
-			ID:      "covers.cover-image-path-missing-on-disk",
-			Name:    "Cover image path missing on disk",
-			Status:  healthOK,
-			Message: "All checked cover_image_path files exist on disk",
-			Meta:    map[string]any{"checked": checked, "missing": missing, "maxFilesToStat": maxFilesToStat},
-			Sample:  sampleMissing,
-		}
-		if missing > 0 {
-			check.Status = healthWarn
-			check.Message = fmt.Sprintf("%d book(s) have cover_image_path set but the file is missing", missing)
-			check.HowToFix = "Regenerate the thumbnail/cover file for the book, or clear cover_image_path if no cover should be shown."
-		}
-		out = append(out, check)
-	}
-
-	// 7) If cover exists, thumb.webp should exist
-	{
-		dirSet := make(map[string]struct{})
-		dirOrder := make([]string, 0)
-		addDir := func(rel string) {
-			trimmed := strings.TrimSpace(rel)
-			if trimmed == "" {
-				return
-			}
-			d := dirnamePosix(trimmed)
-			if d == "" {
-				return
-			}
-			if _, ok := dirSet[d]; !ok {
-				dirSet[d] = struct{}{}
-				dirOrder = append(dirOrder, d)
-			}
-		}
-
-		for _, query := range []string{
-			`SELECT relative_path FROM book_files LIMIT ?`,
-			`
-			SELECT cover_image_path
-			FROM books
-			WHERE cover_image_path IS NOT NULL AND TRIM(cover_image_path) <> ''
-			LIMIT ?
-		`,
-		} {
-			rows, err := s.db.QueryContext(ctx, query, maxDirsToStat)
-			if err != nil {
-				return nil, err
-			}
-			for rows.Next() {
-				var rel sql.NullString
-				if err := rows.Scan(&rel); err != nil {
-					_ = rows.Close()
-					return nil, err
-				}
-				if rel.Valid {
-					addDir(rel.String)
-				}
-			}
-			_ = rows.Close()
-		}
-
-		if len(dirOrder) > maxDirsToStat {
-			dirOrder = dirOrder[:maxDirsToStat]
-		}
-
-		// Only cover folders without a thumbnail are counted, so coverDirs and
-		// missingThumb report the same number.
-		missingThumb := 0
-		sampleMissing := make([]map[string]any, 0)
-
-		for _, dirRelPosix := range dirOrder {
-			probeAbs, err := storage.ResolveUnderLibrary(s.libraryDir, dirRelPosix+"/x")
-			if err != nil {
+		dirs = dirs[start:]
+		batch := dirs[:min(len(dirs), limits.dirs)]
+		remaining = len(dirs) - len(batch)
+		for _, dir := range batch {
+			cur.After = dir
+			cur.Checked++
+			if !s.coverWithoutThumb(dir) {
 				continue
 			}
-			dirAbs := filepath.Dir(probeAbs)
-			if !existsDir(dirAbs) {
-				continue
-			}
-			if existsFile(filepath.Join(dirAbs, "thumb.webp")) {
-				continue
-			}
-			foundCover := false
-			for _, name := range healthCoverCandidates {
-				if existsFile(filepath.Join(dirAbs, name)) {
-					foundCover = true
-					break
-				}
-			}
-			if !foundCover {
-				continue
-			}
-			missingThumb++
-			if len(sampleMissing) < sampleLimit {
-				trimmed := strings.TrimPrefix(strings.TrimPrefix(dirRelPosix, "library/"), "library\\")
-				sampleMissing = append(sampleMissing, map[string]any{
-					"dir": "library/" + trimmed,
+			cur.Found++
+			if len(sample) < limits.sample {
+				sample = append(sample, map[string]any{
+					"dir": "library/" + strings.TrimPrefix(strings.TrimPrefix(dir, "library/"), "library\\"),
 				})
 			}
 		}
-
-		check := healthCheckResult{
-			ID:      "covers.missing-thumb-when-cover-exists",
-			Name:    "Missing thumb.webp when a cover exists",
-			Status:  healthOK,
-			Message: "No missing thumbnails found in referenced book folders",
-			Meta: map[string]any{
-				"checkedDirs":   len(dirOrder),
-				"coverDirs":     missingThumb,
-				"missingThumb":  missingThumb,
-				"maxDirsToStat": maxDirsToStat,
-			},
-			Sample: sampleMissing,
-		}
-		if missingThumb > 0 {
-			check.Status = healthWarn
-			check.Message = fmt.Sprintf("%d book folder(s) have a cover but no thumb.webp", missingThumb)
-			check.HowToFix = "Regenerate the thumbnail (thumb.webp) for each affected folder."
-		}
-		out = append(out, check)
 	}
 
-	// 8) Book files out of sync with catalog metadata
-	if s.books != nil {
-		check, err := s.checkBookFileMetadataSync(ctx, sampleLimit, maxFilesToStat)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, check)
+	check := healthCheckResult{
+		Name:    "Missing thumb.webp when a cover exists",
+		Status:  healthOK,
+		Message: "No missing thumbnails found in referenced book folders",
+		// Only cover folders without a thumbnail are counted, so coverDirs and
+		// missingThumb report the same number.
+		Meta: map[string]any{
+			"checkedDirs":   cur.Checked,
+			"coverDirs":     cur.Found,
+			"missingThumb":  cur.Found,
+			"maxDirsToStat": limits.dirs,
+		},
+		Sample: sample,
 	}
-
-	return out, nil
+	if cur.Found > 0 {
+		check.Status = healthWarn
+		check.Message = fmt.Sprintf("%d book folder(s) have a cover but no thumb.webp", cur.Found)
+		check.HowToFix = "Regenerate the thumbnail (thumb.webp) for each affected folder."
+	}
+	finishDeepCheck(&check, cur, remaining, "book folders", "no missing thumbnails found")
+	return check, nil
 }
 
-func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, maxBooksToScan int) (healthCheckResult, error) {
+func (s *Service) checkBookFileMetadataSync(ctx context.Context, cur *healthCheckCursor, limits deepHealthLimits) (healthCheckResult, error) {
 	type bookRow struct {
 		id    string
 		title string
 	}
 	var booksToScan []bookRow
-	if maxBooksToScan > 0 {
+	if !cur.Done && limits.files > 0 {
 		rows, err := s.db.QueryContext(ctx, `
 			SELECT DISTINCT b.id, b.title
 			FROM books b
 			INNER JOIN book_files bf ON bf.book_id = b.id
 			WHERE lower(trim(bf.format)) IN `+books.MetadataSyncFormatsSQL+`
+				AND b.id > ?
 			ORDER BY b.id ASC
 			LIMIT ?
-		`, maxBooksToScan)
+		`, cur.After, limits.files)
 		if err != nil {
 			return healthCheckResult{}, err
 		}
@@ -814,12 +871,11 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 		}
 	}
 
-	scanned := 0
-	outOfSync := 0
-	unreadable := 0
 	sample := make([]map[string]any, 0)
 
 	for _, b := range booksToScan {
+		cur.After = b.id
+		cur.Checked++
 		status, err := s.books.InspectBookMetadataSync(ctx, b.id)
 		if isNotFound(err) {
 			continue
@@ -827,7 +883,6 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 		if err != nil {
 			return healthCheckResult{}, err
 		}
-		scanned++
 
 		fieldSet := make(map[string]struct{})
 		fields := make([]string, 0)
@@ -850,8 +905,8 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 		}
 
 		if hasOutOfSync {
-			outOfSync++
-			if len(sample) < sampleLimit {
+			cur.Found++
+			if len(sample) < limits.sample {
 				sample = append(sample, map[string]any{
 					"bookId": b.id,
 					"title":  b.title,
@@ -860,8 +915,8 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 			}
 		}
 		if hasUnreadable {
-			unreadable++
-			if !hasOutOfSync && len(sample) < sampleLimit {
+			cur.Unreadable++
+			if !hasOutOfSync && len(sample) < limits.sample {
 				sample = append(sample, map[string]any{
 					"bookId":     b.id,
 					"title":      b.title,
@@ -872,14 +927,23 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 		}
 	}
 
-	// Keep the existing check ID for clients that use it to show the sync action.
+	remaining, err := s.countRemaining(ctx, cur, `
+		SELECT COUNT(DISTINCT b.id)
+		FROM books b
+		INNER JOIN book_files bf ON bf.book_id = b.id
+		WHERE lower(trim(bf.format)) IN `+books.MetadataSyncFormatsSQL+` AND b.id > ?
+	`)
+	if err != nil {
+		return healthCheckResult{}, err
+	}
+
+	outOfSync, unreadable := cur.Found, cur.Unreadable
 	check := healthCheckResult{
-		ID:      "epub.metadata-out-of-sync",
 		Name:    "Book files out of sync with catalog metadata",
 		Status:  healthOK,
 		Message: "All checked book files match catalog metadata",
 		Meta: map[string]any{
-			"scanned":    scanned,
+			"scanned":    cur.Checked,
 			"outOfSync":  outOfSync,
 			"unreadable": unreadable,
 		},
@@ -897,6 +961,7 @@ func (s *Service) checkBookFileMetadataSync(ctx context.Context, sampleLimit, ma
 		}
 		check.HowToFix = "Use Sync out-of-sync book files to queue background metadata updates, or open an affected book, select Edit, and check Files and copies."
 	}
+	finishDeepCheck(&check, cur, remaining, "books with supported files", "no metadata mismatches found")
 	return check, nil
 }
 

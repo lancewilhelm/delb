@@ -7,7 +7,15 @@ import {
   formatBulkConversionSummary,
   type BulkConversionSummary,
 } from '~/utils/bulkConversionSummary';
-import { ref } from 'vue';
+import {
+  incompleteHealthChecks,
+  mergeHealthReports,
+  type HealthCheckResult,
+  type HealthMode,
+  type HealthReport,
+  type HealthStatus,
+} from '~/utils/healthReport';
+import { computed, ref } from 'vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 // Admin Library Management (Calibre migration)
 //
@@ -18,27 +26,6 @@ import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
 //
 // This UI intentionally stays lightweight and reports the server summary.
 defineOptions({ name: 'SettingsAdminLibrary' });
-
-type HealthMode = 'quick' | 'deep';
-type HealthStatus = 'ok' | 'warn' | 'error';
-
-type HealthCheckResult = {
-  id: string;
-  name: string;
-  status: HealthStatus;
-  message: string;
-  howToFix?: string;
-  meta?: Record<string, unknown>;
-  sample?: Array<Record<string, unknown>>;
-};
-
-type HealthReport = {
-  mode: HealthMode;
-  startedAt: string;
-  finishedAt: string;
-  overall: HealthStatus;
-  results: HealthCheckResult[];
-};
 
 type BulkMetadataSyncSummary = {
   scanned: number;
@@ -143,6 +130,9 @@ const importDryRun = ref(false);
 const healthBusy = ref(false);
 const healthReport = ref<HealthReport | null>(null);
 const healthErrorMessage = ref<string | null>(null);
+const incompleteChecks = computed(() =>
+  healthReport.value ? incompleteHealthChecks(healthReport.value) : [],
+);
 
 const mergeBookIds = ref<string[]>([]);
 const mergedBookIds = ref(new Set<string>());
@@ -237,7 +227,8 @@ function statusClass(status: HealthStatus): string {
       : '[--contrast-status-color:var(--color-green-600)] dark:[--contrast-status-color:var(--color-green-400)] contrast-status';
 }
 
-async function runHealthChecks(mode: HealthMode) {
+/** Runs the checks from the start, or continues `resumed` from its cursor. */
+async function runHealthChecks(mode: HealthMode, resumed?: HealthReport) {
   if (healthBusy.value) return;
 
   healthBusy.value = true;
@@ -247,11 +238,13 @@ async function runHealthChecks(mode: HealthMode) {
 
   const result = await postOperation<HealthReport>(
     '/api/settings/admin/health',
-    { mode },
+    resumed ? { mode, cursor: resumed.nextCursor } : { mode },
     'Failed to run health checks',
   );
   if ('error' in result) {
     healthErrorMessage.value = result.error;
+  } else if (resumed) {
+    healthReport.value = mergeHealthReports(resumed, result.data);
   } else {
     healthReport.value = result.data;
     mergedBookIds.value.clear();
@@ -371,6 +364,29 @@ async function runCalibreImport(opts?: { dryRun?: boolean }) {
               ({{ healthReport.mode }}, {{ healthReport.startedAt }} →
               {{ healthReport.finishedAt }})
             </span>
+          </div>
+
+          <div
+            v-if="healthReport.incomplete && healthReport.nextCursor"
+            class="space-y-2 rounded border border-(--contrast-border-color)/30 p-3 text-sm"
+          >
+            <div role="status">
+              <p class="font-semibold">This scan is incomplete</p>
+              <ul class="mt-1 space-y-0.5">
+                <li v-for="check in incompleteChecks" :key="check.id">
+                  {{ check.name }}: {{ formatNumber(check.checked) }} of
+                  {{ formatNumber(check.total) }} checked
+                </li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              class="px-3 py-2 bg-(--sub-color)/15 disabled:opacity-50"
+              :disabled="healthBusy"
+              @click="runHealthChecks('deep', healthReport)"
+            >
+              {{ healthBusy ? 'Running...' : 'Continue scan' }}
+            </button>
           </div>
 
           <div class="space-y-2">
