@@ -278,15 +278,20 @@ try {
     'Changed in Delb',
   ]);
   const largeBook = await createBook('Large metadata');
-  const manyTags = Array.from({ length: 101 }, (_, index) => `tag-${index}`);
-  const longDescription = 'a'.repeat(12001);
+  const manyTags = Array.from({ length: 1001 }, (_, index) => `tag-${index}`);
+  const longDescription = 'a'.repeat(200001);
   await ok(
     await request(owner, `/api/books/${largeBook}`, 'PUT', {
       tags: manyTags,
       description: longDescription,
     }),
   );
-  const truncated = await call(writer, 'get_book', { bookId: largeBook });
+  const truncated = await call(writer, 'get_book', {
+    bookId: largeBook,
+    full: true,
+  });
+  assert.equal(truncated.tags.length, 1000);
+  assert.equal(truncated.description.length, 200000);
   assert.equal(truncated.tagsTruncated, true);
   assert.equal(truncated.descriptionTruncated, true);
   assert.match(
@@ -307,7 +312,7 @@ try {
   );
   const unchanged = await ok(await request(owner, `/api/books/${largeBook}`));
   assert.equal(unchanged.data.book.description, longDescription);
-  assert.equal(unchanged.data.tags.length, 101);
+  assert.equal(unchanged.data.tags.length, 1001);
   await ok(
     await request(owner, '/api/mcp-connections', 'PATCH', {
       id: ownerToken.id,

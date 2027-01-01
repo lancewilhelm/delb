@@ -33,8 +33,8 @@ const bookAuthorNamesQuery = `
 	ORDER BY ba.position ASC
 `
 
-func queryBookRelationNames(ctx context.Context, tx *sql.Tx, query, bookID string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, query, bookID)
+func queryBookRelationNames(ctx context.Context, tx *sql.Tx, query, bookID string, extraArgs ...any) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, query, append([]any{bookID}, extraArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +239,27 @@ func trimPage[T any](items []T, limit int, id func(T) string) ([]T, *string) {
 	return items[:limit], &last
 }
 
+// detailLimits bounds the catalog fields that get_book returns. The description
+// counts UTF-16 units; listItems applies to identifiers, tags, and genres.
+type detailLimits struct {
+	description int
+	listItems   int
+}
+
+var (
+	compactDetailLimits = detailLimits{description: 12_000, listItems: 100}
+	// fullDetailLimits also caps what update_book_metadata accepts and replaces,
+	// so an agent can edit every field that it can read in full.
+	fullDetailLimits = detailLimits{description: 200_000, listItems: 1_000}
+)
+
+func truncateList[T any](items []T, limit int) ([]T, bool) {
+	if len(items) <= limit {
+		return items, false
+	}
+	return items[:limit], true
+}
+
 type mcpIdentifier struct {
 	Type  string `json:"type"`
 	Value string `json:"value"`
@@ -281,7 +302,11 @@ func truncateUTF16(s string, maxUnits int) (string, bool) {
 	return string(utf16.Decode(u16[:maxUnits])), true
 }
 
-func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mcpBookDetail, error) {
+func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string, full bool) (*mcpBookDetail, error) {
+	limits := compactDetailLimits
+	if full {
+		limits = fullDetailLimits
+	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -334,8 +359,8 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 	}
 
 	iRows, err := tx.QueryContext(ctx, `
-		SELECT type, value FROM book_identifiers WHERE book_id = ? LIMIT 101
-	`, bookID)
+		SELECT type, value FROM book_identifiers WHERE book_id = ? LIMIT ?
+	`, bookID, limits.listItems+1)
 	if err != nil {
 		return nil, err
 	}
@@ -355,8 +380,8 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 		FROM book_tags bt
 		INNER JOIN tags t ON t.id = bt.tag_id
 		WHERE bt.book_id = ?
-		LIMIT 101
-	`, bookID)
+		LIMIT ?
+	`, bookID, limits.listItems+1)
 	if err != nil {
 		return nil, err
 	}
@@ -367,8 +392,8 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 		INNER JOIN genres g ON g.id = bg.genre_id
 		WHERE bg.book_id = ?
 		ORDER BY g.name ASC
-		LIMIT 101
-	`, bookID)
+		LIMIT ?
+	`, bookID, limits.listItems+1)
 	if err != nil {
 		return nil, err
 	}
@@ -384,22 +409,13 @@ func (s *Service) getBook(ctx context.Context, actor *Actor, bookID string) (*mc
 	var descPtr *string
 	descTrunc := false
 	if desc.Valid {
-		truncated, wasTrunc := truncateUTF16(desc.String, 12000)
+		truncated, wasTrunc := truncateUTF16(desc.String, limits.description)
 		descPtr = &truncated
 		descTrunc = wasTrunc
 	}
-	identsTrunc := len(idents) > 100
-	if identsTrunc {
-		idents = idents[:100]
-	}
-	tagsTrunc := len(tagNames) > 100
-	if tagsTrunc {
-		tagNames = tagNames[:100]
-	}
-	genresTrunc := len(genreNames) > 100
-	if genresTrunc {
-		genreNames = genreNames[:100]
-	}
+	idents, identsTrunc := truncateList(idents, limits.listItems)
+	tagNames, tagsTrunc := truncateList(tagNames, limits.listItems)
+	genreNames, genresTrunc := truncateList(genreNames, limits.listItems)
 
 	return &mcpBookDetail{
 		ID:                   id,
@@ -626,7 +642,7 @@ func (s *Service) editMetadata(ctx context.Context, actor *Actor, bookID, expect
 				if err := tx.QueryRowContext(ctx, `SELECT description FROM books WHERE id = ? LIMIT 1`, bookID).Scan(&curDesc); err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return err
 				}
-				if curDesc.Valid && len(utf16.Encode([]rune(curDesc.String))) > 12000 {
+				if curDesc.Valid && utf16Len(curDesc.String) > fullDetailLimits.description {
 					return httpapi.NewError(http.StatusBadRequest, "Description exceeds the MCP read limit. Edit it in Delb instead.")
 				}
 			}
@@ -645,7 +661,7 @@ func (s *Service) editMetadata(ctx context.Context, actor *Actor, bookID, expect
 				if err := tx.QueryRowContext(ctx, field.countQuery, bookID).Scan(&count); err != nil {
 					return err
 				}
-				if count > 100 {
+				if count > fullDetailLimits.listItems {
 					return httpapi.NewError(http.StatusBadRequest, "This book has more "+field.key+" than MCP can show. Edit "+field.key+" in Delb instead.")
 				}
 			}
@@ -655,7 +671,7 @@ func (s *Service) editMetadata(ctx context.Context, actor *Actor, bookID, expect
 	if err != nil {
 		return nil, err
 	}
-	bookDetail, err := s.getBook(ctx, actor, bookID)
+	bookDetail, err := s.getBook(ctx, actor, bookID, false)
 	if err != nil {
 		return nil, err
 	}

@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	maxMCPBodyBytes  int64 = 64 * 1024
-	maxSafeJSInteger       = 9007199254740991
+	maxMCPBodyBytes  = httpapi.DefaultMaxBodyBytes
+	maxSafeJSInteger = 9007199254740991
 )
 
 var (
@@ -260,11 +260,18 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 	// 3. get_book
 	addTool(srv, &sdkmcp.Tool{
 		Name:        "get_book",
-		Description: "Read book details, metadataVersion, your reading status and note. Truncated flags identify fields too large for safe replacement through MCP.",
+		Description: "Read book details, metadataVersion, your reading status and note. By default, long descriptions and lists of more than 100 identifiers, tags, or genres are shortened, and the Truncated flags mark them. Set full to true to read those fields completely, and always do so before you replace a truncated field. A field that is still truncated with full cannot be changed through MCP.",
 		InputSchema: map[string]any{
-			"type":       "object",
-			"properties": map[string]any{"bookId": idSchema},
-			"required":   []string{"bookId"},
+			"type": "object",
+			"properties": map[string]any{
+				"bookId": idSchema,
+				"full": map[string]any{
+					"type":        "boolean",
+					"default":     false,
+					"description": "Return long descriptions and lists in full, up to 200,000 characters and 1,000 items per list.",
+				},
+			},
+			"required": []string{"bookId"},
 		},
 		Annotations: readOnlyAnnotations(),
 	}, func(ctx context.Context, args map[string]json.RawMessage) (any, error) {
@@ -272,7 +279,11 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 		if err != nil {
 			return nil, err
 		}
-		return s.getBook(ctx, actor, bookID)
+		var full bool
+		if raw, ok := args["full"]; ok && json.Unmarshal(raw, &full) != nil {
+			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid full flag.")
+		}
+		return s.getBook(ctx, actor, bookID, full)
 	})
 
 	// 4. get_reading_progress
@@ -496,7 +507,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 	// 10. update_book_metadata
 	addTool(srv, &sdkmcp.Tool{
 		Name:        "update_book_metadata",
-		Description: "Update only the supplied shared catalog fields. Read get_book first and provide its metadataVersion to prevent overwriting later changes. Authors, tags, genres, and identifiers replace their entire lists. Requires metadata permission on this connection and an editor or administrator account. Changing title or authors may move managed storage; inspect storageWarning.",
+		Description: "Update only the supplied shared catalog fields. Read get_book first and provide its metadataVersion to prevent overwriting later changes. Authors, tags, genres, and identifiers replace their entire lists, so read a truncated field with full set to true before you replace it. The returned book uses the default get_book limits. Requires metadata permission on this connection and an editor or administrator account. Changing title or authors may move managed storage; inspect storageWarning.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -507,7 +518,7 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 					"additionalProperties": false,
 					"properties": map[string]any{
 						"title":         map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
-						"description":   map[string]any{"type": []string{"string", "null"}, "maxLength": 12000},
+						"description":   map[string]any{"type": []string{"string", "null"}, "maxLength": fullDetailLimits.description},
 						"published":     map[string]any{"type": []string{"string", "null"}, "maxLength": 100},
 						"language":      map[string]any{"type": []string{"string", "null"}, "maxLength": 100},
 						"pages":         map[string]any{"type": []string{"integer", "null"}, "minimum": 0, "maximum": 1000000},
@@ -515,11 +526,11 @@ func (s *Service) buildMCPServer(actor *Actor) *sdkmcp.Server {
 						"seriesName":    map[string]any{"type": []string{"string", "null"}, "maxLength": 300},
 						"seriesIndex":   map[string]any{"type": []string{"number", "null"}},
 						"authors":       map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 300}},
-						"tags":          map[string]any{"type": []string{"array", "null"}, "maxItems": 100, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 300}},
-						"genres":        map[string]any{"type": []string{"array", "null"}, "maxItems": 100, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 300}},
+						"tags":          map[string]any{"type": []string{"array", "null"}, "maxItems": fullDetailLimits.listItems, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 300}},
+						"genres":        map[string]any{"type": []string{"array", "null"}, "maxItems": fullDetailLimits.listItems, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 300}},
 						"identifiers": map[string]any{
 							"type":     []string{"array", "null"},
-							"maxItems": 100,
+							"maxItems": fullDetailLimits.listItems,
 							"items": map[string]any{
 								"type": "object",
 								"properties": map[string]any{
@@ -650,7 +661,7 @@ func validateAndConvertMetadataChanges(changes map[string]json.RawMessage) (map[
 		key    string
 		maxLen int
 	}{
-		{"description", 12000},
+		{"description", fullDetailLimits.description},
 		{"published", 100},
 		{"language", 100},
 		{"publisherName", 300},
@@ -688,10 +699,11 @@ func validateAndConvertMetadataChanges(changes map[string]json.RawMessage) (map[
 		key      string
 		item     string
 		minItems int
+		maxItems int
 	}{
-		{"authors", "author", 1},
-		{"tags", "tag", 0},
-		{"genres", "genre", 0},
+		{"authors", "author", 1, 100},
+		{"tags", "tag", 0, fullDetailLimits.listItems},
+		{"genres", "genre", 0, fullDetailLimits.listItems},
 	} {
 		raw, ok := changes[field.key]
 		if !ok {
@@ -702,7 +714,7 @@ func validateAndConvertMetadataChanges(changes map[string]json.RawMessage) (map[
 			continue
 		}
 		var list []string
-		if json.Unmarshal(raw, &list) != nil || len(list) < field.minItems || len(list) > 100 {
+		if json.Unmarshal(raw, &list) != nil || len(list) < field.minItems || len(list) > field.maxItems {
 			return nil, httpapi.NewError(http.StatusBadRequest, "Invalid "+field.key+".")
 		}
 		for i, item := range list {
@@ -724,7 +736,7 @@ func validateAndConvertMetadataChanges(changes map[string]json.RawMessage) (map[
 				Type  *string `json:"type"`
 				Value *string `json:"value"`
 			}
-			if json.Unmarshal(raw, &list) != nil || len(list) > 100 {
+			if json.Unmarshal(raw, &list) != nil || len(list) > fullDetailLimits.listItems {
 				return nil, httpapi.NewError(http.StatusBadRequest, "Invalid identifiers.")
 			}
 			lines := make([]string, 0, len(list))

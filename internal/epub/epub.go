@@ -110,12 +110,22 @@ type UploadContents struct {
 	Cover    *CoverImage
 }
 
+// maxUploadBytes is the largest EPUB file that ReadUpload accepts.
+const maxUploadBytes = 512 * 1024 * 1024
+
+func checkUploadSize(size int) error {
+	if size > maxUploadBytes {
+		return errors.New("EPUB exceeds the 512 MiB file limit")
+	}
+	return nil
+}
+
 // ReadUpload reads the metadata and, with includeCover, the cover of an EPUB.
 // It checks the archive's directory but decompresses only the entries it needs,
 // so it does not notice a corrupt chapter.
 func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadContents, error) {
-	if len(input) > 100*1024*1024 {
-		return UploadContents{}, errors.New("EPUB exceeds the 100 MiB file limit")
+	if err := checkUploadSize(len(input)); err != nil {
+		return UploadContents{}, err
 	}
 	entries, err := openArchive(input, &UploadArchiveLimits)
 	if err != nil {

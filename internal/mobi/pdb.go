@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	MaxFileSize  = 100 * 1024 * 1024
+	MaxFileSize  = 512 * 1024 * 1024
 	pdbHeaderLen = 78
 )
 
@@ -24,9 +24,16 @@ type recordRange struct {
 	End   uint32
 }
 
+func checkFileSize(size int) error {
+	if size > MaxFileSize {
+		return newError(ErrFileTooLarge, "MOBI/AZW3 exceeds the 512 MiB file limit", nil)
+	}
+	return nil
+}
+
 func parsePDB(input []byte) (PDBHeader, []recordRange, error) {
-	if len(input) > MaxFileSize {
-		return PDBHeader{}, nil, newError(ErrFileTooLarge, "MOBI/AZW3 exceeds the 100 MiB file limit", nil)
+	if err := checkFileSize(len(input)); err != nil {
+		return PDBHeader{}, nil, err
 	}
 	if len(input) < pdbHeaderLen {
 		return PDBHeader{}, nil, newError(ErrInvalidMobi, "file is shorter than the 78-byte PalmDB header", nil)
@@ -93,7 +100,7 @@ func (c *Container) rebuildPDB(name []byte, replacements map[uint32][]byte) ([]b
 		size += len(replacement) - int(record.End-record.Start)
 	}
 	if size > MaxFileSize {
-		return nil, newError(ErrFileTooLarge, "updating MOBI/AZW3 metadata would exceed the 100 MiB file limit", nil)
+		return nil, newError(ErrFileTooLarge, "updating MOBI/AZW3 metadata would exceed the 512 MiB file limit", nil)
 	}
 
 	out := make([]byte, 0, size)

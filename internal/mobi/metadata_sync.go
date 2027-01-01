@@ -252,7 +252,7 @@ func appendCatalogEXTH(out []byte, count uint32, title string, catalog epub.Cata
 				return nil, 0, err
 			}
 			if len(encoded) > MaxFileSize-len(out)-8 {
-				return nil, 0, newError(ErrFileTooLarge, "updating MOBI/AZW3 metadata would exceed the 100 MiB file limit", nil)
+				return nil, 0, newError(ErrFileTooLarge, "updating MOBI/AZW3 metadata would exceed the 512 MiB file limit", nil)
 			}
 			out = binary.BigEndian.AppendUint32(out, field.kind)
 			out = binary.BigEndian.AppendUint32(out, uint32(8+len(encoded)))
