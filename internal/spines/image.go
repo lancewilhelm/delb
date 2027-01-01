@@ -75,9 +75,9 @@ func RenderMiniSpine(raw []byte, edits SpineEdits) (webpBytes []byte, contentTyp
 }
 
 // checkStaticImage returns the sniffed format of raw when raw is a static
-// image in one of formats and within the spine byte and pixel limits.
-func checkStaticImage(raw []byte, formats ...string) (string, error) {
-	if len(raw) == 0 || len(raw) > SpineMaxBytes {
+// image in one of formats and within maxBytes and the spine pixel limit.
+func checkStaticImage(raw []byte, maxBytes int, formats ...string) (string, error) {
+	if len(raw) == 0 || len(raw) > maxBytes {
 		return "", errors.New("Invalid image size")
 	}
 	meta, err := books.SniffImageMeta(raw)
@@ -94,7 +94,7 @@ func checkStaticImage(raw []byte, formats ...string) (string, error) {
 }
 
 func renderSpineWithTarget(raw []byte, edits SpineEdits, stretchW, stretchH int) (webpBytes []byte, contentType string, err error) {
-	format, err := checkStaticImage(raw, "jpeg", "png", "webp")
+	format, err := checkStaticImage(raw, SpineMaxBytes, "jpeg", "png", "webp")
 	if err != nil {
 		return nil, "", err
 	}
@@ -136,7 +136,11 @@ func renderSpineWithTarget(raw []byte, edits SpineEdits, stretchW, stretchH int)
 
 // NormalizeReferenceImage mirrors normalize() in server/api/books/[id]/spine-generate/index.post.ts.
 func NormalizeReferenceImage(raw []byte) ([]byte, error) {
-	if _, err := checkStaticImage(raw, "jpeg", "png", "webp", "tiff", "gif"); err != nil {
+	return normalizeReferenceImage(raw, SpineMaxBytes)
+}
+
+func normalizeReferenceImage(raw []byte, maxBytes int) ([]byte, error) {
+	if _, err := checkStaticImage(raw, maxBytes, "jpeg", "png", "webp", "tiff", "gif"); err != nil {
 		return nil, err
 	}
 

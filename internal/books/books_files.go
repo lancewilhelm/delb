@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	maxBookUploadBytes  = 100 * 1024 * 1024
+	maxBookUploadBytes  = 512 * 1024 * 1024
 	maxCoverUploadBytes = 25 * 1024 * 1024
 	maxCoverBodyBytes   = 26 * 1024 * 1024
 	maxCoverPixels      = 100_000_000

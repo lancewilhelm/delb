@@ -494,6 +494,8 @@ func TestSpineAndSpineGenerationEndToEnd(t *testing.T) {
 		mw := multipart.NewWriter(&buf)
 		fw, _ := mw.CreateFormFile("file", "cover.png")
 		_, _ = fw.Write(testfixture.SolidPNG(t, 100, 180, color.RGBA{R: 200, G: 50, B: 60, A: 255}))
+		// A cover can be larger than the limit for spine artwork.
+		_, _ = fw.Write(make([]byte, spines.SpineMaxBytes))
 		_ = mw.Close()
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/books/"+bookID+"/cover", &buf)
 		req.Header.Set("Origin", srv.URL)

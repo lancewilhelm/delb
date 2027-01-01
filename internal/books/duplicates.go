@@ -3,7 +3,9 @@ package books
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,6 +13,9 @@ import (
 )
 
 const FuzzyDuplicateThreshold = 0.82
+
+// candidateLoadBatch keeps an IN list below SQLite's bound parameter limit.
+const candidateLoadBatch = 500
 
 var (
 	nonISBNRe    = regexp.MustCompile(`[^0-9xX]`)
@@ -256,13 +261,16 @@ func FindPossibleDuplicates(ctx context.Context, db *sql.DB, userID, title, auth
 			INNER JOIN books b ON b.id = bi.book_id
 			INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
 			WHERE bi.type = ?
-			LIMIT 2000
+			ORDER BY bi.book_id
 		`, []any{userID, t}, func(rows rowScanner) error {
 			var bid, val string
 			if err := rows.Scan(&bid, &val); err != nil {
 				return err
 			}
-			if normalizeDuplicateIdentifierValue(t, val) == normalizeDuplicateIdentifierValue(t, valNorm) {
+			if _, ok := seen[bid]; ok || len(candidates)+len(matchedIDs) >= maxCandidates {
+				return nil
+			}
+			if normalizeDuplicateIdentifierValue(t, val) == valNorm {
 				matchedIDs = append(matchedIDs, bid)
 			}
 			return nil
@@ -274,12 +282,6 @@ func FindPossibleDuplicates(ctx context.Context, db *sql.DB, userID, title, auth
 			return nil, err
 		}
 		for _, id := range matchedIDs {
-			if len(candidates) >= maxCandidates {
-				break
-			}
-			if _, ok := seen[id]; ok {
-				continue
-			}
 			b, ok := bookMap[id]
 			if !ok {
 				continue
@@ -305,41 +307,59 @@ func FindPossibleDuplicates(ctx context.Context, db *sql.DB, userID, title, auth
 		return candidates, nil
 	}
 	likeArg := "%" + strings.ToLower(seed) + "%"
-	candIDs, err := queryList(ctx, db, `
-		SELECT b.id
+	// One edition often has a subtitle that the other lacks. Two different
+	// subtitles stay apart, because a series can share the main title.
+	titleMain := mainTitle(titleNorm)
+	titleMainTokens := FuzzyTokens(titleMain)
+	score := func(bookTitle string, bookAuthor []string) float64 {
+		bookTokens := FuzzyTokens(bookTitle)
+		sc := FuzzyTitleAuthorScore(titleTokens, authorTokens, bookTokens, bookAuthor)
+		if titleMain != titleNorm {
+			sc = max(sc, FuzzyTitleAuthorScore(titleMainTokens, authorTokens, bookTokens, bookAuthor))
+		}
+		if main := mainTitle(bookTitle); main != bookTitle {
+			sc = max(sc, FuzzyTitleAuthorScore(titleTokens, authorTokens, FuzzyTokens(main), bookAuthor))
+		}
+		return sc
+	}
+
+	// Check every visible title that has the seed word, but load only the books
+	// that could reach the threshold if their authors matched.
+	var candIDs []string
+	if err := queryEach(ctx, db, `
+		SELECT b.id, b.title
 		FROM books b
 		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
 		WHERE LOWER(b.title) LIKE ?
-		LIMIT 50
-	`, []any{userID, likeArg}, scanString)
-	if err != nil {
+		ORDER BY b.id
+	`, []any{userID, likeArg}, func(rows rowScanner) error {
+		var id, bookTitle string
+		if err := rows.Scan(&id, &bookTitle); err != nil {
+			return err
+		}
+		if _, ok := seen[id]; !ok && score(bookTitle, authorTokens) >= FuzzyDuplicateThreshold {
+			candIDs = append(candIDs, id)
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	bookMap, err := loadBooksForCandidates(ctx, db, candIDs)
-	if err != nil {
-		return nil, err
+	bookMap := make(map[string]DuplicateCandidateBook, len(candIDs))
+	for ids := range slices.Chunk(candIDs, candidateLoadBatch) {
+		loaded, err := loadBooksForCandidates(ctx, db, ids)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(bookMap, loaded)
 	}
 	var scored []DuplicateCandidate
 	for _, id := range candIDs {
-		if _, ok := seen[id]; ok {
-			continue
-		}
 		b, ok := bookMap[id]
 		if !ok {
 			continue
 		}
-		ct := FuzzyTokens(b.Title)
-		ca := FuzzyTokens(strings.Join(b.AuthorNames, " "))
-		sc := FuzzyTitleAuthorScore(titleTokens, authorTokens, ct, ca)
-		// One edition often has a subtitle that the other lacks. Two different
-		// subtitles stay apart, because a series can share the main title.
-		if main := mainTitle(titleNorm); main != titleNorm {
-			sc = max(sc, FuzzyTitleAuthorScore(FuzzyTokens(main), authorTokens, ct, ca))
-		}
-		if main := mainTitle(b.Title); main != b.Title {
-			sc = max(sc, FuzzyTitleAuthorScore(titleTokens, authorTokens, FuzzyTokens(main), ca))
-		}
+		sc := score(b.Title, FuzzyTokens(strings.Join(b.AuthorNames, " ")))
 		if sc >= FuzzyDuplicateThreshold {
 			scored = append(scored, DuplicateCandidate{
 				MatchType: "fuzzy",
@@ -348,8 +368,15 @@ func FindPossibleDuplicates(ctx context.Context, db *sql.DB, userID, title, auth
 			})
 		}
 	}
-	sort.Slice(scored, func(i, j int) bool {
-		return scored[i].Score > scored[j].Score
+	// Equal scores put the same full title first, then keep the ID order.
+	sameTitle := func(c DuplicateCandidate) bool {
+		return strings.EqualFold(normalizeSpaces(c.Book.Title), titleNorm)
+	}
+	sort.SliceStable(scored, func(i, j int) bool {
+		if scored[i].Score != scored[j].Score {
+			return scored[i].Score > scored[j].Score
+		}
+		return sameTitle(scored[i]) && !sameTitle(scored[j])
 	})
 	for _, c := range scored {
 		if len(candidates) >= maxCandidates {

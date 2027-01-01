@@ -27,7 +27,9 @@ import (
 )
 
 const (
-	maxSpineUploadBodyBytes   int64 = SpineMaxBytes + 1024*1024
+	maxSpineUploadBodyBytes int64 = SpineMaxBytes + 1024*1024
+	// maxSpineCoverBytes matches the largest cover that a direct upload accepts.
+	maxSpineCoverBytes        int64 = 25 * 1024 * 1024
 	maxSpineDeleteBodyBytes   int64 = 4096
 	maxAdminChatGPTBodyBytes  int64 = 4096
 	maxSpineGenBodyBytes      int64 = SpineMaxBytes + 64*1024
@@ -569,6 +571,12 @@ func (s *Service) handleSpineGenerateSeriesReferences(w http.ResponseWriter, r *
 	httpapi.WriteJSON(w, http.StatusOK, refs)
 }
 
+// normalizeCoverReference is NormalizeReferenceImage for a book cover, which can
+// be larger than spine artwork.
+func normalizeCoverReference(raw []byte) ([]byte, error) {
+	return normalizeReferenceImage(raw, int(maxSpineCoverBytes))
+}
+
 // POST /api/books/{id}/spine-generate
 func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 	if httpapi.RejectCrossSite(w, r) {
@@ -635,13 +643,13 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	coverBytes, err := storage.ReadRegularFile(coverAbs, SpineMaxBytes)
+	coverBytes, err := storage.ReadRegularFile(coverAbs, maxSpineCoverBytes)
 	var normCover []byte
 	if err == nil {
-		normCover, err = NormalizeReferenceImage(coverBytes)
+		normCover, err = normalizeCoverReference(coverBytes)
 	}
 	if err != nil {
-		failure.write("read cover", withCause(http.StatusBadRequest, "The book's cover could not be used. It must be a static image under 10 MB and 24 megapixels.", err))
+		failure.write("read cover", withCause(http.StatusBadRequest, "The book's cover could not be used. It must be a static image under 25 MB and 24 megapixels.", err))
 		return
 	}
 	coverSum := sha256.Sum256(coverBytes)
@@ -864,7 +872,7 @@ func (s *Service) handleSpineGenerate(w http.ResponseWriter, r *http.Request) {
 		failure.write("post-cover lookup", err)
 		return
 	}
-	curCoverBytes, err := storage.ReadRegularFile(curCoverAbs, SpineMaxBytes)
+	curCoverBytes, err := storage.ReadRegularFile(curCoverAbs, maxSpineCoverBytes)
 	if err != nil || sha256.Sum256(curCoverBytes) != coverSum {
 		failure.write("post-cover check", withCause(http.StatusConflict, "The cover changed while generating. Generate again using the new cover.", err))
 		return
