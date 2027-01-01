@@ -3,6 +3,7 @@ import { useAuth } from '~/composables/useAuth';
 import { confirmDialog } from '~/composables/useConfirmDialog';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
 import { useToastStore } from '~/stores/toast';
+import { listAllUsers } from '~/utils/listAllUsers';
 import { logger } from '~/utils/logger';
 import { computed, onMounted, ref } from 'vue';
 import ModalWindow from '~/components/ModalWindow.vue';
@@ -27,7 +28,7 @@ const toastStore = useToastStore();
 const { admin, user: currentUser } = useAuth();
 
 const fetchUsers = async () => {
-  const { data, error } = await admin.listUsers({ query: { limit: 100 } });
+  const { users, truncated, error } = await listAllUsers(admin.listUsers);
 
   if (error) {
     logger.error(`Error fetching users: ${error.message}`);
@@ -35,8 +36,10 @@ const fetchUsers = async () => {
     return;
   }
 
-  usersError.value = '';
-  sortedUsers.value = [...(data?.users || [])].sort(
+  usersError.value = truncated
+    ? `Only the newest ${users.length} users are shown.`
+    : '';
+  sortedUsers.value = users.sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 };

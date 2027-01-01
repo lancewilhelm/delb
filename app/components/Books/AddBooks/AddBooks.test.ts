@@ -9,7 +9,11 @@ import {
 
 type Row = { id: string; title: string; status: string; isbn?: string };
 
-function mount(name: string, props: Record<string, unknown> = {}) {
+function mount(
+  name: string,
+  props: Record<string, unknown> = {},
+  extraModules: Record<string, unknown> = {},
+) {
   const calls: unknown[][] = [];
   const paths: string[] = [];
   const keys: Array<(event: Record<string, unknown>) => void> = [];
@@ -69,6 +73,7 @@ function mount(name: string, props: Record<string, unknown> = {}) {
     '~/stores/addBooks': { useAddBooksStore: () => store },
     '~/stores/ui': { useUiStore: () => uiStore },
     '~/utils/navigation': { navigateTo: (path: string) => paths.push(path) },
+    ...extraModules,
   };
   const module = { exports: {} as { default: vue.Component } };
   new Function(
@@ -279,4 +284,89 @@ test('manual entry starts from a series gap or from a scanned ISBN', async () =>
     '/books/new?series=Example&number=3',
     '/books/new?isbn=123&physical=1',
   ]);
+});
+
+/** The Search tab over a provider that returns `count` records. */
+function mountSearch(
+  count: number,
+  match: (items: Array<{ title: string }>) => Promise<unknown[]>,
+) {
+  const record = (i: number) => ({
+    source: 'googleBooks',
+    id: `${i}`,
+    googleItem: { id: `${i}`, volumeInfo: { title: `Book ${i}` } },
+  });
+  return mount(
+    './AddBooksSearch.vue',
+    {},
+    {
+      'vue-router': { RouterLink: () => null },
+      '~/components/BookCover.vue': { __esModule: true, default: () => null },
+      '~/composables/useMetadataProviders': {
+        useMetadataProviders: () => ({
+          load: async () => {},
+          active: vue.ref(['googleBooks']),
+          hardcoverAvailable: vue.ref(false),
+        }),
+      },
+      '~/stores/wishlist': { useWishlistStore: () => ({}) },
+      '~/utils/responseError': { extractFetchErrorMessage: () => null },
+      '~/utils/apiFetch': {
+        $fetch: async (
+          _url: string,
+          { body }: { body: { items: Array<{ title: string }> } },
+        ) => ({ data: { matches: await match(body.items) } }),
+      },
+      '~/utils/bookMetadata': { googleThumbnail: () => null },
+      '~/utils/metadataSearch': {
+        searchMetadata: async () => ({
+          errors: [],
+          results: Array.from({ length: count }, (_, i) => record(i)),
+        }),
+      },
+    },
+  );
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+test('a search checks more than 100 results against the library', async () => {
+  const batches: number[] = [];
+  const ui = mountSearch(250, async (items) => {
+    batches.push(items.length);
+    return items.map(({ title }) =>
+      ['Book 5', 'Book 105', 'Book 249'].includes(title) ? { id: title } : null,
+    );
+  });
+  ui.type(0, 'letters');
+  await ui.submit();
+  await settle();
+  assert.deepEqual(batches, [100, 100, 50]);
+  const results = ui.instance.value.results as Array<{
+    owned: { id: string } | null;
+  }>;
+  assert.deepEqual(
+    results.flatMap(({ owned }, i) => (owned ? [[i, owned.id]] : [])),
+    [
+      [5, 'Book 5'],
+      [105, 'Book 105'],
+      [249, 'Book 249'],
+    ],
+  );
+});
+
+test('a cleared search stops checking the library', async () => {
+  let batches = 0;
+  let release = () => {};
+  const ui = mountSearch(250, async () => {
+    batches += 1;
+    await new Promise<void>((resolve) => (release = resolve));
+    return [];
+  });
+  ui.type(0, 'letters');
+  await ui.submit();
+  ui.instance.value.reset();
+  release();
+  await settle();
+  assert.equal(batches, 1);
 });

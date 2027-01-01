@@ -34,6 +34,7 @@ import {
   spreadPages,
   spreadStart,
   type PdfOutlineEntry,
+  type PdfSearchCursor,
   type PdfSearchResult,
 } from '~/utils/pdfReader';
 import {
@@ -776,6 +777,8 @@ async function goToEntry(entry: PdfOutlineEntry) {
 // Search
 const searchQuery = ref('');
 const searchResults = shallowRef<PdfSearchResult[]>([]);
+// Where the search continues, after it stopped at its limit.
+const searchMore = shallowRef<PdfSearchCursor | null>(null);
 const searching = ref(false);
 const searchedFor = ref('');
 let searchAbort: AbortController | null = null;
@@ -793,19 +796,40 @@ async function runSearch() {
   const query = searchQuery.value.trim();
   searchAbort?.abort();
   searchResults.value = [];
+  searchMore.value = null;
   searchedFor.value = query;
   clearHighlight();
+  await collectResults(query, null);
+}
+
+function searchOn() {
+  if (searching.value || !searchMore.value) return;
+  void collectResults(searchedFor.value, searchMore.value);
+}
+
+async function collectResults(query: string, from: PdfSearchCursor | null) {
   if (!query || !pdf.value) return;
+  const kept = searchResults.value;
   const abort = new AbortController();
   searchAbort = abort;
   searching.value = true;
   try {
-    for await (const batch of searchPdf(pdf.value, query, abort.signal)) {
+    const search = searchPdf(pdf.value, query, abort.signal, { from });
+    while (true) {
+      const step = await search.next();
       if (abort.signal.aborted) return;
-      searchResults.value = [...searchResults.value, ...batch];
+      if (step.done) {
+        searchMore.value = step.value;
+        break;
+      }
+      searchResults.value = [...searchResults.value, ...step.value];
     }
   } catch {
-    if (!abort.signal.aborted) error.value = 'Search failed.';
+    if (!abort.signal.aborted) {
+      // Searching on again starts from the same place.
+      if (from) searchResults.value = kept;
+      error.value = 'Search failed.';
+    }
   } finally {
     if (searchAbort === abort) searching.value = false;
   }
@@ -854,7 +878,9 @@ const searchStatus = computed(() => {
   if (searching.value)
     return count ? `Searching… ${count} found` : 'Searching…';
   if (!count) return 'No matches';
-  return count === 1 ? '1 match' : `${count >= 500 ? '500+' : count} matches`;
+  return count === 1
+    ? '1 match'
+    : `${count}${searchMore.value ? '+' : ''} matches`;
 });
 
 // Changing the layout keeps the page.
@@ -1040,6 +1066,16 @@ onBeforeUnmount(() => {
                 }}<mark class="reader-mark">{{ result.match }}</mark
                 >{{ result.after }}</span
               >
+            </button>
+          </li>
+          <li v-if="searchMore" class="px-4 pt-3">
+            <button
+              type="button"
+              class="reader-pill"
+              :aria-disabled="searching"
+              @click="searchOn"
+            >
+              {{ searching ? 'Searching…' : 'Search for more' }}
             </button>
           </li>
         </ol>

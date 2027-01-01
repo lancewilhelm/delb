@@ -26,11 +26,11 @@ In a window at least 1024 pixels wide, the contents and search panel opens besid
 
 Double-click a word, or press and hold it on a touch screen, to see its definition in a card. You can also select a phrase of up to four words. The same card has buttons to [highlight](#highlight-text-and-bookmark-pages) and copy the text. The dictionary is English, is based on [Open English WordNet](https://en-word.net/), and comes with Delb, so it works without an internet connection. It has nouns, verbs, adjectives, and adverbs, but not words such as `the` or `whom`. Select elsewhere on the page or press Escape to close the card.
 
-Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted. The highlight goes away when you turn the page or close search.
+Select **Search in book**, or press `/`, to find a word or phrase. Results appear as you type, and search ignores accents, so `angstrom` finds `Ångström`. Select a result to open its page with the match highlighted. The highlight goes away when you turn the page or close search. After 500 matches, select **Search for more** at the end of the list to continue.
 
 When you turn past the end of the book, Delb offers to mark it as finished and then to rate it. If notes, an index, or similar pages follow the text, the offer comes before them, and **Continue to the notes** opens them. If the book has a number in a series, the finished message also shows the next book that you can see, and tells you when numbers between the two are not in the library. Select **Read next** to open it. Delb never changes the status on its own, and it asks once each time that you open the book. Books that are already finished, and [temporary links](#share-a-temporary-link), have no offer.
 
-Links inside the book work as they do in other readers. A footnote link opens the note in a card over the page. Select **Go to note** to open the page that it is on, or press Escape to close the card. If a note has pictures or tables, or Delb does not recognize it as a note, the link opens its page instead. Links to websites open in a new browser tab.
+Links inside the book work as they do in other readers. A footnote link opens the note in a card over the page. Select **Go to note** to open the page that it is on, or press Escape to close the card. If a note has pictures or tables, or Delb does not recognize it as a note, the link opens its page instead. Some books link to an appendix or a large picture that is not part of the reading order. It also opens in a card, and **Open in new tab** shows the original file. Links to websites open in a new browser tab.
 
 Select **Reader settings** (the **Aa** button) to change how the book looks. Your choices are saved to your account:
 
@@ -102,7 +102,7 @@ To check older books across the library, an Admin or Owner can select **Run deep
 
 The PDF reader shares the look and controls of the EPUB reader, including the **Back to** button after a jump. The contents and search panel opens beside the page in a wide window, focus mode hides the toolbars, and the reader keeps the screen awake while it is open.
 
-Select **Search in book**, or press `/`, to find a word or phrase. Results show the page and chapter of each match. Select a result to open its page with the match highlighted. The highlight goes away when you move to another page or close search. You can also select and copy the text on a page. Selecting a word shows its definition, as it does in an EPUB. Search and selection work only when the PDF contains text; a scanned PDF without a text layer has nothing to find.
+Select **Search in book**, or press `/`, to find a word or phrase. Results show the page and chapter of each match. Select a result to open its page with the match highlighted. The highlight goes away when you move to another page or close search. After 500 matches, select **Search for more** at the end of the list to continue. You can also select and copy the text on a page. Selecting a word shows its definition, as it does in an EPUB. Search and selection work only when the PDF contains text; a scanned PDF without a text layer has nothing to find.
 
 Use the plus and minus buttons in the header to zoom, and select the zoom percentage to fit the page again. On a phone, the zoom buttons are in **Reader settings**. The settings also offer:
 

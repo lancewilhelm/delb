@@ -2,6 +2,7 @@
 import UiCheckbox from '~/components/ui/UiCheckbox.vue';
 import { useAuth } from '~/composables/useAuth';
 import { useGlobalSettingsStore } from '~/stores/globalSettings';
+import { listAllUsers } from '~/utils/listAllUsers';
 import { logger } from '~/utils/logger';
 import { roleCanEditCatalog } from '~/utils/roles';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -15,30 +16,30 @@ const globalSettingsStore = useGlobalSettingsStore();
 
 const usersLoading = ref(false);
 const users = ref<UserOption[]>([]);
+const usersTruncated = ref(false);
 
 async function fetchUsers() {
   usersLoading.value = true;
   try {
     const { admin } = useAuth();
-    const { data, error } = await admin.listUsers({ query: { limit: 200 } });
+    const {
+      users: all,
+      truncated,
+      error,
+    } = await listAllUsers(admin.listUsers);
+    usersTruncated.value = truncated;
 
     if (error) {
-      const msg =
-        error && typeof error === 'object' && 'message' in error
-          ? String((error as { message?: unknown }).message ?? 'Unknown error')
-          : String(error ?? 'Unknown error');
-      logger.error(`dropbox settings: failed to fetch users: ${msg}`);
+      logger.error(`dropbox settings: failed to fetch users: ${error.message}`);
       users.value = [];
       return;
     }
 
-    users.value = (data?.users ?? [])
+    users.value = all
       .map((u) => ({
         id: u.id,
         email: u.email,
-        role: (u as { role?: unknown })?.role
-          ? String((u as { role?: unknown }).role)
-          : undefined,
+        role: u.role ? String(u.role) : undefined,
       }))
       .filter((u) => u.id && u.email);
   } finally {
@@ -221,6 +222,9 @@ const targetUserId = computed({
             {{ u.email }}{{ u.role ? ` (${u.role})` : '' }}
           </option>
         </select>
+        <p v-if="usersTruncated" class="text-xs" role="status">
+          Delb could not list every user. Only the newest are shown.
+        </p>
       </div>
     </div>
   </SettingsUIGroup>

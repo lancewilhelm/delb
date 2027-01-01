@@ -11,6 +11,13 @@ export type SearchResult = {
   after: string;
 };
 
+/** Where the next batch of a search starts. */
+export type SearchCursor = {
+  section: number;
+  /** Position in the section's searched text. */
+  offset: number;
+};
+
 const CONTEXT_CHARS = 48;
 
 /** Lowercase and strip accents, keeping one output character per input. */
@@ -40,7 +47,7 @@ export async function loadSection(
   return parseSection(await res.text(), res.headers.get('content-type') ?? '');
 }
 
-function parseSection(text: string, mediaType: string): Document {
+export function parseSection(text: string, mediaType: string): Document {
   const parser = new DOMParser();
   if (mediaType.includes('xhtml') || mediaType.includes('xml')) {
     const doc = parser.parseFromString(text, 'application/xhtml+xml');
@@ -137,20 +144,26 @@ function collectText(doc: Document): Text[] {
 
 /**
  * Search every section of the book for `query`, in reading order. Results
- * arrive one section at a time, so the first matches show quickly.
+ * arrive one section at a time, so the first matches show quickly. After
+ * `limit` results, it returns the place of the next match, from which another
+ * call can continue. It returns null when there are no more matches.
  */
 export async function* searchPublication(
   publication: Publication,
   baseUrl: string,
   query: string,
   signal: AbortSignal,
-  limit = 500,
-): AsyncGenerator<SearchResult[]> {
+  { limit = 500, from }: { limit?: number; from?: SearchCursor | null } = {},
+): AsyncGenerator<SearchResult[], SearchCursor | null> {
   const needle = foldForSearch(query.trim());
-  if (!needle) return;
+  if (!needle) return null;
   let count = 0;
-  for (let index = 0; index < publication.sections.length; index++) {
-    if (signal.aborted || count >= limit) return;
+  for (
+    let index = from?.section ?? 0;
+    index < publication.sections.length;
+    index++
+  ) {
+    if (signal.aborted) return null;
     const section = publication.sections[index]!;
     const doc = await loadSection(publication, baseUrl, index, signal);
     if (!doc) continue;
@@ -181,19 +194,26 @@ export async function* searchPublication(
     const base = sectionBase(publication.spineStep, index, section.idref);
     const found: SearchResult[] = [];
     for (
-      let at = haystack.indexOf(needle);
-      at >= 0 && count < limit;
+      let at = haystack.indexOf(
+        needle,
+        index === from?.section ? from.offset : 0,
+      );
+      at >= 0;
       at = haystack.indexOf(needle, at + needle.length)
     ) {
+      if (count >= limit) {
+        if (found.length) yield found;
+        return { section: index, offset: at };
+      }
       const start = locate(at, false);
       const end = locate(at + needle.length, true);
-      const from = Math.max(0, at - CONTEXT_CHARS);
+      const first = Math.max(0, at - CONTEXT_CHARS);
       const to = Math.min(joined.length, at + needle.length + CONTEXT_CHARS);
       found.push({
         section: index,
         startCfi: cfiFromPoint(base, start.node, start.offset),
         endCfi: cfiFromPoint(base, end.node, end.offset),
-        before: snippetSide(joined.slice(from, at), 'before', from === 0),
+        before: snippetSide(joined.slice(first, at), 'before', first === 0),
         match: joined.slice(at, at + needle.length),
         after: snippetSide(
           joined.slice(at + needle.length, to),
@@ -205,4 +225,5 @@ export async function* searchPublication(
     }
     if (found.length) yield found;
   }
+  return null;
 }

@@ -19,11 +19,14 @@ export type PdfSearchResult = {
   after: string;
 };
 
+/** Where the next batch of a search starts. */
+export type PdfSearchCursor = Pick<PdfSearchResult, 'page' | 'occurrence'>;
+
 /** The name of the CSS highlight that marks the current search match. */
 export const PDF_SEARCH_HIGHLIGHT = 'delb-pdf-search';
 
 const CONTEXT_CHARS = 48;
-const MAX_OUTLINE_ENTRIES = 1000;
+const MAX_OUTLINE_ENTRIES = 10_000;
 
 type OutlineNode = {
   title: string;
@@ -91,14 +94,18 @@ export async function loadPdfOutline(
     OutlineNode[] | null;
   if (!outline?.length) return [];
   const flat: Array<{ node: OutlineNode; depth: number }> = [];
-  const walk = (nodes: OutlineNode[], depth: number) => {
-    for (const node of nodes) {
-      if (flat.length >= MAX_OUTLINE_ENTRIES) return;
-      flat.push({ node, depth });
-      if (node.items?.length) walk(node.items, depth + 1);
+  // A stack instead of recursion, so that deep nesting cannot overflow.
+  const open = [{ nodes: outline, next: 0 }];
+  while (open.length && flat.length < MAX_OUTLINE_ENTRIES) {
+    const level = open.at(-1)!;
+    const node = level.nodes[level.next++];
+    if (!node) {
+      open.pop();
+      continue;
     }
-  };
-  walk(outline, 0);
+    flat.push({ node, depth: open.length - 1 });
+    if (node.items?.length) open.push({ nodes: node.items, next: 0 });
+  }
   return Promise.all(
     flat.map(async ({ node, depth }, index) => ({
       key: String(index),
@@ -133,33 +140,39 @@ async function resolveDestination(
 
 /**
  * Search every page for `query`, in page order. Results arrive a few pages
- * at a time, so the first matches show quickly in a long document.
+ * at a time, so the first matches show quickly in a long document. After
+ * `limit` results, it returns the next match, from which another call can
+ * continue. It returns null when there are no more matches.
  */
 export async function* searchPdf(
   pdf: PDFDocumentProxy,
   query: string,
   signal: AbortSignal,
-  limit = 500,
-): AsyncGenerator<PdfSearchResult[]> {
+  { limit = 500, from }: { limit?: number; from?: PdfSearchCursor | null } = {},
+): AsyncGenerator<PdfSearchResult[], PdfSearchCursor | null> {
   const needle = foldForSearch(query.trim());
-  if (!needle) return;
+  if (!needle) return null;
   let count = 0;
   let batch: PdfSearchResult[] = [];
-  for (let page = 1; page <= pdf.numPages; page++) {
-    if (signal.aborted || count >= limit) break;
+  for (let page = from?.page ?? 1; page <= pdf.numPages; page++) {
+    if (signal.aborted) return null;
     const proxy = await pdf.getPage(page);
     const content = await proxy.getTextContent();
     proxy.cleanup();
     const text = pageSearchText(content.items as Array<{ str?: string }>);
     const offsets = matchOffsets(foldForSearch(text), needle);
-    offsets.forEach((at, occurrence) => {
-      if (count >= limit) return;
-      const from = Math.max(0, at - CONTEXT_CHARS);
+    for (const [occurrence, at] of offsets.entries()) {
+      if (page === from?.page && occurrence < from.occurrence) continue;
+      if (count >= limit) {
+        if (batch.length) yield batch;
+        return { page, occurrence };
+      }
+      const first = Math.max(0, at - CONTEXT_CHARS);
       const to = Math.min(text.length, at + needle.length + CONTEXT_CHARS);
       batch.push({
         page,
         occurrence,
-        before: snippetSide(text.slice(from, at), 'before', from === 0),
+        before: snippetSide(text.slice(first, at), 'before', first === 0),
         match: text.slice(at, at + needle.length),
         after: snippetSide(
           text.slice(at + needle.length, to),
@@ -168,13 +181,14 @@ export async function* searchPdf(
         ),
       });
       count += 1;
-    });
+    }
     if (batch.length && (page % 10 === 0 || batch.length >= 20)) {
       yield batch;
       batch = [];
     }
   }
   if (batch.length && !signal.aborted) yield batch;
+  return null;
 }
 
 /**
