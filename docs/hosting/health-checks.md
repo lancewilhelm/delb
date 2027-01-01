@@ -13,9 +13,25 @@ Health checks report findings only. They do not automatically repair or delete r
 
 Each result includes an ID, name, status (`ok`, `warn`, or `error`), message, and optional remediation guidance, metadata, and sample rows (`sample`).
 
-Deep checks enforce bounded sampling, comparison, and filesystem stat limits. A clean bounded result does not prove that every book or file on disk was scanned.
+Independent copies and separate editions of the same title are valid in Delb.
 
-Independent copies and separate editions of the same title are valid in Delb. Fuzzy duplicate results report inspected book counts, configured limits, and whether the scan reached a bound.
+## Continue an incomplete scan
+
+Each deep check inspects a limited number of files, folders, books, or comparisons in one pass. A check that stops at its limit never reports `ok`. It reports `warn`, or `error` if it already found missing book files, and its message says how much it has checked.
+
+When a deep run is incomplete, the page lists the progress of each unfinished check. Select **Continue scan** to check the next part, and repeat until the button disappears. New findings are added to the report. **Run deep checks** starts again from the beginning.
+
+API clients can read these fields:
+
+| Field                                                     | Meaning                                                                |
+| --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `incomplete`                                              | Whether any deep check has more to inspect                             |
+| `nextCursor`                                              | The position to continue from, or `null` when every check has finished |
+| `results[].meta.checked`, `meta.total`, `meta.incomplete` | Progress of one deep check, counted across all passes                  |
+
+To continue, send the returned value unchanged as `cursor` with `"mode": "deep"`. Statuses, messages, and counts cover every pass so far, while `sample` holds only the findings from the latest pass. Checks that have finished are not repeated. Omit `cursor` to start a new scan. Quick checks always run in full and ignore `cursor`.
+
+A continued scan does not return to the part it has already checked. If books or files changed during the scan, run a new one to include them.
 
 ## Reference-only books
 
