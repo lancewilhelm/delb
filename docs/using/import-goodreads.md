@@ -26,7 +26,7 @@ A close title match is labeled **Likely match — confirm**. Each book has a **D
 ## Choose what to import
 
 - **What to import** turns statuses, ratings, reviews, private notes, and shelves on or off.
-- **Goodreads shelves to Delb statuses** maps each Goodreads exclusive shelf to a Delb status. By default, `read` becomes Finished, `currently-reading` becomes Reading, and `to-read` becomes To be read. A custom shelf whose name suggests that you stopped reading, such as `did-not-finish`, becomes DNF. Other custom exclusive shelves set no status unless you choose one.
+- **Goodreads shelves to Delb statuses** maps each Goodreads exclusive shelf to a Delb status. By default, `read` becomes Finished, `currently-reading` becomes Reading, and `to-read` becomes To be read. A custom shelf whose name suggests that you stopped reading, such as `did-not-finish`, becomes DNF. Other custom exclusive shelves and rows with no exclusive shelf set no status unless you choose one.
 - **Shelves** lists your other Goodreads shelves. Each selected shelf becomes a personal Delb shelf. If you already have a shelf with the same name, Delb adds the books to it.
 
 ## Books that are not in Delb
@@ -55,7 +55,7 @@ Values that are missing in Delb are always filled in from Goodreads. Private not
 - A finished book with a read date gets a 100% progress entry on that date.
 - Books that join To be read keep their Goodreads queue order. They follow the books that are already in your Delb queue. Books without a Goodreads queue position follow, ordered by the date when you added them on Goodreads.
 - Goodreads ratings of 1 to 5 stars become the same number of stars in Delb.
-- Goodreads read counts are not imported, because Delb records one status per book.
+- For a finished book with a Goodreads read count above 1, Delb records additional undated past reads until the book's past-read count matches (up to 100). Running the same import again does not duplicate them.
 
 ## Run the import again
 

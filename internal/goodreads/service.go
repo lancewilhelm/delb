@@ -26,6 +26,8 @@ const (
 	maxRows                = 20000
 	maxCreateBatch         = 50
 	tbrUnrankedStart       = 1_000_000
+	// maxReadCount limits how many past reads a wrong read count can add.
+	maxReadCount = 100
 )
 
 // ServiceOptions configures the Goodreads import service.
@@ -157,7 +159,9 @@ func (s *Service) buildPreview(ctx context.Context, userID string, rows []Row) (
 			candidateIDs[c.BookID] = struct{}{}
 		}
 		out.Rows = append(out.Rows, PreviewRow{Row: row, Match: m})
-		exclusive[row.ExclusiveShelf]++
+		if row.ExclusiveShelf != "" {
+			exclusive[row.ExclusiveShelf]++
+		}
 		for _, name := range row.Shelves {
 			key := strings.ToLower(name)
 			if sc, ok := shelves[key]; ok {
@@ -341,6 +345,7 @@ type applyItem struct {
 	Spoiler        bool     `json:"spoiler"`
 	PrivateNotes   string   `json:"privateNotes"`
 	Shelves        []string `json:"shelves"`
+	ReadCount      int      `json:"readCount"`
 	// Overwrite chooses the Goodreads value when it differs from Delb's.
 	Overwrite bool `json:"overwrite"`
 }
@@ -438,6 +443,9 @@ func (s *Service) handleApply(w http.ResponseWriter, r *http.Request) {
 				rd.Status = &status
 				if st == "finished" || st == "dnf" {
 					rd.EndedAt = parseLocalDate(it.DateRead)
+				}
+				if st == "finished" {
+					rd.ReadCount = min(it.ReadCount, maxReadCount)
 				}
 			}
 		}

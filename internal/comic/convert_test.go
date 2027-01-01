@@ -2,12 +2,14 @@ package comic
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
 	"image"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -183,6 +185,39 @@ func TestToCBZFromTar(t *testing.T) {
 	}
 	if _, err := ToCBZ(packed.Bytes()[:packed.Len()/2]); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("half a file: %v", err)
+	}
+}
+
+// A limit that falls between two files must not look like the end of the archive.
+func TestTarLimitIsNotTheEnd(t *testing.T) {
+	var data bytes.Buffer
+	tw := tar.NewWriter(&data)
+	for _, file := range [][2]string{
+		{"1.png", page(t, 2, 3)}, {"notes.txt", string(make([]byte, 1024))}, {"2.png", page(t, 4, 6)},
+	} {
+		if err := tw.WriteHeader(&tar.Header{Name: file[0], Typeflag: tar.TypeReg, Size: int64(len(file[1]))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(file[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	convert := func(limit int) (int, error) {
+		pages := &pageWriter{zip: zip.NewWriter(io.Discard)}
+		err := pages.addTar(data.Bytes(), int64(limit))
+		return pages.entries, err
+	}
+	// Tar files start and end on 512-byte blocks, so this covers every boundary.
+	for limit := 512; limit < data.Len(); limit += 512 {
+		if pages, err := convert(limit); err == nil {
+			t.Errorf("a limit of %d bytes gave %d pages and no error", limit, pages)
+		}
+	}
+	if pages, err := convert(data.Len()); err != nil || pages != 2 {
+		t.Fatalf("an archive of exactly the limit gave %d pages, %v", pages, err)
 	}
 }
 

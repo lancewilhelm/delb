@@ -346,6 +346,9 @@ type ImportedReading struct {
 	// EndedAt is the finish date for "finished" or the DNF date for "dnf".
 	// A nil value leaves that date empty rather than defaulting to today.
 	EndedAt *int64
+	// ReadCount is how many times the reader finished the book, with the current
+	// reading. It applies only to "finished". Zero means unknown.
+	ReadCount int
 	// TbrOrder orders books that join the To be read queue. Lower values come first.
 	TbrOrder int
 	// Rating is on Delb's 1..10 half-star scale. Nil leaves the rating unchanged.
@@ -359,14 +362,15 @@ type ImportedReading struct {
 
 // ImportReadingResult counts what ApplyImportedReading changed.
 type ImportReadingResult struct {
-	StatusesSet  int      `json:"statusesSet"`
-	StatusesKept int      `json:"statusesKept"`
-	RatingsSet   int      `json:"ratingsSet"`
-	RatingsKept  int      `json:"ratingsKept"`
-	ReviewsSet   int      `json:"reviewsSet"`
-	ReviewsKept  int      `json:"reviewsKept"`
-	NotesAdded   int      `json:"notesAdded"`
-	Unavailable  []string `json:"unavailable"`
+	StatusesSet    int      `json:"statusesSet"`
+	StatusesKept   int      `json:"statusesKept"`
+	PastReadsAdded int      `json:"pastReadsAdded"`
+	RatingsSet     int      `json:"ratingsSet"`
+	RatingsKept    int      `json:"ratingsKept"`
+	ReviewsSet     int      `json:"reviewsSet"`
+	ReviewsKept    int      `json:"reviewsKept"`
+	NotesAdded     int      `json:"notesAdded"`
+	Unavailable    []string `json:"unavailable"`
 }
 
 // ExistingReading is a reader's current Delb data for one book.
@@ -574,6 +578,7 @@ func ApplyImportedReading(ctx context.Context, db *sql.DB, userID string, items 
 			if st != "finished" && st != "dnf" {
 				endedAt = nil
 			}
+			kept := false
 			switch {
 			case ex.Status == nil || (ex.StatusDiffers(st, endedAt) && it.Overwrite):
 				// Goodreads exports no start dates, so keep a recorded start
@@ -621,6 +626,14 @@ func ApplyImportedReading(ctx context.Context, db *sql.DB, userID string, items 
 				result.StatusesSet++
 			case ex.StatusDiffers(st, endedAt):
 				result.StatusesKept++
+				kept = true
+			}
+			if st == "finished" && !kept {
+				added, err := addUndatedPastReads(ctx, tx, userID, it.BookID, it.ReadCount-1, nowSec)
+				if err != nil {
+					return result, err
+				}
+				result.PastReadsAdded += added
 			}
 		}
 
@@ -685,6 +698,31 @@ func ApplyImportedReading(ctx context.Context, db *sql.DB, userID string, items 
 		return result, err
 	}
 	return result, nil
+}
+
+// addUndatedPastReads adds past reads without dates until the book has want of
+// them, and returns how many it added. Recorded past reads count, so importing
+// the same read count again adds nothing.
+func addUndatedPastReads(ctx context.Context, tx *sql.Tx, userID, bookID string, want int, nowSec int64) (int, error) {
+	if want <= 0 {
+		return 0, nil
+	}
+	var have int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT count(*) FROM user_book_reads WHERE user_id = ? AND book_id = ?
+	`, userID, bookID).Scan(&have); err != nil {
+		return 0, err
+	}
+	added := 0
+	for ; have+added < want; added++ {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO user_book_reads (id, user_id, book_id, started_at, finished_at, created_at)
+			VALUES (?, ?, ?, NULL, NULL, ?)
+		`, uuid.NewString(), userID, bookID, nowSec); err != nil {
+			return added, err
+		}
+	}
+	return added, nil
 }
 
 func upsertFinishedProgressLog(ctx context.Context, tx *sql.Tx, userID, bookID string, pages *int64, finishedAt, nowSec int64) error {

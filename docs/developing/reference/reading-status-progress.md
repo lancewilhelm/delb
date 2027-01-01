@@ -43,7 +43,7 @@ Every date is optional. A reader can record no dates, some dates, or all dates.
 
 `user_book_status` holds the current or last reading of a book. `user_book_reads` holds the finished readings before it, with optional `started_at` and `finished_at`.
 
-Changing `finished` to `reading` or `to_be_read` moves both dates to a new past read. The next reading starts today unless the request includes `startedAt`. If the finish date is today, the change is a correction instead: Delb stores no past read, keeps the start date, and deletes the `status-finished` progress log. Changing `finished` to `dnf` or clearing the status also stores no past read. The Goodreads import writes statuses directly and stores none.
+Changing `finished` to `reading` or `to_be_read` moves both dates to a new past read. The next reading starts today unless the request includes `startedAt`. If the finish date is today, the change is a correction instead: Delb stores no past read, keeps the start date, and deletes the `status-finished` progress log. Changing `finished` to `dnf` or clearing the status also stores no past read. When a Goodreads import sets a book to `finished` with `readCount > 1`, it adds undated rows to `user_book_reads` until `readCount - 1` past reads exist (capped at 100) and reports the count in `pastReadsAdded`. Rows with an empty Goodreads exclusive shelf set no status.
 
 Progress follows the reading:
 

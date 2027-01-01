@@ -61,6 +61,10 @@ func TestParseGoodreadsExport(t *testing.T) {
 		t.Fatalf("box set: %+v", box)
 	}
 
+	if box.ExclusiveShelf != "" {
+		t.Fatalf("a blank exclusive shelf became %q", box.ExclusiveShelf)
+	}
+
 	cross := rows[3]
 	if cross.SeriesName != "Alpha" || cross.SeriesIndex == nil || *cross.SeriesIndex != 2 {
 		t.Fatalf("multi-series: %+v", cross)

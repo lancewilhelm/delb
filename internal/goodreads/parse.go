@@ -122,9 +122,6 @@ func Parse(r io.Reader) ([]Row, error) {
 			ReadCount:      atoiOrZero(get(rec, "read count")),
 			OwnedCopies:    atoiOrZero(get(rec, "owned copies")),
 		}
-		if row.ExclusiveShelf == "" {
-			row.ExclusiveShelf = ShelfRead
-		}
 		row.Title, row.SeriesName, row.SeriesIndex = splitSeries(fullTitle)
 		row.Authors = splitAuthors(get(rec, "author"), get(rec, "additional authors"))
 		row.ISBN10 = cleanISBN(get(rec, "isbn"))
