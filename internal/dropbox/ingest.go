@@ -20,9 +20,9 @@ import (
 	"github.com/lancewilhelm/delb/internal/storage"
 )
 
-const maxDropboxFileBytes int64 = 100 * 1024 * 1024
+const maxDropboxFileBytes int64 = 512 * 1024 * 1024
 
-var errDropboxFileLimit = errors.New("Dropbox file exceeds the 100 MiB limit")
+var errDropboxFileLimit = errors.New("Dropbox file exceeds the 512 MiB limit")
 
 type IngestResult struct {
 	BookID       string

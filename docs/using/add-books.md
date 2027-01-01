@@ -19,7 +19,7 @@ Delb extracts embedded metadata and covers from EPUB, MOBI, AZW3, and comic uplo
 
 A comic is a CBZ, CBR, CB7, or CBT file: a ZIP, RAR, 7z, or tar archive with one image for each page. Delb converts the other three to CBZ when you add them, with the same images, and does not keep the original file. A comic with the wrong extension, such as a RAR archive named `.cbz`, works too. An archive with a password cannot be added. Delb reads JPEG, PNG, WebP, GIF, AVIF, and BMP pages. If the archive has a `ComicInfo.xml` file, Delb takes the title, series, number, first writer, genres, summary, date, and language from it. Otherwise the book gets the name of the file. The cover is the page that `ComicInfo.xml` marks as the front cover, or the first page.
 
-A file can be up to 100 MiB. If you saved a list of file extensions for the Dropbox folder before Delb supported these comics, add `.cbz`, `.cbr`, `.cb7`, and `.cbt` to it under **Settings → Admin → Dropbox**.
+A comic or PDF can be up to 512 MiB. An EPUB, MOBI, or AZW3 file can be up to 100 MiB. If you saved a list of file extensions for the Dropbox folder before Delb supported these comics, add `.cbz`, `.cbr`, `.cb7`, and `.cbt` to it under **Settings → Admin → Dropbox**.
 
 ## After you add a book
 

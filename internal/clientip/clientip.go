@@ -25,6 +25,10 @@ func ParseTrustedProxies(raw string) ([]netip.Prefix, error) {
 			continue
 		}
 		if prefix, err := netip.ParsePrefix(part); err == nil {
+			// Peers are compared as plain IPv4, so an IPv4-mapped range must be too.
+			if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+				prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+			}
 			out = append(out, prefix.Masked())
 			continue
 		}

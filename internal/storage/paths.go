@@ -16,6 +16,11 @@ const (
 	BaseDir       = "library"
 	CoverFilename = "cover.webp"
 	IDSliceLength = 8
+
+	maxFolderRunes = 80
+	// maxSegmentBytes leaves room for a file extension within the 255 bytes that
+	// common filesystems allow for one name.
+	maxSegmentBytes = 240
 )
 
 var (
@@ -44,7 +49,21 @@ func NormalizePosix(p string) string {
 	return strings.TrimSuffix(s, "/")
 }
 
-// ToSafePathSegment mirrors server/utils/books/fs.ts toSafePathSegment.
+// truncateSegment cuts s to at most maxRunes runes and maxBytes UTF-8 bytes
+// without splitting a rune.
+func truncateSegment(s string, maxRunes, maxBytes int) string {
+	runes := 0
+	for i, r := range s {
+		if runes == maxRunes || i+utf8.RuneLen(r) > maxBytes {
+			return strings.TrimSpace(s[:i])
+		}
+		runes++
+	}
+	return s
+}
+
+// ToSafePathSegment returns input as one path component of at most maxLength
+// runes and maxSegmentBytes UTF-8 bytes.
 func ToSafePathSegment(input, fallback string, maxLength int) string {
 	if fallback == "" {
 		fallback = "unknown"
@@ -81,11 +100,7 @@ func ToSafePathSegment(input, fallback string, maxLength int) string {
 		return fallback
 	}
 
-	// Match JS string.slice(0, maxLength) behavior on UTF-16 code units / runes.
-	runes := []rune(s)
-	if len(runes) > maxLength {
-		s = strings.TrimSpace(string(runes[:maxLength]))
-	}
+	s = truncateSegment(s, maxLength, maxSegmentBytes)
 	if s == "" {
 		return fallback
 	}
@@ -131,10 +146,12 @@ func MakeAuthorFolderName(authors []string) string {
 	return base
 }
 
-// MakeBookFolderName mirrors server/utils/books/storage/paths.ts makeBookFolderName.
+// MakeBookFolderName returns "title (id8)" as one safe path component. It cuts a
+// long title, never the ID, so that books with the same title stay apart.
 func MakeBookFolderName(title, bookID string) string {
-	safeTitle := ToSafePathSegment(NormalizeSpaces(title), "Untitled", 80)
-	return safeTitle + " (" + getBookIDSlice(bookID, IDSliceLength) + ")"
+	suffix := " (" + ToSafePathSegment(getBookIDSlice(bookID, IDSliceLength), "unknown", IDSliceLength) + ")"
+	safeTitle := ToSafePathSegment(NormalizeSpaces(title), "Untitled", maxFolderRunes)
+	return truncateSegment(safeTitle, maxFolderRunes-utf8.RuneCountInString(suffix), maxSegmentBytes-len(suffix)) + suffix
 }
 
 func toSafeFilename(input, fallback string) string {
@@ -176,8 +193,7 @@ func BuildBookStorageRelativePath(authorNames []string, title, bookID, filename 
 func CanonicalBookDir(authorNames []string, title, bookID string) string {
 	authorDisplay := MakeAuthorFolderName(authorNames)
 	authorDir := ToSafePathSegment(authorDisplay, "Unknown Author", 80)
-	bookFolder := ToSafePathSegment(MakeBookFolderName(title, bookID), "Untitled", 80)
-	return BaseDir + "/" + authorDir + "/" + bookFolder
+	return BaseDir + "/" + authorDir + "/" + MakeBookFolderName(title, bookID)
 }
 
 // BuildBookCoverURL mirrors server/utils/books/cover-url.ts buildBookCoverUrl.

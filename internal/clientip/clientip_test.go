@@ -22,6 +22,9 @@ func TestClientAddress(t *testing.T) {
 		{name: "chained trusted proxies", trusted: "10.0.0.0/8", peer: "10.0.0.2:4000", forwarded: []string{"192.0.2.66, 198.51.100.1", "10.0.0.3"}, want: "198.51.100.1"},
 		{name: "malformed nearest hop", trusted: "10.0.0.2", peer: "10.0.0.2:4000", forwarded: []string{"198.51.100.1, unknown"}, want: "10.0.0.2"},
 		{name: "IPv4-mapped peer", trusted: "10.0.0.2", peer: "[::ffff:10.0.0.2]:4000", forwarded: []string{"198.51.100.1"}, want: "198.51.100.1"},
+		{name: "IPv4-mapped range, plain peer", trusted: "::ffff:192.0.2.0/120", peer: "192.0.2.42:4000", forwarded: []string{"198.51.100.1"}, want: "198.51.100.1"},
+		{name: "IPv4-mapped range, mapped peer", trusted: "::ffff:192.0.2.0/120", peer: "[::ffff:192.0.2.42]:4000", forwarded: []string{"198.51.100.1"}, want: "198.51.100.1"},
+		{name: "peer outside an IPv4-mapped range", trusted: "::ffff:192.0.2.0/120", peer: "192.0.3.42:4000", forwarded: []string{"198.51.100.1"}, want: "192.0.3.42"},
 		{name: "IPv6 proxy", trusted: "fd00::/8", peer: "[fd00::2]:4000", forwarded: []string{"2001:db8::1"}, want: "2001:db8::1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
