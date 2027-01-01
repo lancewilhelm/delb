@@ -12,6 +12,8 @@ export type Ownership = {
   sameEdition: boolean;
   /** That entry is a print copy. */
   hasThisPrint: boolean;
+  /** An entry with the wanted ISBN has an ebook. */
+  hasThisEbook: boolean;
   /** Every print copy is known to be another edition. */
   otherEdition: boolean;
 };
@@ -55,4 +57,6 @@ export type CheckResult = {
   candidates?: DuplicateCandidate[];
   series?: { name: string; number: number | null; owned: number[] };
   wish?: Wish;
+  /** The forms of the reader's other wishes for this book. */
+  otherWishForms?: WishForm[];
 };

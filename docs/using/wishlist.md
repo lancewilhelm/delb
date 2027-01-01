@@ -26,7 +26,16 @@ Delb recognizes another edition only when your print copy's entry has its own IS
 
 ## Choose print, ebook, or one edition
 
-After you select **Want it**, choose **Either**, **Print**, or **Ebook**. Select **Only this edition and cover** if you want exactly the book that you scanned. You can change this later: select the book's title on the Wishlist page.
+After you select **Want it**, choose **Either**, **Print**, or **Ebook**. Select **Only this edition and cover** if you want exactly the book that you scanned. This works with every form, as long as the wish has an ISBN. You can change both later: select the book's title on the Wishlist page.
+
+The same book can be on your wishlist more than once:
+
+- **Print and ebook.** Scan a book that you want in print and select **Want the ebook too**, or scan one that you want as an ebook and select **Want in print too**. Each wish has its own place, note, and edition.
+- **Two editions.** Select **Only this edition and cover** for the first one, then scan the other edition and select **Want it**.
+
+**Either** already covers print and ebook, so Delb does not add a second wish beside it unless one of them is for only one edition with a different ISBN. Delb also refuses a change that would make two wishes ask for the same thing.
+
+Your wishlist holds up to 10,000 wishes.
 
 ## Scan without signal
 
@@ -42,6 +51,6 @@ Delb must already be open. It cannot start without a connection.
 - **Got it** adds a physical copy to the library and takes the book off your wishlist. **Undo** reverses both.
 - **Upload** opens the upload tab for an ebook that you want.
 
-A book leaves your wishlist when you add the form that you want, by scan, search, upload, or manual entry. If someone else adds it, the row says **Now in the library**, and you select **Remove** when you are ready. An uploaded ebook with a different title or author does not match, so remove that book yourself.
+A book leaves your wishlist when you add the form that you want, by scan, search, upload, or manual entry. A print copy leaves a separate ebook wish in place, and an ebook leaves a separate print wish. A wish for only one edition stays until the book that you add has its ISBN. If someone else adds it, the row says **Now in the library**, and you select **Remove** when you are ready. An uploaded ebook with a different title or author does not match, so remove that book yourself.
 
 You can also add a [search result](add-books.md#search-for-a-book) to your wishlist with its bookmark button.

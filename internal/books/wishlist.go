@@ -25,7 +25,7 @@ const (
 )
 
 const (
-	maxWishes     = 1000
+	maxWishes     = 10000
 	maxWishNote   = 500
 	maxWishTitle  = 1000
 	maxWishAuthor = 50
@@ -59,6 +59,19 @@ func (w wish) work() work {
 		out.BookID = *w.BookID
 	}
 	return out
+}
+
+// overlaps says whether two wishes want the same thing, so that one is enough.
+// A print and an ebook wish for one book are separate. So are two wishes with
+// different ISBNs when either of them accepts only its own edition.
+func (w wish) overlaps(other wish) bool {
+	if w.Form != other.Form && w.Form != formAny && other.Form != formAny {
+		return false
+	}
+	if (w.ThisEdition || other.ThisEdition) && w.ISBN != nil && other.ISBN != nil && *w.ISBN != *other.ISBN {
+		return false
+	}
+	return w.work().same(other.work())
 }
 
 // work identifies a book across editions. Any field can be empty.
@@ -95,6 +108,8 @@ type ownership struct {
 	SameEdition bool `json:"sameEdition"`
 	// HasThisPrint means that the entry with the wanted ISBN is a print copy.
 	HasThisPrint bool `json:"hasThisPrint"`
+	// HasThisEbook means that the entry with the wanted ISBN has an ebook.
+	HasThisEbook bool `json:"hasThisEbook"`
 	// OtherEdition means that every print copy is known to be another edition.
 	OtherEdition bool `json:"otherEdition"`
 }
@@ -127,6 +142,7 @@ func newOwnership(isbn string, books []DuplicateCandidateBook) *ownership {
 		switch {
 		case isbn != "" && slices.Contains(isbns, isbn):
 			own.HasThisPrint = own.HasThisPrint || book.HasPhysicalCopy
+			own.HasThisEbook = own.HasThisEbook || book.HasEbook
 			if exact == nil || (book.HasPhysicalCopy && !exact.HasPhysicalCopy) {
 				exact = book
 			}
@@ -352,8 +368,8 @@ func validateWishForm(form string, thisEdition, hasISBN bool) error {
 	if form != formAny && form != formPrint && form != formEbook {
 		return httpapi.NewError(http.StatusBadRequest, "Choose either, print, or ebook")
 	}
-	if thisEdition && (form != formPrint || !hasISBN) {
-		return httpapi.NewError(http.StatusBadRequest, "Only a print book with an ISBN can be limited to one edition")
+	if thisEdition && !hasISBN {
+		return httpapi.NewError(http.StatusBadRequest, "Only a book with an ISBN can be limited to one edition")
 	}
 	return nil
 }
@@ -365,8 +381,8 @@ func validateWishNote(note string) error {
 	return nil
 }
 
-// POST /api/wishlist adds a book to the reader's own wishlist. A book that is
-// already on it stays as it was.
+// POST /api/wishlist adds a book to the reader's own wishlist. A wish that
+// already covers the wanted form and edition stays as it was.
 func (s *Service) handleAddWish(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID := httpapi.SessionFromContext(ctx).User.ID
@@ -448,9 +464,12 @@ func (s *Service) addWish(ctx context.Context, userID string, in wishInput) (str
 	if err != nil {
 		return "", false, err
 	}
-	wanted := work{Title: in.Title, Authors: in.Authors, ISBN: isbn, BookID: in.BookID}
+	wanted := wish{
+		Form: in.Form, ThisEdition: in.ThisEdition, Title: in.Title, Authors: in.Authors,
+		ISBN: optionalString(isbn), BookID: optionalString(in.BookID),
+	}
 	for _, other := range wishes {
-		if other.work().same(wanted) {
+		if other.overlaps(wanted) {
 			return other.ID, false, nil
 		}
 	}
@@ -499,12 +518,17 @@ func placeWish(ctx context.Context, tx *sql.Tx, wishes []wish, id string, rank i
 		}
 	}
 	ids = slices.Insert(ids, min(max(rank, 1), len(ids)+1)-1, id)
-	for i, id := range ids {
-		if _, err := tx.ExecContext(ctx, `UPDATE wishlist_items SET position = ? WHERE id = ? AND position <> ?`, i+1, id, i+1); err != nil {
-			return err
-		}
+	order, err := json.Marshal(ids)
+	if err != nil {
+		return err
 	}
-	return nil
+	// One statement, because a list can hold thousands of wishes.
+	_, err = tx.ExecContext(ctx, `
+		UPDATE wishlist_items SET position = ranked.key + 1
+		FROM json_each(?) AS ranked
+		WHERE wishlist_items.id = ranked.value AND wishlist_items.position <> ranked.key + 1
+	`, string(order))
+	return err
 }
 
 // PUT /api/wishlist/{id} changes the fields that the body has.
@@ -551,6 +575,13 @@ func (s *Service) handleUpdateWish(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := validateWishNote(item.Note); err != nil {
 			return err
+		}
+		// Wishes that overlapped before, such as after a catalog merge, can
+		// still be edited.
+		if slices.ContainsFunc(wishes, func(other wish) bool {
+			return other.ID != id && item.overlaps(other) && !wishes[i].overlaps(other)
+		}) {
+			return httpapi.NewError(http.StatusConflict, "Another wish on your list already covers this form and edition")
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE wishlist_items SET form = ?, this_edition = ?, note = ? WHERE id = ? AND user_id = ?
@@ -666,6 +697,8 @@ type checkResult struct {
 	Candidates []DuplicateCandidate `json:"candidates,omitempty"`
 	Series     *checkSeries         `json:"series,omitempty"`
 	Wish       *wish                `json:"wish,omitempty"`
+	// OtherWishForms lists the forms of the reader's other wishes for this book.
+	OtherWishForms []string `json:"otherWishForms,omitempty"`
 }
 
 // GET /api/wishlist/check?isbn=
@@ -738,13 +771,40 @@ func (s *Service) checkISBN(ctx context.Context, userID, isbn string) (checkResu
 			return result, err
 		}
 	}
+	result.Wish, result.OtherWishForms = scannedWish(wishes, book)
+	return result, nil
+}
+
+// scannedWish picks the wish that a scanned book answers best, and lists the
+// forms of the others. A barcode is usually on a print copy, so an ebook wish
+// comes last. A wish for only another edition does not count.
+func scannedWish(wishes []wish, book work) (*wish, []string) {
+	var found []*wish
 	for i := range wishes {
-		if wishes[i].work().same(book) {
-			result.Wish = &wishes[i]
-			break
+		w := &wishes[i]
+		if w.work().same(book) && (!w.ThisEdition || *w.ISBN == book.ISBN) {
+			found = append(found, w)
 		}
 	}
-	return result, nil
+	if len(found) == 0 {
+		return nil, nil
+	}
+	score := func(w *wish) int {
+		n := 0
+		if w.Form == formEbook {
+			n += 2
+		}
+		if w.ISBN == nil || *w.ISBN != book.ISBN {
+			n++
+		}
+		return n
+	}
+	slices.SortStableFunc(found, func(a, b *wish) int { return score(a) - score(b) })
+	var others []string
+	for _, w := range found[1:] {
+		others = append(others, w.Form)
+	}
+	return found[0], others
 }
 
 func (s *Service) checkSeries(ctx context.Context, userID string, info googleVolumeInfo) (*checkSeries, error) {

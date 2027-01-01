@@ -573,7 +573,7 @@ export const useAddBooksStore = defineStore(
       if (!row.book || (row.status !== 'added' && row.status !== 'marked'))
         return;
       const wish = row.wish;
-      if (!wish) return;
+      if (!wish || wish.form === 'ebook') return;
       if (!row.takenWishes?.some(({ id }) => id === wish.id)) {
         try {
           await wishlist.remove(wish.id);

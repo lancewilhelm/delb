@@ -43,7 +43,7 @@ function checkedVerdict(row: AddBookRow): Verdict {
   if (wish && !wishFulfilled(wish, owned)) {
     const has = !owned
       ? seriesText(row.check?.series)
-      : owned.otherEdition
+      : owned.otherEdition || (wish.form === 'ebook' && owned.hasEbook)
         ? 'You have another edition.'
         : owned.hasPrint
           ? 'You have this in print.'
@@ -183,10 +183,37 @@ export type WantOption = {
   primary: boolean;
 };
 
-/** The wishes that a checked book offers, before one is made. */
+/** The wishes that a checked book offers, besides the ones already made. */
 export function wantOptions(row: AddBookRow): WantOption[] {
-  if (row.status !== 'checked' || row.wish) return [];
+  if (row.status !== 'checked') return [];
   const owned = row.check?.owned;
+  if (row.wish) {
+    // A print and an ebook wish can stand side by side.
+    const { form } = row.wish;
+    const others = row.check?.otherWishForms ?? [];
+    if (form === 'any' || others.length) return [];
+    if (form === 'print')
+      return owned?.hasEbook
+        ? []
+        : [
+            {
+              label: 'Want the ebook too',
+              form: 'ebook',
+              thisEdition: false,
+              primary: false,
+            },
+          ];
+    return owned?.hasPrint
+      ? []
+      : [
+          {
+            label: 'Want in print too',
+            form: 'print',
+            thisEdition: false,
+            primary: false,
+          },
+        ];
+  }
   if (!owned || (!owned.hasPrint && !owned.hasEbook))
     return [
       { label: 'Want it', form: 'any', thisEdition: false, primary: true },
@@ -222,5 +249,9 @@ export function wantOptions(row: AddBookRow): WantOption[] {
 export function canBuy(row: AddBookRow): boolean {
   if (row.status !== 'checked') return false;
   const owned = row.check?.owned;
-  return !owned?.hasPrint || owned.otherEdition || !!row.wish?.thisEdition;
+  return (
+    !owned?.hasPrint ||
+    owned.otherEdition ||
+    (!!row.wish?.thisEdition && row.wish.form !== 'ebook')
+  );
 }
