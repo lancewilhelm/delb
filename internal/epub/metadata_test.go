@@ -315,10 +315,12 @@ func TestSetMetadataPreservesDistinctUniqueIdentifierAndCleansRefines(t *testing
 	}
 	for _, m := range findAllByLocalName(doc.metadataElem, "meta") {
 		ref := m.SelectAttrValue("refines", "")
-		if ref == "#t1" || ref == "#c1" {
+		if ref == "#c1" {
 			t.Fatalf("stale refines meta was not pruned: %s", ref)
 		}
 	}
+	// The title is updated in place, so its refinement still has a target.
+	assertRefinements(t, doc, "t1", "New Title", map[string]string{"title-type": "main"})
 }
 
 func findWorkingJava() string {
@@ -522,6 +524,242 @@ func TestSetMetadataKeepsTheSeriesNumberOnEveryWrite(t *testing.T) {
 		}
 		if got.SeriesName != "Example Cycle" || got.SeriesIndex == nil || *got.SeriesIndex != 3 {
 			t.Fatalf("%s: series = %q %v, want Example Cycle 3", author, got.SeriesName, got.SeriesIndex)
+		}
+	}
+}
+
+// epubWithMetadata puts metadata entries into an otherwise valid package.
+func epubWithMetadata(t *testing.T, version, entries string) []byte {
+	t.Helper()
+	files, err := ReadArchive(makeValidEPUB3(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["OEBPS/content.opf"] = []byte(`<package xmlns="http://www.idpf.org/2007/opf" version="` + version + `" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:identifier id="uid">urn:uuid:00000000-1111-4222-8333-444444444444</dc:identifier>
+    ` + entries + `
+  </metadata>
+  <manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>`)
+	data, err := WriteArchive(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// writeMetadata writes meta, checks that Delb reads the same values back, and
+// returns the new file with its parsed package.
+func writeMetadata(t *testing.T, data []byte, meta CatalogMetadata) ([]byte, *epubDocument) {
+	t.Helper()
+	res, err := SetMetadata(data, meta, MetadataMutationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := InspectMetadata(res.Data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diffs := DiffMetadata(meta, got); len(diffs) != 0 {
+		t.Fatalf("diffs after write = %+v", diffs)
+	}
+	doc, err := readEpub(res.Data, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, el := range doc.metadataElem.ChildElements() {
+		ids["#"+el.SelectAttrValue("id", "")] = true
+	}
+	for _, m := range findAllByLocalName(doc.metadataElem, "meta") {
+		if ref := m.SelectAttrValue("refines", ""); ref != "" && !ids[ref] {
+			t.Fatalf("dangling refinement of %s", ref)
+		}
+	}
+	return res.Data, doc
+}
+
+func assertRefinements(t *testing.T, doc *epubDocument, id, text string, want map[string]string) {
+	t.Helper()
+	found := false
+	for _, el := range doc.metadataElem.ChildElements() {
+		if el.SelectAttrValue("id", "") == id {
+			found = true
+			if el.Text() != text {
+				t.Errorf("#%s text = %q, want %q", id, el.Text(), text)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("#%s is missing", id)
+	}
+	got := map[string]string{}
+	for _, m := range findAllByLocalName(doc.metadataElem, "meta") {
+		if m.SelectAttrValue("refines", "") == "#"+id {
+			got[m.SelectAttrValue("property", "")] = m.Text()
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("#%s refinements = %v, want %v", id, got, want)
+	}
+}
+
+func TestSetMetadataKeepsAlternateTitles(t *testing.T) {
+	const mainTitle = `<dc:title id="main">The Synthetic Tide</dc:title>
+    <meta refines="#main" property="title-type">main</meta>
+    <meta refines="#main" property="file-as">Synthetic Tide, The</meta>`
+	const alternates = `<dc:title id="sub">An Invented Story</dc:title>
+    <meta refines="#sub" property="title-type">subtitle</meta>
+    <meta refines="#sub" property="display-seq">2</meta>
+    <dc:title id="short">Tide</dc:title>
+    <meta refines="#short" property="title-type">short</meta>`
+	const extra = `<dc:title id="extra">Stray</dc:title><meta refines="#extra" property="file-as">Stray</meta>`
+
+	for name, entries := range map[string]string{
+		"main first":      mainTitle + alternates + extra,
+		"alternate first": extra + alternates + mainTitle,
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := epubWithMetadata(t, "3.0", entries)
+			for _, title := range []string{"The Synthetic Tide", "The Synthetic Tides"} {
+				var doc *epubDocument
+				data, doc = writeMetadata(t, data, CatalogMetadata{Title: title})
+				assertRefinements(t, doc, "main", title, map[string]string{"title-type": "main", "file-as": "Synthetic Tide, The"})
+				assertRefinements(t, doc, "sub", "An Invented Story", map[string]string{"title-type": "subtitle", "display-seq": "2"})
+				assertRefinements(t, doc, "short", "Tide", map[string]string{"title-type": "short"})
+				if got := len(findAllByLocalName(doc.metadataElem, "title")); got != 3 {
+					t.Fatalf("title count = %d, want 3", got)
+				}
+			}
+		})
+	}
+
+	t.Run("alternates only", func(t *testing.T) {
+		_, doc := writeMetadata(t, epubWithMetadata(t, "3.0", alternates), CatalogMetadata{Title: "New"})
+		assertRefinements(t, doc, "sub", "An Invented Story", map[string]string{"title-type": "subtitle", "display-seq": "2"})
+	})
+}
+
+func TestSetMetadataKeepsCreatorRefinements(t *testing.T) {
+	data := epubWithMetadata(t, "3.0", `<dc:title>Book</dc:title>
+    <dc:creator id="ann">ann author</dc:creator>
+    <meta refines="#ann" property="role" scheme="marc:relators">aut</meta>
+    <meta refines="#ann" property="file-as">Author, Ann</meta>
+    <meta refines="#ann" property="display-seq">1</meta>
+    <dc:creator id="gone">Gone Writer</dc:creator>
+    <meta refines="#gone" property="role" id="gone-role">aut</meta>
+    <meta refines="#gone-role" property="file-as">x</meta>
+    <dc:creator id="ben">Ben Writer</dc:creator>
+    <meta refines="#ben" property="file-as">Writer, Ben</meta>
+    <meta refines="#ben" property="display-seq">3</meta>
+    <dc:creator id="tess">Tess Translator</dc:creator>
+    <meta refines="#tess" property="role" scheme="marc:relators">trl</meta>
+    <dc:creator id="ed">Ed Editor</dc:creator>
+    <meta refines="#ed" property="role" scheme="marc:relators">edt</meta>`)
+
+	check := func(doc *epubDocument, annSeq, benSeq string) {
+		t.Helper()
+		assertRefinements(t, doc, "ann", "Ann Author", map[string]string{"role": "aut", "file-as": "Author, Ann", "display-seq": annSeq})
+		assertRefinements(t, doc, "ben", "Ben Writer", map[string]string{"file-as": "Writer, Ben", "display-seq": benSeq})
+		assertRefinements(t, doc, "tess", "Tess Translator", map[string]string{"role": "trl"})
+		assertRefinements(t, doc, "ed", "Ed Editor", map[string]string{"role": "edt"})
+		// The editor is an author in the catalog. The translator is not.
+		if got := textsByLocalName(doc.metadataElem, "contributor"); !reflect.DeepEqual(got, []string{"Tess Translator"}) {
+			t.Fatalf("contributors = %q", got)
+		}
+	}
+	data, doc := writeMetadata(t, data, CatalogMetadata{Title: "Book", Authors: []string{"Ann Author", "New Name", "Ben Writer", "Ed Editor"}})
+	check(doc, "1", "3")
+	// A new order also replaces the display order that it contradicts.
+	_, doc = writeMetadata(t, data, CatalogMetadata{Title: "Book", Authors: []string{"First New", "Ed Editor", "Ben Writer", "Ann Author"}})
+	check(doc, "4", "3")
+}
+
+func TestSetMetadataKeepsEPUB2CreatorAttributes(t *testing.T) {
+	data := epubWithMetadata(t, "2.0", `<dc:title>Book</dc:title>
+    <dc:creator opf:role="ill">Ann Author</dc:creator>
+    <dc:creator opf:role="aut" opf:file-as="Author, Ann">Ann Author</dc:creator>`)
+	_, doc := writeMetadata(t, data, CatalogMetadata{Title: "Book", Authors: []string{"Ann Author"}})
+	creators := findAllByLocalName(doc.metadataElem, "creator")
+	if len(creators) != 1 || attrByLocalName(creators[0], "file-as") != "Author, Ann" {
+		t.Fatalf("author entry was not kept: %d creators", len(creators))
+	}
+	contributors := findAllByLocalName(doc.metadataElem, "contributor")
+	if len(contributors) != 1 || attrByLocalName(contributors[0], "role") != "ill" {
+		t.Fatalf("illustrator entry was not kept: %d contributors", len(contributors))
+	}
+}
+
+func TestSetMetadataUpdatesSingleValuesInPlace(t *testing.T) {
+	data := epubWithMetadata(t, "3.0", `<dc:title>Book</dc:title>
+    <dc:description id="description">Old</dc:description><meta refines="#description" property="alternate-script">x</meta>
+    <dc:description id="extra">Extra</dc:description><meta refines="#extra" property="alternate-script">x</meta>
+    <dc:publisher id="publisher">Old</dc:publisher><meta refines="#publisher" property="file-as">x</meta>
+    <dc:date id="date">1999</dc:date><meta refines="#date" property="example:note">x</meta>
+    <dc:language id="language">fr</dc:language><meta refines="#language" property="example:note">x</meta>
+    <dc:subject id="subject">example tag</dc:subject><meta refines="#subject" property="term">x</meta>`)
+	data, doc := writeMetadata(t, data, CatalogMetadata{
+		Title: "Book", Description: "New", Publisher: "Press", Published: "2001", Language: "en", Subjects: []string{"Another", "Example Tag"},
+	})
+	assertRefinements(t, doc, "description", "New", map[string]string{"alternate-script": "x"})
+	assertRefinements(t, doc, "publisher", "Press", map[string]string{"file-as": "x"})
+	assertRefinements(t, doc, "date", "2001", map[string]string{"example:note": "x"})
+	assertRefinements(t, doc, "language", "en", map[string]string{"example:note": "x"})
+	assertRefinements(t, doc, "subject", "Example Tag", map[string]string{"term": "x"})
+
+	_, doc = writeMetadata(t, data, CatalogMetadata{Title: "Book"})
+	for _, tag := range []string{"description", "publisher", "date", "subject"} {
+		if n := len(findAllByLocalName(doc.metadataElem, tag)); n != 0 {
+			t.Errorf("%d %s elements remain after clearing", n, tag)
+		}
+	}
+	assertRefinements(t, doc, "language", "en", map[string]string{"example:note": "x"})
+}
+
+func TestSetMetadataKeepsOtherCollections(t *testing.T) {
+	data := epubWithMetadata(t, "3.0", `<dc:title>Book</dc:title>
+    <meta property="belongs-to-collection" id="set">Boxed Set</meta>
+    <meta refines="#set" property="collection-type">set</meta>
+    <meta refines="#set" property="group-position">4</meta>
+    <meta property="belongs-to-collection" id="old">Old Cycle</meta>
+    <meta refines="#old" property="collection-type">series</meta>
+    <meta refines="#old" property="group-position">1</meta>
+    <meta property="belongs-to-collection" id="numbered">Numbered</meta>
+    <meta refines="#numbered" property="group-position">9</meta>
+    <meta property="belongs-to-collection" id="untyped">Untyped</meta>`)
+	var doc *epubDocument
+	collections := func() []string {
+		var out []string
+		for _, m := range findAllByLocalName(doc.metadataElem, "meta") {
+			if m.SelectAttrValue("property", "") == "belongs-to-collection" {
+				out = append(out, m.Text())
+			}
+		}
+		return out
+	}
+	for _, position := range []float64{2, 2, 3} {
+		data, doc = writeMetadata(t, data, CatalogMetadata{Title: "Book", SeriesName: "New Cycle", SeriesIndex: &position})
+		assertRefinements(t, doc, "set", "Boxed Set", map[string]string{"collection-type": "set", "group-position": "4"})
+		if got := collections(); !reflect.DeepEqual(got, []string{"Boxed Set", "Untyped", "New Cycle"}) {
+			t.Fatalf("collections = %q", got)
+		}
+	}
+	// Without a typed series, the untyped collection would be read as one.
+	_, doc = writeMetadata(t, data, CatalogMetadata{Title: "Book"})
+	assertRefinements(t, doc, "set", "Boxed Set", map[string]string{"collection-type": "set", "group-position": "4"})
+	if got := collections(); !reflect.DeepEqual(got, []string{"Boxed Set"}) {
+		t.Fatalf("collections after clearing = %q", got)
+	}
+}
+
+func TestSetMetadataDropsAnEventThatIsNotThePublication(t *testing.T) {
+	for event, want := range map[string]string{"modification": "", "publication": "publication"} {
+		data := epubWithMetadata(t, "2.0", `<dc:title>Book</dc:title><dc:date opf:event="`+event+`">2020</dc:date>`)
+		_, doc := writeMetadata(t, data, CatalogMetadata{Title: "Book", Published: "1999"})
+		if got := attrByLocalName(findAllByLocalName(doc.metadataElem, "date")[0], "event"); got != want {
+			t.Errorf("event %q became %q, want %q", event, got, want)
 		}
 	}
 }

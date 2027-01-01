@@ -251,3 +251,49 @@ func TestMetadataUnfilledSignatureFieldIsWritable(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMetadataKeepsLocalizedAlternatives(t *testing.T) {
+	xmp := `<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><r:Description xmlns:d="http://purl.org/dc/elements/1.1/">` +
+		`<d:title><r:Alt><r:li xml:lang="fr">Ancien titre</r:li><r:li xml:lang="x-default">Old title</r:li><r:li xml:lang="en-US">US title</r:li><r:li xml:lang="FR">Doublon</r:li><r:li>Unmarked</r:li></r:Alt></d:title>` +
+		`<d:description><r:Alt><r:li xml:lang="x-default">Old text</r:li><r:li xml:lang="de">Alter &amp; Text</r:li></r:Alt></d:description>` +
+		`</r:Description></r:RDF>`
+	data := testfixture.ClassicPDF("", "/Metadata 6 0 R", "", streamObject("/Type /Metadata /Subtype /XML", []byte(xmp)))
+
+	entries := func(data []byte, tag string) []localizedText {
+		t.Helper()
+		d, err := readMetadata(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []localizedText
+		for _, desc := range d.xmp.descriptions() {
+			if el := child(desc, nsDC, tag); el != nil {
+				for _, li := range child(el, nsRDF, "Alt").ChildElements() {
+					out = append(out, localizedText{li.SelectAttrValue("xml:lang", ""), li.Text()})
+				}
+			}
+		}
+		return out
+	}
+	for _, tc := range []struct{ title, description string }{
+		{"New title", "New text"}, {"Newer title", "Newer text"}, {"Newest title", ""},
+	} {
+		catalog := epub.CatalogMetadata{Title: tc.title, Description: tc.description}
+		var err error
+		if data, err = SetMetadata(data, catalog, modified); err != nil {
+			t.Fatal(err)
+		}
+		assertMetadataMatch(t, data, catalog)
+		want := []localizedText{{"x-default", tc.title}, {"fr", "Ancien titre"}, {"en-US", "US title"}}
+		if got := entries(data, "title"); !reflect.DeepEqual(got, want) {
+			t.Fatalf("title alternatives = %v, want %v", got, want)
+		}
+		want = []localizedText{{"x-default", tc.description}, {"de", "Alter & Text"}}
+		if tc.description == "" {
+			want = nil // Clearing the description also clears its translations.
+		}
+		if got := entries(data, "description"); !reflect.DeepEqual(got, want) {
+			t.Fatalf("description alternatives = %v, want %v", got, want)
+		}
+	}
+}

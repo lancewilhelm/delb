@@ -172,6 +172,29 @@ func isbnValue(identifier string) string {
 	return ""
 }
 
+type localizedText struct{ lang, text string }
+
+// localizedAlternatives returns the entries of a language alternative other than
+// x-default. An entry without a language is an unmarked default, so it is skipped.
+func localizedAlternatives(el *etree.Element) []localizedText {
+	alt := child(el, nsRDF, "Alt")
+	if alt == nil {
+		return nil
+	}
+	var out []localizedText
+	for _, item := range alt.ChildElements() {
+		if item.Tag != "li" || item.NamespaceURI() != nsRDF {
+			continue
+		}
+		lang := strings.TrimSpace(item.SelectAttrValue("xml:lang", ""))
+		if lang == "" || strings.EqualFold(lang, "x-default") || strings.TrimSpace(item.Text()) == "" {
+			continue
+		}
+		out = append(out, localizedText{lang, item.Text()})
+	}
+	return out
+}
+
 func (x xmpPacket) update(c epub.CatalogMetadata, title string) ([]byte, error) {
 	type property struct{ ns, tag string }
 	managed := map[property]bool{
@@ -180,6 +203,7 @@ func (x xmpPacket) update(c epub.CatalogMetadata, title string) ([]byte, error) 
 		{nsDC, "subject"}: true, {nsDC, "identifier"}: true, {nsPDF, "Keywords"}: true,
 		{nsCalibre, "series"}: true, {nsCalibre, "series_index"}: true,
 	}
+	localized := make(map[string][]localizedText)
 	var identifiers []string
 	keepIdentifier := func(s string) {
 		if s != "" && isbnValue(s) == "" {
@@ -205,6 +229,9 @@ func (x xmpPacket) update(c epub.CatalogMetadata, title string) ([]byte, error) 
 						keepIdentifier(id)
 					}
 				}
+				if ns == nsDC && (el.Tag == "title" || el.Tag == "description") {
+					localized[el.Tag] = append(localized[el.Tag], localizedAlternatives(el)...)
+				}
 				d.RemoveChild(el)
 			}
 		}
@@ -225,17 +252,31 @@ func (x xmpPacket) update(c epub.CatalogMetadata, title string) ([]byte, error) 
 			if array == nil {
 				array = d.CreateElement(tag).CreateElement("rdf:" + kind)
 			}
-			li := array.CreateElement("rdf:li")
-			if kind == "Alt" {
-				li.CreateAttr("xml:lang", "x-default")
+			array.CreateElement("rdf:li").SetText(val)
+		}
+	}
+	// The catalog value becomes x-default, and translations stay as they are.
+	// Clearing the value in the catalog clears the whole property: a translation
+	// that stayed behind would be read back as the value.
+	writeLocalized := func(tag, value string) {
+		if value = strings.TrimSpace(value); value == "" {
+			return
+		}
+		alt := d.CreateElement("dc:" + tag).CreateElement("rdf:Alt")
+		seen := make(map[string]bool)
+		for _, entry := range append([]localizedText{{"x-default", value}}, localized[tag]...) {
+			if key := strings.ToLower(entry.lang); !seen[key] {
+				seen[key] = true
+				li := alt.CreateElement("rdf:li")
+				li.CreateAttr("xml:lang", entry.lang)
+				li.SetText(entry.text)
 			}
-			li.SetText(val)
 		}
 	}
 
-	writeArray("dc:title", "Alt", []string{title})
+	writeLocalized("title", title)
 	writeArray("dc:creator", "Seq", c.Authors)
-	writeArray("dc:description", "Alt", []string{c.Description})
+	writeLocalized("description", c.Description)
 	writeArray("dc:publisher", "Bag", []string{c.Publisher})
 	writeArray("dc:date", "Seq", []string{c.Published})
 	writeArray("dc:language", "Bag", []string{c.Language})

@@ -93,23 +93,8 @@ func inspectDocumentMetadata(doc *epubDocument) CatalogMetadata {
 func inspectSeriesMetadata(metaElem *etree.Element) (string, *float64) {
 	metas := findAllByLocalName(metaElem, "meta")
 
-	// 1. EPUB 3 belongs-to-collection + group-position, preferring a series
-	// collection over an untyped one.
-	var chosen *etree.Element
-	for _, m := range metas {
-		if strings.TrimSpace(m.SelectAttrValue("property", "")) != "belongs-to-collection" ||
-			strings.TrimSpace(m.Text()) == "" {
-			continue
-		}
-		colType := collectionType(metas, m)
-		if colType == "series" {
-			chosen = m
-			break
-		}
-		if colType == "" && chosen == nil {
-			chosen = m
-		}
-	}
+	// 1. EPUB 3 belongs-to-collection + group-position
+	chosen := currentSeriesCollection(metas)
 	if chosen != nil {
 		var idx *float64
 		if id := strings.TrimSpace(chosen.SelectAttrValue("id", "")); id != "" {
@@ -138,6 +123,27 @@ func inspectSeriesMetadata(metaElem *etree.Element) (string, *float64) {
 		return calibreName, calibreIdx
 	}
 	return "", nil
+}
+
+// currentSeriesCollection returns the EPUB 3 collection that Delb reads as the
+// book's series, preferring a series collection over an untyped one.
+func currentSeriesCollection(metas []*etree.Element) *etree.Element {
+	var untyped *etree.Element
+	for _, m := range metas {
+		if strings.TrimSpace(m.SelectAttrValue("property", "")) != "belongs-to-collection" ||
+			strings.TrimSpace(m.Text()) == "" {
+			continue
+		}
+		switch collectionType(metas, m) {
+		case "series":
+			return m
+		case "":
+			if untyped == nil {
+				untyped = m
+			}
+		}
+	}
+	return untyped
 }
 
 // calibreMetaValue reads a calibre meta from its EPUB 2 name and content or
@@ -326,7 +332,8 @@ func DiffMetadata(catalog, embedded CatalogMetadata) []MetadataFieldDiff {
 
 // SetMetadata rewrites catalog metadata fields in an EPUB's OPF package while
 // preserving spine content, manifest items, covers, unique-identifier, and
-// unrelated metadata entries.
+// unrelated metadata entries. Elements that still apply are updated in place, so
+// their IDs and EPUB 3 refinements survive.
 func SetMetadata(input []byte, meta CatalogMetadata, opts MetadataMutationOptions) (*MetadataMutationResult, error) {
 	doc, err := readEpub(input, opts.Limits, opts.RepairMimetype)
 	if err != nil {
@@ -358,40 +365,33 @@ func SetMetadata(input []byte, meta CatalogMetadata, opts MetadataMutationOption
 		el.Parent().RemoveChild(el)
 	}
 
-	// setDC replaces every element named tag with one per non-empty value.
-	setDC := func(tag string, values ...string) {
-		for _, el := range findAllByLocalName(doc.metadataElem, tag) {
-			removeAndTrack(el)
-		}
-		for _, text := range values {
-			if text != "" {
-				el := doc.metadataElem.CreateElement(tag)
-				el.Space = dcPrefix
-				el.SetText(text)
-			}
-		}
-	}
-
 	title := strings.TrimSpace(meta.Title)
 	if title == "" {
 		title = "Untitled"
 	}
-	setDC("title", title)
-	setDC("creator", normalizeAuthorsList(meta.Authors)...)
-	setDC("description", NormalizeDescriptionText(meta.Description))
-	setDC("publisher", strings.TrimSpace(meta.Publisher))
-	setDC("date", strings.TrimSpace(meta.Published))
-	if lang := strings.TrimSpace(meta.Language); lang != "" {
-		setDC("language", lang)
-	} else if firstTextByLocalName(doc.metadataElem, "language") == "" {
-		setDC("language", "en")
+	setMainTitle(doc.metadataElem, dcPrefix, title, removeAndTrack)
+	setCreators(doc.metadataElem, dcPrefix, normalizeAuthorsList(meta.Authors), removeAndTrack)
+	setSingleDC(doc.metadataElem, dcPrefix, "description", NormalizeDescriptionText(meta.Description), removeAndTrack)
+	setSingleDC(doc.metadataElem, dcPrefix, "publisher", strings.TrimSpace(meta.Publisher), removeAndTrack)
+	setSingleDC(doc.metadataElem, dcPrefix, "date", strings.TrimSpace(meta.Published), removeAndTrack)
+	for _, el := range findAllByLocalName(doc.metadataElem, "date") {
+		// The element now holds the publication date, so an EPUB 2 opf:event
+		// such as "modification" no longer describes it.
+		if !strings.EqualFold(strings.TrimSpace(attrByLocalName(el, "event")), "publication") {
+			removeAttrByLocalName(el, "event")
+		}
 	}
-	setDC("subject", normalizeSubjectsList(meta.Subjects)...)
+	if lang := strings.TrimSpace(meta.Language); lang != "" {
+		setSingleDC(doc.metadataElem, dcPrefix, "language", lang, removeAndTrack)
+	} else if firstTextByLocalName(doc.metadataElem, "language") == "" {
+		setSingleDC(doc.metadataElem, dcPrefix, "language", "en", removeAndTrack)
+	}
+	setDCList(doc.metadataElem, dcPrefix, "subject", normalizeSubjectsList(meta.Subjects), removeAndTrack)
 
 	// ISBN (preserve package unique-identifier)
 	updateISBNMetadata(doc, dcPrefix, meta.ISBN, removeAndTrack)
 
-	removeSeriesMetadata(doc, removeAndTrack)
+	removeSeriesMetadata(doc, strings.TrimSpace(meta.SeriesName) != "", removeAndTrack)
 
 	// Remove any <meta refines="#id"> targeting removed elements (transitively).
 	// This comes before the new series, which can reuse the ID of the old one.
@@ -430,6 +430,223 @@ func SetMetadata(input []byte, meta CatalogMetadata, opts MetadataMutationOption
 	return &MetadataMutationResult{
 		Data: outData,
 	}, nil
+}
+
+func createDC(metaElem *etree.Element, dcPrefix, tag, text string) *etree.Element {
+	el := metaElem.CreateElement(tag)
+	el.Space = dcPrefix
+	el.SetText(text)
+	return el
+}
+
+// updateText changes the text of el and keeps its attributes, so that
+// refinements still point at it.
+func updateText(el *etree.Element, text string) {
+	if strings.TrimSpace(el.Text()) == text && len(el.ChildElements()) == 0 {
+		return
+	}
+	for len(el.Child) > 0 {
+		el.RemoveChildAt(0)
+	}
+	el.SetText(text)
+}
+
+func insertBefore(next, el *etree.Element) {
+	next.Parent().InsertChildAt(next.Index(), el)
+}
+
+func insertAfter(prev, el *etree.Element) {
+	prev.Parent().InsertChildAt(prev.Index()+1, el)
+}
+
+func hasText(el *etree.Element) bool { return strings.TrimSpace(el.Text()) != "" }
+
+// setSingleDC updates the element that Delb reads for tag, which is the first
+// one with text, and removes the others. An empty text removes them all.
+func setSingleDC(metaElem *etree.Element, dcPrefix, tag, text string, removeAndTrack func(*etree.Element)) {
+	elems := findAllByLocalName(metaElem, tag)
+	var keep *etree.Element
+	if text != "" && len(elems) > 0 {
+		keep = elems[max(0, slices.IndexFunc(elems, hasText))]
+		updateText(keep, text)
+	}
+	for _, el := range elems {
+		if el != keep {
+			removeAndTrack(el)
+		}
+	}
+	if keep == nil && text != "" {
+		createDC(metaElem, dcPrefix, tag, text)
+	}
+}
+
+// setMainTitle updates the main title in place and keeps alternate titles,
+// which are those with a title-type other than "main". Delb reads the first
+// dc:title as the book's title, so the main title must precede the alternates.
+func setMainTitle(metaElem *etree.Element, dcPrefix, title string, removeAndTrack func(*etree.Element)) {
+	metas := findAllByLocalName(metaElem, "meta")
+	var main, firstAlternate *etree.Element
+	var mainTyped, alternateFirst bool
+	var candidates []*etree.Element
+	for _, el := range findAllByLocalName(metaElem, "title") {
+		titleType := ""
+		if id := strings.TrimSpace(el.SelectAttrValue("id", "")); id != "" {
+			titleType = strings.ToLower(strings.TrimSpace(findRefiningMetaText(metas, id, "title-type")))
+		}
+		if titleType != "" && titleType != "main" {
+			if firstAlternate == nil {
+				firstAlternate = el
+			}
+			continue
+		}
+		candidates = append(candidates, el)
+		typed := titleType == "main"
+		if main == nil || (typed && !mainTyped) || (typed == mainTyped && !hasText(main) && hasText(el)) {
+			main, mainTyped, alternateFirst = el, typed, firstAlternate != nil
+		}
+	}
+
+	if main == nil {
+		main = createDC(metaElem, dcPrefix, "title", title)
+		alternateFirst = firstAlternate != nil
+	} else {
+		updateText(main, title)
+	}
+	if alternateFirst {
+		insertBefore(firstAlternate, main)
+	}
+	for _, el := range candidates {
+		if el != main {
+			removeAndTrack(el)
+		}
+	}
+}
+
+// setCreators keeps the creators that are still authors in the catalog, along
+// with their refinements.
+//
+// Delb reads every dc:creator as an author, whatever its role. A creator with
+// only other roles, such as a translator, who is not an author in the catalog
+// therefore becomes a dc:contributor. That keeps the person, ID, and
+// refinements in the file without adding an author when Delb reads it back.
+func setCreators(metaElem *etree.Element, dcPrefix string, authors []string, removeAndTrack func(*etree.Element)) {
+	metas := findAllByLocalName(metaElem, "meta")
+	creators := findAllByLocalName(metaElem, "creator")
+	// Prefer an author entry over another entry for the same person, such as
+	// one that credits them as the illustrator.
+	kept, moved := syncDCList(metaElem, dcPrefix, "creator", authors, creators, func(el *etree.Element) bool {
+		return !hasOnlyOtherRoles(el, metas)
+	})
+	for _, el := range creators {
+		if slices.Contains(kept, el) {
+			continue
+		}
+		if hasText(el) && hasOnlyOtherRoles(el, metas) {
+			el.Tag = "contributor"
+			continue
+		}
+		removeAndTrack(el)
+	}
+	if !moved {
+		return
+	}
+	// The catalog changed the order, so an old display-seq would contradict it.
+	for i, el := range kept {
+		id := strings.TrimSpace(el.SelectAttrValue("id", ""))
+		if id == "" {
+			continue
+		}
+		for _, m := range metas {
+			if strings.TrimSpace(m.SelectAttrValue("refines", "")) == "#"+id &&
+				strings.TrimSpace(m.SelectAttrValue("property", "")) == "display-seq" {
+				updateText(m, strconv.Itoa(i+1))
+			}
+		}
+	}
+}
+
+// hasOnlyOtherRoles reports whether a creator has MARC roles in EPUB 3
+// refinements or an EPUB 2 opf:role attribute, and none of them is author.
+func hasOnlyOtherRoles(el *etree.Element, metas []*etree.Element) bool {
+	roles := []string{attrByLocalName(el, "role")}
+	if id := strings.TrimSpace(el.SelectAttrValue("id", "")); id != "" {
+		for _, m := range metas {
+			if strings.TrimSpace(m.SelectAttrValue("refines", "")) == "#"+id &&
+				strings.TrimSpace(m.SelectAttrValue("property", "")) == "role" {
+				roles = append(roles, m.Text())
+			}
+		}
+	}
+	other := false
+	for _, role := range roles {
+		role = strings.TrimSpace(role)
+		if strings.EqualFold(role, "aut") {
+			return false
+		}
+		other = other || role != ""
+	}
+	return other
+}
+
+// setDCList keeps the elements that match a value and removes the others.
+func setDCList(metaElem *etree.Element, dcPrefix, tag string, values []string, removeAndTrack func(*etree.Element)) {
+	elems := findAllByLocalName(metaElem, tag)
+	kept, _ := syncDCList(metaElem, dcPrefix, tag, values, elems, nil)
+	for _, el := range elems {
+		if !slices.Contains(kept, el) {
+			removeAndTrack(el)
+		}
+	}
+}
+
+// syncDCList returns one element per value, in order. It reuses the element
+// with the same text, ignoring case, and creates the missing ones. When several
+// elements match, it takes the first preferred one. Elements move only when the
+// order requires it, and moved reports whether one did. The caller disposes of
+// the elements that were not returned.
+func syncDCList(metaElem *etree.Element, dcPrefix, tag string, values []string, elems []*etree.Element, preferred func(*etree.Element) bool) (kept []*etree.Element, moved bool) {
+	used := make([]bool, len(elems))
+	var prev *etree.Element
+	lastIndex := -1 // position in elems of the last one that stayed in place
+	for _, value := range values {
+		match := -1
+		for i, el := range elems {
+			if used[i] || !strings.EqualFold(strings.TrimSpace(el.Text()), value) {
+				continue
+			}
+			if match < 0 {
+				match = i
+			}
+			if preferred == nil || preferred(el) {
+				match = i
+				break
+			}
+		}
+
+		var el *etree.Element
+		switch {
+		case match >= 0:
+			el = elems[match]
+			used[match] = true
+			updateText(el, value)
+			if match > lastIndex {
+				lastIndex = match
+			} else {
+				insertAfter(prev, el)
+				moved = true
+			}
+		default:
+			el = createDC(metaElem, dcPrefix, tag, value)
+			if prev != nil {
+				insertAfter(prev, el)
+			} else if len(elems) > 0 {
+				insertBefore(elems[0], el)
+			}
+		}
+		kept = append(kept, el)
+		prev = el
+	}
+	return kept, moved
 }
 
 func updateISBNMetadata(doc *epubDocument, dcPrefix, rawISBN string, removeAndTrack func(*etree.Element)) {
@@ -487,8 +704,19 @@ func updateISBNMetadata(doc *epubDocument, dcPrefix, rawISBN string, removeAndTr
 	el.SetText("urn:isbn:" + cleanISBN)
 }
 
-func removeSeriesMetadata(doc *epubDocument, removeAndTrack func(*etree.Element)) {
+// removeSeriesMetadata removes the entries that inspectSeriesMetadata can read
+// as the book's series. Collections with another type, such as "set", always
+// stay.
+//
+// An untyped collection is read as the series only when no typed one exists.
+// When an EPUB 3 package is about to get a new typed series, an untyped
+// collection therefore stays, unless it is the current series or has a
+// group-position. In every other case all untyped collections must go, because
+// one that stays would be read back as the series.
+func removeSeriesMetadata(doc *epubDocument, replacing bool, removeAndTrack func(*etree.Element)) {
 	metas := findAllByLocalName(doc.metadataElem, "meta")
+	current := currentSeriesCollection(metas)
+	keepUntyped := replacing && doc.version == 3
 	for _, m := range metas {
 		nameAttr := strings.TrimSpace(m.SelectAttrValue("name", ""))
 		propAttr := strings.TrimSpace(m.SelectAttrValue("property", ""))
@@ -497,8 +725,16 @@ func removeSeriesMetadata(doc *epubDocument, removeAndTrack func(*etree.Element)
 			removeAndTrack(m)
 			continue
 		}
-		if propAttr == "belongs-to-collection" {
-			if colType := collectionType(metas, m); colType == "" || colType == "series" {
+		if propAttr != "belongs-to-collection" {
+			continue
+		}
+		switch collectionType(metas, m) {
+		case "series":
+			removeAndTrack(m)
+		case "":
+			id := strings.TrimSpace(m.SelectAttrValue("id", ""))
+			hasPosition := id != "" && findRefiningMetaText(metas, id, "group-position") != ""
+			if !keepUntyped || m == current || hasPosition {
 				removeAndTrack(m)
 			}
 		}
