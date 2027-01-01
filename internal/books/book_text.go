@@ -3,11 +3,15 @@ package books
 import (
 	"context"
 	"errors"
+	"iter"
+	"math"
 	"net/http"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/lancewilhelm/delb/internal/httpapi"
+	"github.com/lancewilhelm/delb/internal/pdftext"
 	"github.com/lancewilhelm/delb/internal/storage"
 	"golang.org/x/text/unicode/norm"
 )
@@ -47,6 +51,8 @@ type BookTextOutline struct {
 	Title          string            `json:"title"`
 	Sections       []BookTextSection `json:"sections"`
 	ReaderPosition *BookTextPosition `json:"readerPosition"`
+	// Incomplete is true when Delb could not read the text of every page.
+	Incomplete bool `json:"incomplete,omitempty"`
 }
 
 // BookSectionText is a run of text from one section.
@@ -75,8 +81,26 @@ type BookTextMatch struct {
 type BookTextSearch struct {
 	BookID  string          `json:"bookId"`
 	Matches []BookTextMatch `json:"matches"`
-	// More is true when the search stopped at its limit.
-	More bool `json:"more"`
+	// More is true when the search stopped at its limit. NextSection and
+	// NextOffset are then the place of the next match.
+	More        bool `json:"more"`
+	NextSection *int `json:"nextSection"`
+	NextOffset  *int `json:"nextOffset"`
+	// Incomplete is true when Delb could not read the text of every page, so
+	// the book can hold matches that no search finds.
+	Incomplete bool `json:"incomplete,omitempty"`
+}
+
+// BookTextQuery says what SearchBookText looks for, and where.
+type BookTextQuery struct {
+	Query string
+	Limit int
+	// StartSection and StartOffset continue a search from its NextSection and
+	// NextOffset. The zero values start at the beginning of the book.
+	StartSection int
+	StartOffset  int
+	// UntilReaderPosition stops the search at the reader's place.
+	UntilReaderPosition bool
 }
 
 // textFile is a book file whose text can be read.
@@ -96,6 +120,10 @@ type bookText struct {
 	title    string
 	sections []BookTextSection
 	progress *float64
+	// readable is the share of the book, from its start, that textFile covers.
+	// It is below 1 for a PDF that was too long to read in full.
+	readable   float64
+	incomplete bool
 }
 
 // openBookText opens the EPUB or PDF of a book that the user can see.
@@ -110,6 +138,12 @@ func (s *Service) openBookText(ctx context.Context, userID, bookID string) (*boo
 		return nil, err
 	}
 	text.sections = text.outline()
+	if text.readable < 1 {
+		for i := range text.sections {
+			at := &text.sections[i].StartPercent
+			*at = math.Floor(*at*text.readable*10) / 10
+		}
+	}
 
 	// The place in the book is the later of the saved position and the log.
 	if at := reading.ReaderPosition; at != nil {
@@ -153,14 +187,18 @@ func (s *Service) openTextFile(ctx context.Context, userID, bookID string) (*boo
 		if err != nil {
 			return nil, err
 		}
-		text := &bookText{title: file.title}
+		text := &bookText{title: file.title, readable: 1}
 		if file.format == "epub" {
 			var opened *epubText
 			if opened, err = openEpubText(abs); err == nil {
 				text.title, text.textFile = opened.pub.Title, opened
 			}
-		} else {
-			text.textFile, err = s.openPDFText(abs)
+		} else if text.textFile, err = s.openPDFText(abs); err == nil {
+			var doc *pdftext.Document // The reader still has it in memory.
+			if doc, err = s.pdfs.Read(abs); err == nil {
+				text.readable = float64(len(doc.Pages)) / float64(doc.TotalPages)
+				text.incomplete = doc.Truncated || doc.FailedPages > 0
+			}
 		}
 		if errors.Is(err, errNoReadableText) {
 			continue
@@ -176,7 +214,7 @@ func (t *bookText) position() (*BookTextPosition, error) {
 	if t.progress == nil || len(t.sections) == 0 {
 		return nil, nil
 	}
-	index, offset, err := t.place(min(1, max(0, *t.progress/100)))
+	index, offset, err := t.place(min(1, max(0, *t.progress/100/t.readable)))
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +227,7 @@ func (s *Service) ListBookSections(ctx context.Context, userID, bookID string) (
 	if err != nil {
 		return nil, err
 	}
-	out := &BookTextOutline{BookID: bookID, Title: text.title, Sections: text.sections}
+	out := &BookTextOutline{BookID: bookID, Title: text.title, Sections: text.sections, Incomplete: text.incomplete}
 	out.ReaderPosition, err = text.position()
 	return out, err
 }
@@ -241,10 +279,9 @@ func readUpTo(at *BookTextPosition, section, length int) int {
 	}
 }
 
-// SearchBookText finds a phrase in a book, ignoring case and accents. With
-// untilReaderPosition, it does not look past the reader's place.
-func (s *Service) SearchBookText(ctx context.Context, userID, bookID, query string, limit int, untilReaderPosition bool) (*BookTextSearch, error) {
-	needle, _ := foldText([]rune(strings.Join(strings.Fields(query), " ")))
+// SearchBookText finds a phrase in a book, ignoring case and accents.
+func (s *Service) SearchBookText(ctx context.Context, userID, bookID string, q BookTextQuery) (*BookTextSearch, error) {
+	needle, _ := foldText([]rune(strings.Join(strings.Fields(q.Query), " ")))
 	if len(needle) == 0 {
 		return nil, httpapi.NewError(http.StatusBadRequest, "Enter a word or phrase to find.")
 	}
@@ -252,51 +289,80 @@ func (s *Service) SearchBookText(ctx context.Context, userID, bookID, query stri
 	if err != nil {
 		return nil, err
 	}
+	first := max(1, q.StartSection)
+	if first > max(1, len(text.sections)) {
+		return nil, httpapi.NewError(http.StatusBadRequest, "The book has no such section.")
+	}
 	var at *BookTextPosition
-	if untilReaderPosition {
+	if q.UntilReaderPosition {
 		if at, err = text.position(); err != nil {
 			return nil, err
 		}
 	}
-	out := &BookTextSearch{BookID: bookID, Matches: []BookTextMatch{}}
-	for i := range text.sections {
+	out := &BookTextSearch{BookID: bookID, Matches: []BookTextMatch{}, Incomplete: text.incomplete}
+	for i := first - 1; i < len(text.sections); i++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if untilReaderPosition && (at == nil || i+1 > at.Section) {
+		if q.UntilReaderPosition && (at == nil || i+1 > at.Section) {
 			break
 		}
 		runes, err := text.sectionText(i)
 		if err != nil {
 			continue // One broken section does not hide the others.
 		}
-		if untilReaderPosition {
+		if q.UntilReaderPosition {
 			runes = runes[:readUpTo(at, i+1, len(runes))]
 		}
-		folded, origin := foldText(runes)
-		haystack := string(folded)
-		from, runeAt := 0, 0
-		for {
-			found := strings.Index(haystack[from:], string(needle))
-			if found < 0 {
-				break
-			}
-			if len(out.Matches) == limit {
-				out.More = true
+		offset := 0
+		if i == first-1 {
+			offset = q.StartOffset
+		}
+		for start, end := range phraseMatches(runes, needle, offset) {
+			if len(out.Matches) == q.Limit {
+				section := i + 1
+				out.More, out.NextSection, out.NextOffset = true, &section, &start
 				return out, nil
 			}
-			runeAt += len([]rune(haystack[from : from+found]))
-			start := origin[runeAt]
-			end := origin[runeAt+len(needle)-1] + 1
 			out.Matches = append(out.Matches, BookTextMatch{
 				Section: i + 1, Label: text.sections[i].Label, Offset: start, Snippet: snippet(runes, start, end),
 				Page: text.pageOf(i, start),
 			})
-			from += found + len(string(needle))
-			runeAt += len(needle)
 		}
 	}
 	return out, nil
+}
+
+// phraseMatches yields the start and end of each place in text, from offset
+// on, where the folded needle appears.
+//
+// Folding can turn one character into several, such as "…" into "...". Each
+// match starts after the last character of the match before it, so no two
+// share an offset, and a search that continues from the offset of a match finds
+// that match and the same ones after it.
+func phraseMatches(text, needle []rune, offset int) iter.Seq2[int, int] {
+	return func(yield func(start, end int) bool) {
+		folded, origin := foldText(text)
+		haystack, phrase := string(folded), string(needle)
+		at, atByte := 0, 0 // The same place in folded and in haystack.
+		for {
+			for at < len(folded) && origin[at] < offset {
+				atByte += utf8.RuneLen(folded[at])
+				at++
+			}
+			found := strings.Index(haystack[atByte:], phrase)
+			if found < 0 {
+				return
+			}
+			at += utf8.RuneCountInString(haystack[atByte : atByte+found])
+			atByte += found
+			start, end := origin[at], origin[at+len(needle)-1]+1
+			if !yield(start, end) {
+				return
+			}
+			offset = end
+		}
+	}
 }
 
 func snippet(text []rune, start, end int) string {

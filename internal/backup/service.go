@@ -25,8 +25,11 @@ const (
 	StatusFailed    = "failed"
 )
 
-// keptRuns is how many run records Delb keeps for the status page.
-const keptRuns = 100
+// Delb keeps at least minKeptRuns and at most maxKeptRuns run records.
+const (
+	minKeptRuns = 100
+	maxKeptRuns = 10_000
+)
 
 // maxTimerWait bounds how long the scheduler sleeps before it recomputes the
 // next run, so a clock change cannot delay a backup for long.
@@ -340,11 +343,24 @@ func (s *Service) checkDirectory(ctx context.Context, dir string) error {
 	return nil
 }
 
+// keptRuns is how many run records to keep along with keep backups. The double
+// leaves room for failed runs, so a record outlives its backup.
+func keptRuns(keep int) int {
+	return max(minKeptRuns, min(keep*2, maxKeptRuns))
+}
+
+// pruneRuns removes old run records. The last scheduled run always stays,
+// because nextRun counts from it.
 func (s *Service) pruneRuns(ctx context.Context) {
-	_, err := s.db.ExecContext(context.WithoutCancel(ctx), `
-		DELETE FROM backup_runs
-		WHERE id NOT IN (SELECT id FROM backup_runs ORDER BY id DESC LIMIT ?)
-	`, keptRuns)
+	ctx = context.WithoutCancel(ctx)
+	st, err := loadSettings(ctx, s.db)
+	if err == nil {
+		_, err = s.db.ExecContext(ctx, `
+			DELETE FROM backup_runs
+			WHERE id NOT IN (SELECT id FROM backup_runs ORDER BY id DESC LIMIT ?)
+			  AND id IS NOT (SELECT max(id) FROM backup_runs WHERE trigger = ?)
+		`, keptRuns(st.Keep), TriggerScheduled)
+	}
 	if err != nil {
 		s.logger.Warn("Could not prune backup history", "error", err)
 	}

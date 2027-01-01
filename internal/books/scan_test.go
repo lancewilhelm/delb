@@ -234,6 +234,72 @@ func TestScanWithHardcoverChecksTheISBN(t *testing.T) {
 	env.wantOutcome("9780306406157", "already")
 }
 
+func TestScanFallsBackToTheOtherProvider(t *testing.T) {
+	const isbn = "9780306406157"
+	googleHit := volume("North of Evening", "Lena Croft", isbn)
+	googleOther := volume("Wrong Book", "Someone", "9780000000019")
+	hardcoverHit := `{"document":{"id":2,"title":"North of Evening","author_names":["Lena Croft"],"isbns":["0306406152"]}}`
+	hardcoverOther := `{"document":{"id":1,"title":"Wrong Book","author_names":["Someone"],"isbns":["9780000000019"]}},
+		{"document":{"id":3,"title":"No ISBN","author_names":["Someone"]}}`
+	for name, tc := range map[string]struct {
+		hardcoverFirst, noToken bool
+		google, hardcover       string // "down" makes the provider fail.
+		want                    string // "" means that the scan fails.
+		asked                   string
+	}{
+		"Google misses":                      {hardcover: hardcoverHit, want: "added", asked: "google hardcover"},
+		"Google has another ISBN":            {google: googleOther, hardcover: hardcoverHit, want: "added", asked: "google hardcover"},
+		"Google misses without a token":      {noToken: true, hardcover: hardcoverHit, want: "not_found", asked: "google"},
+		"Google hits":                        {google: googleHit, hardcover: hardcoverHit, want: "added", asked: "google"},
+		"Google is down":                     {google: "down", hardcover: hardcoverHit, asked: "google"},
+		"Hardcover misses":                   {hardcoverFirst: true, google: googleHit, want: "added", asked: "hardcover google"},
+		"Hardcover has another ISBN":         {hardcoverFirst: true, hardcover: hardcoverOther, google: googleHit, want: "added", asked: "hardcover google"},
+		"both have only other ISBNs":         {hardcoverFirst: true, hardcover: hardcoverOther, google: googleOther, want: "not_found", asked: "hardcover google"},
+		"Hardcover fallback has other ISBNs": {hardcover: hardcoverOther, want: "not_found", asked: "google hardcover"},
+		"the fallback is down":               {hardcoverFirst: true, google: "down", want: "not_found", asked: "hardcover google"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			client := &http.Client{Transport: metadataTransportFunc(func(r *http.Request) (*http.Response, error) {
+				provider, records, format := "google", tc.google, `{"items":[%s]}`
+				if r.URL.Host == "api.hardcover.app" {
+					provider, records, format = "hardcover", tc.hardcover, `{"data":{"search":{"results":{"hits":[%s]}}}}`
+				}
+				asked = append(asked, provider)
+				status := http.StatusOK
+				if records == "down" {
+					status = http.StatusServiceUnavailable
+				}
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(format, records)))}, nil
+			})}
+			env := newMetadataTestEnv(t, "http://google.example.invalid", client)
+			env.signUpOwner()
+			settings := map[string]any{}
+			if tc.hardcoverFirst {
+				settings["/api/settings/global"] = map[string]any{"settings": map[string]any{"metadataProvider": "hardcover"}}
+			}
+			if !tc.noToken {
+				settings["/api/settings/admin/hardcover-token"] = map[string]any{"token": "hardcover-fixture-token"}
+			}
+			for endpoint, body := range settings {
+				if code, raw, _ := env.doJSON(http.MethodPut, endpoint, body); code != http.StatusOK {
+					t.Fatalf("set %s = %d (%s)", endpoint, code, raw)
+				}
+			}
+			if tc.want == "" {
+				if code, raw, _ := env.doJSON(http.MethodPost, "/api/books/scan", map[string]any{"isbn": isbn}); code != http.StatusBadGateway {
+					t.Fatalf("scan = %d (%s), want 502", code, raw)
+				}
+			} else if got := env.wantOutcome(isbn, tc.want); tc.want == "added" && got["book"].(map[string]any)["title"] != "North of Evening" {
+				t.Fatalf("added %v", got)
+			}
+			if got := strings.Join(asked, " "); got != tc.asked {
+				t.Fatalf("asked %q, want %q", got, tc.asked)
+			}
+		})
+	}
+}
+
 func TestMetadataMatchesReportOnlyBooksTheLibraryHas(t *testing.T) {
 	env, _ := newScanEnv(t)
 	byISBN := env.addBook("Lanterns at Low Tide", "Oren Pike", "isbn13:9780306406157")

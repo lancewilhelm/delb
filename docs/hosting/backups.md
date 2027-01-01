@@ -36,7 +36,7 @@ Choose one of these schedules:
 
 - **Daily** at a time of day.
 - **Weekly** on a day of the week at a time of day.
-- **Every few hours**, from 1 to 168 hours after the previous scheduled backup.
+- **Every few hours**, from 1 to 8,760 hours (365 days) after the previous scheduled backup. Use 336 hours for a backup every two weeks.
 
 Daily and weekly schedules use the time zone that you choose. When a daylight saving change skips the scheduled time, the backup runs right after the skipped hour. Turn off **Scheduled backups** to pause the schedule without losing its settings.
 
@@ -49,7 +49,7 @@ Select **Back up now** to take a backup immediately. A backup taken on demand do
 1. Delb copies the database with SQLite's `VACUUM INTO` to a temporary file in the backup folder. The copy is consistent while Delb keeps running and includes every write committed before the copy started, including writes still in the write-ahead log.
 2. Delb opens the copy as a standalone database, runs `PRAGMA integrity_check`, and confirms that the copy has the same tables, indexes, and applied migrations as the live database.
 3. Delb flushes the copy to disk and renames it to `delb-backup-<UTC time>.db`, such as `delb-backup-20261205T030000.000Z.db`.
-4. Delb removes the oldest backups beyond the number to keep.
+4. Delb removes the oldest backups beyond the number to keep, which can be from 1 to 10,000.
 
 If a step fails, Delb deletes the temporary file and keeps every existing backup. Retention runs only after a new backup passes verification, so a run that fails never removes an older good backup. The Backups page shows the error from the most recent failed attempt.
 
