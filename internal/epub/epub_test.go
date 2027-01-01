@@ -164,7 +164,7 @@ func TestReadUploadWithMissingCoverFile(t *testing.T) {
 func TestReadUploadWithCorruptEntry(t *testing.T) {
 	for name, wantErr := range map[string]bool{
 		"OEBPS/ch1.xhtml":        false,
-		"OEBPS/images/cover.png": true,
+		"OEBPS/images/cover.png": false,
 		"OEBPS/content.opf":      true,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -189,10 +189,45 @@ func TestReadUploadWithCorruptEntry(t *testing.T) {
 			if (err != nil) != wantErr {
 				t.Fatalf("ReadUpload error = %v, want an error: %t", err, wantErr)
 			}
-			if !wantErr && (contents.Metadata.Title != "Test EPUB 3.0" || contents.Cover == nil) {
+			if !wantErr && (contents.Metadata.Title != "Test EPUB 3.0" || (contents.Cover == nil) != (name == "OEBPS/images/cover.png")) {
 				t.Fatalf("contents = %+v", contents)
 			}
 		})
+	}
+}
+
+func TestReadUploadSkipsUnreadableCover(t *testing.T) {
+	files, err := ReadArchive(makeMinimalEPUB(t, "3.0", true, false), &UploadArchiveLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const primary, spare = "OEBPS/images/cover.png", "OEBPS/images/front.png"
+	files[spare] = testfixture.SolidPNG(t, 8, 12, color.RGBA{R: 90, G: 80, B: 70, A: 255})
+	files["OEBPS/content.opf"] = bytes.Replace(files["OEBPS/content.opf"], []byte("<item id=\"ch1\""),
+		[]byte(`<item id="spare" href="images/front.png" media-type="image/png"/><item id="ch1"`), 1)
+	raw, err := WriteArchive(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		if f.Name == primary {
+			offset, err := f.DataOffset()
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw[offset+int64(f.CompressedSize64)/2] ^= 0xff
+		}
+	}
+	contents, err := ReadUpload(raw, "Fallback", true)
+	if err != nil || contents.Metadata.Title != "Test EPUB 3.0" {
+		t.Fatalf("metadata with an unreadable cover: %+v, %v", contents.Metadata, err)
+	}
+	if contents.Cover == nil || !bytes.Equal(contents.Cover.Data, files[spare]) {
+		t.Fatal("the readable image was not used as the cover")
 	}
 }
 

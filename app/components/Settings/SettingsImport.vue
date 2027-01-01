@@ -43,6 +43,7 @@ type ApplyResult = {
   reading: {
     statusesSet: number;
     statusesKept: number;
+    pastReadsAdded?: number;
     ratingsSet: number;
     ratingsKept: number;
     reviewsSet: number;
@@ -217,6 +218,7 @@ const canImport = computed(() => {
 });
 
 function goodreadsStatusText(row: GoodreadsRow) {
+  if (!row.exclusiveShelf) return 'No shelf';
   const status = statusMap.value[row.exclusiveShelf];
   const label = status
     ? readingStatusDetails(status)?.label
@@ -729,6 +731,8 @@ function startOver() {
             Set {{ result.reading.statusesSet }} statuses<span
               v-if="result.reading.statusesKept"
               >, kept {{ result.reading.statusesKept }} Delb statuses</span
+            ><span v-if="result.reading.pastReadsAdded"
+              >, added {{ result.reading.pastReadsAdded }} past reads</span
             >.
           </li>
           <li>

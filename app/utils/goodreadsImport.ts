@@ -157,6 +157,7 @@ export type ApplyItem = {
   spoiler: boolean;
   privateNotes: string;
   shelves: string[];
+  readCount: number;
   overwrite: boolean;
 };
 
@@ -178,6 +179,7 @@ export function buildApplyItem(
     spoiler: Boolean(row.spoiler),
     privateNotes: row.privateNotes ?? '',
     shelves: row.shelves,
+    readCount: row.readCount ?? 0,
     overwrite,
   };
 }

@@ -119,12 +119,13 @@ test('unmatched rows default to no Delb book', () => {
 
 test('apply items carry the row data the server needs', () => {
   const item = buildApplyItem(
-    row({ tbrPosition: 3, shelves: ['sci-fi'] }),
+    row({ tbrPosition: 3, shelves: ['sci-fi'], readCount: 3 }),
     'b9',
     true,
   );
   assert.equal(item.bookId, 'b9');
   assert.equal(item.tbrPosition, 3);
+  assert.equal(item.readCount, 3);
   assert.equal(item.overwrite, true);
   assert.deepEqual(item.shelves, ['sci-fi']);
   assert.equal(item.review, '');

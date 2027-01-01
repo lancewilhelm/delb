@@ -514,3 +514,80 @@ func TestImportClosesQueueGap(t *testing.T) {
 		t.Fatalf("ranks after a book left the queue = %v", got)
 	}
 }
+
+func TestGoodreadsImportReadCount(t *testing.T) {
+	e := newEnv(t)
+	u := e.signUp("rereader@example.invalid")
+	bookID := e.createBook(u, "A Synthetic Book", "A. Writer", "")
+	apply := func(shelf, dateRead string, readCount int, statuses, overwrite bool) books.ImportReadingResult {
+		t.Helper()
+		var applied applyResponse
+		e.json(u, http.MethodPost, "/api/import/goodreads/apply", map[string]any{
+			"items": []map[string]any{{
+				"index": 0, "bookId": bookID, "exclusiveShelf": shelf, "dateRead": dateRead, "readCount": readCount, "overwrite": overwrite,
+			}},
+			"statusMap": map[string]any{"read": "finished", "to-read": "to_be_read"},
+			"include":   map[string]bool{"statuses": statuses},
+		}, &applied)
+		return applied.Data.Reading
+	}
+	pastReads := func() []books.PastReadDTO {
+		t.Helper()
+		var reads struct {
+			Data []books.PastReadDTO `json:"data"`
+		}
+		e.json(u, http.MethodGet, "/api/books/"+bookID+"/reads", nil, &reads)
+		return reads.Data
+	}
+
+	for name, got := range map[string]books.ImportReadingResult{
+		"statuses off": apply("read", "2024-01-01", 3, false, true),
+		"to-read":      apply("to-read", "", 3, true, true),
+		"one read":     apply("read", "2024-01-01", 1, true, true),
+	} {
+		if got.PastReadsAdded != 0 {
+			t.Fatalf("%s: %+v", name, got)
+		}
+	}
+	if got := apply("read", "2024-02-02", 3, true, false); got.StatusesKept != 1 || got.PastReadsAdded != 0 {
+		t.Fatalf("keeping the Delb status: %+v", got)
+	}
+
+	if got := apply("read", "2024-01-01", 3, true, false); got.PastReadsAdded != 2 {
+		t.Fatalf("three reads: %+v", got)
+	}
+	reads := pastReads()
+	if len(reads) != 2 {
+		t.Fatalf("past reads = %+v", reads)
+	}
+	for _, read := range reads {
+		if read.StartedDate != nil || read.FinishedDate != nil {
+			t.Fatalf("an invented date: %+v", read)
+		}
+	}
+	// Repeating the import adds nothing, and a higher count adds the difference.
+	if got := apply("read", "2024-01-01", 3, true, true); got.PastReadsAdded != 0 {
+		t.Fatalf("repeated import: %+v", got)
+	}
+	if got := apply("read", "2024-03-03", 4, true, true); got.PastReadsAdded != 1 || len(pastReads()) != 3 {
+		t.Fatalf("four reads: %+v", got)
+	}
+	if apply("read", "2024-03-03", 1_000_000, true, true); len(pastReads()) != 99 {
+		t.Fatalf("a wrong read count added %d past reads", len(pastReads()))
+	}
+}
+
+func TestGoodreadsImportBlankShelfSetsNoStatus(t *testing.T) {
+	e := newEnv(t)
+	u := e.signUp("blank@example.invalid")
+	bookID := e.createBook(u, "A Synthetic Book", "A. Writer", "")
+	p := e.preview(u, "Book Id,Title,Author,My Rating,Exclusive Shelf\n77,A Synthetic Book,A. Writer,4,\n")
+	if len(p.Rows) != 1 || p.Rows[0].ExclusiveShelf != "" || len(p.ExclusiveShelves) != 0 {
+		t.Fatalf("preview = %+v", p)
+	}
+	var applied applyResponse
+	e.json(u, http.MethodPost, "/api/import/goodreads/apply", applyBody(applyItems(p, map[string]string{"77": bookID}, true)), &applied)
+	if r := applied.Data.Reading; r.StatusesSet != 0 || r.RatingsSet != 1 {
+		t.Fatalf("apply = %+v", r)
+	}
+}

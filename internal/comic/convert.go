@@ -20,6 +20,8 @@ import (
 const (
 	maxUnpackedBytes   = 512 << 20
 	maxDictionaryBytes = 128 << 20
+	// Files that are skipped count here. The margin is for the tar headers.
+	maxTarBytes = maxUnpackedBytes + maxUnpackedBytes/8
 )
 
 // convertedFormats are the comic archives that Delb stores as a CBZ.
@@ -53,7 +55,7 @@ func ToCBZ(data []byte) (cbz []byte, err error) {
 	case bytes.HasPrefix(data, []byte("7z\xbc\xaf\x27\x1c")):
 		err = pages.add7z(data)
 	default:
-		err = pages.addTar(data)
+		err = pages.addTar(data, maxTarBytes)
 	}
 	if err != nil {
 		return nil, errors.Join(ErrInvalid, err)
@@ -157,7 +159,7 @@ func (p *pageWriter) add7z(data []byte) error {
 	return nil
 }
 
-func (p *pageWriter) addTar(data []byte) error {
+func (p *pageWriter) addTar(data []byte, maxBytes int64) error {
 	var r io.Reader = bytes.NewReader(data)
 	switch {
 	case bytes.HasPrefix(data, []byte("\x1f\x8b")):
@@ -169,10 +171,15 @@ func (p *pageWriter) addTar(data []byte) error {
 	case bytes.HasPrefix(data, []byte("BZh")):
 		r = bzip2.NewReader(r)
 	}
-	// Files that are skipped count here. The margin is for the tar headers.
-	tr := tar.NewReader(io.LimitReader(r, maxUnpackedBytes+maxUnpackedBytes/8))
+	// A tar archive can end without an end marker, so a limit that falls between
+	// two files looks like the end. The extra byte tells the two apart.
+	limited := &io.LimitedReader{R: r, N: maxBytes + 1}
+	tr := tar.NewReader(limited)
 	for {
 		header, err := tr.Next()
+		if limited.N <= 0 {
+			return errors.New("the archive is too large")
+		}
 		if errors.Is(err, io.EOF) {
 			return nil
 		}

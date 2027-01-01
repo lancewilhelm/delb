@@ -129,9 +129,7 @@ func ReadUpload(input []byte, fallbackTitle string, includeCover bool) (UploadCo
 	metaElem := findChildByLocalName(pkg, "metadata")
 	out := UploadContents{Metadata: parseUploadMetadata(metaElem, fallbackTitle)}
 	if includeCover {
-		if out.Cover, err = findUploadCover(entries, opf.path, pkg, metaElem); err != nil {
-			return UploadContents{}, err
-		}
+		out.Cover = findUploadCover(entries, opf.path, pkg, metaElem)
 	}
 	return out, nil
 }
@@ -181,10 +179,10 @@ func parseUploadMetadata(metaElem *etree.Element, fallbackTitle string) Metadata
 	return out
 }
 
-func findUploadCover(entries *archiveEntries, opfPath string, pkg, metaElem *etree.Element) (*CoverImage, error) {
+func findUploadCover(entries *archiveEntries, opfPath string, pkg, metaElem *etree.Element) *CoverImage {
 	manifestElem := findChildByLocalName(pkg, "manifest")
 	if manifestElem == nil {
-		return nil, nil
+		return nil
 	}
 
 	items := parseManifestItems(manifestElem, opfPath)
@@ -193,22 +191,26 @@ func findUploadCover(entries *archiveEntries, opfPath string, pkg, metaElem *etr
 		byID[it.id] = it
 	}
 
-	coverFrom := func(it manifestItem) (*CoverImage, error) {
-		if !isImageItem(&it) {
-			return nil, nil
+	// The cover is optional, so an image that cannot be read is skipped. Each one
+	// is decompressed only once.
+	unusable := make(map[string]bool)
+	coverFrom := func(it manifestItem) *CoverImage {
+		if !isImageItem(&it) || unusable[it.path] {
+			return nil
 		}
 		data, _, err := entries.read(it.path)
 		if err != nil || len(data) == 0 {
-			return nil, err
+			unusable[it.path] = true
+			return nil
 		}
-		return &CoverImage{Data: data, MediaType: it.mediaType}, nil
+		return &CoverImage{Data: data, MediaType: it.mediaType}
 	}
 
 	// 1. EPUB 3 cover-image property
 	for _, it := range items {
 		if hasProp(it.properties, "cover-image") {
-			if cover, err := coverFrom(it); cover != nil || err != nil {
-				return cover, err
+			if cover := coverFrom(it); cover != nil {
+				return cover
 			}
 		}
 	}
@@ -221,13 +223,13 @@ func findUploadCover(entries *archiveEntries, opfPath string, pkg, metaElem *etr
 		if ref == "" {
 			continue
 		}
-		if cover, err := coverFrom(byID[ref]); cover != nil || err != nil {
-			return cover, err
+		if cover := coverFrom(byID[ref]); cover != nil {
+			return cover
 		}
 		for _, it := range items {
 			if it.href == ref {
-				if cover, err := coverFrom(it); cover != nil || err != nil {
-					return cover, err
+				if cover := coverFrom(it); cover != nil {
+					return cover
 				}
 			}
 		}
@@ -271,11 +273,11 @@ func findUploadCover(entries *archiveEntries, opfPath string, pkg, metaElem *etr
 		return cands[i].score > cands[j].score
 	})
 	for _, c := range cands {
-		if cover, err := coverFrom(c.item); cover != nil || err != nil {
-			return cover, err
+		if cover := coverFrom(c.item); cover != nil {
+			return cover
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // InspectCover mirrors packages/epub/src/cover.ts inspectCover.
