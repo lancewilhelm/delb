@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lancewilhelm/delb/internal/testfixture"
@@ -96,6 +98,59 @@ func TestNormalizeArchivePathAndLimits(t *testing.T) {
 	var epubErr *Error
 	if !errors.As(err, &epubErr) || epubErr.Code != ErrArchiveLimitExceeded {
 		t.Fatalf("expected ARCHIVE_LIMIT_EXCEEDED, got %v", err)
+	}
+}
+
+// The size check takes a length so that the test needs no 512 MiB buffer.
+func TestCheckUploadSize(t *testing.T) {
+	const limit = 512 << 20
+	for _, size := range []int{0, 101 << 20, limit} {
+		if err := checkUploadSize(size); err != nil {
+			t.Errorf("checkUploadSize(%d) = %v", size, err)
+		}
+	}
+	if err := checkUploadSize(limit + 1); err == nil || !strings.Contains(err.Error(), "512 MiB") {
+		t.Fatalf("checkUploadSize over the limit = %v", err)
+	}
+}
+
+// The preflight check trusts the sizes that the ZIP directory declares, so the
+// test only forges those.
+func TestUploadArchiveLimits(t *testing.T) {
+	const mib = 1 << 20
+	for _, tc := range []struct {
+		name    string
+		sizes   []uint32
+		wantErr bool
+	}{
+		{"entry above the former 32 MiB limit", []uint32{33 * mib}, false},
+		{"total at the limit", []uint32{256 * mib, 256 * mib, 256 * mib, 256 * mib}, false},
+		{"entry too large", []uint32{256*mib + 1}, true},
+		{"total too large", []uint32{256 * mib, 256 * mib, 256 * mib, 256 * mib, 1}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			zw := zip.NewWriter(&buf)
+			for i, size := range tc.sizes {
+				if _, err := zw.CreateRaw(&zip.FileHeader{
+					Name:               fmt.Sprintf("image-%d.png", i),
+					UncompressedSize64: uint64(size),
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := zw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			_, err := openArchive(buf.Bytes(), &UploadArchiveLimits)
+			var epubErr *Error
+			if tc.wantErr && (!errors.As(err, &epubErr) || epubErr.Code != ErrArchiveLimitExceeded) {
+				t.Fatalf("error = %v, want %s", err, ErrArchiveLimitExceeded)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

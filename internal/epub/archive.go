@@ -58,12 +58,8 @@ var DefaultArchiveLimits = ArchiveLimits{
 	MaxTotalUncompressedBytes: 1024 * 1024 * 1024,
 }
 
-// UploadArchiveLimits matches server/utils/books/epub.ts limits.
-var UploadArchiveLimits = ArchiveLimits{
-	MaxEntries:                10_000,
-	MaxEntryUncompressedBytes: 32 * 1024 * 1024,
-	MaxTotalUncompressedBytes: 256 * 1024 * 1024,
-}
+// UploadArchiveLimits applies to EPUBs that are added to the library.
+var UploadArchiveLimits = DefaultArchiveLimits
 
 func resolveLimits(overrides *ArchiveLimits) ArchiveLimits {
 	lim := DefaultArchiveLimits

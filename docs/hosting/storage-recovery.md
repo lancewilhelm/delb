@@ -34,7 +34,7 @@ Canonical moves and cover updates fall back to verified exclusive copies only fo
 
 ## Resource limits
 
-- Book upload request bodies and Dropbox files are capped at 512 MiB. EPUB, MOBI, and AZW3 files are capped at 100 MiB. Delb reads each file into memory, so allow for large comics and PDFs when you size the host, and raise the body size limit of your reverse proxy if it is lower.
+- Book upload request bodies and Dropbox files are capped at 512 MiB. The same limit applies to every ebook and comic format. Delb reads each file into memory, so allow for large files when you size the host, and raise the body size limit of your reverse proxy if it is lower.
 - Cover upload multipart bodies are capped at 26 MiB, with a 25 MiB image cap and a 100-megapixel cap.
 - Remote cover fetches allow only decoded JPEG, PNG, and WebP input, convert output to PNG, reject active SVG input, cap payload size at 10 MiB, bound image dimensions and redirects, and apply a 10-second timeout.
 - EPUB archive inspection bounds entry count, per-entry uncompressed size, and total inflated size before extraction.

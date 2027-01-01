@@ -61,6 +61,10 @@ func TestMCPMetadataEditNameLists(t *testing.T) {
 			args := map[string]any{"bookId": bookID, "expectedVersion": before["metadataVersion"]}
 			pluralErr := "Invalid " + field.key + "."
 			singularErr := "Invalid " + field.item + "."
+			tooMany := 1_001
+			if field.key == "authors" {
+				tooMany = 101
+			}
 			type invalidList struct {
 				name string
 				list any
@@ -69,7 +73,7 @@ func TestMCPMetadataEditNameLists(t *testing.T) {
 			invalid := []invalidList{
 				{"non-array", "Wrong shape", pluralErr},
 				{"non-string element", []any{" ", 7}, pluralErr},
-				{"too many elements", make([]string, 101), pluralErr},
+				{"too many elements", make([]string, tooMany), pluralErr},
 				{"blank element", []string{" \t\u2002"}, singularErr},
 				{"null element", []any{nil}, singularErr},
 				{"over UTF-16 limit", []string{limitName + "x"}, singularErr},
@@ -154,12 +158,12 @@ func TestMCPMetadataEditExistingRelationLimits(t *testing.T) {
 	owner := env.signUp("Owner", "owner@example.invalid")
 	client := connectMetadataClient(t, env, owner, true)
 	var names, identifiers []string
-	for i := 1; i <= 101; i++ {
-		names = append(names, fmt.Sprintf("Example %03d", i))
-		identifiers = append(identifiers, fmt.Sprintf("example_%03d:value%03d", i, i))
+	for i := 1; i <= 1_001; i++ {
+		names = append(names, fmt.Sprintf("Example %04d", i))
+		identifiers = append(identifiers, fmt.Sprintf("example_%04d:value%04d", i, i))
 	}
 	for _, field := range []string{"tags", "genres", "identifiers"} {
-		for _, count := range []int{100, 101} {
+		for _, count := range []int{100, 101, 1_000, 1_001} {
 			t.Run(fmt.Sprintf("%s/%d", field, count), func(t *testing.T) {
 				var seed, replacement any = names[:count], []string{"Replacement"}
 				if field == "identifiers" {
@@ -169,14 +173,21 @@ func TestMCPMetadataEditExistingRelationLimits(t *testing.T) {
 				bookID := createMetadataBook(t, env, owner, map[string]any{field: seed})
 				bookArgs := map[string]any{"bookId": bookID}
 				before := callToolJSON(t, client, "get_book", bookArgs)
-				if len(before[field].([]any)) != 100 || before[field+"Truncated"] != (count == 101) {
-					t.Fatalf("book does not have the requested %s fixture: %v", field, before)
+				if len(before[field].([]any)) != 100 || before[field+"Truncated"] != (count > 100) {
+					t.Fatalf("compact read returned %d %s, truncated %v", len(before[field].([]any)), field, before[field+"Truncated"])
+				}
+				full := callToolJSON(t, client, "get_book", map[string]any{"bookId": bookID, "full": true})
+				if len(full[field].([]any)) != min(count, 1_000) || full[field+"Truncated"] != (count > 1_000) {
+					t.Fatalf("full read returned %d %s, truncated %v", len(full[field].([]any)), field, full[field+"Truncated"])
+				}
+				if full["metadataVersion"] != before["metadataVersion"] {
+					t.Fatal("full and compact reads returned different metadata versions")
 				}
 				args := map[string]any{
 					"bookId": bookID, "expectedVersion": before["metadataVersion"],
 					"changes": map[string]any{field: replacement, "title": "Edited title"},
 				}
-				if count == 101 {
+				if count > 1_000 {
 					want := "This book has more " + field + " than MCP can show. Edit " + field + " in Delb instead."
 					if got := callToolExpectErr(t, client, "update_book_metadata", args); got != want {
 						t.Fatalf("error = %q, want %q", got, want)
@@ -200,7 +211,7 @@ func TestMCPMetadataEditExistingRelationLimits(t *testing.T) {
 	}
 
 	bookID := createMetadataBook(t, env, owner, map[string]any{
-		"description": strings.Repeat("a", 12001), "tags": names, "genres": names,
+		"description": strings.Repeat("a", 200_001), "tags": names, "genres": names,
 		"identifiers": strings.Join(identifiers, "\n"),
 	})
 	bookArgs := map[string]any{"bookId": bookID}
@@ -258,5 +269,88 @@ func TestMCPMetadataEditExistingRelationLimits(t *testing.T) {
 	before["metadataVersion"] = got["metadataVersion"]
 	if !reflect.DeepEqual(got, before) {
 		t.Fatalf("edit also changed unrequested metadata: %v", got)
+	}
+}
+
+func TestMCPLargeMetadataRoundTrip(t *testing.T) {
+	env := newMCPEnv(t)
+	owner := env.signUp("Owner", "owner@example.invalid")
+	client := connectMetadataClient(t, env, owner, true)
+
+	// Each book emoji is two UTF-16 units and four UTF-8 bytes, so this is the
+	// longest description allowed and far more than 64 KiB.
+	longest := strings.Repeat("📚", 100_000)
+	var tags, genres []string
+	var identifiers []map[string]string
+	for i := range 1_000 {
+		tags = append(tags, fmt.Sprintf("Tag %04d", i))
+		genres = append(genres, fmt.Sprintf("Genre %04d", i))
+		identifiers = append(identifiers, map[string]string{"type": fmt.Sprintf("example_%04d", i), "value": "value"})
+	}
+	bookID := createMetadataBook(t, env, owner, map[string]any{"description": strings.Repeat("a", 12_001)})
+	compactArgs := map[string]any{"bookId": bookID}
+	fullArgs := map[string]any{"bookId": bookID, "full": true}
+
+	compact := callToolJSON(t, client, "get_book", compactArgs)
+	if len(compact["description"].(string)) != 12_000 || compact["descriptionTruncated"] != true {
+		t.Fatalf("compact description has %d characters, truncated %v", len(compact["description"].(string)), compact["descriptionTruncated"])
+	}
+	if got := callToolJSON(t, client, "get_book", map[string]any{"bookId": bookID, "full": false}); !reflect.DeepEqual(got, compact) {
+		t.Fatal("full: false differs from the default")
+	}
+	full := callToolJSON(t, client, "get_book", fullArgs)
+	if len(full["description"].(string)) != 12_001 || full["descriptionTruncated"] != false {
+		t.Fatalf("full description has %d characters, truncated %v", len(full["description"].(string)), full["descriptionTruncated"])
+	}
+	if got := callToolExpectErr(t, client, "get_book", map[string]any{"bookId": bookID, "full": "yes"}); got != "Invalid full flag." {
+		t.Fatalf("invalid full flag received %q", got)
+	}
+
+	args := map[string]any{"bookId": bookID, "expectedVersion": full["metadataVersion"]}
+	for _, tc := range []struct {
+		key   string
+		value any
+	}{
+		{"description", longest + "a"},
+		{"identifiers", append(slices.Clone(identifiers), map[string]string{"type": "extra", "value": "value"})},
+	} {
+		args["changes"] = map[string]any{tc.key: tc.value}
+		if got, want := callToolExpectErr(t, client, "update_book_metadata", args), "Invalid "+tc.key+"."; got != want {
+			t.Fatalf("error = %q, want %q", got, want)
+		}
+	}
+
+	args["changes"] = map[string]any{"description": longest, "tags": tags, "genres": genres, "identifiers": identifiers}
+	edited := callToolJSON(t, client, "update_book_metadata", args)["book"].(map[string]any)
+	if got := callToolJSON(t, client, "get_book", compactArgs); !reflect.DeepEqual(got, edited) {
+		t.Fatal("the edit did not return the compact book")
+	}
+	for _, field := range []string{"description", "tags", "genres", "identifiers"} {
+		if edited[field+"Truncated"] != true {
+			t.Fatalf("compact %s is not marked as truncated", field)
+		}
+	}
+	full = callToolJSON(t, client, "get_book", fullArgs)
+	if full["description"] != longest || full["descriptionTruncated"] != false {
+		t.Fatal("full read did not return the longest description")
+	}
+	for _, field := range []string{"tags", "genres", "identifiers"} {
+		if len(full[field].([]any)) != 1_000 || full[field+"Truncated"] != false {
+			t.Fatalf("full read returned %d %s, truncated %v", len(full[field].([]any)), field, full[field+"Truncated"])
+		}
+	}
+
+	// The largest readable fields can still be replaced.
+	args["expectedVersion"] = full["metadataVersion"]
+	args["changes"] = map[string]any{"description": "Short", "tags": []string{"Only"}}
+	edited = callToolJSON(t, client, "update_book_metadata", args)["book"].(map[string]any)
+	if edited["description"] != "Short" || !reflect.DeepEqual(edited["tags"], []any{"Only"}) {
+		t.Fatalf("edit returned description %v and tags %v", edited["description"], edited["tags"])
+	}
+
+	oversized := createMetadataBook(t, env, owner, map[string]any{"description": longest + "a"})
+	full = callToolJSON(t, client, "get_book", map[string]any{"bookId": oversized, "full": true})
+	if full["description"] != longest || full["descriptionTruncated"] != true {
+		t.Fatal("full read did not cut the oversized description at the limit")
 	}
 }

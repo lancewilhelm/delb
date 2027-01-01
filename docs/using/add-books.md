@@ -19,7 +19,7 @@ Delb extracts embedded metadata and covers from EPUB, MOBI, AZW3, and comic uplo
 
 A comic is a CBZ, CBR, CB7, or CBT file: a ZIP, RAR, 7z, or tar archive with one image for each page. Delb converts the other three to CBZ when you add them, with the same images, and does not keep the original file. A comic with the wrong extension, such as a RAR archive named `.cbz`, works too. An archive with a password cannot be added. Delb reads JPEG, PNG, WebP, GIF, AVIF, and BMP pages. If the archive has a `ComicInfo.xml` file, Delb takes the title, series, number, first writer, genres, summary, date, and language from it. Otherwise the book gets the name of the file. The cover is the page that `ComicInfo.xml` marks as the front cover, or the first page.
 
-A comic or PDF can be up to 512 MiB. An EPUB, MOBI, or AZW3 file can be up to 100 MiB. If you saved a list of file extensions for the Dropbox folder before Delb supported these comics, add `.cbz`, `.cbr`, `.cb7`, and `.cbt` to it under **Settings → Admin → Dropbox**.
+An ebook or comic file can be up to 512 MiB. If you saved a list of file extensions for the Dropbox folder before Delb supported these comics, add `.cbz`, `.cbr`, `.cb7`, and `.cbt` to it under **Settings → Admin → Dropbox**.
 
 ## After you add a book
 
@@ -52,9 +52,9 @@ This creates a catalog entry, not a downloadable ebook. A downloaded cover does 
 Every scanned book is recorded as a physical copy:
 
 - If the library has the book, Delb marks it. This also works when the metadata provider is unavailable.
-- If the library does not have it, Delb adds it from the default metadata provider.
+- If the library does not have it, Delb asks the default metadata provider and adds the book from its record. If the default provider has no record, Delb asks the other provider when it is configured.
 - If the library has a book that might be the same, choose **Same book** or **Different book**. Select **Review** first if the scan is further down the list.
-- If the provider does not have the ISBN, select **Search by title** or **Enter details**.
+- If no provider has the ISBN, select **Search by title** or **Enter details**.
 - If the book is on your wishlist, Delb takes it off. **Undo** puts it back.
 - If there is no signal, Delb saves the ISBN and adds the book when you are back online.
 
