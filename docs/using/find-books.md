@@ -148,7 +148,7 @@ Editors, Admins, and the Owner can change the catalog:
 
 Anyone signed in can export books that they can see. In **Books**, choose the grid or list view, select **Select**, and pick at least one book. Open **Actions > Export…**. Choose **Selected books** to export your selection or **All visible books** to export your entire visible catalog, regardless of the current filters.
 
-- **Ebook files (ZIP)** downloads managed ebook files and a `catalog.json` manifest that lists the exported filenames and any skipped files. Choose **All formats** or filter to EPUB, PDF, MOBI, AZW3, or CBZ. Each ZIP can contain up to 200 books and 512 MiB of ebook files.
+- **Ebook files (ZIP)** downloads managed ebook files and a `catalog.json` manifest that lists the exported filenames and any skipped files. Choose **All formats** or filter to EPUB, PDF, MOBI, AZW3, or CBZ. Each ZIP can contain up to 2 GiB of ebook files, with no limit on the number of books.
 - **Catalog spreadsheet (CSV)** downloads catalog fields for a spreadsheet.
 - **Catalog data (JSON)** downloads the same catalog fields as structured data.
 
@@ -158,7 +158,7 @@ Exports respect your tag visibility rules and include only your own reading stat
 
 Select **Bookshelf View** in the Books view switcher. The library has one shared bookshelf. Book filters dim nonmatching books without moving them.
 
-Bookshelf view supports up to 20,000 books. Larger libraries can use grid or list view.
+The bookshelf shows up to 20,000 books. In a larger library it shows the 20,000 books that were added first, and a notice gives the total. Use the links in the notice to open **All books**, where you can filter the whole library, or **Shelves**, where you can arrange a smaller set. A Shelf can also hold up to 20,000 books.
 
 ### Choose a view
 

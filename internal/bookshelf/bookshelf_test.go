@@ -721,3 +721,106 @@ func TestBookshelfReadsDoNotWaitForWriters(t *testing.T) {
 		}
 	}
 }
+
+// seedBooks inserts count generated books. Later books have later dates.
+func (e *testEnv) seedBooks(from, count int) {
+	e.t.Helper()
+	// The widest spines need the most bookcases.
+	if _, err := e.db.DB.Exec(`
+		WITH RECURSIVE nums(n) AS (VALUES (?) UNION ALL SELECT n+1 FROM nums WHERE n+1 < ?)
+		INSERT INTO books (id, title, pages, created_at, updated_at)
+		SELECT printf('bulk-%05d', n), 'Fixture ' || n, 2000, n, n FROM nums
+	`, from, from+count); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestLibraryBookshelfShowsFirstBooksOfLargeLibrary(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.signUp("Owner", "owner@example.invalid")
+	type snapshot struct {
+		Revision       int             `json:"revision"`
+		Token          string          `json:"token"`
+		Arrangement    json.RawMessage `json:"arrangement"`
+		Truncated      *bool           `json:"truncated"`
+		TotalBookCount int             `json:"totalBookCount"`
+		Books          []struct {
+			ID string `json:"id"`
+		} `json:"books"`
+	}
+	read := func(wantTotal int, wantTruncated bool) snapshot {
+		t.Helper()
+		resp, raw := env.reqJSON(&owner, http.MethodGet, "/api/library/bookshelf", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET library bookshelf = %d %.300s", resp.StatusCode, raw)
+		}
+		var snap snapshot
+		if err := json.Unmarshal(raw, &snap); err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.Books) != bookshelf.BookshelfMaxBooks || snap.TotalBookCount != wantTotal ||
+			snap.Truncated == nil || *snap.Truncated != wantTruncated {
+			t.Fatalf("bookshelf has %d of %d books, truncated = %v", len(snap.Books), snap.TotalBookCount, snap.Truncated)
+		}
+		if first, last := snap.Books[0].ID, snap.Books[len(snap.Books)-1].ID; first != "bulk-00000" || last != "bulk-19999" {
+			t.Fatalf("bookshelf runs from %s to %s", first, last)
+		}
+		layout := bookshelf.ParseBookshelfJSON(snap.Arrangement)
+		if layout == nil {
+			t.Fatal("the arrangement is not valid")
+		}
+		placed := 0
+		for _, bookcase := range layout.Bookcases {
+			for _, shelf := range bookcase.Shelves {
+				for _, item := range shelf.Items {
+					placed += len(item.Books)
+				}
+			}
+		}
+		if placed != len(snap.Books) {
+			t.Fatalf("the arrangement places %d books, want %d", placed, len(snap.Books))
+		}
+		return snap
+	}
+
+	env.seedBooks(0, bookshelf.BookshelfMaxBooks)
+	read(bookshelf.BookshelfMaxBooks, false)
+	env.seedBooks(bookshelf.BookshelfMaxBooks, 5)
+	snap := read(bookshelf.BookshelfMaxBooks+5, true)
+
+	// A capped bookshelf can still be saved and read again.
+	resp, raw := env.reqJSON(&owner, http.MethodPut, "/api/library/bookshelf", map[string]any{
+		"revision": snap.Revision, "token": snap.Token, "arrangement": snap.Arrangement,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT capped bookshelf = %d %.300s", resp.StatusCode, raw)
+	}
+	read(bookshelf.BookshelfMaxBooks+5, true)
+}
+
+func TestPersonalShelfRefusesMoreThanMaximumBooks(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.signUp("Owner", "owner@example.invalid")
+	env.seedBooks(0, bookshelf.BookshelfMaxBooks+1)
+	if _, err := env.db.DB.Exec(`
+		INSERT INTO personal_shelves (id, owner_id, name, created_at) VALUES ('full', ?, 'Full', 0)
+	`, owner.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.DB.Exec(`
+		INSERT INTO personal_shelf_books (shelf_id, book_id, placement, added_at)
+		SELECT 'full', id, NULL, 0 FROM books ORDER BY id LIMIT ?
+	`, bookshelf.BookshelfMaxBooks); err != nil {
+		t.Fatal(err)
+	}
+	resp, raw := env.reqJSON(&owner, http.MethodGet, "/api/shelves/full", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET full Shelf = %d %.300s", resp.StatusCode, raw)
+	}
+	resp, raw = env.reqJSON(&owner, http.MethodPost, "/api/shelves/full/books", map[string]any{
+		"action": "add", "bookIds": []string{"bulk-20000"},
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), "at most 20,000 books") {
+		t.Fatalf("add to full Shelf = %d %.300s", resp.StatusCode, raw)
+	}
+}
