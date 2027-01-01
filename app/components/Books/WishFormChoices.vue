@@ -14,18 +14,11 @@ const emit = defineEmits<{
 
 function choose(form: WishForm) {
   if (form !== props.wish.form)
-    emit('change', {
-      form,
-      thisEdition: form === 'print' && props.wish.thisEdition,
-    });
+    emit('change', { form, thisEdition: props.wish.thisEdition });
 }
 
-/** One edition is always a print edition, so this also settles the form. */
 function limit(thisEdition: boolean) {
-  emit('change', {
-    form: thisEdition ? 'print' : props.wish.form,
-    thisEdition,
-  });
+  emit('change', { form: props.wish.form, thisEdition });
 }
 </script>
 
@@ -54,7 +47,7 @@ function limit(thisEdition: boolean) {
       </button>
     </div>
     <UiCheckbox
-      v-if="wish.form !== 'ebook' && wish.isbn"
+      v-if="wish.isbn"
       :model-value="wish.thisEdition"
       label="Only this edition and cover"
       class="min-h-11 px-1"

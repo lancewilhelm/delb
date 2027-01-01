@@ -22,7 +22,7 @@ export const useWishlistStore = defineStore('wishlist', () => {
     if (current === latest) wishes.value = data.wishes;
   }
 
-  /** Adds a wish. A book that is on the list already stays as it was. */
+  /** Adds a wish. One that the list already covers stays as it was. */
   async function add(wish: NewWish) {
     const { data } = await $fetch<WishResponse>('/api/wishlist', {
       method: 'POST',

@@ -21,12 +21,13 @@ export function wishFulfilled(
   owned: Ownership | null | undefined,
 ): boolean {
   if (!owned) return false;
-  if (wish.form === 'ebook') return owned.hasEbook;
-  if (wish.form === 'print')
-    return wish.thisEdition ? owned.hasThisPrint : owned.hasPrint;
-  return wish.bookId
-    ? owned.hasPrint && owned.hasEbook
-    : owned.hasPrint || owned.hasEbook;
+  const print = wish.thisEdition ? owned.hasThisPrint : owned.hasPrint;
+  const ebook = wish.thisEdition ? owned.hasThisEbook : owned.hasEbook;
+  if (wish.form === 'ebook') return ebook;
+  if (wish.form === 'print') return print;
+  // With one edition, the book they had counts only if it is that edition.
+  const had = wish.thisEdition ? wish.bookId === owned.book.id : !!wish.bookId;
+  return had ? print && ebook : print || ebook;
 }
 
 /** What the library has of a wished book, or '' when it has nothing. */
@@ -34,7 +35,15 @@ export function wishNote(wish: Wish): string {
   const owned = wish.owned;
   if (!owned) return '';
   if (wishFulfilled(wish, owned)) return 'Now in the library';
-  if (wish.thisEdition && owned.hasPrint) return 'You have another edition';
+  if (
+    wish.thisEdition &&
+    (wish.form === 'print'
+      ? owned.hasPrint
+      : wish.form === 'ebook'
+        ? owned.hasEbook
+        : !owned.sameEdition && (owned.hasPrint || owned.hasEbook))
+  )
+    return 'You have another edition';
   if (owned.hasEbook)
     return wish.bookId ? 'You have the ebook' : 'Ebook now in the library';
   if (owned.hasPrint)
@@ -53,6 +62,7 @@ export function ownershipOf(book: LibraryMatch): Ownership {
     hasEbook,
     sameEdition: false,
     hasThisPrint: false,
+    hasThisEbook: false,
     // The ISBN of a book with both forms can belong to the ebook.
     otherEdition:
       book.hasPhysicalCopy &&
