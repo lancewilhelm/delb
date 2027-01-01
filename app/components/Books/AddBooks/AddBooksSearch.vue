@@ -94,24 +94,29 @@ async function search() {
   }
 }
 
+/** The most items that one request for matches can hold. */
+const MATCH_BATCH = 100;
+
 // The results are useful without this, so a failure is not reported.
 async function findOwned(current: number) {
-  if (!results.value.length) return;
   try {
-    const { data } = await $fetch<{
-      data: { matches: Array<LibraryMatch | null> };
-    }>('/api/books/metadata/matches', {
-      method: 'POST',
-      body: {
-        items: results.value
-          .slice(0, 100)
-          .map(({ row }) => row.record?.item.volumeInfo),
-      },
-    });
-    if (current !== latest) return;
-    data.matches.forEach((book, i) => {
-      if (results.value[i]) results.value[i].owned = book;
-    });
+    for (let start = 0; start < results.value.length; start += MATCH_BATCH) {
+      const { data } = await $fetch<{
+        data: { matches: Array<LibraryMatch | null> };
+      }>('/api/books/metadata/matches', {
+        method: 'POST',
+        body: {
+          items: results.value
+            .slice(start, start + MATCH_BATCH)
+            .map(({ row }) => row.record?.item.volumeInfo),
+        },
+      });
+      if (current !== latest) return;
+      data.matches.forEach((book, i) => {
+        const result = results.value[start + i];
+        if (result) result.owned = book;
+      });
+    }
   } catch {
     return;
   }

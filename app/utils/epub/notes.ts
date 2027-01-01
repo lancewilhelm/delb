@@ -46,6 +46,25 @@ const KEPT = new Set([
   'ul',
 ]);
 const DROPPED = new Set(['script', 'style', 'template', 'noscript', 'head']);
+/** Blocks of a whole page that a card shows as plain blocks. */
+const PLAIN_BLOCKS = new Set([
+  'address',
+  'article',
+  'aside',
+  'div',
+  'figcaption',
+  'figure',
+  'footer',
+  'header',
+  'main',
+  'nav',
+  'pre',
+  'section',
+  'table',
+  'tr',
+]);
+const HEADING = /^h[1-6]$/;
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
 /** Content that a card cannot show faithfully. The link is followed instead. */
 const UNSUPPORTED = 'img, svg, table, math, video, audio, iframe, object';
 
@@ -124,16 +143,28 @@ function isBacklink(link: Element, ids: Set<string>) {
   return fragment != null && ids.has(fragment);
 }
 
+/** An image element for a card. An image cannot run scripts. */
+export function picture(into: Document, url: string, alt?: string | null) {
+  const img = into.createElement('img');
+  img.setAttribute('src', url);
+  img.setAttribute('alt', alt ?? '');
+  return img;
+}
+
 /**
  * Copy a note for display in the app's own page. Only the listed elements are
  * created again, without their attributes, so that nothing in the book can
  * style the reader or run in it. `link` is the reference that led to the
  * note; links back to it have no use in a card and are left out.
+ *
+ * With `pictureUrl`, the copy is of a whole page: it also keeps headings,
+ * blocks, and the pictures that `pictureUrl` gives an address for.
  */
 export function copyNote(
-  note: Element,
+  note: Node,
   link: Element,
   into: Document,
+  pictureUrl?: (src: string) => string | null,
 ): DocumentFragment {
   const ids = referenceIds(link);
   const out = into.createDocumentFragment();
@@ -149,7 +180,28 @@ export function copyNote(
       if (DROPPED.has(name)) continue;
       if (name === 'a' && isBacklink(el, ids)) continue;
       if (!KEPT.has(name)) {
-        copy(el, to);
+        if (!pictureUrl) {
+          copy(el, to);
+        } else if (name === 'img' || name === 'image') {
+          const src =
+            el.getAttribute('src') ??
+            el.getAttribute('href') ??
+            el.getAttributeNS(XLINK_NS, 'href');
+          const url = src && pictureUrl(src);
+          if (url) to.appendChild(picture(into, url, el.getAttribute('alt')));
+        } else if (HEADING.test(name)) {
+          const strong = into.createElement('strong');
+          to.appendChild(into.createElement('p')).appendChild(strong);
+          copy(el, strong);
+        } else if (PLAIN_BLOCKS.has(name)) {
+          copy(el, to.appendChild(into.createElement('div')));
+        } else {
+          copy(el, to);
+          // Keep the cells of a table row apart.
+          if (name === 'td' || name === 'th') {
+            to.appendChild(into.createTextNode(' '));
+          }
+        }
         continue;
       }
       const made = into.createElement(name);

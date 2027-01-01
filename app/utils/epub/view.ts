@@ -14,7 +14,7 @@ import {
   type ReaderPageWidth,
   type ReaderTypography,
 } from './layout';
-import { copyNote, findNote, mayReferToNote } from './notes';
+import { copyNote, findNote, mayReferToNote, picture } from './notes';
 import {
   createProgressModel,
   entryUrl,
@@ -22,7 +22,7 @@ import {
   type ProgressModel,
   type Publication,
 } from './publication';
-import { loadSection } from './search';
+import { loadSection, parseSection } from './search';
 import { countWords } from '../readingPace';
 import {
   epubAnchor,
@@ -67,7 +67,10 @@ export type NotePreview = {
   /** The link's text, such as 12. */
   label: string;
   content: DocumentFragment;
-  target: ViewTarget;
+  /** Where the note is, or null when it is not in the reading order. */
+  target: ViewTarget | null;
+  /** The address of a linked file that is not in the reading order. */
+  url?: string;
   box: ViewBox;
 };
 
@@ -89,7 +92,7 @@ export type EpubViewOptions = ViewSettings & {
   onTap(zone: TapZone): void;
   /** Return true when the reader page handled the key. */
   onKeydown(event: KeyboardEvent): boolean;
-  /** A link to a note, with the note's text. */
+  /** A link to a note, or to a file outside the reading order. */
   onNote(note: NotePreview): void;
   /** The reader selected text, or null when the selection is gone. */
   onSelect(selection: (Selected & { box: ViewBox }) | null): void;
@@ -1266,6 +1269,101 @@ html { background: ${this.settings.typography.colors.bg}; }`;
     this.opts.onBookLink(target);
   }
 
+  /** The address of a file in the book, or null if the path leads out of it. */
+  private fileUrl(path: string): string | null {
+    const base = new URL(this.opts.baseUrl, window.location.href).href;
+    const url = new URL(entryUrl(base, path)).href;
+    return resolveBookLink(base, url)?.path === path ? url : null;
+  }
+
+  /**
+   * Show a file that is in the book but not in its reading order, such as an
+   * appendix or a large picture. It has no place in the book to go to, so it
+   * shows in a card, as a copy that holds none of the book's own markup.
+   */
+  private async openBookFile(link: Element, path: string, fragment: string) {
+    const token = this.loadToken;
+    const url = this.fileUrl(path);
+    const label = link.textContent?.trim() ?? '';
+    const say = (text: string) => {
+      const content = document.createDocumentFragment();
+      content
+        .appendChild(document.createElement('p'))
+        .appendChild(document.createTextNode(text));
+      return content;
+    };
+    let content: DocumentFragment | null = null;
+    let found = false;
+    try {
+      const res = url && (await fetch(url, { credentials: 'same-origin' }));
+      if (res && res.ok) {
+        found = true;
+        const type = (res.headers.get('content-type') ?? '').toLowerCase();
+        if (type.startsWith('image/')) {
+          void res.body?.cancel().catch(() => {});
+          content = document.createDocumentFragment();
+          content.appendChild(picture(document, url, label));
+        } else if (type.includes('html')) {
+          const doc = parseSection(await res.text(), type);
+          content = this.copyPage(doc, link, url, fragment);
+        } else {
+          void res.body?.cancel().catch(() => {});
+        }
+      }
+    } catch {
+      // The card says that the file could not be opened.
+    }
+    // The reader moved to another section in the meantime.
+    if (this.destroyed || token !== this.loadToken) return;
+    this.opts.onNote({
+      label,
+      content:
+        content ??
+        say(
+          found
+            ? 'Delb cannot show this file here.'
+            : 'The book links to a file that could not be opened.',
+        ),
+      target: null,
+      ...(found && url
+        ? { url: fragment ? `${url}#${encodeURIComponent(fragment)}` : url }
+        : {}),
+      box: this.boxOf(link.getBoundingClientRect()),
+    });
+  }
+
+  /** Copy the note at a fragment, or the page from the fragment on. */
+  private copyPage(
+    doc: Document,
+    link: Element,
+    url: string,
+    fragment: string,
+  ): DocumentFragment | null {
+    const note = fragment && mayReferToNote(link) && findNote(doc, fragment);
+    if (note) return copyNote(note, link, document);
+    const body = doc.querySelector('body') ?? doc.documentElement;
+    let from: Node = body;
+    const start = fragment ? doc.getElementById(fragment) : null;
+    if (start && start !== body && body.contains(start)) {
+      const range = doc.createRange();
+      range.selectNodeContents(body);
+      range.setStartBefore(start);
+      from = range.cloneContents();
+    }
+    const base = new URL(this.opts.baseUrl, window.location.href).href;
+    const content = copyNote(from, link, document, (src) => {
+      try {
+        const inBook = resolveBookLink(base, new URL(src, url).href);
+        return inBook && this.fileUrl(inBook.path);
+      } catch {
+        return null;
+      }
+    });
+    return content.textContent?.trim() || content.querySelector('img')
+      ? content
+      : null;
+  }
+
   /** Convert a box in the book to one in the host. */
   private boxOf(rect: DOMRect): ViewBox {
     const host = this.host.getBoundingClientRect();
@@ -1313,6 +1411,8 @@ html { background: ${this.settings.typography.colors.bg}; }`;
       );
       if (section >= 0) {
         void this.openBookLink(link, section, inBook.fragment);
+      } else {
+        void this.openBookFile(link, inBook.path, inBook.fragment);
       }
       return;
     }

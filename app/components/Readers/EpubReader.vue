@@ -40,7 +40,11 @@ import {
   type FlatTocEntry,
   type Publication,
 } from '~/utils/epub/publication';
-import { searchPublication, type SearchResult } from '~/utils/epub/search';
+import {
+  searchPublication,
+  type SearchCursor,
+  type SearchResult,
+} from '~/utils/epub/search';
 import { readerPalette, readerRootStyle } from '~/utils/epub/themes';
 import {
   EpubView,
@@ -777,6 +781,8 @@ async function onScrubCommit(fraction: number) {
 // Search
 const searchQuery = ref('');
 const searchResults = shallowRef<SearchResult[]>([]);
+// Where the search continues, after it stopped at its limit.
+const searchMore = shallowRef<SearchCursor | null>(null);
 const searching = ref(false);
 const searchedFor = ref('');
 let searchAbort: AbortController | null = null;
@@ -786,24 +792,44 @@ async function runSearch() {
   const query = searchQuery.value.trim();
   searchAbort?.abort();
   searchResults.value = [];
+  searchMore.value = null;
   searchedFor.value = query;
   view?.clearHighlight();
+  await collectResults(query, null);
+}
+
+function searchOn() {
+  if (searching.value || !searchMore.value) return;
+  void collectResults(searchedFor.value, searchMore.value);
+}
+
+async function collectResults(query: string, from: SearchCursor | null) {
   if (!query || !publication.value || !view) return;
+  const kept = searchResults.value;
   const abort = new AbortController();
   searchAbort = abort;
   searching.value = true;
   try {
-    for await (const batch of searchPublication(
+    const search = searchPublication(
       publication.value,
       baseUrl.value,
       query,
       abort.signal,
-    )) {
+      { from },
+    );
+    while (true) {
+      const step = await search.next();
       if (abort.signal.aborted) return;
-      searchResults.value = [...searchResults.value, ...batch];
+      if (step.done) {
+        searchMore.value = step.value;
+        break;
+      }
+      searchResults.value = [...searchResults.value, ...step.value];
     }
   } catch (err) {
     if (!abort.signal.aborted) {
+      // Searching on again starts from the same place.
+      if (from) searchResults.value = kept;
       errorMessage.value = extractFetchErrorMessage(err) ?? 'Search failed.';
     }
   } finally {
@@ -839,7 +865,9 @@ const searchStatus = computed(() => {
   if (searching.value)
     return count ? `Searching… ${count} found` : 'Searching…';
   if (!count) return 'No matches';
-  return count === 1 ? '1 match' : `${count >= 500 ? '500+' : count} matches`;
+  return count === 1
+    ? '1 match'
+    : `${count}${searchMore.value ? '+' : ''} matches`;
 });
 
 // Keep the screen on while reading on phones and tablets.
@@ -1042,6 +1070,16 @@ onBeforeUnmount(() => {
               >
             </button>
           </li>
+          <li v-if="searchMore" class="px-4 pt-3">
+            <button
+              type="button"
+              class="reader-pill"
+              :aria-disabled="searching"
+              @click="searchOn"
+            >
+              {{ searching ? 'Searching…' : 'Search for more' }}
+            </button>
+          </li>
         </ol>
       </div>
     </aside>
@@ -1239,7 +1277,9 @@ onBeforeUnmount(() => {
           v-if="note"
           :key="note.label"
           :box="note.box"
-          :label="`Note ${note.label}`"
+          :label="
+            note.target ? `Note ${note.label}` : note.label || 'Linked file'
+          "
           @close="closeNote"
         >
           <div
@@ -1248,9 +1288,22 @@ onBeforeUnmount(() => {
             :style="{ '--reader-note-scale': noteScale }"
           />
           <div class="flex shrink-0 justify-end gap-1 px-2 py-1.5">
-            <button type="button" class="reader-card-action" @click="openNote">
+            <button
+              v-if="note.target"
+              type="button"
+              class="reader-card-action"
+              @click="openNote"
+            >
               Go to note
             </button>
+            <a
+              v-else-if="note.url"
+              :href="note.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="reader-card-action"
+              >Open in new tab</a
+            >
             <button type="button" class="reader-card-action" @click="closeNote">
               Close
             </button>

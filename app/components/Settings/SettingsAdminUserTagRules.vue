@@ -17,7 +17,8 @@ defineOptions({ name: 'SettingsAdminUserTagRules' });
 
 const props = defineProps<{ userId: string }>();
 
-const MAX_TAG_PAGES = 50;
+/** Stops a server that never reports an end. */
+const MAX_TAG_PAGES = 1000;
 
 const loading = ref(false);
 const saving = ref(false);
@@ -25,11 +26,13 @@ const error = ref('');
 const savedMessage = ref('');
 const search = ref('');
 const tags = ref<TagRef[]>([]);
+const tagsTruncated = ref(false);
 const savedModes = ref<Record<string, TagRuleMode>>({});
 const modes = ref<Record<string, TagRuleMode>>({});
 
-async function fetchAllTags(): Promise<TagRef[]> {
+async function fetchAllTags() {
   const out: TagRef[] = [];
+  let truncated = true;
   for (let page = 0; page < MAX_TAG_PAGES; page++) {
     const response = await $fetch<{
       data?: { tags?: TagRef[]; hasMore?: boolean };
@@ -39,9 +42,12 @@ async function fetchAllTags(): Promise<TagRef[]> {
     out.push(
       ...(response.data?.tags ?? []).map((t) => ({ id: t.id, name: t.name })),
     );
-    if (!response.data?.hasMore) break;
+    if (!response.data?.hasMore) {
+      truncated = false;
+      break;
+    }
   }
-  return out;
+  return { tags: out, truncated };
 }
 
 async function load() {
@@ -57,8 +63,9 @@ async function load() {
       fetchAllTags(),
     ]);
     const rules = rulesResponse.data;
+    tagsTruncated.value = allTags.truncated;
     // A rule can name a tag that no book uses any more, so merge those in.
-    const byId = new Map(allTags.map((t) => [t.id, t]));
+    const byId = new Map(allTags.tags.map((t) => [t.id, t]));
     for (const t of [...rules.allowTags, ...rules.blockTags]) {
       if (!byId.has(t.id)) byId.set(t.id, t);
     }
@@ -165,6 +172,10 @@ async function save() {
           </select>
         </li>
       </ul>
+      <p v-if="tagsTruncated" class="text-xs" role="status">
+        Delb could not list every tag. Only the first {{ tags.length }} are
+        shown.
+      </p>
     </template>
 
     <p v-if="error" role="alert" class="text-xs text-(--contrast-error-color)">
