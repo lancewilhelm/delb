@@ -2,6 +2,7 @@
 import { fetchBookIds } from '~/utils/fetchBookIds';
 import { confirmDialog } from '~/composables/useConfirmDialog';
 import { useAuth } from '~/composables/useAuth';
+import { useUiStore } from '~/stores/ui';
 import { useUserSettingsStore } from '~/stores/userSettings';
 import { $fetch } from '~/utils/apiFetch';
 import { isConflictError } from '~/utils/responseError';
@@ -22,6 +23,7 @@ import BookshelfSpine from './BookshelfSpine.vue';
 import BookshelfBookcase from './BookshelfBookcase.vue';
 import BookcaseSetupPanel from './BookcaseSetup.vue';
 import BookshelfViewPicker from './BookshelfViewPicker.vue';
+import BookshelfTruncatedNotice from './BookshelfTruncatedNotice.vue';
 import BookshelfDock, { type DockSelection } from './BookshelfDock.vue';
 import { placementStyle } from '~/utils/bookshelfPlacement';
 import { bookshelfVariables } from '~/utils/bookshelfStyle';
@@ -97,6 +99,7 @@ import {
 } from '~~/shared/bookshelf';
 
 defineOptions({ name: 'BookshelfView' });
+const uiStore = useUiStore();
 const userSettingsStore = useUserSettingsStore();
 const props = defineProps<{
   endpoint: string;
@@ -120,6 +123,9 @@ type Saved = {
   books: CatalogBook[];
   canEdit: boolean;
   adjustments: string[];
+  /** Only the library bookshelf reports these. */
+  truncated?: boolean;
+  totalBookCount?: number;
 };
 type Drag = {
   bookId: string;
@@ -201,6 +207,8 @@ const catalog = ref<CatalogBook[]>([]);
 const matches = ref<Set<string>>(new Set());
 const revision = ref(0);
 const catalogToken = ref('');
+// How many books the reader can see, when the bookshelf shows only some of them.
+const truncatedTotal = ref<number | null>(null);
 const canEdit = ref(false);
 const editing = ref(false);
 const selectedBooks = ref<Set<string>>(new Set());
@@ -631,6 +639,9 @@ function applySavedBookshelf(saved: Saved, invalidArrangementMessage: string) {
   catalogToken.value = saved.token;
   canEdit.value = saved.canEdit;
   catalog.value = saved.books;
+  truncatedTotal.value = saved.truncated
+    ? (saved.totalBookCount ?? null)
+    : null;
   primeBookPreviews(saved.books);
   arrangement.value = parsed;
   adjustments.value = saved.adjustments;
@@ -770,6 +781,9 @@ async function canLeave(): Promise<boolean> {
     cancelLabel: 'Stay here',
     tone: 'danger',
   });
+}
+async function showAllBooks() {
+  if (await canLeave()) uiStore.setBookshelfActive(false);
 }
 defineExpose({ canLeave, refreshCatalog });
 onBeforeRouteLeave(() => canLeave());
@@ -2491,6 +2505,12 @@ const lastOtherBookcaseId = computed(
         </button>
       </div>
     </div>
+    <BookshelfTruncatedNotice
+      v-if="truncatedTotal !== null && !loading && !loadError"
+      :shown="catalog.length"
+      :total="truncatedTotal"
+      @show-all="showAllBooks"
+    />
     <div class="notices">
       <p v-if="notice" class="notice" role="status">
         {{ notice }} <button type="button" @click="stopNotice">Dismiss</button>

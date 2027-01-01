@@ -22,6 +22,9 @@ const (
 	ShelfMaxHeight    = 500
 	BookshelfMaxBooks = 20000
 	MaxShelfPictures  = 100
+
+	maxBookcases       = 1000
+	maxBookcaseShelves = 1000
 )
 
 type BookDimensions struct {
@@ -125,6 +128,18 @@ func emptyBookcaseLike(like Bookcase, item ShelfItem) Bookcase {
 		bc.Shelves[i].Height = max(shelf.Height, ItemHeight(item)+ShelfFloor)
 	}
 	return bc
+}
+
+// shortestBookcase returns the index of the bookcase with the fewest shelves. A
+// bookshelf that already has every bookcase it can hold grows there instead.
+func shortestBookcase(bookcases []Bookcase) int {
+	shortest := 0
+	for i := range bookcases {
+		if len(bookcases[i].Shelves) < len(bookcases[shortest].Shelves) {
+			shortest = i
+		}
+	}
+	return shortest
 }
 
 func EmptyBookshelf() *Bookshelf {
@@ -391,7 +406,7 @@ func ParseBookshelfValue(root any) *Bookshelf {
 		return nil
 	}
 	rawCases, ok := obj["bookcases"].([]any)
-	if !ok || len(rawCases) < 1 || len(rawCases) > 1000 {
+	if !ok || len(rawCases) < 1 || len(rawCases) > maxBookcases {
 		return nil
 	}
 	if v, exists := obj["version"]; exists {
@@ -481,7 +496,7 @@ func ParseBookshelfValue(root any) *Bookshelf {
 			return nil
 		}
 		rawShelves, ok := cm["shelves"].([]any)
-		if !ok || len(rawShelves) < 1 || len(rawShelves) > 1000 {
+		if !ok || len(rawShelves) < 1 || len(rawShelves) > maxBookcaseShelves {
 			return nil
 		}
 		ids[cid] = struct{}{}
@@ -778,11 +793,19 @@ func ReconcileBookshelf(value *Bookshelf, catalog []ShelfCatalogBook) (bookshelf
 
 		for {
 			if appendIndex >= len(shelves) {
-				ci := len(bs.Bookcases)
-				nextCase := emptyBookcaseLike(bs.Bookcases[ci-1], item)
-				bs.Bookcases = append(bs.Bookcases, nextCase)
-				for si := range nextCase.Shelves {
-					shelves = append(shelves, shelfRef{caseIdx: ci, shelfIdx: si})
+				if ci := len(bs.Bookcases); ci < maxBookcases {
+					nextCase := emptyBookcaseLike(bs.Bookcases[ci-1], item)
+					bs.Bookcases = append(bs.Bookcases, nextCase)
+					for si := range nextCase.Shelves {
+						shelves = append(shelves, shelfRef{caseIdx: ci, shelfIdx: si})
+					}
+				} else {
+					ci = shortestBookcase(bs.Bookcases)
+					bc := &bs.Bookcases[ci]
+					next := EmptyShelf()
+					next.Height = max(next.Height, ItemHeight(item)+ShelfFloor)
+					shelves = append(shelves, shelfRef{caseIdx: ci, shelfIdx: len(bc.Shelves)})
+					bc.Shelves = append(bc.Shelves, next)
 				}
 			}
 			ref := shelves[appendIndex]
@@ -1127,7 +1150,12 @@ func ComposeBookshelfLayout(rawGeometry []byte, members []BookLayoutEntry, shelf
 			}
 			appendIndex++
 		}
-		if !placed {
+		if !placed && len(result.Bookcases) >= maxBookcases {
+			ci := shortestBookcase(result.Bookcases)
+			bc := &result.Bookcases[ci]
+			rows = append(rows, rowRef{caseIdx: ci, shelfIdx: len(bc.Shelves)})
+			bc.Shelves = append(bc.Shelves, Shelf{ID: nextID("row"), Height: 245, Items: []ShelfItem{item}})
+		} else if !placed {
 			newCase := Bookcase{
 				ID:    nextID("case"),
 				Width: ShelfWidth,

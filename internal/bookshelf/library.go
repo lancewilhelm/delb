@@ -142,17 +142,17 @@ func scanShelfBook(rows *sql.Rows, extra ...any) (shelfBookRow, error) {
 	return r, nil
 }
 
-// readLibraryCatalog returns the books for the shared library bookshelf. When
-// userID is empty it returns every book; otherwise it returns only the books
-// that userID can see.
-func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string) ([]shelfBookRow, error) {
+// readLibraryCatalog returns the books for the shared library bookshelf, oldest
+// first, and how many books there are in total. It returns at most
+// BookshelfMaxBooks of them. When userID is empty it covers every book;
+// otherwise it covers only the books that userID can see.
+func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string) ([]shelfBookRow, int, error) {
 	filter := ""
 	args := []any{}
 	if userID != "" {
 		filter = "WHERE " + library.VisibleBookFilter("b")
 		args = append(args, userID)
 	}
-	args = append(args, BookshelfMaxBooks+1)
 	rows, err := q.QueryContext(ctx, `
 		SELECT `+shelfBookColumns+`
 		FROM books b
@@ -160,9 +160,9 @@ func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string)
 		`+filter+`
 		ORDER BY b.created_at ASC, b.id ASC
 		LIMIT ?
-	`, args...)
+	`, append(slices.Clone(args), BookshelfMaxBooks+1)...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -170,17 +170,21 @@ func readLibraryCatalog(ctx context.Context, q library.Queryable, userID string)
 	for rows.Next() {
 		r, err := scanShelfBook(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if len(out) > BookshelfMaxBooks {
-		return nil, httpapi.NewError(http.StatusBadRequest, "This library exceeds the supported bookshelf size.")
+	if len(out) <= BookshelfMaxBooks {
+		return out, len(out), nil
 	}
-	return out, nil
+	var total int
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM books b `+filter, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	return out[:BookshelfMaxBooks], total, nil
 }
 
 func computeLibraryCatalogToken(catalog []shelfBookRow) string {
@@ -287,7 +291,7 @@ func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	catalog, err := readLibraryCatalog(r.Context(), tx, userID)
+	catalog, totalBooks, err := readLibraryCatalog(r.Context(), tx, userID)
 	if err != nil {
 		s.writeErr(w, "GET /api/library/bookshelf catalog failed", err)
 		return
@@ -402,12 +406,14 @@ func (s *Service) handleGetLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 
 	w.Header().Set("Cache-Control", "private, no-store")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"revision":    stored.revision,
-		"token":       computeLibraryCatalogToken(catalog),
-		"arrangement": reconciled,
-		"adjustments": adjustments,
-		"books":       catalog,
-		"canEdit":     canEdit,
+		"revision":       stored.revision,
+		"token":          computeLibraryCatalogToken(catalog),
+		"arrangement":    reconciled,
+		"adjustments":    adjustments,
+		"books":          catalog,
+		"canEdit":        canEdit,
+		"truncated":      totalBooks > len(catalog),
+		"totalBookCount": totalBooks,
 	})
 }
 
@@ -444,7 +450,7 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	catalog, err := readLibraryCatalog(r.Context(), tx, "")
+	catalog, _, err := readLibraryCatalog(r.Context(), tx, "")
 	if err != nil {
 		s.writeErr(w, "PUT /api/library/bookshelf catalog failed", err)
 		return
@@ -522,7 +528,7 @@ func (s *Service) handlePutLibraryBookshelf(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	updatedCatalog, err := readLibraryCatalog(r.Context(), tx, "")
+	updatedCatalog, _, err := readLibraryCatalog(r.Context(), tx, "")
 	if err != nil {
 		s.writeErr(w, "PUT /api/library/bookshelf reload failed", err)
 		return

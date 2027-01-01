@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -354,33 +355,58 @@ func TestBookExportZIPBytesNamesAndVisibility(t *testing.T) {
 	}
 }
 
+func TestBookExportZIPHasNoBookCountLimit(t *testing.T) {
+	const count = 250
+	owner := newReadingEnv(t)
+	input := exportInput{Format: "zip"}
+	for i := range count {
+		name := fmt.Sprintf("small-%d.epub", i)
+		book := owner.book(fmt.Sprintf("Fixture %d", i))
+		owner.addExportFile(book, "epub", name, []byte(name))
+		input.BookIDs = append(input.BookIDs, book)
+	}
+	for _, input := range []exportInput{input, {AllVisible: true, Format: "zip"}} {
+		files := unzipBookExport(t, owner.downloadExport(input, "application/zip", "delb-export-"))
+		var manifest struct{ Count int }
+		if err := json.Unmarshal(files["catalog.json"], &manifest); err != nil {
+			t.Fatal(err)
+		}
+		if len(files) != count+1 || manifest.Count != count {
+			t.Fatalf("ZIP holds %d entries and lists %d books, want %d books", len(files), manifest.Count, count)
+		}
+	}
+}
+
 func TestBookExportZIPLimits(t *testing.T) {
 	owner := newReadingEnv(t)
-	book := owner.book("Large ebook")
-	owner.addExportFile(book, "epub", "small.epub", []byte("epub"))
-	owner.addExportFile(book, "pdf", "large.pdf", []byte{})
-	if err := os.Truncate(filepath.Join(owner.lib, "large.pdf"), 512<<20); err != nil {
-		t.Fatal(err)
+	// Sparse files have the size of large ebooks without using disk space.
+	// Each one fits in a ZIP, but the two together do not.
+	var ids []string
+	for _, name := range []string{"first", "second"} {
+		book := owner.book("Large " + name)
+		owner.addExportFile(book, "epub", name+".epub", []byte("epub"))
+		owner.addExportFile(book, "pdf", name+".pdf", []byte{})
+		if err := os.Truncate(filepath.Join(owner.lib, name+".pdf"), 1<<30); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, book)
 	}
-
-	expect413 := func(input exportInput, message string) {
-		t.Helper()
+	for _, input := range []exportInput{
+		{BookIDs: ids, Format: "zip"},
+		{AllVisible: true, Format: "zip"},
+	} {
 		response, body := owner.doJSON(http.MethodPost, exportPath, input)
 		got, _ := body["message"].(string)
 		if response.StatusCode != http.StatusRequestEntityTooLarge ||
-			!strings.Contains(got, message) || response.Header.Get("Content-Disposition") != "" {
+			!strings.Contains(got, "2 GiB") || response.Header.Get("Content-Disposition") != "" {
 			t.Fatalf("oversized ZIP response = %d %v %v", response.StatusCode, response.Header, body)
 		}
 	}
-	expect413(exportInput{BookIDs: []string{book}, Format: "zip"}, "512 MiB")
 
-	_, err := owner.db.Exec(`
-		WITH RECURSIVE nums(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM nums WHERE n < 200)
-		INSERT INTO books (id, title, created_at, updated_at)
-		SELECT 'export-test-' || n, 'Fixture ' || n, 0, 0 FROM nums
-	`)
-	if err != nil {
-		t.Fatal(err)
+	// Formats that the export leaves out do not count toward the limit.
+	files := unzipBookExport(t, owner.downloadExport(
+		exportInput{BookIDs: ids, Format: "zip", FileFormat: "epub"}, "application/zip", "delb-export-"))
+	if len(files) != 3 {
+		t.Fatalf("EPUB export entries = %d, want 3", len(files))
 	}
-	expect413(exportInput{AllVisible: true, Format: "zip"}, "200 books")
 }

@@ -27,6 +27,10 @@ const (
 	maxShelfNameLen              = 120
 )
 
+func errShelfFull() error {
+	return httpapi.NewError(http.StatusBadRequest, "A Shelf can hold at most 20,000 books.")
+}
+
 type personalShelfRow struct {
 	ID        string
 	OwnerID   string
@@ -147,7 +151,7 @@ func (s *Service) personalShelfSnapshot(ctx context.Context, q library.Queryable
 		return nil, err
 	}
 	if len(rows) > BookshelfMaxBooks {
-		return nil, httpapi.NewError(http.StatusBadRequest, "This Shelf has too many books.")
+		return nil, errShelfFull()
 	}
 
 	members := make([]BookLayoutEntry, len(rows))
@@ -824,8 +828,11 @@ func (s *Service) ChangeShelfBooks(
 		seen[id] = struct{}{}
 		unique = append(unique, id)
 	}
-	if len(unique) == 0 || len(unique) > BookshelfMaxBooks {
+	if len(unique) == 0 {
 		return nil, httpapi.NewError(http.StatusBadRequest, "Choose valid books.")
+	}
+	if len(unique) > BookshelfMaxBooks {
+		return nil, errShelfFull()
 	}
 	for _, id := range unique {
 		if id == "" || len(id) > 128 {
@@ -915,7 +922,7 @@ func (s *Service) ChangeShelfBooks(
 		}
 		// prevSet holds every member row, since (shelf_id, book_id) is unique.
 		if len(prevSet)+len(additions) > BookshelfMaxBooks {
-			return nil, httpapi.NewError(http.StatusBadRequest, "This Shelf has too many books.")
+			return nil, errShelfFull()
 		}
 		nowMs := time.Now().UTC().UnixMilli()
 		for batch := range slices.Chunk(additions, 100) {

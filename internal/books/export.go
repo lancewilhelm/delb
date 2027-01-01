@@ -24,10 +24,13 @@ import (
 	"github.com/lancewilhelm/delb/internal/storage"
 )
 
-const (
-	maxExportZIPBooks = 200
-	maxExportZIPBytes = 512 << 20
-)
+// maxExportZIPBytes caps the ebook bytes in one ZIP export. The number of books
+// has no limit of its own.
+const maxExportZIPBytes int64 = 2 << 30
+
+func errExportTooLarge() error {
+	return httpapi.NewError(http.StatusRequestEntityTooLarge, "A ZIP export can contain at most 2 GiB of ebook files. Select fewer books or file formats.")
+}
 
 type bookExportRequest struct {
 	bulkBookSelection
@@ -197,10 +200,6 @@ func (s *Service) loadExportBooks(ctx context.Context, userID string, request bo
 		args = append(args, string(ids))
 	}
 	query += " ORDER BY b.title COLLATE NOCASE, b.id"
-	if request.Format == "zip" {
-		query += " LIMIT ?"
-		args = append(args, maxExportZIPBooks+1)
-	}
 	return queryList(ctx, s.db, query, args, scanExportBook)
 }
 
@@ -334,10 +333,6 @@ type exportZIPManifest struct {
 }
 
 func (s *Service) serveBookExportZIP(w http.ResponseWriter, r *http.Request, records []exportBookRecord, format string, exportedAt time.Time) {
-	if len(records) > maxExportZIPBooks {
-		httpapi.WriteError(w, http.StatusRequestEntityTooLarge, "A ZIP export can contain at most 200 books. Select fewer books or export the catalog.")
-		return
-	}
 	// Stage the ZIP on disk so that validation and archive errors can return JSON
 	// before any download bytes are sent, without buffering ebooks in memory.
 	archive, err := os.CreateTemp("", "delb-export-*.zip")
@@ -374,15 +369,22 @@ func (s *Service) writeExportZIP(ctx context.Context, w io.Writer, records []exp
 	}
 	defer root.Close()
 
+	// Reject an oversized export before staging up to 2 GiB of it on disk.
+	if exceeds, err := exportExceeds(ctx, root, s.libraryDir, records, format, maxExportZIPBytes); err != nil {
+		return err
+	} else if exceeds {
+		return errExportTooLarge()
+	}
+
 	archive := zip.NewWriter(w)
 	manifest := exportZIPManifest{exportCatalog: exportCatalog[exportZIPBook]{ExportedAt: exportedAt}}
 	names := make(map[string]int)
-	remaining := int64(maxExportZIPBytes)
+	remaining := maxExportZIPBytes
 	for _, record := range records {
 		entry := exportZIPBook{exportBook: record.exportBook}
 		hasMatchingFormat := false
 		for _, file := range record.files {
-			if !IsSupportedBookFormat(file.Format) || (format != "all" && format != file.Format) {
+			if !exportsFormat(file.Format, format) {
 				continue
 			}
 			hasMatchingFormat = true
@@ -424,7 +426,44 @@ func (s *Service) writeExportZIP(ctx context.Context, w io.Writer, records []exp
 	return archive.Close()
 }
 
-func openExportFile(root *os.Root, libraryDir, path string) (*os.File, string) {
+// exportsFormat reports whether an export of the requested format, or of "all"
+// formats, includes a file.
+func exportsFormat(fileFormat, requested string) bool {
+	return IsSupportedBookFormat(fileFormat) && (requested == "all" || requested == fileFormat)
+}
+
+// exportExceeds reports whether the matching files hold more than limit bytes.
+// It ignores files that it cannot read, because the export skips them.
+func exportExceeds(ctx context.Context, root *os.Root, libraryDir string, records []exportBookRecord, format string, limit int64) (bool, error) {
+	var total int64
+	for _, record := range records {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		for _, file := range record.files {
+			if !exportsFormat(file.Format, format) {
+				continue
+			}
+			info, _ := statExportFile(root, libraryDir, file.Path)
+			if info == nil {
+				continue
+			}
+			if total += info.size; total > limit {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+type exportFileInfo struct {
+	relative string
+	size     int64
+}
+
+// statExportFile locates a managed file, or returns nil and the reason that
+// the export skips it.
+func statExportFile(root *os.Root, libraryDir, path string) (*exportFileInfo, string) {
 	absolute, err := storage.ResolveUnderLibrary(libraryDir, path)
 	if err != nil {
 		return nil, "Invalid managed file path"
@@ -440,7 +479,15 @@ func openExportFile(root *os.Root, libraryDir, path string) (*os.File, string) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, "File is unreadable"
 	}
-	file, err := root.Open(relative)
+	return &exportFileInfo{relative: relative, size: info.Size()}, ""
+}
+
+func openExportFile(root *os.Root, libraryDir, path string) (*os.File, string) {
+	info, reason := statExportFile(root, libraryDir, path)
+	if info == nil {
+		return nil, reason
+	}
+	file, err := root.Open(info.relative)
 	if err != nil {
 		return nil, "File is unreadable"
 	}
@@ -473,7 +520,6 @@ func exportZIPFilename(book exportBook, format string, names map[string]int) str
 
 func appendExportFile(ctx context.Context, archive *zip.Writer, source *os.File, filename string, remaining int64) (int64, error) {
 	defer source.Close()
-	tooLarge := httpapi.NewError(http.StatusRequestEntityTooLarge, "A ZIP export can contain at most 512 MiB of ebook files. Select fewer books or file formats.")
 	info, err := source.Stat()
 	if err != nil {
 		return 0, err
@@ -482,7 +528,7 @@ func appendExportFile(ctx context.Context, archive *zip.Writer, source *os.File,
 		return 0, fmt.Errorf("managed ebook is not a regular file: %s", filename)
 	}
 	if info.Size() > remaining {
-		return 0, tooLarge
+		return 0, errExportTooLarge()
 	}
 	// Ebook formats often already compress their contents.
 	entry, err := archive.CreateHeader(&zip.FileHeader{Name: filename, Method: zip.Store})
@@ -495,7 +541,7 @@ func appendExportFile(ctx context.Context, archive *zip.Writer, source *os.File,
 		return 0, err
 	}
 	if written > remaining {
-		return 0, tooLarge
+		return 0, errExportTooLarge()
 	}
 	if written != info.Size() {
 		return 0, fmt.Errorf("managed ebook changed size during export: %s", filename)

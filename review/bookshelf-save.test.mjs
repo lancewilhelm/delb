@@ -102,6 +102,7 @@ async function shelfEditor() {
     notice: ref(''),
     revision: ref(1),
     catalogToken: ref('token'),
+    truncatedTotal: ref(null),
     canEdit: ref(true),
     props: { personalShelfId: undefined },
     shelfPath: ref('/api/library/bookshelf'),
@@ -357,3 +358,25 @@ for (const action of ['removeShelf', 'removeBookcase']) {
       assert.equal(payloads[0].bookcases[0].shelves.length, 1);
   });
 }
+
+test('a capped bookshelf loads and reports the total until every book fits', async () => {
+  const { actions, state, setFetchCatalog } = await shelfEditor();
+  const capped = {
+    ...snapshotWithBook('book'),
+    truncated: true,
+    totalBookCount: 25310,
+  };
+  setFetchCatalog(async () => capped);
+  await actions.refreshCatalog();
+  assert.equal(state.notice.value, '');
+  assert.equal(state.catalog.value.length, 1);
+  assert.equal(state.truncatedTotal.value, 25310);
+
+  setFetchCatalog(async () => ({
+    ...capped,
+    truncated: false,
+    totalBookCount: 1,
+  }));
+  await actions.refreshCatalog();
+  assert.equal(state.truncatedTotal.value, null);
+});
