@@ -74,6 +74,7 @@ func TestNormalizeRejectsInvalidSettings(t *testing.T) {
 		"time zone":     func(s *Settings) { s.TimeZone = "Mars/Olympus" },
 		"local zone":    func(s *Settings) { s.TimeZone = "Local" },
 		"keep":          func(s *Settings) { s.Keep = 0 },
+		"large keep":    func(s *Settings) { s.Keep = MaxKeep + 1 },
 		"relative dir":  func(s *Settings) { s.Directory = "backups" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -84,6 +85,60 @@ func TestNormalizeRejectsInvalidSettings(t *testing.T) {
 				t.Fatalf("normalize error = %v, want InputError", err)
 			}
 		})
+	}
+}
+
+func TestNormalizeAcceptsLongIntervalsAndRetention(t *testing.T) {
+	s := DefaultSettings()
+	s.Frequency, s.IntervalHours, s.Keep = FrequencyInterval, 8760, 10000
+	if _, err := s.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if got, want := s.NextRun(start), start.AddDate(1, 0, 0); !got.Equal(want) {
+		t.Fatalf("NextRun = %s, want %s", got, want)
+	}
+}
+
+func TestRunHistoryFollowsRetention(t *testing.T) {
+	for keep, want := range map[int]int{1: 100, 50: 100, 51: 102, 365: 730, 5000: 10000, MaxKeep: 10000} {
+		if got := keptRuns(keep); got != want {
+			t.Errorf("keptRuns(%d) = %d, want %d", keep, got, want)
+		}
+	}
+
+	f := newFixture(t)
+	s := DefaultSettings()
+	s.Keep = 75
+	f.save(s)
+	if _, err := f.db.Exec(`
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+		INSERT INTO backup_runs (id, trigger, status, started_at, finished_at)
+		SELECT i, iif(i <= 3, 'scheduled', 'manual'), 'succeeded', i, i FROM n
+	`); err != nil {
+		t.Fatal(err)
+	}
+	count := func() (runs, oldest int) {
+		t.Helper()
+		if err := f.db.QueryRow(`SELECT count(*), min(id) FROM backup_runs`).Scan(&runs, &oldest); err != nil {
+			t.Fatal(err)
+		}
+		return runs, oldest
+	}
+	// The newest 150 stay, and so does the last scheduled run.
+	f.svc.pruneRuns(context.Background())
+	if runs, oldest := count(); runs != 151 || oldest != 3 {
+		t.Fatalf("%d runs from %d, want 151 from 3", runs, oldest)
+	}
+	// Without a scheduled run, only the limit counts.
+	if _, err := f.db.Exec(`DELETE FROM backup_runs WHERE trigger = 'scheduled'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Keep = 1
+	f.save(s)
+	f.svc.pruneRuns(context.Background())
+	if runs, oldest := count(); runs != 100 || oldest != 101 {
+		t.Fatalf("%d runs from %d, want 100 from 101", runs, oldest)
 	}
 }
 

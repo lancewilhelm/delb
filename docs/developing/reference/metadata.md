@@ -47,9 +47,9 @@ Metadata-only creation does not download an ebook. Canonical directory/cover wor
 | `marked`    | A visible book has the same ISBN, or it is the only candidate and has the same title and first author. It is now marked as a physical copy. |
 | `added`     | The library had no candidate, so the scan created a catalog entry with the scanned ISBN and the mark.                                       |
 | `review`    | A candidate might be the same book. Nothing changed. The response has `provider`, `item`, and `candidates`.                                 |
-| `not_found` | The default provider has no record of this ISBN.                                                                                            |
+| `not_found` | No available provider has a record of this ISBN.                                                                                            |
 
-The handler checks the library first, so a known ISBN works while the provider is unavailable. It then asks the default provider and skips records that list only other ISBNs. To resolve a review, send `provider` and `item` to `POST /api/books/metadata-import/create` with `hasPhysicalCopy: true` and a `duplicateAction`. Provider errors keep their own status, so a client can retry.
+The handler checks the library first, so a known ISBN works while the provider is unavailable. It then asks the default provider and skips records that list only other ISBNs. If that provider has no record, it asks the other one by the same rule. Hardcover takes part only when its token is configured. `provider` names the one that had the record. To resolve a review, send `provider` and `item` to `POST /api/books/metadata-import/create` with `hasPhysicalCopy: true` and a `duplicateAction`. Errors from the default provider keep their own status, so a client can retry. An error from the second provider is logged and counts as no record.
 
 ## Match search results
 

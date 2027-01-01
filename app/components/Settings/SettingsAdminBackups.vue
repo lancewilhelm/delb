@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
                 type="number"
                 required
                 min="1"
-                max="168"
+                max="8760"
                 class="ui-input min-w-0"
               />
             </label>
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
                 type="number"
                 required
                 min="1"
-                max="365"
+                max="10000"
                 class="ui-input min-w-0"
               />
             </label>

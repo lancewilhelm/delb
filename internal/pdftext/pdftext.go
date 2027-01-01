@@ -34,7 +34,8 @@ const (
 	cachedFiles = 3
 )
 
-// ErrUnreadable reports a PDF that is damaged, needs a password, or is too large.
+// ErrUnreadable reports a PDF that is damaged, needs a password, or has no page
+// that could be read within the limits.
 var ErrUnreadable = errors.New("the PDF could not be read")
 
 // OutlineEntry is one line of the table of contents. Pages count from 1.
@@ -45,9 +46,16 @@ type OutlineEntry struct {
 
 // Document is the text of a PDF.
 type Document struct {
-	// Pages holds the text of each page. A scanned page has none.
+	// Pages holds the text of each page that was reached. A scanned page and a
+	// page that could not be read have none.
 	Pages   []string
 	Outline []OutlineEntry
+	// TotalPages is the length of the PDF. It is more than len(Pages) when
+	// Truncated is true, because a limit stopped the reading.
+	TotalPages int
+	Truncated  bool
+	// FailedPages is how many of Pages could not be read.
+	FailedPages int
 }
 
 // HasText is false for a PDF that holds only pictures, such as a scan.
@@ -142,17 +150,18 @@ func (r *Reader) stop() {
 	}
 }
 
-// extract reads every page. The caller holds the lock.
+// extract reads the pages, up to the limits. The caller holds the lock.
 func (r *Reader) extract(file *os.File, size int64) (doc *Document, err error) {
 	if err := r.start(); err != nil {
 		return nil, err
 	}
+	killed := false
 	defer func() {
 		if p := recover(); p != nil {
 			doc, err = nil, fmt.Errorf("%w: %v", ErrUnreadable, p)
 		}
-		if err != nil {
-			// A broken file can leave PDFium in any state.
+		if err != nil || killed {
+			// A broken file or a killed instance can leave PDFium in any state.
 			r.stop()
 			return
 		}
@@ -169,11 +178,18 @@ func (r *Reader) extract(file *os.File, size int64) (doc *Document, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("start PDFium: %w", err)
 	}
-	release := context.AfterFunc(ctx, func() { _ = pdf.Kill() })
+	killDone := make(chan struct{})
+	release := context.AfterFunc(ctx, func() {
+		defer close(killDone)
+		_ = pdf.Kill()
+	})
 	defer func() {
 		if release() {
 			_ = pdf.Close()
+			return
 		}
+		<-killDone
+		killed = true
 	}()
 
 	opened, err := pdf.OpenDocument(&requests.OpenDocument{FileReader: file, FileReaderSize: size})
@@ -184,29 +200,59 @@ func (r *Reader) extract(file *os.File, size int64) (doc *Document, err error) {
 	if err != nil {
 		return nil, errors.Join(ErrUnreadable, err)
 	}
-	if count.PageCount < 1 || count.PageCount > maxPages {
-		return nil, fmt.Errorf("%w: it has %d pages", ErrUnreadable, count.PageCount)
-	}
-	doc = &Document{Pages: make([]string, count.PageCount)}
-	total := 0
-	for i := range doc.Pages {
+	doc, err = readPages(ctx, count.PageCount, func(index int) (string, error) {
 		page, err := pdf.GetPageText(&requests.GetPageText{
-			Page: requests.Page{ByIndex: &requests.PageByIndex{Document: opened.Document, Index: i}},
+			Page: requests.Page{ByIndex: &requests.PageByIndex{Document: opened.Document, Index: index}},
 		})
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("%w: it takes too long", ErrUnreadable)
-		}
 		if err != nil {
-			continue // One broken page does not hide the others.
+			return "", err
 		}
-		doc.Pages[i] = cleanText(page.Text)
-		if total += len(doc.Pages[i]); total > maxTextBytes {
-			return nil, fmt.Errorf("%w: it has too much text", ErrUnreadable)
-		}
+		return page.Text, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	// A PDF with a broken outline can still be read.
 	if marks, err := pdf.GetBookmarks(&requests.GetBookmarks{Document: opened.Document}); err == nil {
 		doc.addOutline(marks.Bookmarks)
+	}
+	return doc, nil
+}
+
+// readPages collects the text of a PDF with total pages. When a limit stops it
+// early, it returns the pages before that point, or ErrUnreadable when they
+// have no text.
+func readPages(ctx context.Context, total int, read func(index int) (string, error)) (*Document, error) {
+	if total < 1 {
+		return nil, fmt.Errorf("%w: it has %d pages", ErrUnreadable, total)
+	}
+	doc := &Document{TotalPages: total, Truncated: total > maxPages}
+	stop := func(reason string) (*Document, error) {
+		if !doc.HasText() {
+			return nil, fmt.Errorf("%w: %s", ErrUnreadable, reason)
+		}
+		doc.Truncated = true
+		return doc, nil
+	}
+	size := 0
+	for i := range min(total, maxPages) {
+		text, err := read(i)
+		if ctx.Err() != nil {
+			return stop("it takes too long")
+		}
+		if err != nil {
+			// One broken page does not hide the others.
+			doc.FailedPages++
+			text = ""
+		}
+		text = cleanText(text)
+		if size += len(text); size > maxTextBytes {
+			return stop("it has too much text")
+		}
+		doc.Pages = append(doc.Pages, text)
+	}
+	if doc.FailedPages == len(doc.Pages) {
+		return nil, fmt.Errorf("%w: every page is broken", ErrUnreadable)
 	}
 	return doc, nil
 }

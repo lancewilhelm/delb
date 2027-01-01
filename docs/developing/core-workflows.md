@@ -14,12 +14,12 @@ The client then fetches the new session and pulls account and global settings be
 
 The [Add book modal](../../app/components/Books/BookAddModal.vue) is available to Editors and Admins and has four tabs.
 
-| Path   | Request                                                            | Database and file effects                                                                                        |
-| ------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Upload | `POST /api/books/upload`, multipart files                          | Extract metadata, review duplicates, coordinate stored-file creation/replacement, write book/file/author records |
-| Search | `POST /api/books/metadata-import/create`, selected provider record | Resolve shared entities, create book metadata, optionally store a cover; no ebook download                       |
-| Scan   | `POST /api/books/scan`, one ISBN                                   | Mark a known book as a physical copy, or create an entry from the default provider                               |
-| Manual | `POST /api/books` from the Manual tab or the blank editor          | Validate title/authors, resolve shared entities, and write book records without an ebook file                    |
+| Path   | Request                                                            | Database and file effects                                                                                                          |
+| ------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Upload | `POST /api/books/upload`, multipart files                          | Extract metadata, review duplicates, coordinate stored-file creation/replacement, write book/file/author records                   |
+| Search | `POST /api/books/metadata-import/create`, selected provider record | Resolve shared entities, create book metadata, optionally store a cover; no ebook download                                         |
+| Scan   | `POST /api/books/scan`, one ISBN                                   | Mark a known book as a physical copy, or create an entry from the default provider (falling back to the other configured provider) |
+| Manual | `POST /api/books` from the Manual tab or the blank editor          | Validate title/authors, resolve shared entities, and write book records without an ebook file                                      |
 
 Each creation handler requires the Editor or Admin role, and the final database write rechecks it. Every new book goes into the library.
 

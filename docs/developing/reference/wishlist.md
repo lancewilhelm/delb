@@ -31,7 +31,7 @@ A library book matches a wish or a scanned ISBN when it records that ISBN, or wh
 
 ## Checks
 
-A check looks in the library first, then in the provider record of a saved wish, and then asks the default metadata provider. `outcome` is one of these:
+A check looks in the library first, then in the provider record of a saved wish, and then asks the default metadata provider (falling back to the other configured provider if the default has no record). `outcome` is one of these:
 
 - `owned`: a library book matches.
 - `maybe`: only [similar books](metadata.md#duplicate-decisions) exist. They are in `candidates`.

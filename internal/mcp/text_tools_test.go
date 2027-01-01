@@ -198,6 +198,36 @@ func TestMCPBookText(t *testing.T) {
 		t.Fatalf("limited search = %v", limited)
 	}
 
+	// 6,000 matches in all three sections come in pages that join up.
+	type place struct{ section, offset float64 }
+	seen := map[place]bool{}
+	var last place
+	next := map[string]any{"query": "waves", "limit": 50}
+	for calls := 1; ; calls++ {
+		page := callToolJSON(t, client, "search_book_text", args(next))
+		for _, match := range page["matches"].([]any) {
+			m := match.(map[string]any)
+			at := place{m["section"].(float64), m["offset"].(float64)}
+			if seen[at] || at.section < last.section || (at.section == last.section && at.offset < last.offset) {
+				t.Fatalf("match %v after %v is a repeat or out of order", at, last)
+			}
+			seen[at], last = true, at
+		}
+		if page["more"] != true {
+			if page["nextSection"] != nil || page["nextOffset"] != nil {
+				t.Fatalf("the last page continues at %v, %v", page["nextSection"], page["nextOffset"])
+			}
+			break
+		}
+		if calls > 200 {
+			t.Fatal("the search never ends")
+		}
+		next["startSection"], next["startOffset"] = page["nextSection"], page["nextOffset"]
+	}
+	if len(seen) != 6000 {
+		t.Fatalf("%d matches in all, want 6,000", len(seen))
+	}
+
 	// Long sections come in parts that join up.
 	first := callToolJSON(t, client, "read_book_section", args(map[string]any{"section": 1}))
 	rest := callToolJSON(t, client, "read_book_section", args(map[string]any{"section": 1, "offset": first["nextOffset"]}))
@@ -232,6 +262,10 @@ func TestMCPBookText(t *testing.T) {
 		callToolExpectErr(t, client, "read_book_section", args(extra))
 	}
 	callToolExpectErr(t, client, "search_book_text", args(map[string]any{"query": " \u0301 "}))
+	for _, extra := range []map[string]any{{"startSection": 0}, {"startSection": 4}, {"startSection": 1.5}, {"startOffset": -1}, {"startOffset": "1"}} {
+		extra["query"] = "cafe"
+		callToolExpectErr(t, client, "search_book_text", args(extra))
+	}
 	pdf := createMetadataBook(t, env, owner, map[string]any{})
 	env.addFile(pdf, "pdf", []byte("%PDF-1.4"))
 	if got := callToolExpectErr(t, client, "list_book_sections", map[string]any{"bookId": pdf}); !strings.Contains(got, "no EPUB or PDF file") {

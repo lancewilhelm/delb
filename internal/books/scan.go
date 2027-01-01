@@ -273,11 +273,40 @@ func (s *Service) handleMetadataMatches(w http.ResponseWriter, r *http.Request) 
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"matches": matches}})
 }
 
-// lookupISBN asks the default provider for the edition with this ISBN. It
-// returns a nil item when the provider has no record of it. Providers can match
-// the number elsewhere in a record, so a record that lists only other ISBNs is
-// not accepted. The returned item always carries the scanned ISBN.
+// lookupISBN asks the default provider for the edition with this ISBN, and then
+// the other provider when the default one has no record of it. It returns the
+// provider that the item came from, or a nil item when neither has a record.
 func (s *Service) lookupISBN(ctx context.Context, isbn string) (string, *googleBookItem, error) {
+	provider := s.getDefaultMetadataProvider(ctx)
+	item, err := s.lookupISBNWith(ctx, provider, isbn)
+	if err != nil || item != nil {
+		return provider, item, err
+	}
+
+	other := "hardcover"
+	if provider == "hardcover" {
+		other = "googleBooks" // It works without an API key.
+	} else if token, err := s.getHardcoverToken(ctx); err != nil || token == "" {
+		return provider, nil, err
+	}
+	item, err = s.lookupISBNWith(ctx, other, isbn)
+	if err != nil {
+		// The default provider did answer, so the result is still "not found".
+		// An anonymous Google Books quota that ran out must not break scanning.
+		s.logger.WarnContext(ctx, "Fallback ISBN lookup failed", "provider", other, "error", err)
+		return provider, nil, nil
+	}
+	if item == nil {
+		return provider, nil, nil
+	}
+	return other, item, nil
+}
+
+// lookupISBNWith asks one provider for the edition with this ISBN. It returns
+// nil when the provider has no record of it. Providers can match the number
+// elsewhere in a record, so a record that lists only other ISBNs is not
+// accepted. The returned item always carries the scanned ISBN.
+func (s *Service) lookupISBNWith(ctx context.Context, provider, isbn string) (*googleBookItem, error) {
 	forms := isbnForms(isbn)
 	matches := func(listed []string) bool {
 		return len(listed) == 0 || slices.ContainsFunc(listed, func(v string) bool {
@@ -285,12 +314,11 @@ func (s *Service) lookupISBN(ctx context.Context, isbn string) (string, *googleB
 		})
 	}
 
-	provider := s.getDefaultMetadataProvider(ctx)
 	var item *googleBookItem
 	if provider == "hardcover" {
 		docs, err := s.searchHardcoverDocuments(ctx, isbn)
 		if err != nil {
-			return provider, nil, err
+			return nil, err
 		}
 		for _, doc := range docs {
 			// This is a text search, so a hit without ISBNs proves nothing.
@@ -302,13 +330,13 @@ func (s *Service) lookupISBN(ctx context.Context, isbn string) (string, *googleB
 	} else {
 		raw, err := s.fetchGoogleBooksVolumes(ctx, "isbn:"+isbn, 5)
 		if err != nil {
-			return provider, nil, err
+			return nil, err
 		}
 		var response struct {
 			Items []googleBookItem `json:"items"`
 		}
 		if err := json.Unmarshal(raw, &response); err != nil {
-			return provider, nil, httpapi.NewError(http.StatusBadGateway, "Failed to fetch metadata from Google Books.")
+			return nil, httpapi.NewError(http.StatusBadGateway, "Failed to fetch metadata from Google Books.")
 		}
 		for i := range response.Items {
 			if matches(itemISBNs(&response.Items[i])) {
@@ -318,10 +346,10 @@ func (s *Service) lookupISBN(ctx context.Context, isbn string) (string, *googleB
 		}
 	}
 	if item == nil || strings.TrimSpace(item.VolumeInfo.Title) == "" {
-		return provider, nil, nil
+		return nil, nil
 	}
 	item.setISBN(isbn)
-	return provider, item, nil
+	return item, nil
 }
 
 // setISBN records the scanned ISBN, which a provider record can lack.

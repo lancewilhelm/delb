@@ -56,11 +56,11 @@ With shared metadata edits enabled, the agent can update title, authors, descrip
 
 ## Let an agent read your books
 
-With **Allow reading book text** enabled, the agent can list the sections of a book, search one book for a word or phrase, and read a section. You can ask who a character is, what happened in the last chapter you read, or where a passage appears.
+With **Allow reading book text** enabled, the agent can list the sections of a book, search one book for a word or phrase, and read a section. You can ask who a character is, what happened in the last chapter you read, or where a passage appears. A search returns up to 50 matches at a time, and the agent can continue from there to get every match in the book.
 
 - The text goes to the agent, and from there to the AI service that the agent uses. Leave the permission off if you do not want that.
 - EPUB and PDF files work. Delb uses the EPUB when a book has both. A scanned PDF has no text, and Delb cannot read a file with copy protection or a password. Comics have no text either.
-- A PDF uses its table of contents as sections, or 20 pages at a time without one. The agent also gets page numbers for a PDF. The first question about a PDF can take several seconds, or longer for a large book on a small server.
+- A PDF uses its table of contents as sections, or 20 pages at a time without one. The agent also gets page numbers for a PDF. The first question about a PDF can take several seconds, or longer for a large book on a small server. If a PDF has more than 10,000 pages, a very large amount of text, or takes more than three minutes to read, the agent gets the pages up to that point and is told that the text is incomplete.
 - Delb tells the agent about how far you have read, based on your percentage. The agent can ask Delb to leave out everything after that point. This helps the agent avoid spoilers, but the agent decides whether to use it, and the point can be off by a few pages. Say "no spoilers" if it matters to you.
 - A connection without this permission does not see these tools.
 
