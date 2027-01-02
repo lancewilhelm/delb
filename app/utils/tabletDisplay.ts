@@ -9,6 +9,7 @@ import type {
   TabletStaticIdleMode,
 } from '../types/tablet';
 import { buildBookCoverUrl } from './covers';
+import { isKnownThemeName } from './themePreference';
 
 const STORAGE_KEY = 'delb.tabletDevicePrefs';
 const STATIC_IDLE_MODES: TabletStaticIdleMode[] = [
@@ -29,6 +30,7 @@ export const MAX_COVERS_PER_ROW = 14;
 export const MIN_COVERS_PER_LOOP = 8;
 
 export const DEFAULT_TABLET_DEVICE_PREFS: TabletDevicePrefs = {
+  theme: null,
   idleMode: 'scrolling-color',
   idleRotateModes: ['scrolling-color', 'cover-frame'],
   idleRotateSeconds: 300,
@@ -71,6 +73,9 @@ function normalizePrefs(value: unknown): TabletDevicePrefs {
   ) as Partial<TabletDevicePrefs>;
   const defaults = DEFAULT_TABLET_DEVICE_PREFS;
   return {
+    // The custom palette belongs to an account, so a device cannot choose it.
+    theme:
+      isKnownThemeName(raw.theme) && raw.theme !== 'custom' ? raw.theme : null,
     idleMode:
       IDLE_MODES.find((mode) => mode === raw.idleMode) ?? defaults.idleMode,
     idleRotateModes: normalizeRotateModes(raw.idleRotateModes),
@@ -193,6 +198,18 @@ export function isNightHour(now: Date, prefs: TabletDevicePrefs): boolean {
   return start <= end
     ? hour >= start && hour < end
     : hour >= start || hour < end;
+}
+
+/** Moves a night hour by one. It skips the other hour, so a night never is empty. */
+export function stepNightHour(
+  prefs: TabletDevicePrefs,
+  field: 'nightStartHour' | 'nightEndHour',
+  step: 1 | -1,
+): number {
+  const other =
+    field === 'nightStartHour' ? prefs.nightEndHour : prefs.nightStartHour;
+  const next = (prefs[field] + step + 24) % 24;
+  return next === other ? (next + step + 24) % 24 : next;
 }
 
 /** Crimson hues just below 360 degrees sort with the other reds. */

@@ -531,3 +531,61 @@ func TestTabletCoverColors(t *testing.T) {
 		}
 	}
 }
+
+func TestTabletCorrectsItsLastProgressEntry(t *testing.T) {
+	owner := newReadingEnv(t)
+	id := owner.bookWithPages("Corrected", 400)
+	self := owner.userID("dates@example.test")
+	put := func(body map[string]any) books.TabletBook {
+		t.Helper()
+		return fetch[books.TabletBook](owner, http.MethodPut, tabletPath(self, id), body)
+	}
+	pages := func() []int {
+		t.Helper()
+		rows, err := owner.db.Query(`SELECT page_number FROM user_book_progress_log WHERE book_id = ? AND page_number IS NOT NULL ORDER BY rowid`, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []int
+		for rows.Next() {
+			var n int
+			if err := rows.Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, n)
+		}
+		return out
+	}
+	expect := func(label string, want ...int) {
+		t.Helper()
+		if got := pages(); !slices.Equal(got, want) {
+			t.Fatalf("%s: pages = %v, want %v", label, got, want)
+		}
+	}
+
+	first := put(map[string]any{"progressPage": 100})
+	if first.ProgressLogID == "" {
+		t.Fatal("the update did not return its history entry")
+	}
+	if got := put(map[string]any{"progressPage": 112, "progressLogId": first.ProgressLogID}); got.ProgressLogID != first.ProgressLogID || *got.ProgressPage != 112 {
+		t.Fatalf("correction = %+v", got)
+	}
+	expect("a correction replaces the entry", 112)
+
+	second := put(map[string]any{"progressPage": 120})
+	expect("progress without an entry is new", 112, 120)
+
+	bulkExec(t, owner, `UPDATE user_book_progress_log SET occurred_at = occurred_at - 60 WHERE id = ?`, first.ProgressLogID)
+	put(map[string]any{"progressPage": 130, "progressLogId": first.ProgressLogID})
+	expect("an entry that is not the newest stays", 112, 120, 130)
+
+	bulkExec(t, owner, `DELETE FROM user_book_progress_log WHERE page_number = 130`)
+	bulkExec(t, owner, `UPDATE user_book_progress_log SET created_at = created_at - 3600 WHERE id = ?`, second.ProgressLogID)
+	put(map[string]any{"progressPage": 140, "progressLogId": second.ProgressLogID})
+	expect("an old entry stays", 112, 120, 140)
+
+	if code := owner.jsonStatus(http.MethodPut, tabletPath(self, id), map[string]any{"progressPage": 1, "progressLogId": 7}); code != http.StatusBadRequest {
+		t.Fatalf("invalid progressLogId = %d, want 400", code)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"strings"
@@ -15,6 +16,9 @@ import (
 )
 
 const tabletQueueLimit = 24
+
+// tabletCorrectionWindow is how long the display can correct an entry.
+const tabletCorrectionWindow = 30 * time.Minute
 
 // TabletBook is a book on the Tablet Display with one reader's own data.
 type TabletBook struct {
@@ -31,6 +35,9 @@ type TabletBook struct {
 	TbrRank         *int     `json:"tbrRank"`
 	CoverColor      string   `json:"coverColor"`
 	CoverTextColor  string   `json:"coverTextColor"`
+	// ProgressLogID names the history entry that an update saved. The display
+	// sends it back to correct that entry instead of adding another one.
+	ProgressLogID string `json:"progressLogId,omitempty"`
 }
 
 // TabletReader is one person on the Tablet Display.
@@ -486,8 +493,10 @@ type tabletUpdate struct {
 	status    *string
 	percent   *float64
 	page      *int64
-	setRating bool
-	rating    *int
+	// progressLogID is the entry that this progress corrects, or empty.
+	progressLogID string
+	setRating     bool
+	rating        *int
 }
 
 func parseTabletUpdate(body map[string]json.RawMessage) (tabletUpdate, error) {
@@ -529,6 +538,16 @@ func parseTabletUpdate(body map[string]json.RawMessage) (tabletUpdate, error) {
 		u.page = &n
 	}
 
+	if raw, exists := body["progressLogId"]; exists {
+		var id *string
+		if json.Unmarshal(raw, &id) != nil {
+			return invalid("Invalid progressLogId (must be a string).")
+		}
+		if id != nil {
+			u.progressLogID = *id
+		}
+	}
+
 	if raw, exists := body["rating"]; exists {
 		rating, ok := parseOptionalNumber(raw)
 		if !ok || (rating != nil && (math.Trunc(*rating) != *rating || *rating < 0 || *rating > 10)) {
@@ -546,40 +565,74 @@ func parseTabletUpdate(body map[string]json.RawMessage) (tabletUpdate, error) {
 // updateTabletBook checks access and applies every change in one transaction,
 // so that a reader who turns off updates is never changed afterwards and a
 // refused field leaves the others unsaved.
-func (s *Service) updateTabletBook(ctx context.Context, sessionUserID, readerID, bookID string, u tabletUpdate) error {
+func (s *Service) updateTabletBook(ctx context.Context, sessionUserID, readerID, bookID string, u tabletUpdate) (string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	if err := authorizeTabletReader(ctx, tx, sessionUserID, readerID, true); err != nil {
-		return err
+		return "", err
 	}
 	for _, id := range []string{sessionUserID, readerID} {
 		if err := library.AssertBookVisible(ctx, tx, id, bookID); err != nil {
-			return err
+			return "", err
 		}
 	}
+	var logID string
 	if u.setStatus {
 		change := StatusChange{StatusSet: true, Status: u.status}
 		if _, err := applyBookStatusChanges(ctx, tx, readerID, []string{bookID}, change, time.Now().Unix()); err != nil {
-			return err
+			return "", err
 		}
 	}
 	// Progress comes after the status, because starting a book again adds a 0%
 	// entry to its history.
 	if u.percent != nil || u.page != nil {
-		if _, err := saveManualProgressTx(ctx, tx, readerID, bookID, "", u.percent, u.page, nil); err != nil {
-			return err
+		correct, err := tabletCorrection(ctx, tx, readerID, bookID, u)
+		if err != nil {
+			return "", err
 		}
+		saved, err := saveManualProgressTx(ctx, tx, readerID, bookID, correct, u.percent, u.page, nil)
+		if err != nil {
+			return "", err
+		}
+		logID = saved.ID
 	}
 	if u.setRating {
 		if err := writeBookRating(ctx, tx, readerID, bookID, u.rating); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return tx.Commit()
+	return logID, tx.Commit()
+}
+
+// tabletCorrection returns the history entry that an update replaces, or an
+// empty ID to add a new one. Only a recent manual entry that is still the
+// newest for the book counts, so progress saved elsewhere is never rewritten.
+func tabletCorrection(ctx context.Context, tx *sql.Tx, readerID, bookID string, u tabletUpdate) (string, error) {
+	if u.progressLogID == "" || u.setStatus {
+		return "", nil
+	}
+	var id, source string
+	var createdAt int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT id, source, created_at FROM user_book_progress_log
+		WHERE user_id = ? AND book_id = ?
+		ORDER BY occurred_at DESC, created_at DESC, rowid DESC
+		LIMIT 1
+	`, readerID, bookID).Scan(&id, &source, &createdAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if id != u.progressLogID || source != "manual" || time.Since(time.Unix(createdAt, 0)) > tabletCorrectionWindow {
+		return "", nil
+	}
+	return id, nil
 }
 
 // PUT /api/tablet/readers/{userId}/books/{bookId}
@@ -597,9 +650,10 @@ func (s *Service) handleUpdateTabletBook(w http.ResponseWriter, r *http.Request)
 		httpapi.WriteHTTPError(w, err)
 		return
 	}
+	var progressLogID string
 	update, err := parseTabletUpdate(body)
 	if err == nil {
-		err = s.updateTabletBook(ctx, userID, readerID, bookID, update)
+		progressLogID, err = s.updateTabletBook(ctx, userID, readerID, bookID, update)
 	}
 	if err != nil {
 		s.writeErrWithFallback(w, "PUT /api/tablet/readers/{userId}/books/{bookId} failed", "Failed to update the book", err)
@@ -620,5 +674,6 @@ func (s *Service) handleUpdateTabletBook(w http.ResponseWriter, r *http.Request)
 		s.writeErr(w, "PUT /api/tablet/readers/{userId}/books/{bookId} details failed", err)
 		return
 	}
+	items[0].ProgressLogID = progressLogID
 	writeTabletData(w, items[0])
 }

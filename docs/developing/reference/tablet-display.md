@@ -21,6 +21,7 @@ These settings are an exception that the reader chooses to the rule that [readin
 
 - `updateBook` carries `userId`, `bookId`, and only the fields that changed. Progress is `progressPage` when the page count is known and `progressPercent` (0 to 100) otherwise.
 - Progress changes wait for 600 ms without another change. Opening another book, changing the reader, or closing the desk sends a waiting change immediately. A status change includes it, except that **Finished** replaces it.
+- The response to a progress change has `progressLogId`, the history entry that it saved. The page sends it with the next progress change to the same book, and the server corrects that entry instead of adding one. The server adds a new entry when the named entry is not the newest for the book, is not manual, is older than 30 minutes, or comes with a status change. The page forgets the ID each time the desk opens.
 - Ratings use the half-star scale from 1 to 10. Star N sends `N * 2`, and selecting the current star sends `0`, which clears the rating.
 - The desk shows a change immediately. When `readers` or `savingBookId` changes, it takes the values from `readers` for a book in the reading list or the queue.
 - `activity` reports touches, keys, input, and scrolling, so that the page can restart its idle timer.
@@ -29,7 +30,7 @@ These settings are an exception that the reader chooses to the rule that [readin
 
 ## Device settings
 
-[`TabletSettingsModal.vue`](../../../app/components/Tablet/TabletSettingsModal.vue) edits the idle screen (including **Rotate**, which screens participate, rotation interval, and **Fade** or **Hard cut** transitions), idle timeout, and night clock through `update:prefs`. They belong to the device and are not account settings. A timeout of `0` turns the idle screen off.
+[`TabletSettingsModal.vue`](../../../app/components/Tablet/TabletSettingsModal.vue) edits the idle screen (including **Rotate**, which screens participate, rotation interval, and **Fade** or **Hard cut** transitions), idle timeout, night clock and its hours, and theme through `update:prefs`. They belong to the device and are not account settings. A timeout of `0` turns the idle screen off. `theme` is the name of a preset theme, or `null` for the account's theme. The page applies it through the theme preview, so it is never saved to the account.
 
 ## Older WebViews
 

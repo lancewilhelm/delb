@@ -26,6 +26,7 @@ Select **Reading** to see the current book.
 
 - Select **To be read**, **Reading**, or **Finished** to change the status.
 - While you read, drag the slider or select **−10**, **−1**, **+1**, or **+10**. These change the page when Delb knows the page count, and the percentage when it does not.
+- If you stop and then change the progress again, Delb corrects the entry that it just saved. Opening the idle screen, changing the status, or updating another book starts a new entry. So does waiting for more than 30 minutes.
 - After you finish, select a star to rate the book. Select the same star again to clear the rating.
 
 Select a cover under **Next in queue** to open that book. **Books** shows up to 60 books, **Queue** lists your TBR queue in order, and **Find** searches by title or author. Select a book in any of them to open it.
@@ -37,6 +38,7 @@ Select **Display** to change these settings. They apply only to that device.
 - **Idle screen** is **Color tide**, **Mixed covers**, **Cover frame**, or **Rotate**.
 - When **Rotate** is selected, choose which screens to include, how often to switch (**1 min**, **5 min**, **15 min**, or **30 min**), and whether to use a **Fade** or **Hard cut** transition. During rotation, **Cover frame** also steps through each opted-in reader's books in progress.
 - **Show the idle screen after** sets the wait. **Off** keeps the desk on the screen. Select **Idle** to show the idle screen right away.
-- **Night clock** follows the hours that are shown, stays on, or stays off.
+- **Night clock** follows the hours that are shown, stays on, or stays off. With **Auto**, select **−** or **+** beside **Starts** and **Ends** to change the hours.
+- **Theme** gives the tablet its own theme. **Same as my account** follows the signed-in account. The choice does not change that account's theme anywhere else.
 - **Full screen** appears when the browser supports it.
 - **Exit tablet mode** returns to the dashboard.
