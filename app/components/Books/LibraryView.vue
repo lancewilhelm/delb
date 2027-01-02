@@ -928,7 +928,7 @@ onBeforeUnmount(() => {
                 v-model:open="filtersOpen"
                 label="Filters"
                 focus-selector="#books-title-filter"
-                panel-class="ui-sheet absolute right-0 mt-1.5 flex w-84 max-h-[calc(100dvh-7rem)] flex-col whitespace-normal z-50 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:w-auto max-sm:max-h-[80dvh]"
+                panel-class="ui-sheet absolute right-0 mt-1.5 flex w-84 max-h-[calc(var(--viewport-height)-7rem)] flex-col whitespace-normal z-50 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:w-auto max-sm:max-h-[calc(var(--viewport-height)*0.8)]"
               >
                 <template #trigger="{ open, toggle, panelId }">
                   <button

@@ -65,7 +65,7 @@ async function download() {
     @close="close"
   >
     <form
-      class="flex max-h-[calc(100dvh-2rem)] w-[min(26rem,calc(100vw-2rem-2px))] flex-col"
+      class="flex max-h-[calc(var(--viewport-height)-2rem)] w-[min(26rem,calc(100vw-2rem-2px))] flex-col"
       @submit.prevent="download"
     >
       <header class="ui-dialog-head shrink-0">

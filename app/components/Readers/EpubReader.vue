@@ -1418,7 +1418,7 @@ onBeforeUnmount(() => {
       <!-- Settings -->
       <div
         v-if="settingsOpen"
-        class="reader-sheet fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto px-5 pb-6 pt-3 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-3 sm:top-16 sm:w-[22rem] sm:p-5"
+        class="reader-sheet fixed inset-x-0 bottom-0 z-50 max-h-[calc(var(--viewport-height)*0.85)] overflow-y-auto px-5 pb-6 pt-3 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-3 sm:top-16 sm:w-[22rem] sm:p-5"
         role="dialog"
         aria-label="Reader settings"
         @click.stop

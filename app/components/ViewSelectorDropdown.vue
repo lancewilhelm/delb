@@ -106,7 +106,7 @@ onMounted(updateLayout);
       v-model:open="open"
       menu-role="none"
       wrapper-class="relative min-w-0"
-      :panel-class="`ui-sheet ui-menu-panel absolute mt-1.5 max-h-[calc(100dvh-6rem-var(--top-inset)-env(safe-area-inset-bottom))] w-44 overflow-y-auto z-150 ${layout === 'compact' ? 'right-0' : 'left-0'}`"
+      :panel-class="`ui-sheet ui-menu-panel absolute mt-1.5 max-h-[calc(var(--viewport-height)-6rem-var(--top-inset)-env(safe-area-inset-bottom))] w-44 overflow-y-auto z-150 ${layout === 'compact' ? 'right-0' : 'left-0'}`"
     >
       <template #trigger="{ toggle, panelId }">
         <button

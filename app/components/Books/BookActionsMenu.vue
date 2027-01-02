@@ -333,7 +333,7 @@ defineExpose({ openAt });
       ref="panelRef"
       role="menu"
       :aria-label="`Actions for ${bookTitle}`"
-      class="fixed z-90 w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto ui-sheet ui-menu-panel"
+      class="fixed z-90 w-60 max-w-[calc(100vw-16px)] max-h-[calc(var(--viewport-height)-16px)] overflow-y-auto ui-sheet ui-menu-panel"
       :style="{ left: `${menuPos.x}px`, top: `${menuPos.y}px` }"
       @click.stop
       @contextmenu.prevent

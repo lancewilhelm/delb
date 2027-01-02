@@ -653,7 +653,7 @@ async function setUserPassword() {
         </div>
 
         <div
-          class="px-5 pb-4 flex flex-col gap-4 max-h-[75dvh] overflow-y-auto"
+          class="px-5 pb-4 flex flex-col gap-4 max-h-[calc(var(--viewport-height)*0.75)] overflow-y-auto"
         >
           <div class="flex flex-col gap-2.5">
             <input

@@ -2363,8 +2363,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .mini-cover-studio {
   width: 100%;
-  height: min(760px, calc(100dvh - 4rem));
-  max-height: calc(100dvh - 4rem);
+  height: min(760px, calc(var(--viewport-height) - 4rem));
+  max-height: calc(var(--viewport-height) - 4rem);
   display: flex;
   flex-direction: column;
   color: var(--contrast-text-color);
@@ -2465,7 +2465,7 @@ onBeforeUnmount(() => {
     overflow: auto;
   }
   .preview-column {
-    height: min(400px, max(260px, calc(100dvh - 16rem)));
+    height: min(400px, max(260px, calc(var(--viewport-height) - 16rem)));
   }
   .control-column {
     overflow: visible;

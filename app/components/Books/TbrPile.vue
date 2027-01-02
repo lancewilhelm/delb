@@ -115,7 +115,7 @@ const authors = computed(() =>
     </div>
 
     <section
-      class="sticky bottom-0 z-10 -mx-4 flex max-h-[45dvh] gap-3 overflow-y-auto border-t border-(--contrast-border-color)/40 bg-(--bg-color) px-4 py-3 sm:top-0 sm:bottom-auto sm:mx-0 sm:max-h-none sm:w-80 sm:flex-col sm:overflow-visible sm:border-0 sm:p-0"
+      class="sticky bottom-0 z-10 -mx-4 flex max-h-[calc(var(--viewport-height)*0.45)] gap-3 overflow-y-auto border-t border-(--contrast-border-color)/40 bg-(--bg-color) px-4 py-3 sm:top-0 sm:bottom-auto sm:mx-0 sm:max-h-none sm:w-80 sm:flex-col sm:overflow-visible sm:border-0 sm:p-0"
       aria-label="Selected book"
     >
       <RouterLink

@@ -11,7 +11,7 @@ const props = withDefaults(
   }>(),
   {
     panelClass:
-      'backdrop-blur-lg bg-(--bg-color)/80 w-180 h-150 max-h-[calc(100dvh-2rem)] m-4 md:max-w-[80%] lg:max-w-[60%] rounded-lg shadow-lg border border-(--contrast-border-color)',
+      'backdrop-blur-lg bg-(--bg-color)/80 w-180 h-150 max-h-[calc(var(--viewport-height)-2rem)] m-4 md:max-w-[80%] lg:max-w-[60%] rounded-lg shadow-lg border border-(--contrast-border-color)',
   },
 );
 const emit = defineEmits<{ close: [] }>();
@@ -52,10 +52,5 @@ const { onKeydown } = useDialogFocus({
 [data-kindle] .search-dialog-panel {
   background: var(--bg-color);
   backdrop-filter: none;
-}
-@supports not (height: 100dvh) {
-  [data-kindle] .search-dialog-panel {
-    max-height: calc(100vh - 2rem);
-  }
 }
 </style>

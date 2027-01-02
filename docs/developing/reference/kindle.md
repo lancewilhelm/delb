@@ -93,7 +93,7 @@ The catalog views use `visible_books` for the lists, the counts, and the term pa
 
 ## Kindle detection
 
-The root URL opens the Vue app. Its inline boot script sets `data-kindle` when the browser reports a Kindle e-reader token. This includes the `Kindle Build/` signature used by some e-readers that also identify as Silk. The app uses a viewport fallback where dynamic viewport units are unavailable, skips decorative dashboard motion, and opens search with a solid background on identified Kindles.
+The root URL opens the Vue app. Its inline boot script sets `data-kindle` when the browser reports a Kindle e-reader token. This includes the `Kindle Build/` signature used by some e-readers that also identify as Silk. On identified Kindles, the app skips decorative dashboard motion and opens search with a solid background. In every browser, layout heights use `--viewport-height` from [`main.css`](../../../app/assets/css/main.css), which is `100dvh` where dynamic viewport units are available and `100vh` elsewhere.
 
 The server applies the same rule (`internal/kindle/browser.go`). A `GET` from an identified Kindle e-reader to `/`, `/login`, `/books`, `/books/{id}`, `/to-be-read`, `/shelves`, or `/shelves/{id}` redirects to the matching Kindle view page, unless the request carries the `delb-full-app` cookie. Any Kindle view page clears that cookie, so the view that the reader opened last stays the default. The full app's loading screen links to `/kindle` on identified Kindles. Readers using firmware with a generic user agent can enter `/kindle` directly.
 
