@@ -1,19 +1,26 @@
 import type {
+  TabletBook,
   TabletCoverItem,
   TabletDevicePrefs,
   TabletIdleMode,
+  TabletIdleTransition,
   TabletNightMode,
+  TabletReader,
+  TabletStaticIdleMode,
 } from '../types/tablet';
 import { buildBookCoverUrl } from './covers';
 
 const STORAGE_KEY = 'delb.tabletDevicePrefs';
-const IDLE_MODES: TabletIdleMode[] = [
+const STATIC_IDLE_MODES: TabletStaticIdleMode[] = [
   'scrolling-color',
   'scrolling-mixed',
   'cover-frame',
 ];
+const IDLE_MODES: TabletIdleMode[] = [...STATIC_IDLE_MODES, 'rotate'];
+const IDLE_TRANSITIONS: TabletIdleTransition[] = ['fade', 'cut'];
 const NIGHT_MODES: TabletNightMode[] = ['auto', 'on', 'off'];
 const MIN_IDLE_SECONDS = 10;
+const MIN_ROTATE_SECONDS = 30;
 const MAX_IDLE_SECONDS = 24 * 60 * 60;
 
 /** Each row stays small enough for a tablet with 2 GB of memory. */
@@ -23,6 +30,9 @@ export const MIN_COVERS_PER_LOOP = 8;
 
 export const DEFAULT_TABLET_DEVICE_PREFS: TabletDevicePrefs = {
   idleMode: 'scrolling-color',
+  idleRotateModes: ['scrolling-color', 'cover-frame'],
+  idleRotateSeconds: 300,
+  idleTransition: 'fade',
   idleTimeoutSeconds: 120,
   nightMode: 'auto',
   nightStartHour: 22,
@@ -42,6 +52,19 @@ function numberInRange(
     : fallback;
 }
 
+function normalizeRotateModes(value: unknown): TabletStaticIdleMode[] {
+  if (!Array.isArray(value))
+    return [...DEFAULT_TABLET_DEVICE_PREFS.idleRotateModes];
+  const seen = new Set<TabletStaticIdleMode>();
+  for (const item of value) {
+    const match = STATIC_IDLE_MODES.find((mode) => mode === item);
+    if (match) seen.add(match);
+  }
+  return seen.size
+    ? [...seen]
+    : [...DEFAULT_TABLET_DEVICE_PREFS.idleRotateModes];
+}
+
 function normalizePrefs(value: unknown): TabletDevicePrefs {
   const raw = (
     value && typeof value === 'object' ? value : {}
@@ -50,12 +73,25 @@ function normalizePrefs(value: unknown): TabletDevicePrefs {
   return {
     idleMode:
       IDLE_MODES.find((mode) => mode === raw.idleMode) ?? defaults.idleMode,
-    idleTimeoutSeconds: numberInRange(
-      raw.idleTimeoutSeconds,
-      MIN_IDLE_SECONDS,
+    idleRotateModes: normalizeRotateModes(raw.idleRotateModes),
+    idleRotateSeconds: numberInRange(
+      raw.idleRotateSeconds,
+      MIN_ROTATE_SECONDS,
       MAX_IDLE_SECONDS,
-      defaults.idleTimeoutSeconds,
+      defaults.idleRotateSeconds,
     ),
+    idleTransition:
+      IDLE_TRANSITIONS.find((mode) => mode === raw.idleTransition) ??
+      defaults.idleTransition,
+    idleTimeoutSeconds:
+      raw.idleTimeoutSeconds === 0
+        ? 0
+        : numberInRange(
+            raw.idleTimeoutSeconds,
+            MIN_IDLE_SECONDS,
+            MAX_IDLE_SECONDS,
+            defaults.idleTimeoutSeconds,
+          ),
     nightMode:
       NIGHT_MODES.find((mode) => mode === raw.nightMode) ?? defaults.nightMode,
     nightStartHour: numberInRange(
@@ -75,7 +111,10 @@ export function loadTabletDevicePrefs(): TabletDevicePrefs {
       JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'),
     );
   } catch {
-    return { ...DEFAULT_TABLET_DEVICE_PREFS };
+    return {
+      ...DEFAULT_TABLET_DEVICE_PREFS,
+      idleRotateModes: [...DEFAULT_TABLET_DEVICE_PREFS.idleRotateModes],
+    };
   }
 }
 
@@ -85,6 +124,65 @@ export function saveTabletDevicePrefs(prefs: TabletDevicePrefs): void {
   } catch {
     // Storage can be full or blocked. The display still works without it.
   }
+}
+
+/** Picks the idle screen for the current rotation step. */
+export function activeIdleScreen(
+  prefs: TabletDevicePrefs,
+  rotationStep: number,
+): TabletStaticIdleMode {
+  if (prefs.idleMode !== 'rotate') return prefs.idleMode;
+  const modes = prefs.idleRotateModes.length
+    ? prefs.idleRotateModes
+    : DEFAULT_TABLET_DEVICE_PREFS.idleRotateModes;
+  const index =
+    ((Math.trunc(rotationStep) % modes.length) + modes.length) % modes.length;
+  return modes[index]!;
+}
+
+/**
+ * Picks a featured book for Cover frame and the night clock. When rotating,
+ * higher steps cycle through every opted-in reader's books in progress.
+ */
+export function selectFeaturedBook(
+  readers: TabletReader[],
+  activeReaderId: string,
+  step = 0,
+): { book: TabletBook | null; readerName: string | null } {
+  const showNames = readers.length > 1;
+  const preferred =
+    readers.find((reader) => reader.userId === activeReaderId) ??
+    readers[0] ??
+    null;
+  const orderedReaders = preferred
+    ? [
+        preferred,
+        ...readers.filter((reader) => reader.userId !== preferred.userId),
+      ]
+    : readers;
+
+  const readingEntries: { book: TabletBook; readerName: string | null }[] = [];
+  for (const reader of orderedReaders) {
+    for (const book of reader.reading) {
+      readingEntries.push({
+        book,
+        readerName: showNames ? reader.name : null,
+      });
+    }
+  }
+  if (readingEntries.length) {
+    const index =
+      ((Math.trunc(step) % readingEntries.length) + readingEntries.length) %
+      readingEntries.length;
+    return readingEntries[index]!;
+  }
+  if (preferred?.queue[0]) {
+    return {
+      book: preferred.queue[0],
+      readerName: showNames ? preferred.name : null,
+    };
+  }
+  return { book: null, readerName: null };
 }
 
 /** The start hour is part of the night and the end hour is not. */

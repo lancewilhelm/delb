@@ -34,7 +34,8 @@ Select a cover under **Next in queue** to open that book. **Books** shows up to 
 
 Select **Display** to change these settings. They apply only to that device.
 
-- **Idle screen** is **Color tide**, **Mixed covers**, or **Cover frame**.
+- **Idle screen** is **Color tide**, **Mixed covers**, **Cover frame**, or **Rotate**.
+- When **Rotate** is selected, choose which screens to include, how often to switch (**1 min**, **5 min**, **15 min**, or **30 min**), and whether to use a **Fade** or **Hard cut** transition. During rotation, **Cover frame** also steps through each opted-in reader's books in progress.
 - **Show the idle screen after** sets the wait. **Off** keeps the desk on the screen. Select **Idle** to show the idle screen right away.
 - **Night clock** follows the hours that are shown, stays on, or stays off.
 - **Full screen** appears when the browser supports it.

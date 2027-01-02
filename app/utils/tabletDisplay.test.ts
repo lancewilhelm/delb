@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
-import type { TabletCoverItem, TabletDevicePrefs } from '../types/tablet';
+import type {
+  TabletBook,
+  TabletCoverItem,
+  TabletDevicePrefs,
+  TabletReader,
+} from '../types/tablet';
 import {
+  activeIdleScreen,
   buildScrollingRows,
   DEFAULT_TABLET_DEVICE_PREFS,
   isNightHour,
@@ -9,6 +15,7 @@ import {
   MAX_COVERS_PER_ROW,
   MIN_COVERS_PER_LOOP,
   saveTabletDevicePrefs,
+  selectFeaturedBook,
   shuffleCoversMixed,
   sortCoversByColorTide,
   tabletCoverUrl,
@@ -70,8 +77,11 @@ const ids = (covers: TabletCoverItem[]) => covers.map(({ id }) => id);
 test('device preferences survive a save and a load', () => {
   memoryStorage();
   const prefs: TabletDevicePrefs = {
-    idleMode: 'cover-frame',
-    idleTimeoutSeconds: 300,
+    idleMode: 'rotate',
+    idleRotateModes: ['scrolling-mixed', 'cover-frame'],
+    idleRotateSeconds: 900,
+    idleTransition: 'cut',
+    idleTimeoutSeconds: 0,
     nightMode: 'on',
     nightStartHour: 0,
     nightEndHour: 5,
@@ -89,14 +99,23 @@ test('missing or unreadable preferences use the defaults', () => {
 
 test('the defaults cannot be changed through a loaded copy', () => {
   useStorage(undefined);
-  loadTabletDevicePrefs().idleTimeoutSeconds = 999;
+  const loaded = loadTabletDevicePrefs();
+  loaded.idleTimeoutSeconds = 999;
+  loaded.idleRotateModes.push('scrolling-mixed');
   assert.equal(loadTabletDevicePrefs().idleTimeoutSeconds, 120);
+  assert.deepEqual(
+    loadTabletDevicePrefs().idleRotateModes,
+    DEFAULT_TABLET_DEVICE_PREFS.idleRotateModes,
+  );
 });
 
 test('an invalid field uses its default and keeps the valid fields', () => {
   memoryStorage(
     JSON.stringify({
       idleMode: 'fireworks',
+      idleRotateModes: ['scrolling-color', 'bogus', 'scrolling-color'],
+      idleRotateSeconds: 5,
+      idleTransition: 'wipe',
       idleTimeoutSeconds: -5,
       nightMode: 'off',
       nightStartHour: 24,
@@ -106,8 +125,71 @@ test('an invalid field uses its default and keeps the valid fields', () => {
   );
   assert.deepEqual(loadTabletDevicePrefs(), {
     ...DEFAULT_TABLET_DEVICE_PREFS,
+    idleRotateModes: ['scrolling-color'],
     nightMode: 'off',
   });
+});
+
+test('activeIdleScreen returns the static mode or cycles through rotation modes', () => {
+  assert.equal(
+    activeIdleScreen(
+      { ...DEFAULT_TABLET_DEVICE_PREFS, idleMode: 'cover-frame' },
+      3,
+    ),
+    'cover-frame',
+  );
+  const rotating: TabletDevicePrefs = {
+    ...DEFAULT_TABLET_DEVICE_PREFS,
+    idleMode: 'rotate',
+    idleRotateModes: ['scrolling-color', 'scrolling-mixed', 'cover-frame'],
+  };
+  assert.equal(activeIdleScreen(rotating, 0), 'scrolling-color');
+  assert.equal(activeIdleScreen(rotating, 1), 'scrolling-mixed');
+  assert.equal(activeIdleScreen(rotating, 2), 'cover-frame');
+  assert.equal(activeIdleScreen(rotating, 3), 'scrolling-color');
+});
+
+test('selectFeaturedBook cycles across opted-in readers with active reader first', () => {
+  const mkBook = (id: string): TabletBook => ({
+    id,
+    title: `Book ${id}`,
+    authors: [],
+    pageCount: 200,
+    hasCover: false,
+    coverUpdatedAt: null,
+    status: 'reading',
+    progressPercent: 50,
+    progressPage: 100,
+    rating: null,
+    tbrRank: null,
+    coverColor: '#123456',
+    coverTextColor: '#ffffff',
+  });
+  const readers: TabletReader[] = [
+    {
+      userId: 'u1',
+      name: 'Alex',
+      isSelf: true,
+      canUpdate: true,
+      reading: [mkBook('b1')],
+      queue: [],
+      finishedCount: 0,
+    },
+    {
+      userId: 'u2',
+      name: 'Sam',
+      isSelf: false,
+      canUpdate: true,
+      reading: [mkBook('b2')],
+      queue: [],
+      finishedCount: 0,
+    },
+  ];
+  assert.equal(selectFeaturedBook(readers, 'u2', 0).book?.id, 'b2');
+  assert.equal(selectFeaturedBook(readers, 'u2', 0).readerName, 'Sam');
+  assert.equal(selectFeaturedBook(readers, 'u2', 1).book?.id, 'b1');
+  assert.equal(selectFeaturedBook(readers, 'u2', 1).readerName, 'Alex');
+  assert.equal(selectFeaturedBook(readers, 'u2', 2).book?.id, 'b2');
 });
 
 test('blocked storage does not raise an error', () => {

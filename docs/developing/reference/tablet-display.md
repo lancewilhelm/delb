@@ -29,7 +29,7 @@ These settings are an exception that the reader chooses to the rule that [readin
 
 ## Device settings
 
-[`TabletSettingsModal.vue`](../../../app/components/Tablet/TabletSettingsModal.vue) edits the idle screen, idle timeout, and night clock through `update:prefs`. They belong to the device and are not account settings. A timeout of `0` turns the idle screen off.
+[`TabletSettingsModal.vue`](../../../app/components/Tablet/TabletSettingsModal.vue) edits the idle screen (including **Rotate**, which screens participate, rotation interval, and **Fade** or **Hard cut** transitions), idle timeout, and night clock through `update:prefs`. They belong to the device and are not account settings. A timeout of `0` turns the idle screen off.
 
 ## Older WebViews
 
