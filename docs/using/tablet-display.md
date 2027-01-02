@@ -31,6 +31,15 @@ Select **Reading** to see the current book.
 
 Select a cover under **Next in queue** to open that book. **Books** shows up to 60 books, **Queue** lists your TBR queue in order, and **Find** searches by title or author. Select a book in any of them to open it.
 
+## Scan a book
+
+Select **Find**, then **Scan barcode**, and hold the barcode on the back of a book up to the tablet. Move the book back a little if the picture is blurred.
+
+- If the library has the book, it opens on the desk for the chosen reader.
+- If not, Delb shows the title. Select **Add to library** to record a physical copy. The account that is signed in on the tablet must be allowed to edit the library.
+
+The camera turns off when you select **Stop scanning**, leave **Find**, or when the idle screen appears. It works only when you open Delb over HTTPS, and the browser or kiosk app must be allowed to use the camera.
+
 ## Change the display
 
 Select **Display** to change these settings. They apply only to that device.
@@ -39,6 +48,7 @@ Select **Display** to change these settings. They apply only to that device.
 - When **Rotate** is selected, choose which screens to include, how often to switch (**1 min**, **5 min**, **15 min**, or **30 min**), and whether to use a **Fade** or **Hard cut** transition. During rotation, **Cover frame** also steps through each opted-in reader's books in progress.
 - **Show the idle screen after** sets the wait. **Off** keeps the desk on the screen. Select **Idle** to show the idle screen right away.
 - **Night clock** follows the hours that are shown, stays on, or stays off. With **Auto**, select **−** or **+** beside **Starts** and **Ends** to change the hours.
+- **Scan barcodes with** chooses the front or the back camera. The front camera is the default, so the tablet can stay where it stands.
 - **Theme** gives the tablet its own theme. **Same as my account** follows the signed-in account. The choice does not change that account's theme anywhere else.
 - **Full screen** appears when the browser supports it.
 - **Exit tablet mode** returns to the dashboard.

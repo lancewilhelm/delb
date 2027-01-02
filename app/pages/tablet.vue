@@ -399,6 +399,7 @@ onBeforeUnmount(() => {
       :active-reader-id="activeReaderId"
       :loading="loading"
       :saving-book-id="savingBookId"
+      :scan-camera="prefs.scanCamera"
       @select-reader="selectReader"
       @update-book="handleUpdateBook"
       @enter-idle="enterIdle"

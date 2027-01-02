@@ -6,6 +6,7 @@ import type {
   TabletIdleMode,
   TabletIdleTransition,
   TabletNightMode,
+  TabletScanCamera,
   TabletStaticIdleMode,
 } from '~/types/tablet';
 import themes from '~/assets/json/themes.json';
@@ -79,6 +80,10 @@ const nightModes = computed<{ value: TabletNightMode; label: string }[]>(() => [
   { value: 'off', label: 'Off' },
 ]);
 
+const scanCameras: { value: TabletScanCamera; label: string }[] = [
+  { value: 'user', label: 'Front camera' },
+  { value: 'environment', label: 'Back camera' },
+];
 const nightHours = [
   { field: 'nightStartHour', label: 'Starts' },
   { field: 'nightEndHour', label: 'Ends' },
@@ -280,6 +285,24 @@ async function exitTablet() {
               +
             </button>
           </div>
+        </div>
+
+        <h3 id="tablet-scan-camera">Scan barcodes with</h3>
+        <div
+          class="tablet-options"
+          role="group"
+          aria-labelledby="tablet-scan-camera"
+        >
+          <button
+            v-for="option in scanCameras"
+            :key="option.value"
+            type="button"
+            class="tablet-option"
+            :aria-pressed="prefs.scanCamera === option.value"
+            @click="update({ scanCamera: option.value })"
+          >
+            {{ option.label }}
+          </button>
         </div>
 
         <h3 id="tablet-theme">Theme</h3>

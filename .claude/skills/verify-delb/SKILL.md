@@ -117,6 +117,7 @@ Cleanup sends SIGTERM to the recorded launcher and server pids, never to process
 | `scripts/journeys/wishlist.mjs`            | Do we have it?, scans without signal, the wishlist, and a Reader. Fresh run.  |
 | `scripts/journeys/camera-scan.mjs`         | The phone camera reads ISBN barcodes from a generated video. Fresh run.       |
 | `scripts/journeys/tablet-display.mjs`      | The tablet's theme, night hours, and progress corrections. Needs a fresh run. |
+| `scripts/journeys/tablet-scan.mjs`         | The tablet's front camera finds a book by its barcode. Needs a fresh run.     |
 | `scripts/journeys/search-window.mjs`       | The search window on a desktop and a phone, by role. Needs a fresh run.       |
 | `scripts/journeys/highlights.mjs`          | Highlights, notes, and bookmarks in both readers. Needs a fresh run.          |
 | `scripts/journeys/catalog-names.mjs`       | Rename and merge authors, series, and publishers. Needs a fresh run.          |

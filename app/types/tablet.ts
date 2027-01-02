@@ -56,6 +56,9 @@ export type TabletIdleTransition = 'fade' | 'cut';
 
 export type TabletNightMode = 'auto' | 'on' | 'off';
 
+/** `user` is the front camera and `environment` is the back camera. */
+export type TabletScanCamera = 'user' | 'environment';
+
 export interface TabletDevicePrefs {
   /** A preset theme for this device, or `null` for the account's theme. */
   theme: string | null;
@@ -67,6 +70,7 @@ export interface TabletDevicePrefs {
   nightMode: TabletNightMode;
   nightStartHour: number;
   nightEndHour: number;
+  scanCamera: TabletScanCamera;
 }
 
 export interface TabletDisplayUserSettings {

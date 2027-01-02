@@ -48,6 +48,9 @@ function mount(
   const modules: Record<string, unknown> = {
     vue,
     '~/utils/apiFetch': { $fetch: fetch },
+    '~/components/Tablet/TabletScanner.vue': {
+      default: { render: () => null },
+    },
     '~/utils/covers': covers,
   };
   const name = './TabletReadingDesk.vue';
