@@ -19,6 +19,10 @@ The [user settings store](../../../app/stores/userSettings.ts) includes a deskto
 
 The same page shows the sender address that the reader approves in Amazon, from `GET /api/kindle`. Readers don't configure a sender. An admin configures the shared SMTP relay or Gmail OAuth connection under **Settings → Admin → Kindle**. See [SMTP delivery](kindle.md#smtp-delivery) and [Gmail delivery](kindle.md#gmail-delivery).
 
+## Tablet Display
+
+`tabletDisplay` is an optional account setting with two values, `shareReading` and `allowRemoteUpdates`. Both are off unless they hold the JSON value `true`. `shareReading` shows the reader's books, progress, ratings, and queue to other accounts on the Tablet Display. `allowRemoteUpdates` also lets those accounts change them, and has no effect without `shareReading`. Only the reader can change these values, through `PUT /api/settings/user`. See [Tablet Display access](library-access.md#tablet-display).
+
 ## Settings in the search window
 
 The [search window](global-search.md) offers the Appearance settings through the same user settings store and active device profile. [searchCommands.ts](../../../app/utils/searchCommands.ts) lists them. Theme selection uses `useThemeAppearance`; custom theme colors and book field order use the same components as Appearance settings. A new Appearance setting needs an entry there.

@@ -76,7 +76,11 @@ func (s *Service) handlePostRating(w http.ResponseWriter, r *http.Request) {
 // setBookRating stores the reader's rating of a visible book in half stars
 // (1 to 10), or clears it when rating is nil.
 func (s *Service) setBookRating(ctx context.Context, userID, bookID string, rating *int) error {
-	visible, err := library.IsBookVisible(ctx, s.db, userID, bookID)
+	return writeBookRating(ctx, s.db, userID, bookID, rating)
+}
+
+func writeBookRating(ctx context.Context, q library.Queryable, userID, bookID string, rating *int) error {
+	visible, err := library.IsBookVisible(ctx, q, userID, bookID)
 	if err != nil {
 		return err
 	}
@@ -84,10 +88,10 @@ func (s *Service) setBookRating(ctx context.Context, userID, bookID string, rati
 		return httpapi.NewError(http.StatusNotFound, "Book not found")
 	}
 	if rating == nil {
-		_, err = s.db.ExecContext(ctx, `DELETE FROM book_ratings WHERE book_id = ? AND user_id = ?`, bookID, userID)
+		_, err = q.ExecContext(ctx, `DELETE FROM book_ratings WHERE book_id = ? AND user_id = ?`, bookID, userID)
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = q.ExecContext(ctx, `
 		INSERT INTO book_ratings (user_id, book_id, rating, updated_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(user_id, book_id) DO UPDATE SET rating = excluded.rating, updated_at = excluded.updated_at
@@ -905,12 +909,6 @@ func saveManualProgress(
 	when *ManualProgressTime,
 	authorize func(tx *sql.Tx) error,
 ) (*ManualProgressLog, error) {
-	if progressPercent != nil && (*progressPercent < 0 || *progressPercent > 100) {
-		return nil, httpapi.NewError(http.StatusBadRequest, "progressPercent must be 0..100.")
-	}
-	if pageNumber != nil && *pageNumber < 0 {
-		return nil, httpapi.NewError(http.StatusBadRequest, "pageNumber must be >= 0.")
-	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -922,9 +920,34 @@ func saveManualProgress(
 			return nil, err
 		}
 	}
+	log, err := saveManualProgressTx(ctx, tx, userID, bookID, logID, progressPercent, pageNumber, when)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return log, nil
+}
+
+// saveManualProgressTx is saveManualProgress inside the caller's transaction.
+func saveManualProgressTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	userID, bookID, logID string,
+	progressPercent *float64,
+	pageNumber *int64,
+	when *ManualProgressTime,
+) (*ManualProgressLog, error) {
+	if progressPercent != nil && (*progressPercent < 0 || *progressPercent > 100) {
+		return nil, httpapi.NewError(http.StatusBadRequest, "progressPercent must be 0..100.")
+	}
+	if pageNumber != nil && *pageNumber < 0 {
+		return nil, httpapi.NewError(http.StatusBadRequest, "pageNumber must be >= 0.")
+	}
 
 	var bookPages sql.NullInt64
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT b.pages
 		FROM books b
 		INNER JOIN visible_books vb ON vb.book_id = b.id AND vb.user_id = ?
@@ -984,9 +1007,6 @@ func saveManualProgress(
 		}
 	}
 	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &ManualProgressLog{
