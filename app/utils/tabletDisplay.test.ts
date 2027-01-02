@@ -11,6 +11,7 @@ import {
   buildScrollingRows,
   DEFAULT_TABLET_DEVICE_PREFS,
   isNightHour,
+  pickOtherCover,
   stepNightHour,
   loadTabletDevicePrefs,
   MAX_COVERS_PER_ROW,
@@ -85,6 +86,7 @@ test('device preferences survive a save and a load', () => {
     idleTransition: 'cut',
     idleTimeoutSeconds: 0,
     nightMode: 'on',
+    nightScreen: 'lamplight',
     nightStartHour: 0,
     nightEndHour: 5,
     scanCamera: 'environment',
@@ -122,6 +124,7 @@ test('an invalid field uses its default and keeps the valid fields', () => {
       idleTransition: 'wipe',
       idleTimeoutSeconds: -5,
       nightMode: 'off',
+      nightScreen: 'sunrise',
       nightStartHour: 24,
       nightEndHour: '6',
       scanCamera: 'side',
@@ -355,4 +358,12 @@ test('a night hour wraps around midnight and skips the other hour', () => {
   const close = { ...prefs, nightStartHour: 0 };
   assert.equal(stepNightHour(close, 'nightStartHour', 1), 2);
   assert.equal(stepNightHour(close, 'nightEndHour', -1), 23);
+});
+
+test('another cover is never one that is already shown', () => {
+  const all = [cover('a'), cover('b'), cover('c')];
+  assert.equal(pickOtherCover(all, [all[0]!, all[2]!])?.id, 'b');
+  assert.equal(pickOtherCover(all, [all[0]!], () => 0.99)?.id, 'c');
+  assert.equal(pickOtherCover(all, all), null);
+  assert.equal(pickOtherCover([], []), null);
 });

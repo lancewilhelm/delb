@@ -604,3 +604,34 @@ func TestTabletCorrectsItsLastProgressEntry(t *testing.T) {
 		t.Fatalf("invalid progressLogId = %d, want 400", code)
 	}
 }
+
+func TestTabletCoversInRandomOrder(t *testing.T) {
+	owner := newReadingEnv(t)
+	for i := range 12 {
+		owner.book(fmt.Sprintf("Book %02d", i))
+	}
+	hidden := owner.book("Hidden")
+	reader := owner.newReader("Reader", "covers@example.invalid")
+	owner.hideBook(owner.userID("covers@example.invalid"), hidden)
+	first := reader.tabletCovers("?order=random&limit=6")
+	if first.Total != 12 || len(first.Items) != 6 {
+		t.Fatalf("random covers = %d of %d, want 6 of 12", len(first.Items), first.Total)
+	}
+	ids := func(page tabletPage[books.TabletCoverItem]) []string {
+		var out []string
+		for _, item := range page.Items {
+			if item.ID == hidden {
+				t.Fatal("a hidden book is in the random covers")
+			}
+			out = append(out, item.ID)
+		}
+		return out
+	}
+	// The chance that 20 draws all match the first one is negligible.
+	for range 20 {
+		if !slices.Equal(ids(first), ids(reader.tabletCovers("?order=random&limit=6"))) {
+			return
+		}
+	}
+	t.Fatal("the random order never changed")
+}

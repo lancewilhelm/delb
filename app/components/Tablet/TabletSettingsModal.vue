@@ -6,6 +6,7 @@ import type {
   TabletIdleMode,
   TabletIdleTransition,
   TabletNightMode,
+  TabletNightScreen,
   TabletScanCamera,
   TabletStaticIdleMode,
 } from '~/types/tablet';
@@ -80,6 +81,12 @@ const nightModes = computed<{ value: TabletNightMode; label: string }[]>(() => [
   { value: 'off', label: 'Off' },
 ]);
 
+const nightScreens: { value: TabletNightScreen; label: string }[] = [
+  { value: 'clock', label: 'Clock' },
+  { value: 'tide', label: 'Night tide (scrolling)' },
+  { value: 'bedside', label: 'Bedside cover' },
+  { value: 'lamplight', label: 'Lamplight' },
+];
 const scanCameras: { value: TabletScanCamera; label: string }[] = [
   { value: 'user', label: 'Front camera' },
   { value: 'environment', label: 'Back camera' },
@@ -240,7 +247,7 @@ async function exitTablet() {
           </button>
         </div>
 
-        <h3 id="tablet-night-mode">Night clock</h3>
+        <h3 id="tablet-night-mode">Night mode</h3>
         <div
           class="tablet-options"
           role="group"
@@ -286,6 +293,26 @@ async function exitTablet() {
             </button>
           </div>
         </div>
+
+        <template v-if="prefs.nightMode !== 'off'">
+          <h3 id="tablet-night-screen">Night screen</h3>
+          <div
+            class="tablet-options"
+            role="group"
+            aria-labelledby="tablet-night-screen"
+          >
+            <button
+              v-for="option in nightScreens"
+              :key="option.value"
+              type="button"
+              class="tablet-option"
+              :aria-pressed="prefs.nightScreen === option.value"
+              @click="update({ nightScreen: option.value })"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </template>
 
         <h3 id="tablet-scan-camera">Scan barcodes with</h3>
         <div

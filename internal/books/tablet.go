@@ -409,8 +409,14 @@ func (s *Service) handleListTabletCovers(w http.ResponseWriter, r *http.Request)
 		s.writeErr(w, "GET /api/tablet/covers count failed", err)
 		return
 	}
+	// A screen that shows a part of a large library should not always show the
+	// same part. The default order stays stable for paging.
+	order := `b.sort_title, b.id`
+	if q.Get("order") == "random" {
+		order = `random()`
+	}
 	rows, err := queryTabletRows(ctx, s.db, userID, userID,
-		`ORDER BY `+tabletHasCoverSQL+` DESC, b.sort_title, b.id LIMIT ? OFFSET ?`, limit, offset)
+		`ORDER BY `+tabletHasCoverSQL+` DESC, `+order+` LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		s.writeErr(w, "GET /api/tablet/covers query failed", err)
 		return

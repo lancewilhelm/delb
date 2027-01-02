@@ -25,7 +25,8 @@ If more than one person shares their reading, choose a name under **Who's readin
 Select **Reading** to see the current book.
 
 - Select **To be read**, **Reading**, or **Finished** to change the status.
-- While you read, drag the slider or select **−10**, **−1**, **+1**, or **+10**. These change the page when Delb knows the page count, and the percentage when it does not.
+- While you read, drag the slider to get close to your page. Pull your finger down while you slide to slow it down, and further down to move one page at a time.
+- To finish on the exact page, drag the tape below the slider, where each mark is one page, or tap a mark. The slider and the tape use the percentage when Delb does not know the page count.
 - If you stop and then change the progress again, Delb corrects the entry that it just saved. Opening the idle screen, changing the status, or updating another book starts a new entry. So does waiting for more than 30 minutes.
 - After you finish, select a star to rate the book. Select the same star again to clear the rating.
 
@@ -47,7 +48,8 @@ Select **Display** to change these settings. They apply only to that device.
 - **Idle screen** is **Color tide**, **Mixed covers**, **Cover frame**, or **Rotate**.
 - When **Rotate** is selected, choose which screens to include, how often to switch (**1 min**, **5 min**, **15 min**, or **30 min**), and whether to use a **Fade** or **Hard cut** transition. During rotation, **Cover frame** also steps through each opted-in reader's books in progress.
 - **Show the idle screen after** sets the wait. **Off** keeps the desk on the screen. Select **Idle** to show the idle screen right away.
-- **Night clock** follows the hours that are shown, stays on, or stays off. With **Auto**, select **−** or **+** beside **Starts** and **Ends** to change the hours.
+- **Night mode** follows the hours that are shown, stays on, or stays off. With **Auto**, select **−** or **+** beside **Starts** and **Ends** to change the hours.
+- **Night screen** is what the tablet shows at night. **Clock** shows only the time and your current book. **Night tide** scrolls dimmed covers from the library in a random order. **Bedside cover** shows a clock beside each book that a sharing reader has in progress, one minute at a time. **Lamplight** lights one random book after another in a row of dark covers. Delb can dim only the picture, so also lower the brightness of the tablet. The tablet may go to sleep while it shows **Clock**, but the other screens keep it awake when the browser allows it.
 - **Scan barcodes with** chooses the front or the back camera. The front camera is the default, so the tablet can stay where it stands.
 - **Theme** gives the tablet its own theme. **Same as my account** follows the signed-in account. The choice does not change that account's theme anywhere else.
 - **Full screen** appears when the browser supports it.

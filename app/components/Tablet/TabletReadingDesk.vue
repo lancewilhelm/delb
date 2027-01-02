@@ -8,6 +8,7 @@ import {
   ref,
   watch,
 } from 'vue';
+import TabletPageSlider from '~/components/Tablet/TabletPageSlider.vue';
 import TabletScanner from '~/components/Tablet/TabletScanner.vue';
 import type {
   TabletBook,
@@ -54,7 +55,6 @@ const STATUSES: { value: TabletBookStatus; label: string }[] = [
   { value: 'reading', label: 'Reading' },
   { value: 'finished', label: 'Finished' },
 ];
-const STEPS = [-10, -1, 1, 10];
 const BOOK_LIMIT = 60;
 const PROGRESS_DELAY_MS = 600;
 const SEARCH_DELAY_MS = 300;
@@ -148,6 +148,12 @@ function setProgress(value: number) {
   clearTimeout(progressTimer);
   pendingProgress = { userId: reader.userId, bookId: book.id, ...change };
   progressTimer = setTimeout(flushProgress, PROGRESS_DELAY_MS);
+}
+
+/** A long drag keeps the desk awake. */
+function slideTo(value: number) {
+  emit('activity');
+  setProgress(value);
 }
 
 function setStatus(status: TabletBookStatus) {
@@ -484,37 +490,14 @@ const bookLabel = (book: TabletBook) => `${book.title}, ${authorLine(book)}`;
                     >Page {{ progress }} of {{ pageCount }}</span
                   >
                 </div>
-                <input
-                  type="range"
-                  class="desk-range"
-                  min="0"
-                  :max="progressMax"
-                  step="1"
+                <TabletPageSlider
+                  :key="hero.id"
                   :value="progress"
-                  :aria-label="pageCount ? 'Page reached' : 'Percent read'"
-                  :style="{
-                    '--desk-fill': `${(progress / progressMax) * 100}%`,
-                  }"
+                  :max="progressMax"
+                  :label="pageCount ? 'Page reached' : 'Percent read'"
                   :disabled="!canUpdate"
-                  @input="
-                    setProgress(
-                      Number(($event.target as HTMLInputElement).value),
-                    )
-                  "
+                  @change="slideTo"
                 />
-                <div class="desk-steps">
-                  <button
-                    v-for="step in STEPS"
-                    :key="step"
-                    type="button"
-                    class="desk-btn"
-                    :disabled="!canUpdate"
-                    :aria-label="`${step > 0 ? 'Forward' : 'Back'} ${Math.abs(step)} ${pageCount ? 'pages' : 'percent'}`"
-                    @click="setProgress(progress + step)"
-                  >
-                    {{ step > 0 ? `+${step}` : `−${-step}` }}
-                  </button>
-                </div>
               </div>
               <div v-else-if="hero.status === 'finished'" class="desk-detail">
                 <span class="desk-sub">Rating</span>
@@ -897,61 +880,6 @@ const bookLabel = (book: TabletBook) => `${book.title}, ${authorLine(book)}`;
   font-size: 30px;
   font-weight: 600;
 }
-.desk-steps {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  grid-gap: 12px;
-}
-
-.desk-range {
-  display: block;
-  width: 100%;
-  height: 56px;
-  margin: 0;
-  background: none;
-  cursor: pointer;
-  -webkit-appearance: none;
-  appearance: none;
-  /* A sideways drag moves the slider; an up or down drag scrolls the page. */
-  touch-action: pan-y;
-}
-.desk-range::-webkit-slider-runnable-track {
-  height: 12px;
-  border-radius: 6px;
-  background: linear-gradient(
-    to right,
-    var(--desk-on) var(--desk-fill),
-    var(--sub-alt-color) var(--desk-fill)
-  );
-  box-shadow: inset 0 0 0 1px var(--desk-line);
-}
-.desk-range::-webkit-slider-thumb {
-  width: 44px;
-  height: 44px;
-  margin-top: -16px;
-  border: 5px solid var(--bg-color);
-  border-radius: 50%;
-  background: var(--desk-on);
-  -webkit-appearance: none;
-}
-.desk-range::-moz-range-track {
-  height: 12px;
-  border-radius: 6px;
-  background: linear-gradient(
-    to right,
-    var(--desk-on) var(--desk-fill),
-    var(--sub-alt-color) var(--desk-fill)
-  );
-  box-shadow: inset 0 0 0 1px var(--desk-line);
-}
-.desk-range::-moz-range-thumb {
-  width: 36px;
-  height: 36px;
-  border: 5px solid var(--bg-color);
-  border-radius: 50%;
-  background: var(--desk-on);
-}
-
 .desk-stars {
   display: flex;
   margin-left: -8px;

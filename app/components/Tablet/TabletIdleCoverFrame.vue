@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useMinuteClock } from '~/composables/useMinuteClock';
 import type { TabletBook } from '~/types/tablet';
 import { appearanceContrastTarget } from '~/utils/appearanceContrast';
 import { normalizeHex } from '~/utils/customTheme';
@@ -12,32 +13,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ wake: [] }>();
 
-const now = ref(new Date());
-let timer: ReturnType<typeof setTimeout> | undefined;
-function scheduleTick() {
-  timer = setTimeout(
-    () => {
-      now.value = new Date();
-      scheduleTick();
-    },
-    60_000 - (Date.now() % 60_000) + 50,
-  );
-}
-scheduleTick();
-onBeforeUnmount(() => clearTimeout(timer));
-
-const timeFormat = new Intl.DateTimeFormat(undefined, {
-  hour: 'numeric',
-  minute: '2-digit',
-});
-const clock = computed(() =>
-  timeFormat
-    .formatToParts(now.value)
-    .filter(({ type }) => type !== 'dayPeriod')
-    .map(({ value }) => value)
-    .join('')
-    .trim(),
-);
+const { now, clock, nudge } = useMinuteClock();
 const date = computed(() =>
   now.value.toLocaleDateString(undefined, {
     weekday: 'long',
@@ -45,15 +21,6 @@ const date = computed(() =>
     day: 'numeric',
   }),
 );
-
-// Without animation, a small step each minute still protects the screen.
-const nudge = computed(() => {
-  const minute = Math.floor(now.value.getTime() / 60_000);
-  return {
-    '--nudge-x': `${((minute % 7) - 3) * 0.6}vw`,
-    '--nudge-y': `${((minute % 5) - 2) * 0.9}vh`,
-  };
-});
 
 const percent = computed(() => {
   const book = props.book;
