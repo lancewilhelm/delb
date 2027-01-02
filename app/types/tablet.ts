@@ -15,6 +15,8 @@ export interface TabletBook {
   tbrRank: number | null;
   coverColor: string;
   coverTextColor: string;
+  /** The history entry that an update saved. Only update responses have it. */
+  progressLogId?: string;
 }
 
 export interface TabletReader {
@@ -55,6 +57,8 @@ export type TabletIdleTransition = 'fade' | 'cut';
 export type TabletNightMode = 'auto' | 'on' | 'off';
 
 export interface TabletDevicePrefs {
+  /** A preset theme for this device, or `null` for the account's theme. */
+  theme: string | null;
   idleMode: TabletIdleMode;
   idleRotateModes: TabletStaticIdleMode[];
   idleRotateSeconds: number;

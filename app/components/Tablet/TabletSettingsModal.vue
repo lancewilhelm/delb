@@ -8,6 +8,8 @@ import type {
   TabletNightMode,
   TabletStaticIdleMode,
 } from '~/types/tablet';
+import themes from '~/assets/json/themes.json';
+import { stepNightHour } from '~/utils/tabletDisplay';
 import { useDialogFocus } from '~/composables/useDialogFocus';
 
 const props = defineProps<{ open: boolean; prefs: TabletDevicePrefs }>();
@@ -76,6 +78,13 @@ const nightModes = computed<{ value: TabletNightMode; label: string }[]>(() => [
   { value: 'on', label: 'Always on' },
   { value: 'off', label: 'Off' },
 ]);
+
+const nightHours = [
+  { field: 'nightStartHour', label: 'Starts' },
+  { field: 'nightEndHour', label: 'Ends' },
+] as const;
+const themeLabel = (name: string) =>
+  name.replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
 
 function update(change: Partial<TabletDevicePrefs>) {
   emit('update:prefs', { ...props.prefs, ...change });
@@ -244,6 +253,69 @@ async function exitTablet() {
           </button>
         </div>
 
+        <div v-if="prefs.nightMode === 'auto'" class="tablet-options">
+          <div
+            v-for="{ field, label } in nightHours"
+            :key="field"
+            class="tablet-hour"
+            role="group"
+            :aria-label="`Night ${label.toLowerCase()}`"
+          >
+            <span>{{ label }}</span>
+            <button
+              type="button"
+              class="tablet-option"
+              aria-label="One hour earlier"
+              @click="update({ [field]: stepNightHour(prefs, field, -1) })"
+            >
+              −
+            </button>
+            <b aria-live="polite">{{ hourLabel(prefs[field]) }}</b>
+            <button
+              type="button"
+              class="tablet-option"
+              aria-label="One hour later"
+              @click="update({ [field]: stepNightHour(prefs, field, 1) })"
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        <h3 id="tablet-theme">Theme</h3>
+        <div class="tablet-options" role="group" aria-labelledby="tablet-theme">
+          <button
+            type="button"
+            class="tablet-option"
+            :aria-pressed="prefs.theme === null"
+            @click="update({ theme: null })"
+          >
+            Same as my account
+          </button>
+        </div>
+        <div
+          class="tablet-themes"
+          role="group"
+          aria-label="Themes for this device"
+        >
+          <button
+            v-for="theme in themes"
+            :key="theme.name"
+            type="button"
+            class="tablet-theme"
+            :aria-pressed="prefs.theme === theme.name"
+            :style="{ background: theme.bgColor, color: theme.textColor }"
+            @click="update({ theme: theme.name })"
+          >
+            <span
+              class="tablet-theme-dot"
+              :style="{ background: theme.mainColor }"
+              aria-hidden="true"
+            />
+            {{ themeLabel(theme.name) }}
+          </button>
+        </div>
+
         <div class="tablet-settings-foot">
           <button
             v-if="canFullscreen"
@@ -338,6 +410,54 @@ async function exitTablet() {
   color: var(--contrast-inverse-color, var(--bg-color));
 }
 .tablet-option:focus-visible {
+  outline: 3px solid var(--contrast-main-color, var(--main-color));
+  outline-offset: 3px;
+}
+.tablet-hour {
+  display: flex;
+  align-items: center;
+  margin-right: 28px;
+}
+.tablet-hour span {
+  margin: 0 14px 12px 0;
+}
+.tablet-hour b {
+  min-width: 82px;
+  margin: 0 12px 12px 0;
+  text-align: center;
+}
+.tablet-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-gap: 12px;
+  padding: 4px;
+}
+.tablet-theme {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 6px 12px;
+  border: 1px solid var(--contrast-border-color, var(--sub-color));
+  border-radius: 10px;
+  font: inherit;
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.tablet-theme-dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-right: 10px;
+  border-radius: 50%;
+}
+.tablet-theme[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 3px var(--bg-color),
+    0 0 0 6px var(--contrast-main-color, var(--main-color));
+}
+.tablet-theme:focus-visible {
   outline: 3px solid var(--contrast-main-color, var(--main-color));
   outline-offset: 3px;
 }

@@ -11,6 +11,7 @@ import {
   buildScrollingRows,
   DEFAULT_TABLET_DEVICE_PREFS,
   isNightHour,
+  stepNightHour,
   loadTabletDevicePrefs,
   MAX_COVERS_PER_ROW,
   MIN_COVERS_PER_LOOP,
@@ -77,6 +78,7 @@ const ids = (covers: TabletCoverItem[]) => covers.map(({ id }) => id);
 test('device preferences survive a save and a load', () => {
   memoryStorage();
   const prefs: TabletDevicePrefs = {
+    theme: 'nord',
     idleMode: 'rotate',
     idleRotateModes: ['scrolling-mixed', 'cover-frame'],
     idleRotateSeconds: 900,
@@ -112,6 +114,7 @@ test('the defaults cannot be changed through a loaded copy', () => {
 test('an invalid field uses its default and keeps the valid fields', () => {
   memoryStorage(
     JSON.stringify({
+      theme: 'custom',
       idleMode: 'fireworks',
       idleRotateModes: ['scrolling-color', 'bogus', 'scrolling-color'],
       idleRotateSeconds: 5,
@@ -337,4 +340,17 @@ test('cover URLs match the rest of the app', () => {
     '/api/books/b%2F1/cover?variant=source',
   );
   assert.equal(tabletCoverUrl({ ...book, hasCover: false }), null);
+});
+
+test('a night hour wraps around midnight and skips the other hour', () => {
+  const prefs = {
+    ...DEFAULT_TABLET_DEVICE_PREFS,
+    nightStartHour: 23,
+    nightEndHour: 1,
+  };
+  assert.equal(stepNightHour(prefs, 'nightStartHour', 1), 0);
+  assert.equal(stepNightHour(prefs, 'nightEndHour', -1), 0);
+  const close = { ...prefs, nightStartHour: 0 };
+  assert.equal(stepNightHour(close, 'nightStartHour', 1), 2);
+  assert.equal(stepNightHour(close, 'nightEndHour', -1), 23);
 });

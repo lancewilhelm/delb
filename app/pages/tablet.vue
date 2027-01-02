@@ -6,8 +6,10 @@ import TabletIdleScrolling from '~/components/Tablet/TabletIdleScrolling.vue';
 import TabletReadingDesk from '~/components/Tablet/TabletReadingDesk.vue';
 import TabletSettingsModal from '~/components/Tablet/TabletSettingsModal.vue';
 import { useHead } from '~/composables/useHead';
+import { useThemeAppearance } from '~/composables/useThemeAppearance';
 import { useToastStore } from '~/stores/toast';
 import type {
+  TabletBook,
   TabletCoverItem,
   TabletDevicePrefs,
   TabletReader,
@@ -32,6 +34,16 @@ const route = useRoute();
 const toast = useToastStore();
 
 const prefs = ref<TabletDevicePrefs>(loadTabletDevicePrefs());
+
+// The device's theme replaces the account's theme only while this page is open.
+const { preview: themeOverride } = useThemeAppearance();
+watch(
+  () => prefs.value.theme,
+  (theme) => (themeOverride.value = theme),
+  { immediate: true },
+);
+onBeforeUnmount(() => (themeOverride.value = null));
+
 const mode = ref<'idle' | 'desk'>(
   route.query.view === 'desk' ? 'desk' : 'idle',
 );
@@ -117,8 +129,23 @@ type BookUpdatePayload = {
   rating?: number | null;
 };
 
-async function handleUpdateBook(payload: BookUpdatePayload) {
+// The progress entry that the next change to the same book corrects. Each visit
+// to the desk starts a new one. Leaving the desk keeps it, because a change
+// that was still waiting is sent then.
+let lastEntry: { userId: string; bookId: string; logId: string } | null = null;
+watch(mode, (next) => {
+  if (next === 'desk') lastEntry = null;
+});
+
+// Updates run one after another, because a correction needs the entry that the
+// update before it saved.
+let updates: Promise<void> = Promise.resolve();
+function handleUpdateBook(payload: BookUpdatePayload) {
   resetIdleTimer();
+  updates = updates.then(() => saveBookUpdate(payload));
+}
+
+async function saveBookUpdate(payload: BookUpdatePayload) {
   savingBookId.value = payload.bookId;
   try {
     const body: Record<string, unknown> = {};
@@ -129,13 +156,29 @@ async function handleUpdateBook(payload: BookUpdatePayload) {
       body.progressPercent = payload.progressPercent;
     if (payload.rating !== undefined) body.rating = payload.rating;
 
-    await $fetch(
+    const hasProgress =
+      payload.progressPage !== undefined ||
+      payload.progressPercent !== undefined;
+    if (
+      hasProgress &&
+      lastEntry?.userId === payload.userId &&
+      lastEntry.bookId === payload.bookId
+    )
+      body.progressLogId = lastEntry.logId;
+
+    const res = await $fetch<{ data?: TabletBook }>(
       `/api/tablet/readers/${encodeURIComponent(payload.userId)}/books/${encodeURIComponent(payload.bookId)}`,
       {
         method: 'PUT',
         body,
       },
     );
+    if (hasProgress || payload.status !== undefined) {
+      const logId = res.data?.progressLogId;
+      lastEntry = logId
+        ? { userId: payload.userId, bookId: payload.bookId, logId }
+        : null;
+    }
     await fetchState();
   } catch {
     toast.show('Could not save that update.', { tone: 'error' });
