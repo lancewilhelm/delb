@@ -12,7 +12,7 @@ import type {
   TabletBook,
   TabletBookStatus,
   TabletReader,
-} from '~/components/Tablet/tabletDeskTypes';
+} from '~/types/tablet';
 import { $fetch } from '~/utils/apiFetch';
 import { buildBookCoverUrl } from '~/utils/covers';
 
@@ -195,7 +195,7 @@ watch([() => props.readers, () => props.savingBookId], () => {
 // ------------------------------
 // Books and Find
 // ------------------------------
-type BooksResponse = { data?: { books?: TabletBook[] }; books?: TabletBook[] };
+type BooksResponse = { data?: { items?: TabletBook[]; total?: number } };
 
 const query = ref('');
 const results = ref<TabletBook[]>([]);
@@ -223,7 +223,7 @@ async function loadBooks() {
       },
     });
     if (current !== request) return;
-    results.value = response.data?.books ?? response.books ?? [];
+    results.value = response.data?.items ?? [];
     resultsState.value = 'ready';
   } catch {
     if (current !== request) return;
@@ -637,8 +637,7 @@ const bookLabel = (book: TabletBook) => `${book.title}, ${authorLine(book)}`;
   --desk-hero-width: 280px;
   display: flex;
   width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  height: var(--viewport-height);
   overflow: hidden;
   background: var(--bg-color);
   color: var(--desk-text);

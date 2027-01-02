@@ -208,6 +208,12 @@ const routes: RouteRecordRaw[] = [
     meta: userOnly,
   },
   {
+    path: '/tablet',
+    name: 'tablet',
+    component: () => import('~/pages/tablet.vue'),
+    meta: userOnly,
+  },
+  {
     path: '/settings/:page(.*)*',
     name: 'settings',
     component: () => import('~/pages/settings/[...page].vue'),

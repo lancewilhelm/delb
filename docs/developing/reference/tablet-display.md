@@ -25,7 +25,7 @@ These settings are an exception that the reader chooses to the rule that [readin
 - The desk shows a change immediately. When `readers` or `savingBookId` changes, it takes the values from `readers` for a book in the reading list or the queue.
 - `activity` reports touches, keys, input, and scrolling, so that the page can restart its idle timer.
 
-**Books** and **Find** request `GET /api/tablet/books` with `readerId`, `limit=60`, and, for a search, `q`. The desk reads the list from `data.books` or `books` in the response.
+**Books** and **Find** request `GET /api/tablet/books` with `readerId`, `limit=60`, and, for a search, `q`. The desk reads the list from `data.items` in the response.
 
 ## Device settings
 
@@ -33,4 +33,4 @@ These settings are an exception that the reader chooses to the rule that [readin
 
 ## Older WebViews
 
-Tablets such as Fire OS 7 devices can run an old Android WebView. These components therefore use plain scoped CSS instead of Tailwind utilities, which are in cascade layers that old engines ignore. They set `100vh` before `100dvh` and avoid CSS nesting, `:has()`, `inset`, `aspect-ratio`, and `gap` in flex rows.
+Tablets such as Fire OS 7 devices can run an old Android WebView. These components therefore use plain scoped CSS instead of Tailwind utilities, which are in cascade layers that old engines ignore. They use `var(--viewport-height)` (which defaults to `100vh` and upgrades to `100dvh` via `@supports`) and avoid CSS nesting, `:has()`, `inset`, `aspect-ratio`, and `gap` in flex rows.

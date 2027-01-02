@@ -126,7 +126,7 @@ function cardStyle(color: string) {
   position: relative;
   display: block;
   width: 100%;
-  height: 100vh;
+  height: var(--viewport-height);
   margin: 0;
   padding: 0;
   border: 0;
@@ -136,12 +136,6 @@ function cardStyle(color: string) {
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-}
-/* The build drops a plain `100vh` fallback when `100dvh` follows it. */
-@supports (height: 100dvh) {
-  .idle-scroll {
-    height: 100dvh;
-  }
 }
 .idle-scroll.is-mixed {
   --cover: 30vh;

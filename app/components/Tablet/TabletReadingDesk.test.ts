@@ -7,7 +7,7 @@ import {
   type VueTestNode,
 } from '../../../review/vue-test-harness';
 import * as covers from '../../utils/covers';
-import type { TabletBook, TabletReader } from './tabletDeskTypes';
+import type { TabletBook, TabletReader } from '../../types/tablet';
 
 const book = (id: string, extra: Partial<TabletBook> = {}): TabletBook => ({
   id,
@@ -43,7 +43,7 @@ type Fetch = (
 
 function mount(
   initial: Partial<{ readers: TabletReader[]; activeReaderId: string }> = {},
-  fetch: Fetch = async () => ({ data: { books: [] } }),
+  fetch: Fetch = async () => ({ data: { items: [] } }),
 ) {
   const modules: Record<string, unknown> = {
     vue,
@@ -254,8 +254,8 @@ test('Books loads for the reader, ignores old answers, and opens a book', async 
   await ui.rail('Books');
   ui.state.activeReaderId = 'u2';
   await vue.nextTick();
-  answers[1]!({ data: { books: [book('new', { status: '' })] } });
-  answers[0]!({ data: { books: [book('old')] } });
+  answers[1]!({ data: { items: [book('new', { status: '' })] } });
+  answers[0]!({ data: { items: [book('old')] } });
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.deepEqual(queries, [
     { readerId: 'u1', limit: 60 },

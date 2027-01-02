@@ -1,3 +1,6 @@
+export type TabletBookStatus =
+  'to-be-read' | 'reading' | 'finished' | 'dnf' | '';
+
 export interface TabletBook {
   id: string;
   title: string;
@@ -5,7 +8,7 @@ export interface TabletBook {
   pageCount: number | null;
   hasCover: boolean;
   coverUpdatedAt: string | null;
-  status: 'to-be-read' | 'reading' | 'finished' | 'dnf' | '';
+  status: TabletBookStatus;
   progressPercent: number | null;
   progressPage: number | null;
   rating: number | null;

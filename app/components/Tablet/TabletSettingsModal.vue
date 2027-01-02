@@ -5,7 +5,7 @@ import type {
   TabletDevicePrefs,
   TabletIdleMode,
   TabletNightMode,
-} from '~/components/Tablet/tabletDeskTypes';
+} from '~/types/tablet';
 import { useDialogFocus } from '~/composables/useDialogFocus';
 
 const props = defineProps<{ open: boolean; prefs: TabletDevicePrefs }>();
