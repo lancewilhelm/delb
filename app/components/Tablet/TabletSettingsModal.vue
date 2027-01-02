@@ -4,7 +4,9 @@ import { useRouter } from 'vue-router';
 import type {
   TabletDevicePrefs,
   TabletIdleMode,
+  TabletIdleTransition,
   TabletNightMode,
+  TabletStaticIdleMode,
 } from '~/types/tablet';
 import { useDialogFocus } from '~/composables/useDialogFocus';
 
@@ -30,7 +32,36 @@ const idleModes: { value: TabletIdleMode; label: string }[] = [
   { value: 'scrolling-color', label: 'Color tide (scrolling)' },
   { value: 'scrolling-mixed', label: 'Mixed covers (scrolling)' },
   { value: 'cover-frame', label: 'Cover frame' },
+  { value: 'rotate', label: 'Rotate' },
 ];
+const rotateScreenOptions: { value: TabletStaticIdleMode; label: string }[] = [
+  { value: 'scrolling-color', label: 'Color tide' },
+  { value: 'scrolling-mixed', label: 'Mixed covers' },
+  { value: 'cover-frame', label: 'Cover frame' },
+];
+const rotateIntervals = [
+  { value: 60, label: '1 min' },
+  { value: 300, label: '5 min' },
+  { value: 900, label: '15 min' },
+  { value: 1800, label: '30 min' },
+];
+const transitions: { value: TabletIdleTransition; label: string }[] = [
+  { value: 'fade', label: 'Fade' },
+  { value: 'cut', label: 'Hard cut' },
+];
+
+function toggleRotateMode(mode: TabletStaticIdleMode) {
+  const current = props.prefs.idleRotateModes;
+  if (current.includes(mode)) {
+    if (current.length <= 1) return;
+    update({ idleRotateModes: current.filter((item) => item !== mode) });
+    return;
+  }
+  const ordered = rotateScreenOptions
+    .map((option) => option.value)
+    .filter((value) => value === mode || current.includes(value));
+  update({ idleRotateModes: ordered });
+}
 const timeouts = [
   { value: 0, label: 'Off' },
   { value: 60, label: '1 min' },
@@ -120,6 +151,62 @@ async function exitTablet() {
             {{ option.label }}
           </button>
         </div>
+
+        <template v-if="prefs.idleMode === 'rotate'">
+          <h3 id="tablet-rotate-screens">Screens in rotation</h3>
+          <div
+            class="tablet-options"
+            role="group"
+            aria-labelledby="tablet-rotate-screens"
+          >
+            <button
+              v-for="option in rotateScreenOptions"
+              :key="option.value"
+              type="button"
+              class="tablet-option"
+              :aria-pressed="prefs.idleRotateModes.includes(option.value)"
+              @click="toggleRotateMode(option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+
+          <h3 id="tablet-rotate-interval">Switch screen every</h3>
+          <div
+            class="tablet-options"
+            role="group"
+            aria-labelledby="tablet-rotate-interval"
+          >
+            <button
+              v-for="option in rotateIntervals"
+              :key="option.value"
+              type="button"
+              class="tablet-option"
+              :aria-pressed="prefs.idleRotateSeconds === option.value"
+              @click="update({ idleRotateSeconds: option.value })"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+
+          <h3 id="tablet-idle-transition">Transition</h3>
+          <div
+            class="tablet-options"
+            role="group"
+            aria-labelledby="tablet-idle-transition"
+          >
+            <button
+              v-for="option in transitions"
+              :key="option.value"
+              type="button"
+              class="tablet-option"
+              :aria-pressed="prefs.idleTransition === option.value"
+              @click="update({ idleTransition: option.value })"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </template>
 
         <h3 id="tablet-idle-timeout">Show the idle screen after</h3>
         <div

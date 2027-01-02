@@ -45,13 +45,20 @@ export interface TabletCoverItem {
   isNeutral: boolean;
 }
 
-export type TabletIdleMode =
+export type TabletStaticIdleMode =
   'scrolling-color' | 'scrolling-mixed' | 'cover-frame';
+
+export type TabletIdleMode = TabletStaticIdleMode | 'rotate';
+
+export type TabletIdleTransition = 'fade' | 'cut';
 
 export type TabletNightMode = 'auto' | 'on' | 'off';
 
 export interface TabletDevicePrefs {
   idleMode: TabletIdleMode;
+  idleRotateModes: TabletStaticIdleMode[];
+  idleRotateSeconds: number;
+  idleTransition: TabletIdleTransition;
   idleTimeoutSeconds: number;
   nightMode: TabletNightMode;
   nightStartHour: number;

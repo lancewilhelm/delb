@@ -8,7 +8,6 @@ import TabletSettingsModal from '~/components/Tablet/TabletSettingsModal.vue';
 import { useHead } from '~/composables/useHead';
 import { useToastStore } from '~/stores/toast';
 import type {
-  TabletBook,
   TabletCoverItem,
   TabletDevicePrefs,
   TabletReader,
@@ -16,9 +15,11 @@ import type {
 } from '~/types/tablet';
 import { $fetch } from '~/utils/apiFetch';
 import {
+  activeIdleScreen,
   isNightHour,
   loadTabletDevicePrefs,
   saveTabletDevicePrefs,
+  selectFeaturedBook,
 } from '~/utils/tabletDisplay';
 
 useHead({ title: 'Tablet Display — Delb' });
@@ -42,45 +43,33 @@ const readers = ref<TabletReader[]>([]);
 const activeReaderId = ref('');
 const covers = ref<TabletCoverItem[]>([]);
 const now = ref(new Date());
+const rotationStep = ref(0);
+const coverFrameTurn = ref(0);
 
 const night = computed(() => isNightHour(now.value, prefs.value));
 
-const activeReader = computed(
-  () =>
-    readers.value.find((reader) => reader.userId === activeReaderId.value) ??
-    readers.value[0] ??
-    null,
+const currentIdleScreen = computed(() =>
+  activeIdleScreen(prefs.value, rotationStep.value),
 );
 
-const featured = computed<{
-  book: TabletBook | null;
-  readerName: string | null;
-}>(() => {
-  const preferred = activeReader.value;
-  if (preferred?.reading[0]) {
-    return {
-      book: preferred.reading[0],
-      readerName: readers.value.length > 1 ? preferred.name : null,
-    };
-  }
-  const anyReading = readers.value.find((reader) => reader.reading.length > 0);
-  if (anyReading?.reading[0]) {
-    return {
-      book: anyReading.reading[0],
-      readerName: readers.value.length > 1 ? anyReading.name : null,
-    };
-  }
-  if (preferred?.queue[0]) {
-    return {
-      book: preferred.queue[0],
-      readerName: readers.value.length > 1 ? preferred.name : null,
-    };
-  }
-  return { book: null, readerName: null };
-});
+const featured = computed(() =>
+  selectFeaturedBook(
+    readers.value,
+    activeReaderId.value,
+    prefs.value.idleMode === 'rotate' ? coverFrameTurn.value : 0,
+  ),
+);
 
 const scrollingOrder = computed<'color' | 'mixed'>(() =>
-  prefs.value.idleMode === 'scrolling-mixed' ? 'mixed' : 'color',
+  currentIdleScreen.value === 'scrolling-mixed' ? 'mixed' : 'color',
+);
+
+const idleTransitionName = computed(() =>
+  prefs.value.idleTransition === 'fade' ? 'idle-fade' : '',
+);
+
+const idleRenderKey = computed(() =>
+  night.value ? 'night' : `${currentIdleScreen.value}:${rotationStep.value}`,
 );
 
 async function fetchState() {
@@ -179,6 +168,51 @@ function selectReader(userId: string) {
 }
 
 // ------------------------------
+// Idle screen rotation
+// ------------------------------
+let rotationTimer: ReturnType<typeof setInterval> | undefined;
+
+function clearRotationTimer() {
+  if (rotationTimer !== undefined) {
+    clearInterval(rotationTimer);
+    rotationTimer = undefined;
+  }
+}
+
+function syncRotationTimer() {
+  clearRotationTimer();
+  if (
+    mode.value !== 'idle' ||
+    night.value ||
+    prefs.value.idleMode !== 'rotate'
+  ) {
+    return;
+  }
+  const seconds = prefs.value.idleRotateSeconds;
+  if (seconds <= 0) return;
+  rotationTimer = setInterval(() => {
+    const previous = activeIdleScreen(prefs.value, rotationStep.value);
+    if (previous === 'cover-frame') {
+      coverFrameTurn.value += 1;
+    }
+    rotationStep.value += 1;
+  }, seconds * 1000);
+}
+
+watch(
+  [
+    mode,
+    night,
+    () => prefs.value.idleMode,
+    () => prefs.value.idleRotateSeconds,
+    () => prefs.value.idleRotateModes.join(','),
+  ],
+  () => {
+    syncRotationTimer();
+  },
+);
+
+// ------------------------------
 // Idle timer
 // ------------------------------
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -266,6 +300,7 @@ onMounted(() => {
   void fetchCovers();
   void syncWakeLock();
   resetIdleTimer();
+  syncRotationTimer();
   document.addEventListener('visibilitychange', onVisibilityChange);
   statePoll = setInterval(() => {
     void fetchState();
@@ -280,6 +315,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearIdleTimer();
+  clearRotationTimer();
   if (statePoll) clearInterval(statePoll);
   if (coversPoll) clearInterval(coversPoll);
   if (clockPoll) clearInterval(clockPoll);
@@ -290,24 +326,30 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="tablet-page">
-    <template v-if="mode === 'idle'">
-      <TabletIdleCoverFrame
-        v-if="prefs.idleMode === 'cover-frame'"
-        :book="featured.book"
-        :reader-name="featured.readerName"
-        :night="night"
-        @wake="wakeDesk"
-      />
-      <TabletIdleScrolling
-        v-else
-        :covers="covers"
-        :order="scrollingOrder"
-        :night="night"
-        :featured-book="featured.book"
-        :featured-reader-name="featured.readerName"
-        @wake="wakeDesk"
-      />
-    </template>
+    <div v-if="mode === 'idle'" class="idle-stage">
+      <Transition :name="idleTransitionName">
+        <TabletIdleCoverFrame
+          v-if="currentIdleScreen === 'cover-frame' || night"
+          :key="idleRenderKey"
+          class="idle-layer"
+          :book="featured.book"
+          :reader-name="featured.readerName"
+          :night="night"
+          @wake="wakeDesk"
+        />
+        <TabletIdleScrolling
+          v-else
+          :key="idleRenderKey"
+          class="idle-layer"
+          :covers="covers"
+          :order="scrollingOrder"
+          :night="night"
+          :featured-book="featured.book"
+          :featured-reader-name="featured.readerName"
+          @wake="wakeDesk"
+        />
+      </Transition>
+    </div>
     <TabletReadingDesk
       v-else
       :readers="readers"
@@ -336,5 +378,33 @@ onBeforeUnmount(() => {
   height: var(--viewport-height);
   overflow: hidden;
   background: var(--bg-color);
+}
+.idle-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+.idle-layer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+.idle-fade-enter-active,
+.idle-fade-leave-active {
+  transition: opacity 1.1s ease;
+}
+.idle-fade-enter-from,
+.idle-fade-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .idle-fade-enter-active,
+  .idle-fade-leave-active {
+    transition: none;
+  }
 }
 </style>
