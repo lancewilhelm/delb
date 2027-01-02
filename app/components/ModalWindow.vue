@@ -73,7 +73,7 @@ function onBackdropClick() {
         class="ui-sheet overflow-hidden focus:outline-none"
         :class="[
           sheet
-            ? 'w-full h-[calc(100dvh-var(--top-inset)-0.5rem)] rounded-b-none rounded-t-2xl sm:m-6 sm:w-190 sm:h-[min(47rem,calc(100dvh-3rem))] sm:rounded-xl'
+            ? 'w-full h-[calc(var(--viewport-height)-var(--top-inset)-0.5rem)] rounded-b-none rounded-t-2xl sm:m-6 sm:w-190 sm:h-[min(47rem,calc(var(--viewport-height)-3rem))] sm:rounded-xl'
             : 'm-4 md:max-w-[80%] lg:max-w-[60%]',
           widthFull ? 'w-full' : '',
           padded ? 'p-4' : '',

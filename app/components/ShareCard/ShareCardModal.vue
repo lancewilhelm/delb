@@ -398,7 +398,9 @@ function optionClass(selected: boolean) {
     aria-labelledby="share-card-title"
     @close="store.close()"
   >
-    <div class="flex flex-col gap-4 max-h-[calc(100dvh-4rem)] overflow-y-auto">
+    <div
+      class="flex flex-col gap-4 max-h-[calc(var(--viewport-height)-4rem)] overflow-y-auto"
+    >
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <h2 id="share-card-title" class="text-lg font-semibold">
@@ -444,7 +446,7 @@ function optionClass(selected: boolean) {
             ref="canvas"
             :width="size.width"
             :height="size.height"
-            class="block max-w-full max-h-[62dvh] w-auto h-auto rounded-md shadow-lg"
+            class="block max-w-full max-h-[calc(var(--viewport-height)*0.62)] w-auto h-auto rounded-md shadow-lg"
             :style="{ aspectRatio: `${size.width} / ${size.height}` }"
             role="img"
             :aria-label="`Share card preview for ${summary?.book.title ?? 'this book'}`"

@@ -494,8 +494,7 @@ function optionId(entry: SearchEntry | undefined) {
   width: 40rem;
   max-width: calc(100% - 2rem);
   height: 31.25rem;
-  max-height: calc(100vh - 2rem);
-  max-height: calc(100dvh - 2rem);
+  max-height: calc(var(--viewport-height) - 2rem);
   color: var(--contrast-text-color);
   background: var(--bg-color);
   border: 1px solid var(--contrast-border-color);

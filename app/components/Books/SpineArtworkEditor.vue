@@ -740,8 +740,8 @@ defineExpose({
 <style scoped>
 .spine-editor {
   width: 100%;
-  height: min(760px, calc(100dvh - 4rem));
-  max-height: calc(100dvh - 4rem);
+  height: min(760px, calc(var(--viewport-height) - 4rem));
+  max-height: calc(var(--viewport-height) - 4rem);
   display: flex;
   flex-direction: column;
   color: var(--contrast-text-color);
@@ -807,7 +807,7 @@ defineExpose({
     overflow: auto;
   }
   .spine-preview-column {
-    height: min(500px, max(240px, calc(100dvh - 14rem)));
+    height: min(500px, max(240px, calc(var(--viewport-height) - 14rem)));
   }
   .spine-control-column {
     overflow: visible;

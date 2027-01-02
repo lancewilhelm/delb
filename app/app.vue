@@ -55,7 +55,7 @@ watchEffect(() => {
 </script>
 
 <template>
-  <div class="app-viewport flex w-dvw h-dvh overflow-hidden">
+  <div class="app-viewport flex h-(--viewport-height) w-full overflow-hidden">
     <!-- AppHeader places the sidebar here when the sidebar layout is on. -->
     <div id="app-sidebar" class="contents" />
     <div class="flex-1 min-w-0 h-full">
@@ -92,12 +92,3 @@ watchEffect(() => {
     </Teleport>
   </div>
 </template>
-
-<style>
-@supports not (height: 100dvh) {
-  [data-kindle] .app-viewport {
-    width: 100%;
-    height: 100vh;
-  }
-}
-</style>

@@ -148,7 +148,7 @@ async function submit() {
     @close="close"
   >
     <form
-      class="flex max-h-[calc(100dvh-2rem)] w-[min(35rem,calc(100vw-2rem))] flex-col"
+      class="flex max-h-[calc(var(--viewport-height)-2rem)] w-[min(35rem,calc(100vw-2rem))] flex-col"
       @submit.prevent="submit"
     >
       <header class="ui-dialog-head shrink-0">
