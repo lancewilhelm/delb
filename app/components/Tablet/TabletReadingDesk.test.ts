@@ -7,6 +7,7 @@ import {
   type VueTestNode,
 } from '../../../review/vue-test-harness';
 import * as covers from '../../utils/covers';
+import * as pageScrub from '../../utils/pageScrub';
 import type { TabletBook, TabletReader } from '../../types/tablet';
 
 const book = (id: string, extra: Partial<TabletBook> = {}): TabletBook => ({
@@ -52,22 +53,29 @@ function mount(
       default: { render: () => null },
     },
     '~/utils/covers': covers,
+    '~/utils/pageScrub': pageScrub,
   };
-  const name = './TabletReadingDesk.vue';
-  const module = { exports: {} as { default: vue.Component } };
-  new Function(
-    'require',
-    'module',
-    'exports',
-    compileVueTestComponent(new URL(name, import.meta.url), name),
-  )(
-    (id: string) => {
-      assert.ok(id in modules, `unexpected import ${id}`);
-      return modules[id];
-    },
-    module,
-    module.exports,
-  );
+  const compile = (name: string) => {
+    const module = { exports: {} as { default: vue.Component } };
+    new Function(
+      'require',
+      'module',
+      'exports',
+      compileVueTestComponent(new URL(name, import.meta.url), name),
+    )(
+      (id: string) => {
+        assert.ok(id in modules, `unexpected import ${id}`);
+        return modules[id];
+      },
+      module,
+      module.exports,
+    );
+    return module;
+  };
+  modules['~/components/Tablet/TabletPageSlider.vue'] = compile(
+    './TabletPageSlider.vue',
+  ).exports;
+  const module = compile('./TabletReadingDesk.vue');
   const state = vue.reactive({
     readers: [reader()],
     activeReaderId: 'u1',
@@ -119,6 +127,13 @@ function mount(
       (found!.props.onClick as () => void)();
       await new Promise((resolve) => setTimeout(resolve, 5));
     },
+    async slide(value: number) {
+      const range = host
+        .all()
+        .find((node) => node.type === 'input' && node.props.type === 'range');
+      (range!.props.onInput as (e: unknown) => void)({ target: { value } });
+      await vue.nextTick();
+    },
     input: (type: string) =>
       host
         .all()
@@ -131,11 +146,11 @@ function mount(
 test('a view-only reader has disabled controls and a notice', async () => {
   const ui = mount({ readers: [reader({ canUpdate: false })] });
   assert.match(ui.text(), /View only — June has not enabled updates/);
-  for (const label of ['To be read', 'Finished', 'Forward 1 pages'])
+  for (const label of ['To be read', 'Finished'])
     assert.equal(ui.button(label).props.disabled, true, label);
   assert.equal(ui.input('range')!.props.disabled, true);
   await ui.click('Finished');
-  await ui.click('Forward 1 pages');
+  await ui.slide(151);
   ui.unmount();
   assert.deepEqual(ui.updates, []);
 
@@ -150,12 +165,12 @@ test('a view-only reader has disabled controls and a notice', async () => {
   assert.equal(finished.button('3 stars').props.disabled, true);
 });
 
-test('quick steps add up to one page update', async (t) => {
+test('quick moves add up to one page update', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const ui = mount();
-  await ui.click('Forward 10 pages');
-  await ui.click('Forward 10 pages');
-  await ui.click('Back 1 pages');
+  await ui.slide(160);
+  await ui.slide(170);
+  await ui.slide(169);
   assert.match(ui.text(), /56%Page 169 of 300/);
   assert.deepEqual(ui.updates, []);
   t.mock.timers.tick(600);
@@ -178,7 +193,7 @@ test('a book without a page count moves by percent within 0 to 100', async () =>
       }),
     ],
   });
-  await ui.click('Forward 10 percent');
+  await ui.slide(105);
   ui.unmount();
   assert.deepEqual(ui.updates, [
     { userId: 'u1', bookId: 'a', progressPercent: 100 },
@@ -187,14 +202,14 @@ test('a book without a page count moves by percent within 0 to 100', async () =>
 
 test('a status change carries an unsent page, and finishing replaces it', async () => {
   const ui = mount();
-  await ui.click('Forward 10 pages');
+  await ui.slide(160);
   await ui.click('To be read');
   assert.deepEqual(ui.updates, [
     { userId: 'u1', bookId: 'a', progressPage: 160, status: 'to-be-read' },
   ]);
 
   const other = mount();
-  await other.click('Forward 10 pages');
+  await other.slide(160);
   await other.click('Finished');
   other.unmount();
   assert.deepEqual(other.updates, [
@@ -234,7 +249,7 @@ test('changing the reader saves a waiting page for the first reader', async () =
       reader({ userId: 'u2', name: 'Ada', reading: [book('z')] }),
     ],
   });
-  await ui.click('Forward 1 pages');
+  await ui.slide(151);
   ui.state.activeReaderId = 'u2';
   await vue.nextTick();
   assert.deepEqual(ui.updates, [

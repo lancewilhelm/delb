@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import TabletIdleCoverFrame from '~/components/Tablet/TabletIdleCoverFrame.vue';
 import TabletIdleScrolling from '~/components/Tablet/TabletIdleScrolling.vue';
+import TabletNightCovers from '~/components/Tablet/TabletNightCovers.vue';
 import TabletReadingDesk from '~/components/Tablet/TabletReadingDesk.vue';
 import TabletSettingsModal from '~/components/Tablet/TabletSettingsModal.vue';
 import { useHead } from '~/composables/useHead';
@@ -54,6 +55,8 @@ const savingBookId = ref<string | null>(null);
 const readers = ref<TabletReader[]>([]);
 const activeReaderId = ref('');
 const covers = ref<TabletCoverItem[]>([]);
+/** Counts the sets of covers, so that the scrolling wall fades to a new one. */
+const coverSet = ref(0);
 const now = ref(new Date());
 const rotationStep = ref(0);
 const coverFrameTurn = ref(0);
@@ -72,17 +75,29 @@ const featured = computed(() =>
   ),
 );
 
+/** Whether the covers that scroll are on the screen. */
+const showsWall = computed(() =>
+  night.value
+    ? prefs.value.nightScreen === 'tide'
+    : currentIdleScreen.value !== 'cover-frame',
+);
+
 const scrollingOrder = computed<'color' | 'mixed'>(() =>
-  currentIdleScreen.value === 'scrolling-mixed' ? 'mixed' : 'color',
+  night.value || currentIdleScreen.value === 'scrolling-mixed'
+    ? 'mixed'
+    : 'color',
 );
 
 const idleTransitionName = computed(() =>
-  prefs.value.idleTransition === 'fade' ? 'idle-fade' : '',
+  night.value || prefs.value.idleTransition === 'fade' ? 'idle-fade' : '',
 );
 
-const idleRenderKey = computed(() =>
-  night.value ? 'night' : `${currentIdleScreen.value}:${rotationStep.value}`,
-);
+const idleRenderKey = computed(() => {
+  const screen = night.value
+    ? `night-${prefs.value.nightScreen}`
+    : `${currentIdleScreen.value}:${rotationStep.value}`;
+  return showsWall.value ? `${screen}:${coverSet.value}` : screen;
+});
 
 async function fetchState() {
   try {
@@ -112,9 +127,10 @@ async function fetchCovers() {
       success: boolean;
       data: { items: TabletCoverItem[]; total: number };
     }>('/api/tablet/covers', {
-      query: { limit: 120 },
+      query: { limit: 120, order: 'random' },
     });
     covers.value = res.data?.items ?? [];
+    coverSet.value += 1;
   } catch {
     // Keep existing covers on transient failure.
   }
@@ -307,7 +323,9 @@ async function syncWakeLock() {
   }
   const api = (navigator as NavigatorWithWakeLock).wakeLock;
   if (!api) return;
-  if (document.visibilityState !== 'visible' || night.value) {
+  // Only the plain clock lets the tablet sleep.
+  const maySleep = night.value && prefs.value.nightScreen === 'clock';
+  if (document.visibilityState !== 'visible' || maySleep) {
     await releaseWakeLock();
     return;
   }
@@ -319,7 +337,7 @@ async function syncWakeLock() {
   }
 }
 
-watch(night, () => {
+watch([night, () => prefs.value.nightScreen], () => {
   void syncWakeLock();
 });
 
@@ -371,8 +389,22 @@ onBeforeUnmount(() => {
   <div class="tablet-page">
     <div v-if="mode === 'idle'" class="idle-stage">
       <Transition :name="idleTransitionName">
+        <TabletNightCovers
+          v-if="
+            night &&
+            (prefs.nightScreen === 'bedside' ||
+              prefs.nightScreen === 'lamplight')
+          "
+          :key="idleRenderKey"
+          class="idle-layer"
+          :screen="prefs.nightScreen"
+          :readers="readers"
+          :active-reader-id="activeReaderId"
+          :covers="covers"
+          @wake="wakeDesk"
+        />
         <TabletIdleCoverFrame
-          v-if="currentIdleScreen === 'cover-frame' || night"
+          v-else-if="!showsWall"
           :key="idleRenderKey"
           class="idle-layer"
           :book="featured.book"

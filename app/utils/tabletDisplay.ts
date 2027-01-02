@@ -5,6 +5,7 @@ import type {
   TabletIdleMode,
   TabletIdleTransition,
   TabletNightMode,
+  TabletNightScreen,
   TabletReader,
   TabletStaticIdleMode,
 } from '../types/tablet';
@@ -20,6 +21,12 @@ const STATIC_IDLE_MODES: TabletStaticIdleMode[] = [
 const IDLE_MODES: TabletIdleMode[] = [...STATIC_IDLE_MODES, 'rotate'];
 const IDLE_TRANSITIONS: TabletIdleTransition[] = ['fade', 'cut'];
 const NIGHT_MODES: TabletNightMode[] = ['auto', 'on', 'off'];
+const NIGHT_SCREENS: TabletNightScreen[] = [
+  'clock',
+  'tide',
+  'bedside',
+  'lamplight',
+];
 const MIN_IDLE_SECONDS = 10;
 const MIN_ROTATE_SECONDS = 30;
 const MAX_IDLE_SECONDS = 24 * 60 * 60;
@@ -37,6 +44,7 @@ export const DEFAULT_TABLET_DEVICE_PREFS: TabletDevicePrefs = {
   idleTransition: 'fade',
   idleTimeoutSeconds: 120,
   nightMode: 'auto',
+  nightScreen: 'clock',
   nightStartHour: 22,
   nightEndHour: 7,
   // The tablet usually stands with its back to a wall or in a dock.
@@ -101,6 +109,9 @@ function normalizePrefs(value: unknown): TabletDevicePrefs {
           ),
     nightMode:
       NIGHT_MODES.find((mode) => mode === raw.nightMode) ?? defaults.nightMode,
+    nightScreen:
+      NIGHT_SCREENS.find((screen) => screen === raw.nightScreen) ??
+      defaults.nightScreen,
     nightStartHour: numberInRange(
       raw.nightStartHour,
       0,
@@ -233,6 +244,17 @@ export function sortCoversByColorTide(
     const byColor = a.isNeutral ? 0 : tideHue(a.hue) - tideHue(b.hue);
     return byColor || a.lightness - b.lightness || a.id.localeCompare(b.id);
   });
+}
+
+/** Picks a random cover that is not in `shown`, or null when all of them are. */
+export function pickOtherCover(
+  covers: TabletCoverItem[],
+  shown: TabletCoverItem[],
+  random: () => number = Math.random,
+): TabletCoverItem | null {
+  const ids = new Set(shown.map((cover) => cover.id));
+  const others = covers.filter((cover) => !ids.has(cover.id));
+  return others[Math.floor(random() * others.length)] ?? null;
 }
 
 /** Mulberry32, a small generator that returns the same values for a seed. */

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import TabletIdleCoverFrame from '~/components/Tablet/TabletIdleCoverFrame.vue';
+import { useMinuteClock } from '~/composables/useMinuteClock';
 import type { TabletBook, TabletCoverItem } from '~/types/tablet';
 import { appearanceContrastTarget } from '~/utils/appearanceContrast';
 import { normalizeHex } from '~/utils/customTheme';
@@ -24,6 +25,8 @@ const emit = defineEmits<{ wake: [] }>();
 const ROWS = 3;
 const SECONDS_PER_COVER = 24;
 
+const { clock, nudge } = useMinuteClock();
+
 // A new seed for each idle period shows other books from a large library.
 const seed = Math.floor(Math.random() * 2 ** 31);
 const phase = Math.random();
@@ -43,7 +46,9 @@ const lanes = computed(() => {
     const loop = row.length / 2;
     // One shared speed keeps the same hues above each other in the color tide.
     const pace = props.order === 'color' ? longest : loop * (1 + index * 0.12);
-    const seconds = Math.round(pace * SECONDS_PER_COVER);
+    const seconds = Math.round(
+      pace * SECONDS_PER_COVER * (props.night ? 2 : 1),
+    );
     // Each row starts a third of a cover further, like courses of brick.
     const progress = (phase + index / ROWS / loop) % 1;
     return {
@@ -73,7 +78,7 @@ function cardStyle(color: string) {
 
 <template>
   <TabletIdleCoverFrame
-    v-if="props.night || !lanes.length"
+    v-if="!lanes.length"
     :book="props.featuredBook ?? null"
     :reader-name="props.featuredReaderName"
     :night="props.night"
@@ -83,7 +88,8 @@ function cardStyle(color: string) {
     v-else
     type="button"
     class="idle-scroll"
-    :class="`is-${props.order}`"
+    :class="[`is-${props.order}`, { 'is-night': props.night }]"
+    :style="nudge"
     aria-label="Wake the display"
     @click="emit('wake')"
   >
@@ -114,6 +120,9 @@ function cardStyle(color: string) {
           </span>
         </span>
       </span>
+    </span>
+    <span v-if="props.night" class="shade">
+      <span class="clock">{{ clock }}</span>
     </span>
   </button>
 </template>
@@ -155,6 +164,32 @@ function cardStyle(color: string) {
 }
 .is-color .wall {
   transform: rotate(-6deg);
+}
+.idle-scroll.is-night {
+  background: #000;
+}
+/* One still layer dims the wall. A filter would redraw every moving cover. */
+.shade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(10, 4, 0, 0.78);
+}
+.clock {
+  position: absolute;
+  right: 5vw;
+  bottom: 5vh;
+  padding: 1vh 2vw;
+  border-radius: 2vh;
+  background: rgba(0, 0, 0, 0.6);
+  color: #a37c54;
+  font-size: min(15vh, 14vw);
+  font-weight: 300;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transform: translate3d(var(--nudge-x), var(--nudge-y), 0);
 }
 .lane {
   display: flex;
