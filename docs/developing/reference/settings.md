@@ -19,9 +19,9 @@ The [user settings store](../../../app/stores/userSettings.ts) includes a deskto
 
 The same page shows the sender address that the reader approves in Amazon, from `GET /api/kindle`. Readers don't configure a sender. An admin configures the shared SMTP relay or Gmail OAuth connection under **Settings → Admin → Kindle**. See [SMTP delivery](kindle.md#smtp-delivery) and [Gmail delivery](kindle.md#gmail-delivery).
 
-## Tablet Display
+## Tablet display
 
-`tabletDisplay` is an optional account setting with two values, `shareReading` and `allowRemoteUpdates`. Both are off unless they hold the JSON value `true`. `shareReading` shows the reader's books, progress, ratings, and queue to other accounts on the Tablet Display. `allowRemoteUpdates` also lets those accounts change them, and has no effect without `shareReading`. Only the reader can change these values, through `PUT /api/settings/user`. See [Tablet Display access](library-access.md#tablet-display).
+`tabletDisplay` is an optional account setting with two values, `shareReading` and `allowRemoteUpdates`, both `false` by default. It is one choice per account, so the store keeps the mobile profile's copy equal to the account's copy. `shareReading` shows the reader's books, progress, ratings, and queue to other accounts on the tablet display. `allowRemoteUpdates` also lets those accounts change them, and has no effect without `shareReading`. Only the reader can change these values, under **Settings → General → Tablet display** (through `PUT /api/settings/user`). See [Tablet Display access](library-access.md#tablet-display) and the [tablet display reference](tablet-display.md#opt-in-settings).
 
 ## Settings in the search window
 

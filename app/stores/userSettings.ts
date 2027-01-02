@@ -169,6 +169,15 @@ export interface BaseUserSettings {
   };
 
   /**
+   * What the reader shares with the tablet display. This is one choice per
+   * account: every device profile holds the same values.
+   */
+  tabletDisplay: {
+    shareReading: boolean;
+    allowRemoteUpdates: boolean;
+  };
+
+  /**
    * Reader settings
    */
   reader: {
@@ -268,6 +277,10 @@ function getBaseDefaults(): BaseUserSettings {
     shareCard: {
       promptOnFinish: true,
     },
+    tabletDisplay: {
+      shareReading: false,
+      allowRemoteUpdates: false,
+    },
     reader: {
       fontSize: 100,
       spacing: 'normal',
@@ -366,6 +379,18 @@ function normalizeTextOpacity(value: unknown): number {
   return Math.min(100, Math.max(READER_MIN_TEXT_OPACITY, Math.round(value)));
 }
 
+/** Sharing is off unless it was turned on, and updates need sharing. */
+function normalizeTabletDisplay(
+  value: unknown,
+): BaseUserSettings['tabletDisplay'] {
+  const saved = isPlainObject(value) ? value : {};
+  const shareReading = saved.shareReading === true;
+  return {
+    shareReading,
+    allowRemoteUpdates: shareReading && saved.allowRemoteUpdates === true,
+  };
+}
+
 function normalizeProfileSettings(
   settings: BaseUserSettings,
 ): BaseUserSettings {
@@ -412,6 +437,7 @@ function normalizeProfileSettings(
     shareCard: {
       promptOnFinish: settings.shareCard?.promptOnFinish !== false,
     },
+    tabletDisplay: normalizeTabletDisplay(settings.tabletDisplay),
     reader: {
       ...settings.reader,
       theme: normalizeReaderTheme(settings.reader?.theme),
@@ -547,7 +573,10 @@ function normalizeSettings(remote: Partial<UserSettings>): UserSettings {
     ) as Record<string, number>,
     mobile: {
       enabled: !!mobileBase.enabled,
-      settings: normalizeProfileSettings(mobileSettings),
+      settings: {
+        ...normalizeProfileSettings(mobileSettings),
+        tabletDisplay: { ...normalizedBase.tabletDisplay },
+      },
     },
   };
 }
@@ -873,10 +902,11 @@ export const useUserSettingsStore = defineStore(
       opts?: { immediate?: boolean },
     ) {
       if (!updated || Object.keys(updated).length === 0) return;
-      const { mobile } = settings.value;
+      const { mobile, tabletDisplay } = settings.value;
       return edit(
         {
           ...settings.value,
+          tabletDisplay: { ...tabletDisplay, ...updated.tabletDisplay },
           mobile: {
             ...mobile,
             settings: mergeRecord(mobile.settings, updated),

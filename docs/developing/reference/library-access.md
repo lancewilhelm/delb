@@ -1,6 +1,6 @@
 # Library access, server roles, and tag visibility rules
 
-Delb has one shared library that the server owns. Server roles decide who can change the catalog. Per-user tag visibility rules decide which books an account can see. Reading data (status, dates, ratings, progress, reviews, notes, quotes, the TBR queue, the Wishlist, and Shelves) belongs only to the reader. The one exception is a reader who opts in to the [Tablet Display](#tablet-display). The accepted design is [ADR 0005](../../adr/0005-single-library-roles-and-tag-visibility.md). See the [user guide](../../using/library-access.md) for procedures.
+Delb has one shared library that the server owns. Server roles decide who can change the catalog. Per-user tag visibility rules decide which books an account can see. Reading data (status, dates, ratings, progress, reviews, notes, quotes, the TBR queue, the Wishlist, and Shelves) belongs only to the reader. The one exception is a reader who opts in to share reading state on the [tablet display](#tablet-display) (see the [tablet display reference](tablet-display.md#opt-in-settings)). The accepted design is [ADR 0005](../../adr/0005-single-library-roles-and-tag-visibility.md). See the [user guide](../../using/library-access.md) for procedures.
 
 ## Server roles
 
