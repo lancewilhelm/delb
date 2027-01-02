@@ -87,6 +87,7 @@ test('device preferences survive a save and a load', () => {
     nightMode: 'on',
     nightStartHour: 0,
     nightEndHour: 5,
+    scanCamera: 'environment',
   };
   saveTabletDevicePrefs(prefs);
   assert.deepEqual(loadTabletDevicePrefs(), prefs);
@@ -123,6 +124,7 @@ test('an invalid field uses its default and keeps the valid fields', () => {
       nightMode: 'off',
       nightStartHour: 24,
       nightEndHour: '6',
+      scanCamera: 'side',
       extra: true,
     }),
   );

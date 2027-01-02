@@ -25,11 +25,13 @@ async function loadReader() {
     (await readBarcodes(image, { formats: ['EAN13'] })).map((r) => r.text);
 }
 
-/** Reads book barcodes from the phone's camera while `active` is true. */
+/** Reads book barcodes from a camera while `active` is true. */
 export function useBarcodeCamera(
   video: Ref<HTMLVideoElement | null>,
   active: () => boolean,
   onScan: (isbn: string) => void,
+  /** `user` is the front camera and `environment` is the back camera. */
+  facing: () => 'user' | 'environment' = () => 'environment',
 ) {
   const state = ref<'off' | 'starting' | 'on'>('off');
   const error = ref('');
@@ -73,7 +75,7 @@ export function useBarcodeCamera(
       const opened = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          facingMode: { ideal: 'environment' },
+          facingMode: { ideal: facing() },
           width: { ideal: 1920 },
           height: { ideal: 1080 },
         },

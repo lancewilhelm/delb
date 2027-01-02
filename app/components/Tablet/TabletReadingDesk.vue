@@ -8,10 +8,12 @@ import {
   ref,
   watch,
 } from 'vue';
+import TabletScanner from '~/components/Tablet/TabletScanner.vue';
 import type {
   TabletBook,
   TabletBookStatus,
   TabletReader,
+  TabletScanCamera,
 } from '~/types/tablet';
 import { $fetch } from '~/utils/apiFetch';
 import { buildBookCoverUrl } from '~/utils/covers';
@@ -21,6 +23,7 @@ const props = defineProps<{
   activeReaderId: string;
   loading?: boolean;
   savingBookId?: string | null;
+  scanCamera?: TabletScanCamera;
 }>();
 
 type BookUpdate = {
@@ -198,6 +201,7 @@ watch([() => props.readers, () => props.savingBookId], () => {
 type BooksResponse = { data?: { items?: TabletBook[]; total?: number } };
 
 const query = ref('');
+const scanning = ref(false);
 const results = ref<TabletBook[]>([]);
 const resultsState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -271,6 +275,7 @@ function scrollToTop() {
 }
 
 function selectTab(next: (typeof TABS)[number]['id']) {
+  scanning.value = false;
   if (next !== tab.value) {
     tab.value = next;
     results.value = [];
@@ -584,8 +589,18 @@ const bookLabel = (book: TabletBook) => `${book.title}, ${authorLine(book)}`;
           <h1 class="desk-title">
             {{ tab === 'find' ? 'Find a book' : 'Books' }}
           </h1>
+          <TabletScanner
+            v-if="tab === 'find' && scanning"
+            :reader-id="activeReaderId"
+            :reader-name="activeReader.name"
+            :camera="scanCamera ?? 'user'"
+            @open="openBook"
+            @close="scanning = false"
+            @activity="emit('activity')"
+          />
           <form
-            v-if="tab === 'find'"
+            v-else-if="tab === 'find'"
+            class="desk-search"
             role="search"
             @submit.prevent="submitSearch"
           >
@@ -599,26 +614,39 @@ const bookLabel = (book: TabletBook) => `${book.title}, ${authorLine(book)}`;
               :value="query"
               @input="onSearchInput"
             />
-          </form>
-          <div v-if="resultsState === 'error'" class="desk-empty" role="alert">
-            <p>Could not load books.</p>
-            <button type="button" class="desk-btn" @click="loadBooks">
-              Try again
-            </button>
-          </div>
-          <div v-if="results.length" class="desk-grid">
             <button
-              v-for="book in results"
-              :key="book.id"
               type="button"
-              class="desk-book"
-              :aria-label="bookLabel(book)"
-              @click="openBook(book)"
+              class="desk-btn desk-scan"
+              @click="scanning = true"
             >
-              <DeskCover :book="book" />
+              Scan barcode
             </button>
-          </div>
-          <p class="desk-sub" role="status">{{ resultsMessage }}</p>
+          </form>
+          <template v-if="!scanning">
+            <div
+              v-if="resultsState === 'error'"
+              class="desk-empty"
+              role="alert"
+            >
+              <p>Could not load books.</p>
+              <button type="button" class="desk-btn" @click="loadBooks">
+                Try again
+              </button>
+            </div>
+            <div v-if="results.length" class="desk-grid">
+              <button
+                v-for="book in results"
+                :key="book.id"
+                type="button"
+                class="desk-book"
+                :aria-label="bookLabel(book)"
+                @click="openBook(book)"
+              >
+                <DeskCover :book="book" />
+              </button>
+            </div>
+            <p class="desk-sub" role="status">{{ resultsMessage }}</p>
+          </template>
         </template>
       </main>
     </div>
@@ -1012,8 +1040,18 @@ const bookLabel = (book: TabletBook) => `${book.title}, ${authorLine(book)}`;
   display: block;
 }
 
+.desk-search {
+  display: flex;
+}
+.desk .desk-scan {
+  flex: none;
+  height: 68px;
+  margin-left: 12px;
+}
 .desk-find {
+  flex: 1;
   width: 100%;
+  min-width: 0;
   height: 68px;
   margin-bottom: 24px;
   padding: 0 22px;

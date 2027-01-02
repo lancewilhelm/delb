@@ -47,7 +47,7 @@ export function visibleFrame(
 export function cameraErrorText(error: unknown) {
   const name = (error as { name?: string } | null)?.name;
   if (name === 'NotAllowedError')
-    return 'Delb is not allowed to use the camera. Allow it in your phone’s settings, then try again.';
+    return 'Delb is not allowed to use the camera. Allow it in your device’s settings, then try again.';
   if (name === 'NotFoundError') return 'No camera was found.';
   if (name === 'NotReadableError')
     return 'Another app is using the camera. Close it, then try again.';

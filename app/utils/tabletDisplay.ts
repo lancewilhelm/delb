@@ -39,6 +39,8 @@ export const DEFAULT_TABLET_DEVICE_PREFS: TabletDevicePrefs = {
   nightMode: 'auto',
   nightStartHour: 22,
   nightEndHour: 7,
+  // The tablet usually stands with its back to a wall or in a dock.
+  scanCamera: 'user',
 };
 
 function numberInRange(
@@ -106,6 +108,8 @@ function normalizePrefs(value: unknown): TabletDevicePrefs {
       defaults.nightStartHour,
     ),
     nightEndHour: numberInRange(raw.nightEndHour, 0, 23, defaults.nightEndHour),
+    scanCamera:
+      raw.scanCamera === 'environment' ? 'environment' : defaults.scanCamera,
   };
 }
 

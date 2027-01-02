@@ -466,6 +466,9 @@ func (s *Service) handleListTabletBooks(w http.ResponseWriter, r *http.Request) 
 		glob := TitleFilterGlob(search)
 		args = []any{glob, glob}
 	}
+	if bookID := strings.TrimSpace(q.Get("bookId")); bookID != "" {
+		where, args = ` WHERE b.id = ?`, []any{bookID}
+	}
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM books b`+tabletVisibleJoins+where,
 		append([]any{userID, readerID}, args...)...).Scan(&total); err != nil {

@@ -303,6 +303,21 @@ func TestTabletBooksSearchAndPaging(t *testing.T) {
 	}
 }
 
+func TestTabletBooksFindsOneBookForAReader(t *testing.T) {
+	owner := newReadingEnv(t)
+	id, other := owner.book("Scanned"), owner.book("Other")
+	owner.newReader("Reader", "scan@example.invalid")
+	readerID := owner.userID("scan@example.invalid")
+	owner.tabletSettings(readerID, tabletOptIn(true, false))
+	if got := owner.tabletBooks(url.Values{"bookId": {id}}); got.Total != 1 || got.Items[0].ID != id {
+		t.Fatalf("one book = %+v", got)
+	}
+	owner.hideBook(readerID, other)
+	if got := owner.tabletBooks(url.Values{"bookId": {other}, "readerId": {readerID}}); got.Total != 0 || len(got.Items) != 0 {
+		t.Fatalf("a book hidden from the reader = %+v", got)
+	}
+}
+
 func TestTabletUpdatesNeedBothSettings(t *testing.T) {
 	owner := newReadingEnv(t)
 	id := owner.bookWithPages("Shared Book", 200)
