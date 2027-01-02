@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict';
+import test, { afterEach } from 'node:test';
+import type { TabletCoverItem, TabletDevicePrefs } from '../types/tablet';
+import {
+  buildScrollingRows,
+  DEFAULT_TABLET_DEVICE_PREFS,
+  isNightHour,
+  loadTabletDevicePrefs,
+  MAX_COVERS_PER_ROW,
+  MIN_COVERS_PER_LOOP,
+  saveTabletDevicePrefs,
+  shuffleCoversMixed,
+  sortCoversByColorTide,
+  tabletCoverUrl,
+} from './tabletDisplay';
+
+const KEY = 'delb.tabletDevicePrefs';
+const originalStorage = Object.getOwnPropertyDescriptor(
+  globalThis,
+  'localStorage',
+);
+
+function useStorage(storage: unknown) {
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: storage,
+  });
+}
+
+function memoryStorage(initial?: string) {
+  const values = new Map<string, string>();
+  if (initial !== undefined) values.set(KEY, initial);
+  useStorage({
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  });
+  return values;
+}
+
+afterEach(() => {
+  if (originalStorage) {
+    Object.defineProperty(globalThis, 'localStorage', originalStorage);
+  } else {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
+function cover(
+  id: string | number,
+  values: Partial<TabletCoverItem> = {},
+): TabletCoverItem {
+  return {
+    id: String(id),
+    title: `Book ${id}`,
+    authors: [],
+    hasCover: true,
+    coverUpdatedAt: null,
+    coverColor: '#123456',
+    hue: 0,
+    saturation: 0.5,
+    lightness: 0.5,
+    isNeutral: false,
+    ...values,
+  };
+}
+const library = (count: number) =>
+  Array.from({ length: count }, (_, i) => cover(i));
+const ids = (covers: TabletCoverItem[]) => covers.map(({ id }) => id);
+
+test('device preferences survive a save and a load', () => {
+  memoryStorage();
+  const prefs: TabletDevicePrefs = {
+    idleMode: 'cover-frame',
+    idleTimeoutSeconds: 300,
+    nightMode: 'on',
+    nightStartHour: 0,
+    nightEndHour: 5,
+  };
+  saveTabletDevicePrefs(prefs);
+  assert.deepEqual(loadTabletDevicePrefs(), prefs);
+});
+
+test('missing or unreadable preferences use the defaults', () => {
+  for (const raw of [undefined, '{broken', 'null', '4', '[]']) {
+    memoryStorage(raw);
+    assert.deepEqual(loadTabletDevicePrefs(), DEFAULT_TABLET_DEVICE_PREFS);
+  }
+});
+
+test('the defaults cannot be changed through a loaded copy', () => {
+  useStorage(undefined);
+  loadTabletDevicePrefs().idleTimeoutSeconds = 999;
+  assert.equal(loadTabletDevicePrefs().idleTimeoutSeconds, 120);
+});
+
+test('an invalid field uses its default and keeps the valid fields', () => {
+  memoryStorage(
+    JSON.stringify({
+      idleMode: 'fireworks',
+      idleTimeoutSeconds: -5,
+      nightMode: 'off',
+      nightStartHour: 24,
+      nightEndHour: '6',
+      extra: true,
+    }),
+  );
+  assert.deepEqual(loadTabletDevicePrefs(), {
+    ...DEFAULT_TABLET_DEVICE_PREFS,
+    nightMode: 'off',
+  });
+});
+
+test('blocked storage does not raise an error', () => {
+  const blocked = () => {
+    throw new Error('blocked');
+  };
+  useStorage({ getItem: blocked, setItem: blocked });
+  assert.deepEqual(loadTabletDevicePrefs(), DEFAULT_TABLET_DEVICE_PREFS);
+  assert.doesNotThrow(() => saveTabletDevicePrefs(DEFAULT_TABLET_DEVICE_PREFS));
+});
+
+test('night hours follow the mode and can pass midnight', () => {
+  const night = (hour: number, prefs: Partial<TabletDevicePrefs> = {}) =>
+    isNightHour(new Date(2027, 0, 1, hour, 30), {
+      ...DEFAULT_TABLET_DEVICE_PREFS,
+      ...prefs,
+    });
+  assert.deepEqual(
+    [21, 22, 23, 0, 6, 7, 12].map((hour) => night(hour)),
+    [false, true, true, true, true, false, false],
+  );
+  const early = { nightStartHour: 1, nightEndHour: 6 };
+  assert.deepEqual(
+    [0, 1, 5, 6].map((hour) => night(hour, early)),
+    [false, true, true, false],
+  );
+  assert.equal(night(8, { nightStartHour: 8, nightEndHour: 8 }), false);
+  assert.equal(night(12, { nightMode: 'on' }), true);
+  assert.equal(night(23, { nightMode: 'off' }), false);
+});
+
+test('the color tide runs from red to purple and then through neutrals', () => {
+  const covers = [
+    cover('white', { isNeutral: true, hue: 50, lightness: 0.98 }),
+    cover('blue', { hue: 220 }),
+    cover('black', { isNeutral: true, hue: 200, lightness: 0.05 }),
+    cover('purple', { hue: 285 }),
+    cover('green', { hue: 130 }),
+    cover('crimson', { hue: 352 }),
+    cover('gray', { isNeutral: true, hue: 0, lightness: 0.5 }),
+    cover('yellow', { hue: 52 }),
+    cover('red', { hue: 4 }),
+    cover('orange', { hue: 28 }),
+  ];
+  const before = ids(covers);
+  assert.deepEqual(ids(sortCoversByColorTide(covers)), [
+    'crimson',
+    'red',
+    'orange',
+    'yellow',
+    'green',
+    'blue',
+    'purple',
+    'black',
+    'gray',
+    'white',
+  ]);
+  assert.deepEqual(ids(covers), before);
+});
+
+test('the mixed order is repeatable and keeps every cover', () => {
+  const covers = library(50);
+  const mixed = ids(shuffleCoversMixed(covers, 7));
+  assert.deepEqual(mixed, ids(shuffleCoversMixed(covers, 7)));
+  assert.notDeepEqual(mixed, ids(shuffleCoversMixed(covers, 8)));
+  assert.notDeepEqual(mixed, ids(covers));
+  assert.deepEqual([...mixed].sort(), ids(covers).sort());
+  assert.deepEqual(shuffleCoversMixed([]), []);
+});
+
+test('the mixed order separates repeated covers, also across the loop', () => {
+  const lists = [
+    [...library(5), ...library(5), ...library(5)],
+    [...library(4), ...library(1), ...library(1)],
+    [...library(3), ...library(2), ...library(1)],
+  ];
+  for (const covers of lists) {
+    for (let seed = 0; seed < 50; seed++) {
+      const mixed = ids(shuffleCoversMixed(covers, seed));
+      assert.equal(mixed.length, covers.length);
+      mixed.forEach((id, i) =>
+        assert.notEqual(id, mixed[(i + 1) % mixed.length]),
+      );
+    }
+  }
+});
+
+test('rows loop without a gap for any library size', () => {
+  for (const count of [1, 2, 3, 7, 8, 10, 15, 23, 24, 25, 42, 43, 120, 5000]) {
+    const rows = buildScrollingRows(library(count));
+    assert.equal(rows.length, 3);
+    for (const row of rows) {
+      const half = row.length / 2;
+      const loop = ids(row.slice(0, half));
+      assert.deepEqual(loop, ids(row.slice(half)), `${count} books`);
+      assert.ok(half >= MIN_COVERS_PER_LOOP, `${count} books`);
+      assert.ok(half <= MAX_COVERS_PER_ROW, `${count} books`);
+      if (count > 1) {
+        loop.forEach((id, i) => assert.notEqual(id, loop[(i + 1) % half]));
+      }
+    }
+  }
+  assert.deepEqual(buildScrollingRows([]), []);
+});
+
+test('large libraries show different books from the whole order in each row', () => {
+  const rows = buildScrollingRows(library(120));
+  const shown = rows.flatMap((row) => ids(row.slice(0, row.length / 2)));
+  assert.equal(new Set(shown).size, 3 * MAX_COVERS_PER_ROW);
+  assert.ok(Math.max(...shown.map(Number)) > 110);
+});
+
+test('medium libraries show every book once', () => {
+  const rows = buildScrollingRows(library(25));
+  const shown = rows.flatMap((row) => ids(row.slice(0, row.length / 2)));
+  assert.equal(shown.length, 25);
+  assert.equal(new Set(shown).size, 25);
+});
+
+test('small libraries start each row at a different book', () => {
+  const rows = buildScrollingRows(library(10));
+  assert.equal(new Set(rows.map((row) => row[0]!.id)).size, 3);
+});
+
+test('the row count can change and repeated books count once', () => {
+  assert.equal(buildScrollingRows(library(40), 2).length, 2);
+  assert.deepEqual(buildScrollingRows(library(40), 0), []);
+  const rows = buildScrollingRows([...library(30), ...library(30)]);
+  const shown = rows.flatMap((row) => ids(row.slice(0, row.length / 2)));
+  assert.equal(shown.length, 30);
+});
+
+test('cover URLs match the rest of the app', () => {
+  const book = {
+    id: 'b/1',
+    hasCover: true,
+    coverUpdatedAt: '2026-01-01T00:00:00Z',
+  };
+  assert.equal(
+    tabletCoverUrl(book),
+    '/api/books/b%2F1/cover?variant=thumb&v=1767225600000',
+  );
+  assert.equal(
+    tabletCoverUrl({ ...book, coverUpdatedAt: null }, 'source'),
+    '/api/books/b%2F1/cover?variant=source',
+  );
+  assert.equal(tabletCoverUrl({ ...book, hasCover: false }), null);
+});

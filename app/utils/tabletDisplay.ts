@@ -1,0 +1,213 @@
+import type {
+  TabletCoverItem,
+  TabletDevicePrefs,
+  TabletIdleMode,
+  TabletNightMode,
+} from '../types/tablet';
+import { buildBookCoverUrl } from './covers';
+
+const STORAGE_KEY = 'delb.tabletDevicePrefs';
+const IDLE_MODES: TabletIdleMode[] = [
+  'scrolling-color',
+  'scrolling-mixed',
+  'cover-frame',
+];
+const NIGHT_MODES: TabletNightMode[] = ['auto', 'on', 'off'];
+const MIN_IDLE_SECONDS = 10;
+const MAX_IDLE_SECONDS = 24 * 60 * 60;
+
+/** Each row stays small enough for a tablet with 2 GB of memory. */
+export const MAX_COVERS_PER_ROW = 14;
+/** One loop of a row must be wider than the screen, or a gap would show. */
+export const MIN_COVERS_PER_LOOP = 8;
+
+export const DEFAULT_TABLET_DEVICE_PREFS: TabletDevicePrefs = {
+  idleMode: 'scrolling-color',
+  idleTimeoutSeconds: 120,
+  nightMode: 'auto',
+  nightStartHour: 22,
+  nightEndHour: 7,
+};
+
+function numberInRange(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  return Number.isInteger(value) &&
+    (value as number) >= min &&
+    (value as number) <= max
+    ? (value as number)
+    : fallback;
+}
+
+function normalizePrefs(value: unknown): TabletDevicePrefs {
+  const raw = (
+    value && typeof value === 'object' ? value : {}
+  ) as Partial<TabletDevicePrefs>;
+  const defaults = DEFAULT_TABLET_DEVICE_PREFS;
+  return {
+    idleMode:
+      IDLE_MODES.find((mode) => mode === raw.idleMode) ?? defaults.idleMode,
+    idleTimeoutSeconds: numberInRange(
+      raw.idleTimeoutSeconds,
+      MIN_IDLE_SECONDS,
+      MAX_IDLE_SECONDS,
+      defaults.idleTimeoutSeconds,
+    ),
+    nightMode:
+      NIGHT_MODES.find((mode) => mode === raw.nightMode) ?? defaults.nightMode,
+    nightStartHour: numberInRange(
+      raw.nightStartHour,
+      0,
+      23,
+      defaults.nightStartHour,
+    ),
+    nightEndHour: numberInRange(raw.nightEndHour, 0, 23, defaults.nightEndHour),
+  };
+}
+
+/** Reads the preferences of this device. Each invalid field uses its default. */
+export function loadTabletDevicePrefs(): TabletDevicePrefs {
+  try {
+    return normalizePrefs(
+      JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'),
+    );
+  } catch {
+    return { ...DEFAULT_TABLET_DEVICE_PREFS };
+  }
+}
+
+export function saveTabletDevicePrefs(prefs: TabletDevicePrefs): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizePrefs(prefs)));
+  } catch {
+    // Storage can be full or blocked. The display still works without it.
+  }
+}
+
+/** The start hour is part of the night and the end hour is not. */
+export function isNightHour(now: Date, prefs: TabletDevicePrefs): boolean {
+  if (prefs.nightMode !== 'auto') return prefs.nightMode === 'on';
+  const hour = now.getHours();
+  const { nightStartHour: start, nightEndHour: end } = prefs;
+  return start <= end
+    ? hour >= start && hour < end
+    : hour >= start || hour < end;
+}
+
+/** Crimson hues just below 360 degrees sort with the other reds. */
+function tideHue(hue: number): number {
+  return (((hue + 15) % 360) + 360) % 360;
+}
+
+/**
+ * Orders covers from red to purple. Neutral covers follow from dark to light,
+ * so dark covers meet purple and pale covers meet red when the row repeats.
+ */
+export function sortCoversByColorTide(
+  covers: TabletCoverItem[],
+): TabletCoverItem[] {
+  return [...covers].sort((a, b) => {
+    if (a.isNeutral !== b.isNeutral) return a.isNeutral ? 1 : -1;
+    const byColor = a.isNeutral ? 0 : tideHue(a.hue) - tideHue(b.hue);
+    return byColor || a.lightness - b.lightness || a.id.localeCompare(b.id);
+  });
+}
+
+/** Mulberry32, a small generator that returns the same values for a seed. */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Shuffles covers in a repeatable way. Copies of one book are never adjacent,
+ * including across the loop, unless they fill more than half of the list.
+ */
+export function shuffleCoversMixed(
+  covers: TabletCoverItem[],
+  seed = 1,
+): TabletCoverItem[] {
+  const random = seededRandom(seed);
+  const shuffled = [...covers];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
+  }
+
+  const groups = new Map<string, TabletCoverItem[]>();
+  for (const cover of shuffled) {
+    const group = groups.get(cover.id);
+    if (group) group.push(cover);
+    else groups.set(cover.id, [cover]);
+  }
+  if (groups.size === shuffled.length) return shuffled;
+
+  // Largest groups first, into the even positions and then the odd positions.
+  const grouped = [...groups.values()]
+    .sort((a, b) => b.length - a.length)
+    .flat();
+  const evenCount = Math.ceil(grouped.length / 2);
+  return grouped.map(
+    (_, i) => grouped[i % 2 ? evenCount + (i - 1) / 2 : i / 2]!,
+  );
+}
+
+function sampleEvenly<T>(items: T[], count: number): T[] {
+  if (items.length <= count) return items;
+  return Array.from(
+    { length: count },
+    (_, i) => items[Math.floor((i * items.length) / count)]!,
+  );
+}
+
+/**
+ * Splits ordered covers into rows that loop. The second half of each row is a
+ * copy of the first half, so a `-50%` translation ends where it started.
+ */
+export function buildScrollingRows(
+  covers: TabletCoverItem[],
+  rowCount = 3,
+): TabletCoverItem[][] {
+  const unique = [...new Map(covers.map((c) => [c.id, c])).values()];
+  if (!unique.length || rowCount < 1) return [];
+
+  const fillsEveryRow = unique.length >= rowCount * MIN_COVERS_PER_LOOP;
+  const picked = sampleEvenly(unique, rowCount * MAX_COVERS_PER_ROW);
+
+  return Array.from({ length: rowCount }, (_, row) => {
+    let loop: TabletCoverItem[];
+    if (fillsEveryRow) {
+      // Dealing in turn keeps neighbors in the order close together on screen.
+      loop = picked.filter((_, i) => i % rowCount === row);
+    } else {
+      // Small libraries share covers, so each row starts at a different book.
+      const start = Math.floor((row * unique.length) / rowCount);
+      const turned = [...unique.slice(start), ...unique.slice(0, start)];
+      const once = sampleEvenly(turned, MAX_COVERS_PER_ROW);
+      const repeats = Math.ceil(MIN_COVERS_PER_LOOP / once.length);
+      loop = Array.from({ length: repeats }, () => once).flat();
+    }
+    return [...loop, ...loop];
+  });
+}
+
+export function tabletCoverUrl(
+  book: { id: string; hasCover: boolean; coverUpdatedAt: string | null },
+  variant: 'thumb' | 'source' = 'thumb',
+): string | null {
+  if (!book.id || !book.hasCover) return null;
+  return buildBookCoverUrl({
+    bookId: book.id,
+    variant,
+    updatedAt: book.coverUpdatedAt,
+  });
+}
