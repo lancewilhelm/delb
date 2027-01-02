@@ -5,6 +5,7 @@ defineProps<{
   title?: string;
   /** Accessible name for the switch when the toggle shows no title. */
   label?: string;
+  disabled?: boolean;
 }>();
 
 function toggle() {
@@ -24,6 +25,7 @@ function toggle() {
       role="switch"
       :aria-label="title ?? label"
       :aria-checked="Boolean(model)"
+      :disabled="disabled"
       class="ui-switch-track col-start-2 row-span-2"
       @click.stop="toggle"
     >

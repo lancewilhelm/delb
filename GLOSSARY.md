@@ -111,6 +111,9 @@ The softened Library art behind books in progress on the wide Reading view. The 
 **Hide from dashboard**:
 A reader's personal choice to omit a book from dashboard artwork and lists while keeping it in dashboard totals and in Books.
 
+**Tablet display**:
+A full-screen, touch-first view of reading at `/tablet`, for a shared device such as a tablet on a shelf. It shows the current books and TBR queue of each reader who chose to share them, and an idle screen when nobody uses it. See [Use the tablet display](docs/using/tablet-display.md).
+
 **Navigation layout**:
 Where a reader's main navigation sits: the top bar, with the views in a row under the header, or the sidebar, which lists Home and the views down the left side. Each device profile keeps its own choice.
 

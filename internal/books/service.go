@@ -61,6 +61,8 @@ type Service struct {
 	startOnce         sync.Once
 	fileTaskRunMu     sync.Mutex
 	fileTaskEnqueueMu sync.Mutex
+
+	tabletColors tabletColorCache
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -199,6 +201,12 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/dashboard/overview", s.handleGetDashboardOverview)
 	mux.HandleFunc("GET /api/dashboard/year", reqSess(s.handleGetDashboardYear))
 	mux.HandleFunc("GET /api/dashboard/recent", s.handleGetDashboardRecent)
+
+	// Tablet Display
+	mux.HandleFunc("GET /api/tablet/state", reqSess(s.handleGetTabletState))
+	mux.HandleFunc("GET /api/tablet/covers", reqSess(s.handleListTabletCovers))
+	mux.HandleFunc("GET /api/tablet/books", reqSess(s.handleListTabletBooks))
+	mux.HandleFunc("PUT /api/tablet/readers/{userId}/books/{bookId}", reqSess(s.handleUpdateTabletBook))
 
 	// Catalog entities & global search
 	mux.HandleFunc("GET /api/authors", reqSess(withKind(entityAuthors, s.handleListEntities)))

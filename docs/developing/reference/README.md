@@ -15,6 +15,7 @@ These pages describe feature contracts and implementation behavior. Start with t
 | Comic import, pages, spreads, and direction         | [Comic reader](comic-reader.md)                           |
 | Reading status, dates, and progress rules           | [Reading status and progress](reading-status-progress.md) |
 | Finished-book share cards and the finish summary    | [Share cards](share-cards.md)                             |
+| Shared tablet display and its opt-in settings       | [Tablet display](tablet-display.md)                       |
 | E-reader catalog and device credentials             | [OPDS](opds.md)                                           |
 | KOReader Progress Sync and Delb reading history     | [KOSync](kosync.md)                                       |
 | External providers and metadata imports             | [Metadata](metadata.md)                                   |

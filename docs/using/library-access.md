@@ -1,6 +1,6 @@
 # Share the library and control access
 
-Delb has one shared library. Every account on the server browses the same catalog of books. Each account keeps its own reading status, ratings, reviews, notes, reading positions, TBR queue, and Shelves, and no other account can see them.
+Delb has one shared library. Every account on the server browses the same catalog of books. Each account keeps its own reading status, ratings, reviews, notes, reading positions, TBR queue, and Shelves, and no other account can see them unless you share your reading on the [tablet display](tablet-display.md).
 
 Two settings decide what an account can do:
 

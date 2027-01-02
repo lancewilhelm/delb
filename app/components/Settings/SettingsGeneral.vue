@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth';
 import { computed, ref, watch } from 'vue';
+import { RouterLink } from 'vue-router';
 import DelbLogo from '~/components/DelbLogo.vue';
 import ModalWindow from '~/components/ModalWindow.vue';
 import SettingsUIGroup from '~/components/Settings/UI/SettingsUIGroup.vue';
@@ -13,6 +14,14 @@ const userSettingsStore = useUserSettingsStore();
 const toastStore = useToastStore();
 const shareCardPrompt = userSettingsStore.settingRef<boolean>(
   'shareCard.promptOnFinish',
+  { immediate: true },
+);
+const shareReading = userSettingsStore.settingRef<boolean>(
+  'tabletDisplay.shareReading',
+  { immediate: true },
+);
+const allowRemoteUpdates = userSettingsStore.settingRef<boolean>(
+  'tabletDisplay.allowRemoteUpdates',
   { immediate: true },
 );
 
@@ -223,6 +232,33 @@ async function handleUpdateProfile() {
         v-model="shareCardPrompt"
         title="Offer a share card when I finish a book"
       />
+    </SettingsUIGroup>
+    <SettingsUIGroup
+      title="Tablet display"
+      icon="lucide:tablet"
+      anchor="tablet-display"
+    >
+      <p class="mb-4 text-sm text-(--contrast-sub-color)">
+        The tablet display shows what people on this server are reading on a
+        shared screen, such as a tablet on a shelf. Each person controls only
+        their own sharing. Books that tag visibility rules hide stay hidden.
+      </p>
+      <SettingsUIToggle
+        v-model="shareReading"
+        title="Show my reading on the tablet display"
+      />
+      <SettingsUIToggle
+        v-model="allowRemoteUpdates"
+        title="Allow updating my reading from the tablet display"
+        :disabled="!shareReading"
+      />
+      <p class="mb-4 text-sm text-(--contrast-sub-color)">
+        When updates are on, anyone who uses the tablet can change your reading
+        status, progress, and ratings.
+      </p>
+      <RouterLink to="/tablet" class="ui-btn ui-btn--secondary">
+        Open tablet display
+      </RouterLink>
     </SettingsUIGroup>
     <SettingsUIGroup
       title="About"

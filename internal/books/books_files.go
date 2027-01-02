@@ -617,6 +617,23 @@ func coverVariant(r *http.Request) (string, bool) {
 	return variant, variant == "thumb" || variant == "source"
 }
 
+// coverThumbFile returns the absolute path of the thumbnail for the cover
+// stored at coverImagePath. It falls back to the cover itself, and returns ""
+// when neither file exists.
+func coverThumbFile(libraryDir, coverImagePath string) (string, error) {
+	coverRel := strings.TrimPrefix(storage.NormalizePosix(strings.TrimSpace(coverImagePath)), "library/")
+	for _, rel := range []string{path.Join(path.Dir(coverRel), "thumb.webp"), coverRel} {
+		abs, err := storage.ResolveUnderLibrary(libraryDir, rel)
+		if err != nil {
+			return "", err
+		}
+		if fileExistsNonEmpty(abs) {
+			return abs, nil
+		}
+	}
+	return "", nil
+}
+
 // serveBookCover writes the cover image stored at coverImagePath for bookID.
 // The caller has already checked that the requester may see the book.
 func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID, coverImagePath, variant, cacheControl string) {
@@ -625,26 +642,11 @@ func (s *Service) serveBookCover(w http.ResponseWriter, r *http.Request, bookID,
 
 	var chosenAbs string
 	if variant == "thumb" || variant == "spine" {
-		thumbRel := "thumb.webp"
-		if coverDirPosix != "." && coverDirPosix != "" {
-			thumbRel = coverDirPosix + "/thumb.webp"
-		}
-		thumbAbs, err := storage.ResolveUnderLibrary(s.libraryDir, thumbRel)
+		var err error
+		chosenAbs, err = coverThumbFile(s.libraryDir, coverImagePath)
 		if err != nil {
 			httpapi.WriteHTTPError(w, err)
 			return
-		}
-		if fileExistsNonEmpty(thumbAbs) {
-			chosenAbs = thumbAbs
-		} else {
-			coverAbs, err := storage.ResolveUnderLibrary(s.libraryDir, relFromLibrary)
-			if err != nil {
-				httpapi.WriteHTTPError(w, err)
-				return
-			}
-			if fileExistsNonEmpty(coverAbs) {
-				chosenAbs = coverAbs
-			}
 		}
 	} else {
 		var err error

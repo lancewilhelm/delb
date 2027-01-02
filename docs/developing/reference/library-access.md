@@ -1,6 +1,6 @@
 # Library access, server roles, and tag visibility rules
 
-Delb has one shared library that the server owns. Server roles decide who can change the catalog. Per-user tag visibility rules decide which books an account can see. Reading data (status, dates, ratings, progress, reviews, notes, quotes, the TBR queue, the Wishlist, and Shelves) belongs only to the reader. The accepted design is [ADR 0005](../../adr/0005-single-library-roles-and-tag-visibility.md). See the [user guide](../../using/library-access.md) for procedures.
+Delb has one shared library that the server owns. Server roles decide who can change the catalog. Per-user tag visibility rules decide which books an account can see. Reading data (status, dates, ratings, progress, reviews, notes, quotes, the TBR queue, the Wishlist, and Shelves) belongs only to the reader. The one exception is a reader who opts in to share reading state on the [tablet display](#tablet-display) (see the [tablet display reference](tablet-display.md#opt-in-settings)). The accepted design is [ADR 0005](../../adr/0005-single-library-roles-and-tag-visibility.md). See the [user guide](../../using/library-access.md) for procedures.
 
 ## Server roles
 
@@ -65,6 +65,21 @@ The shared Bookshelf view layout is stored in `bookshelf_layouts` with `scope_ki
 | `/api/bookshelf-pictures/library/main`         | Library bookshelf pictures                                        |
 
 `PUT .../tag-rules` returns 400 when a tag appears in both lists or does not exist, 403 for non-admins, 404 for an unknown account, and 409 for rules on an `owner` or `admin` account.
+
+## Tablet Display
+
+The Tablet Display endpoints let a signed-in account show its own reading data and the reading data of readers who opt in. They are the only endpoints that return one reader's status, progress, rating, and queue to another account. The opt-in is `tabletDisplay` in the reader's [account settings](settings.md#tablet-display), which only that reader can change. A server role grants no access here.
+
+| Endpoint                                            | Responsibility                                                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/tablet/state`                             | The signed-in account first, and then each reader with `shareReading`: books being read, queue, and finished count             |
+| `GET /api/tablet/covers?limit=&offset=`             | Visible books with cover colors, books with covers first                                                                       |
+| `GET /api/tablet/books?q=&limit=&offset=&readerId=` | Visible books, by title or author, with one reader's data. Returns 403 unless that reader has `shareReading`                   |
+| `PUT /api/tablet/readers/{userId}/books/{bookId}`   | Change status, progress, or rating. For another reader, returns 403 unless both `shareReading` and `allowRemoteUpdates` are on |
+
+For another reader, every query joins `visible_books` twice, so a book appears or changes only when both accounts can see it. Any other book returns 404. Queue ranks are renumbered over those books, because a gap would reveal a hidden book. The `PUT` endpoint requires a trusted request origin, and it checks access and saves all its fields in one transaction. An empty `status` clears the status, and a null `rating` clears the rating; other null fields change nothing.
+
+[`tablet.go`](../../../internal/books/tablet.go) holds the endpoints, and [`tablet_color.go`](../../../internal/books/tablet_color.go) reads cover colors from thumbnails and caches them in memory.
 
 ## Book exports
 

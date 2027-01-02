@@ -1,0 +1,41 @@
+# Use the tablet display
+
+The tablet display turns a tablet into a shared reading desk. It shows what people are reading and lets them update their progress by touch. When nobody uses it, it can show book covers or a clock.
+
+## Share your reading
+
+Your reading stays off the tablet display until you turn it on.
+
+1. Open **Settings → General → Tablet display**.
+2. Turn on **Show my reading on the tablet display**.
+3. To change your books from the tablet, also turn on **Allow updating my reading from the tablet display**.
+
+Sharing shows your books in progress, your TBR queue, and your status, progress, and rating for each book. Each person controls only their own sharing. Books that [tag visibility rules](library-access.md) hide stay hidden.
+
+When updates are on, anyone who uses the tablet can change your reading status, progress, and ratings. When they are off, the tablet shows your books as view only. Turning off sharing also turns off updates.
+
+## Open the display
+
+On the tablet, sign in to Delb and select **Open tablet display** in the same settings group, or open `/tablet`. The layout is designed for a tablet in landscape, and it also works in portrait.
+
+If more than one person shares their reading, choose a name under **Who's reading?**. A lock beside a name means that the person's books are view only.
+
+## Update a book
+
+Select **Reading** to see the current book.
+
+- Select **To be read**, **Reading**, or **Finished** to change the status.
+- While you read, drag the slider or select **−10**, **−1**, **+1**, or **+10**. These change the page when Delb knows the page count, and the percentage when it does not.
+- After you finish, select a star to rate the book. Select the same star again to clear the rating.
+
+Select a cover under **Next in queue** to open that book. **Books** shows up to 60 books, **Queue** lists your TBR queue in order, and **Find** searches by title or author. Select a book in any of them to open it.
+
+## Change the display
+
+Select **Display** to change these settings. They apply only to that device.
+
+- **Idle screen** is **Color tide**, **Mixed covers**, or **Cover frame**.
+- **Show the idle screen after** sets the wait. **Off** keeps the desk on the screen. Select **Idle** to show the idle screen right away.
+- **Night clock** follows the hours that are shown, stays on, or stays off.
+- **Full screen** appears when the browser supports it.
+- **Exit tablet mode** returns to the dashboard.
